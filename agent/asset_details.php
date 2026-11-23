@@ -11,6 +11,9 @@ if (isset($_GET['client_id'])) {
     $client_url = '';
 }
 
+// MSP-TENANT-1: assets belong to the support module; the includes above only enforce module_client / nothing
+enforceUserPermission('module_support');
+
 if (isset($_GET['asset_id'])) {
     $asset_id = intval($_GET['asset_id']);
 
@@ -244,6 +247,7 @@ if (isset($_GET['asset_id'])) {
             WHERE credential_asset_id = $asset_id
               AND credential_client_id = (SELECT asset_client_id FROM assets WHERE asset_id = $asset_id)   /* a credential of another client never shows under this asset (rmm assign_client could move assets across clients) */
               AND credential_archived_at IS NULL
+              " . moduleDenySql('module_credential') . "
             GROUP BY credentials.credential_id
             ORDER BY credential_name DESC
         ");

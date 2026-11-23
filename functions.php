@@ -3958,6 +3958,29 @@ function lookupUserPermission($module) {
     return false;
 }
 
+// MSP-TENANT-2: SQL fragment limiting a list to the clients a client-restricted user may see ("AND <column> IN (their client ids)"). Empty for admins and for users with
+// no client-permission rows (unrestricted). $allowZero keeps rows whose client column is 0 (e.g. projects that belong to no client). $column is a trusted literal.
+function clientScopeSql($column, $allowZero = false) {
+    global $client_access_string, $session_is_admin;
+
+    if (!empty($session_is_admin) || empty($client_access_string)) {
+        return '';
+    }
+
+    $ids = implode(',', array_filter(array_map('intval', explode(',', (string) $client_access_string))));
+    if ($ids === '') {
+        return '';
+    }
+
+    return $allowZero ? " AND ($column IN ($ids) OR $column = 0)" : " AND $column IN ($ids)";
+}
+
+// MSP-TENANT-1: SQL fragment for pages/pop-ups that mix modules (a contact page lists the contact's tickets, assets, credentials, documents...). Appended to a
+// WHERE clause it returns no rows when the role has no access to the owning module, so a role holding only module_client never reads support/credential data.
+function moduleDenySql($module) {
+    return lookupUserPermission($module) >= 1 ? '' : ' AND 1 = 0';
+}
+
 // Single source of truth for "what does resolving a ticket actually mean" - a
 // "Resolved" (4) selection is treated as an immediate alias for "Closed" (5)
 // almost everywhere in this app. Several call sites independently duplicated

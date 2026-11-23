@@ -231,6 +231,7 @@ if (!$api_user_id && $legacy_key_raw !== null) {
         logAction('API', 'Failed', 'Rejected API key presented from ' . $legacy_ip);
     }
     if ($legacy_key_row) {
+        // MSP-TENANT-7: a legacy key has no identity of its own - it acts as the lowest-id active staff user (documented in docs/API.md). A per-key user needs a schema change.
         $admin = mysqli_fetch_assoc(mysqli_query($mysqli,
             "SELECT user_id, user_name FROM users
              WHERE user_type = 1 AND user_status = 1 AND user_archived_at IS NULL

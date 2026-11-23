@@ -34,7 +34,7 @@ if (isset($_GET['invoice_id'], $_GET['url_key']) && !isset($_GET['payment_intent
         "SELECT * FROM invoices
          LEFT JOIN clients ON invoice_client_id = client_id
          WHERE invoice_id = $invoice_id
-         AND invoice_url_key = '$invoice_url_key'
+         AND invoice_url_key = BINARY '$invoice_url_key'
          AND invoice_status NOT IN ('Draft', 'Paid', 'Cancelled', 'Non-Billable')
          LIMIT 1"
     );
