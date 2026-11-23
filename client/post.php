@@ -244,7 +244,7 @@ if (isset($_POST['add_ticket_comment'])) {
 
     } else {
         // The client does not have access to this ticket
-        redirect("post.php?logout");
+        redirect("post.php?logout&csrf_token=" . urlencode((string) ($_SESSION['csrf_token'] ?? '')));
     }
 }
 
@@ -366,7 +366,7 @@ if (isset($_POST['add_ticket_feedback'])) {
         redirect();
     } else {
         // The client does not have access to this ticket
-        redirect("post.php?logout");
+        redirect("post.php?logout&csrf_token=" . urlencode((string) ($_SESSION['csrf_token'] ?? '')));
     }
 
 }
@@ -493,7 +493,13 @@ if (isset($_GET['close_ticket'])) {
     }
 }
 
-if (isset($_GET['logout'])) {
+if (isset($_GET['logout']) || isset($_POST['logout'])) {
+
+    // MSP-AUTH-14: needs the session's CSRF token (see secLogoutAuthorized); a bare GET shows a confirm page
+    require_once '../includes/security_sessions.php';
+    if (!secLogoutAuthorized()) {
+        secLogoutConfirmPage();
+    }
 
     setcookie("PHPSESSID", '', time() - 3600, "/");
     unset($_COOKIE['PHPSESSID']);
@@ -538,7 +544,7 @@ if (isset($_POST['add_contact'])) {
     validateCSRFToken($_POST['csrf_token']);
 
     if ($session_contact_primary == 0 && !$session_contact_is_technical_contact) {
-        redirect("post.php?logout");
+        redirect("post.php?logout&csrf_token=" . urlencode((string) ($_SESSION['csrf_token'] ?? '')));
     }
 
     $contact_name = sanitizeInput($_POST['contact_name']);
@@ -616,7 +622,7 @@ if (isset($_POST['edit_contact'])) {
     validateCSRFToken($_POST['csrf_token']);
 
     if ($session_contact_primary == 0 && !$session_contact_is_technical_contact) {
-        redirect("post.php?logout");
+        redirect("post.php?logout&csrf_token=" . urlencode((string) ($_SESSION['csrf_token'] ?? '')));
     }
 
     $contact_id = intval($_POST['contact_id']);
@@ -968,7 +974,7 @@ if (isset($_POST['create_stripe_customer'])) {
     validateCSRFToken($_POST['csrf_token']);
 
     if ($session_contact_primary == 0 && !$session_contact_is_billing_contact) {
-        redirect("post.php?logout");
+        redirect("post.php?logout&csrf_token=" . urlencode((string) ($_SESSION['csrf_token'] ?? '')));
     }
 
     // Get Stripe provider
@@ -1058,7 +1064,7 @@ if (isset($_GET['create_stripe_checkout'])) {
     // This page is called by autopay_setup_stripe.js, returns a Checkout Session client_secret
 
     if ($session_contact_primary == 0 && !$session_contact_is_billing_contact) {
-        redirect("post.php?logout");
+        redirect("post.php?logout&csrf_token=" . urlencode((string) ($_SESSION['csrf_token'] ?? '')));
     }
 
     // Fetch Stripe provider info
@@ -1149,7 +1155,7 @@ if (isset($_GET['stripe_save_card'])) {
     // validateCSRFToken($_GET['csrf_token']); Broken with Stripe Save Card JQ 2026-5-4
 
     if ($session_contact_primary == 0 && !$session_contact_is_billing_contact) {
-        redirect("post.php?logout");
+        redirect("post.php?logout&csrf_token=" . urlencode((string) ($_SESSION['csrf_token'] ?? '')));
     }
 
     // Get Stripe provider
@@ -1292,7 +1298,7 @@ if (isset($_GET['delete_saved_payment'])) {
     validateCSRFToken($_GET['csrf_token']);
 
     if ($session_contact_primary == 0 && !$session_contact_is_billing_contact) {
-        redirect("post.php?logout");
+        redirect("post.php?logout&csrf_token=" . urlencode((string) ($_SESSION['csrf_token'] ?? '')));
     }
 
     $saved_payment_id = intval($_GET['delete_saved_payment']);
@@ -1471,7 +1477,7 @@ if (isset($_POST['client_add_document'])) {
 
     // Permission check - only primary or technical contacts can create documents
     if ($session_contact_primary == 0 && !$session_contact_is_technical_contact) {
-        redirect("post.php?logout");
+        redirect("post.php?logout&csrf_token=" . urlencode((string) ($_SESSION['csrf_token'] ?? '')));
     }
 
     $document_name = sanitizeInput($_POST['document_name']);
@@ -1520,7 +1526,7 @@ if (isset($_POST['client_upload_document'])) {
 
     // Permission check - only primary or technical contacts can upload documents
     if ($session_contact_primary == 0 && !$session_contact_is_technical_contact) {
-        redirect("post.php?logout");
+        redirect("post.php?logout&csrf_token=" . urlencode((string) ($_SESSION['csrf_token'] ?? '')));
     }
 
     $document_name = sanitizeInput($_POST['document_name']);
