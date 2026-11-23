@@ -459,7 +459,8 @@ if (!function_exists('secSessionLimits')) {
     function secPortalSessionsRevoke(mysqli $mysqli, int $userId): int
     {
         try {
-            mysqli_query($mysqli, "UPDATE users SET user_session_version = user_session_version + 1 WHERE user_id = $userId AND user_type = 2");
+            // MSP-AUTH-3 (hardening): a password, email or login-method change also kills any unused reset link of the account
+            mysqli_query($mysqli, "UPDATE users SET user_session_version = user_session_version + 1, user_password_reset_token = NULL, user_password_reset_token_expire = NULL WHERE user_id = $userId AND user_type = 2");
         } catch (\Throwable $e) {
             return 0;
         }

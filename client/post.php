@@ -10,6 +10,7 @@ require_once '../includes/load_global_settings.php';
 require_once 'includes/check_login.php';
 require_once 'functions.php';
 require_once '../includes/redis_functions.php';
+require_once '../includes/security_policy.php';   // secPasswordHash(), secPasswordPolicyError() (MSP-AUTH-4 / -7)
 
 if (isset($_POST['add_ticket'])) {
 
@@ -526,7 +527,13 @@ if (isset($_POST['edit_profile'])) {
             flash_alert("Current password is incorrect", 'danger');
             redirect('profile.php');
         }
-        $password_hash = password_hash($new_password, PASSWORD_DEFAULT);
+        // MSP-AUTH-4: the same password policy as staff; the current password was already checked, so a refusal here costs no attempt
+        $new_password_error = !is_string($new_password) ? 'Invalid password.' : secPasswordPolicyError($new_password, ['email' => (string) ($session_contact_email ?? ''), 'name' => (string) ($session_contact_name ?? '')], $mysqli);
+        if ($new_password_error !== null) {
+            flash_alert($new_password_error, 'danger');
+            redirect('profile.php');
+        }
+        $password_hash = mysqli_real_escape_string($mysqli, secPasswordHash($new_password));   // MSP-AUTH-7: Argon2id, like staff
         mysqli_query($mysqli, "UPDATE users SET user_password = '$password_hash' WHERE user_id = $session_user_id");
         $_SESSION['portal_sv'] = secPortalSessionsRevoke($mysqli, (int) $session_user_id);   // MSP-DS-145: every other portal session of this account ends, this browser stays
         $_SESSION['portal_pw_fp'] = hash('sha256', (string) mysqli_fetch_row(mysqli_query($mysqli, "SELECT user_password FROM users WHERE user_id = $session_user_id"))[0]);   // MSP-DS-145: this browser stays signed in, the others do not
@@ -593,7 +600,7 @@ if (isset($_POST['add_contact'])) {
     $contact_user_id = 0;
     if ($contact_name && $contact_email && $contact_auth_method) {
 
-        $password_hash = password_hash(randomString(), PASSWORD_DEFAULT);
+        $password_hash = secPasswordHash(randomString());
 
         mysqli_query($mysqli, "INSERT INTO users SET user_name = '$contact_name', user_email = '$contact_email', user_password = '$password_hash', user_auth_method = '$contact_auth_method', user_type = 2");
 
@@ -708,7 +715,7 @@ if (isset($_POST['edit_contact'])) {
 
     // Else, create New User
     } elseif ($contact_user_id == 0 && $contact_name && $contact_email && $contact_auth_method) {
-        $password_hash = password_hash(randomString(), PASSWORD_DEFAULT);
+        $password_hash = secPasswordHash(randomString());
         mysqli_query($mysqli, "INSERT INTO users SET user_name = '$contact_name', user_email = '$contact_email', user_password = '$password_hash', user_auth_method = '$contact_auth_method', user_type = 2");
 
         $contact_user_id = mysqli_insert_id($mysqli);
