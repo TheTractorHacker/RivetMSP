@@ -39,7 +39,7 @@ if (empty($_FILES['file'])) {
     exit;
 }
 
-$ref_name = checkFileUpload($_FILES['file'], $allowed);
+$ref_name = checkImageUpload($_FILES['file'], $allowed);
 
 if (!is_string($ref_name) || !preg_match('/^[a-zA-Z0-9]+\.[a-zA-Z0-9]+$/', $ref_name)) {
     http_response_code(400);

@@ -41,7 +41,7 @@ if(isset($_POST['add_location'])){
     }
 
     if (isset($_FILES['file']['tmp_name'])) {
-        if ($new_file_name = checkFileUpload($_FILES['file'], array('jpg', 'jpeg', 'gif', 'png', 'webp'))) {
+        if ($new_file_name = checkImageUpload($_FILES['file'], array('jpg', 'jpeg', 'gif', 'png', 'webp'))) {
 
             $file_tmp_path = $_FILES['file']['tmp_name'];
 
@@ -106,7 +106,7 @@ if(isset($_POST['edit_location'])){
         }
     }
 
-    if ($new_file_name = checkFileUpload($_FILES['file'], array('jpg', 'jpeg', 'gif', 'png', 'webp'))) {
+    if ($new_file_name = checkImageUpload($_FILES['file'], array('jpg', 'jpeg', 'gif', 'png', 'webp'))) {
 
         $file_tmp_path = $_FILES['file']['tmp_name'];
 

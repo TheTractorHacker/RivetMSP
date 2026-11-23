@@ -2781,17 +2781,51 @@ function checkFileUpload($file, $allowed_extensions)
         return false;
     }
 
-    // Read the file content
-    $fileContent = file_get_contents($tmp);
-
-    // Hash the file content using SHA-256
-    $hashedContent = hash('md5', $fileContent);
-
-    // Generate a secure filename using the hashed content
-    // MSP-DS-71: an alphanumeric suffix (randomString() is base64url and added '-'/'_' to ~6% of names, which every caller then rejected)
-    $secureFilename = $hashedContent . bin2hex(random_bytes(1)) . '.' . $extension;
+    // MSP-DATA-3 / MSP-TENANT-4: the stored name is a 128-bit random token. It used to be md5(content) plus ONE random byte, so anyone
+    // who held the file's bytes could find it under /uploads/<kind>/<id>/ in a few hundred requests. Callers keep using the returned
+    // alphanumeric name as the reference stored in the database, so nothing else changes; files saved earlier keep their old names.
+    // MSP-DS-71: hex only (randomString() is base64url and added '-'/'_' to ~6% of names, which every caller then rejected).
+    $secureFilename = bin2hex(random_bytes(16)) . '.' . $extension;
 
     return $secureFilename;
+}
+
+// MSP-DATA-5: checkFileUpload() validates the extension and size only, so a JSON/HTML/script body named shot.png was accepted. Image-only
+// endpoints use this instead: the bytes must actually be an image (or a PDF where the endpoint allows one) of the type the extension
+// claims. Same return value as checkFileUpload(): the stored name, or false.
+function checkImageUpload($file, $allowed_extensions)
+{
+    $name = $file['name'] ?? '';
+    $tmp = $file['tmp_name'] ?? '';
+    $secure = checkFileUpload($file, $allowed_extensions);
+    if ($secure === false || !is_string($tmp) || $tmp === '' || !is_file($tmp)) {
+        return false;
+    }
+
+    $extension = strtolower(pathinfo((string) $secure, PATHINFO_EXTENSION));
+    $by_ext = [
+        'jpg'  => ['image/jpeg'],
+        'jpeg' => ['image/jpeg'],
+        'png'  => ['image/png'],
+        'gif'  => ['image/gif'],
+        'webp' => ['image/webp'],
+        'ico'  => ['image/x-icon', 'image/vnd.microsoft.icon'],
+        'pdf'  => ['application/pdf'],
+    ];
+    if (!isset($by_ext[$extension])) {
+        return false;   // svg and anything else is never an "image" here
+    }
+
+    $finfo = new finfo(FILEINFO_MIME_TYPE);
+    $detected = $finfo->file($tmp);
+    if (!is_string($detected) || !in_array($detected, $by_ext[$extension], true)) {
+        return false;
+    }
+    if ($extension !== 'pdf' && @getimagesize($tmp) === false) {
+        return false;   // the magic bytes look right but it does not parse as an image
+    }
+
+    return $secure;
 }
 
 function sanitizeInput($input) {
@@ -4791,7 +4825,7 @@ function addTicket($contact_id, $contact_name, $contact_email, $client_id, $date
         $att_extension = strtolower(pathinfo($att_name, PATHINFO_EXTENSION));
 
         if (in_array($att_extension, $allowed_extensions)) {
-            $att_saved_filename = md5(uniqid(rand(), true)) . '.' . $att_extension;
+            $att_saved_filename = bin2hex(random_bytes(16)) . '.' . $att_extension;   // MSP-DATA-3: unguessable
             $att_saved_path = $att_dir . $att_saved_filename;
             file_put_contents($att_saved_path, $attachment['content']);
 
@@ -5057,7 +5091,7 @@ function addReply($from_email, $date, $subject, $ticket_number, $message, $attac
             $att_extension = strtolower(pathinfo($att_name, PATHINFO_EXTENSION));
 
             if (in_array($att_extension, $allowed_extensions)) {
-                $att_saved_filename = md5(uniqid(rand(), true)) . '.' . $att_extension;
+                $att_saved_filename = bin2hex(random_bytes(16)) . '.' . $att_extension;   // MSP-DATA-3: unguessable
                 $att_saved_path = $ticket_dir . $att_saved_filename;
                 file_put_contents($att_saved_path, $attachment['content']);
 
@@ -5176,7 +5210,7 @@ function createMailRequestFromInbound(int $mailbox_id, string $from_email, strin
     // re-applies its own allow-list against at conversion time.
     foreach ($attachments as $attachment) {
         $att_name = $attachment['name'];
-        $att_saved_filename = md5(uniqid(rand(), true)) . '.bin';
+        $att_saved_filename = bin2hex(random_bytes(16)) . '.bin';   // MSP-DATA-3: unguessable
         file_put_contents($holding_dir . $att_saved_filename, $attachment['content']);
 
         $att_name_esc = mysqli_real_escape_string($mysqli, sanitizeInputRaw($att_name));   // one escape (MSP-DS-159)
