@@ -118,6 +118,46 @@ if (!function_exists('secSetting')) {
     }
 
     /**
+     * MSP-AUTH-12: bind a portal account that signs in with Microsoft to one Entra identity (trust on first use): issuer 'entra:<tid>', subject = the
+     * Graph object id. Returns true when the account is (now) bound to exactly this identity, false for an identity that differs from the bound one, a missing
+     * tid/oid, or a claim race that was lost. Not bound yet: the first caller claims it with one conditional UPDATE.
+     */
+    function secPortalEntraBind(mysqli $mysqli, int $userId, string $tid, string $oid): bool
+    {
+        $tid = strtolower(trim($tid));
+        $oid = strtolower(trim($oid));
+        if ($userId <= 0 || !preg_match('/^[0-9a-f-]{32,40}$/', $tid) || !preg_match('/^[0-9a-f-]{32,40}$/', $oid)) {
+            return false;
+        }
+        $issuer = 'entra:' . $tid;
+        $st = $mysqli->prepare("SELECT user_oidc_issuer, user_oidc_subject FROM users WHERE user_id = ? AND user_type = 2 LIMIT 1");
+        $st->bind_param('i', $userId);
+        $st->execute();
+        $cur = $st->get_result()->fetch_assoc();
+        if (!$cur) {
+            return false;
+        }
+        if ((string) ($cur['user_oidc_subject'] ?? '') !== '') {
+            return hash_equals((string) $cur['user_oidc_issuer'], $issuer) && hash_equals((string) $cur['user_oidc_subject'], $oid);
+        }
+        try {
+            $up = $mysqli->prepare("UPDATE users SET user_oidc_issuer = ?, user_oidc_subject = ? WHERE user_id = ? AND user_type = 2 AND (user_oidc_subject IS NULL OR user_oidc_subject = '')");
+            $up->bind_param('ssi', $issuer, $oid, $userId);
+            $up->execute();
+
+            return $up->affected_rows === 1;
+        } catch (\Throwable $e) {
+            return false;   // the unique (issuer, subject) key: that identity is already bound to another account
+        }
+    }
+
+    /** MSP-AUTH-12: forget a portal account's Entra binding (an administrator changed its e-mail or sign-in method). */
+    function secPortalEntraUnbind(mysqli $mysqli, int $userId): void
+    {
+        mysqli_query($mysqli, "UPDATE users SET user_oidc_issuer = NULL, user_oidc_subject = NULL WHERE user_id = $userId AND user_type = 2");
+    }
+
+    /**
      * MSP-DS-146 (re-review MRR-13): number of active portal accounts that sign in with Microsoft while no Entra tenant is pinned (0 when a tenant
      * is set, so the warning only shows while the multi-tenant 'organizations' authority is actually in use). The default is not changed.
      */
@@ -437,10 +477,41 @@ if (!function_exists('secSetting')) {
     }
 
     /**
+     * The ACCOUNT SECOND-FACTOR counter (users.user_failed_login_count; MSP-DS-37 / -140 / red-team MSP-AUTH-1, -2): reserve one attempt,
+     * atomically, BEFORE a second factor (or re-authentication password) is checked: 5 per 5 minutes per account, window measured by the
+     * database in UTC. Returns false when the account is out of attempts. Callers must only use it after the password was proven or from
+     * a signed-in session, never for an unauthenticated guess, so nobody who lacks the password can spend an account's attempts.
+     * A correct check resets it (UPDATE users SET user_failed_login_count = 0).
+     */
+    function secSecondFactorReserve(mysqli $mysqli, int $userId): bool
+    {
+        if ($userId <= 0) {
+            return false;
+        }
+        mysqli_query($mysqli, "UPDATE users SET
+                user_failed_login_count = IF(user_failed_login_at IS NULL OR user_failed_login_at <= UTC_TIMESTAMP() - INTERVAL 300 SECOND, 1, user_failed_login_count + 1),
+                user_failed_login_at = UTC_TIMESTAMP()
+            WHERE user_id = $userId
+              AND (user_failed_login_count < 5 OR user_failed_login_at IS NULL OR user_failed_login_at <= UTC_TIMESTAMP() - INTERVAL 300 SECOND)");
+
+        return mysqli_affected_rows($mysqli) >= 1;
+    }
+
+    /**
      * MSP-WEB-3: re-confirm the signed-in user's own password before a change that can take the account over (email, two-factor, passkeys).
      * A stolen session cookie alone must not be enough. Failures are audited and counted like a failed sign-in.
      */
     function secReauthPassword(mysqli $mysqli, int $userId, string $password, int $userType = 1): bool
+    {
+        return secReauthPasswordResult($mysqli, $userId, $password, $userType) === 'ok';
+    }
+
+    /**
+     * The same check, telling a wrong password ('wrong') from an account that is out of attempts ('locked'); 'ok' when the password is right.
+     * The counter is the account second-factor counter (secSecondFactorReserve), which only a signed-in session or someone holding the password can
+     * spend (MSP-AUTH-2: the mobile API sign-in no longer touches it before its password check).
+     */
+    function secReauthPasswordResult(mysqli $mysqli, int $userId, string $password, int $userType = 1): string
     {
         $userType = $userType === 2 ? 2 : 1;   // 1 = agent (default), 2 = client-portal login (MSP-DS-150)
         // MSP-DS-140: an attempt is reserved atomically BEFORE the password is checked (5 per 5 minutes per account, the same counter
@@ -453,7 +524,7 @@ if (!function_exists('secSetting')) {
         if (mysqli_affected_rows($mysqli) < 1) {
             secAudit('auth.reauth_locked', $userId, 'user', $userId, 'failure', 'Password re-check refused: too many attempts');
 
-            return false;
+            return 'locked';
         }
         $row = mysqli_fetch_assoc(mysqli_query($mysqli, "SELECT user_password FROM users WHERE user_id = $userId AND user_type = $userType AND user_status = 1 AND user_archived_at IS NULL LIMIT 1"));
         $ok = $row && $password !== '' && password_verify($password, (string) $row['user_password']);
@@ -463,7 +534,7 @@ if (!function_exists('secSetting')) {
             secAudit('auth.reauth_failed', $userId, 'user', $userId, 'failure', 'Wrong current password on a security change');
         }
 
-        return $ok;
+        return $ok ? 'ok' : 'wrong';
     }
 
     /** May a remember-me cookie stand in for the second factor for this user? Never for admins or vault users unless the setting allows it. */

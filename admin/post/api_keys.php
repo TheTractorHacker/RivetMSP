@@ -33,6 +33,11 @@ if (isset($_POST['add_api_key'])) {
     $client_id = intval($_POST['client']);
     $permission = ($_POST['permission'] ?? 'write') === 'read' ? 'read' : 'write';
     $secret_raw = trim($_POST['key']); // API Key (plaintext - used transiently then hashed)
+    // MSP-AUTH-15a: a short key is guessable. The "New API Key" form generates 32 random characters; anything shorter is refused here.
+    if (strlen($secret_raw) < 32) {
+        flash_alert("API key must be at least 32 characters", 'error');
+        redirect();
+    }
     $secret = hash('sha256', $secret_raw); // Store only the hash
 
     // Credential decryption password

@@ -212,11 +212,24 @@ if (!empty($_SERVER['HTTP_X_API_KEY'])) {
 // api_client_scope_ok() in includes/api_permissions.php now fold this in.
 $api_key_client_id = null;
 if (!$api_user_id && $legacy_key_raw !== null) {
-    $legacy_key = mysqli_real_escape_string($mysqli, hash('sha256', $legacy_key_raw));
-    $legacy_sql = mysqli_query($mysqli,
+    // MSP-AUTH-15a / -15d: a failed legacy key is counted per address (Redis, 20 per 5 minutes, then 429 before any lookup) and logged as
+    // API / Failed; a key that is not a plain string (api_key[]=x, a JSON array) is just a wrong key, not a TypeError (HTTP 500).
+    require_once $DOCUMENT_ROOT . '/includes/redis_guards.php';
+    $legacy_ip = (string) getIP();
+    if (rivetFailPeek('apikey:ip:' . $legacy_ip)[0] >= 20) {
+        header('Retry-After: 300');
+        api_error(429, 'Too many failed attempts');
+    }
+    $legacy_key = mysqli_real_escape_string($mysqli, hash('sha256', is_string($legacy_key_raw) ? $legacy_key_raw : ''));
+    $legacy_sql = is_string($legacy_key_raw) && $legacy_key_raw !== '' ? mysqli_query($mysqli,
         "SELECT * FROM api_keys WHERE api_key_secret = '$legacy_key' AND api_key_expire > NOW() LIMIT 1"
-    );
-    $legacy_key_row = mysqli_fetch_assoc($legacy_sql);
+    ) : false;
+    $legacy_key_row = $legacy_sql ? mysqli_fetch_assoc($legacy_sql) : null;
+    if (!$legacy_key_row) {
+        rivetFailAdd('apikey:ip:' . $legacy_ip, 300);
+        $session_ip = $legacy_ip;
+        logAction('API', 'Failed', 'Rejected API key presented from ' . $legacy_ip);
+    }
     if ($legacy_key_row) {
         $admin = mysqli_fetch_assoc(mysqli_query($mysqli,
             "SELECT user_id, user_name FROM users

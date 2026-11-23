@@ -4,7 +4,13 @@
  * ITFlow - Logout
  */
 
-if (isset($_GET['logout'])) {
+if (isset($_GET['logout']) || isset($_POST['logout'])) {
+
+    // MSP-AUTH-14: a logout needs the session's CSRF token (POST from the Sign out button, or a server-built link that carries it); a bare GET shows a confirm page
+    require_once __DIR__ . '/../includes/security_sessions.php';
+    if (!secLogoutAuthorized()) {
+        secLogoutConfirmPage();
+    }
 
     // Logging
     logAction("Logout", "Success", "$session_name logged out");

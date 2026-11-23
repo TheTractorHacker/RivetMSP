@@ -244,6 +244,110 @@ if (!function_exists('secSessionLimits')) {
     }
 
     /**
+     * MSP-AUTH-14: a logout is a state change, so it needs the session's CSRF token: a POST carrying csrf_token (the Sign out button), or a GET
+     * that carries it (links the server builds itself, e.g. post.php?logout&csrf_token=...). A bare GET (a cross-site image or link) is not enough.
+     */
+    function secLogoutAuthorized(): bool
+    {
+        $t = ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' ? ($_POST['csrf_token'] ?? null) : ($_GET['csrf_token'] ?? null);
+
+        return is_string($t) && is_string($_SESSION['csrf_token'] ?? null) && $_SESSION['csrf_token'] !== '' && hash_equals($_SESSION['csrf_token'], $t);
+    }
+
+    /** MSP-AUTH-14: what a bare GET .../post.php?logout gets: a confirm page whose button POSTs the logout with the token. Ends the request. */
+    function secLogoutConfirmPage(): void
+    {
+        if (empty($_SESSION['csrf_token'])) {
+            header('Location: /login.php');   // no session to end
+            exit;
+        }
+        header('Content-Type: text/html; charset=utf-8');
+        header('X-Frame-Options: DENY');
+        $action = htmlspecialchars((string) ($_SERVER['SCRIPT_NAME'] ?? ''), ENT_QUOTES);
+        $tok = htmlspecialchars((string) $_SESSION['csrf_token'], ENT_QUOTES);
+        echo '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="robots" content="noindex"><title>Sign out</title>'
+            . '<link rel="stylesheet" href="/plugins/tabler/css/tabler.min.css"></head><body class="d-flex flex-column"><div class="page page-center min-vh-100"><div class="container container-tight py-4"><div class="card card-md"><div class="card-body text-center">'
+            . '<div class="h3 mb-3">Sign out?</div><form method="post" action="' . $action . '"><input type="hidden" name="csrf_token" value="' . $tok . '">'
+            . '<button type="submit" name="logout" value="1" class="btn btn-primary">Sign out</button></form></div></div></div></div></body></html>';
+        exit;
+    }
+
+    /** Seconds after a remember-me rotation during which the OLD cookie is still honoured (the browser's other in-flight requests). */
+    define('SEC_REMEMBER_GRACE_SECONDS', 10);
+
+    /**
+     * MSP-AUTH-9: claim a remember-me cookie ATOMICALLY and detect reuse. The token row is rotated with one conditional UPDATE
+     * (WHERE token = old); only the request that changed a row gets a session and the new cookie. The old value is kept as a "used:<time>:<hash>"
+     * row (same user, original issue time, so it expires with the token). Presenting a used value
+     *   - within SEC_REMEMBER_GRACE_SECONDS is the same browser's parallel request: it gets a session but no rotation and nothing is revoked;
+     *   - later is a replay of a stolen (or stale) cookie: every remember-me token of the account is deleted and the event is logged and audited.
+     * Returns ['uid' => int (0 = no session), 'new_token' => ?string raw cookie value to set, 'event' => 'ok'|'grace'|'reuse'|'refused'|'none'].
+     * 'refused' = a valid token whose user may not skip the second factor (the cookie is kept and nothing is rotated, as before).
+     */
+    function secRememberMeClaim(mysqli $mysqli, string $cookieRaw, int $expireDays): array
+    {
+        $none = ['uid' => 0, 'new_token' => null, 'event' => 'none'];
+        $expireDays = max(1, $expireDays);
+        $hash = hash('sha256', $cookieRaw);
+        $esc = mysqli_real_escape_string($mysqli, $hash);
+        $eligible = static function (int $uid) use ($mysqli): bool {
+            $r = mysqli_fetch_row(mysqli_query($mysqli, "SELECT COUNT(*) FROM users WHERE user_id = $uid AND user_status = 1 AND user_archived_at IS NULL AND user_type = 1"));
+            if ((int) ($r[0] ?? 0) < 1) {
+                return false;
+            }
+            $has_mfa = mysqli_fetch_row(mysqli_query($mysqli, "SELECT COUNT(*) FROM users WHERE user_id = $uid AND user_token IS NOT NULL AND user_token <> ''"));
+
+            // a remember-me cookie never stands in for the second factor of an administrator or vault user unless the setting allows it
+            return !((int) ($has_mfa[0] ?? 0) > 0 && !secRememberMeMaySkipMfa($mysqli, $uid));
+        };
+
+        $row = mysqli_fetch_assoc(mysqli_query($mysqli, "
+            SELECT rt.remember_token_id, rt.remember_token_user_id, rt.remember_token_created_at
+            FROM remember_tokens rt
+            INNER JOIN users u ON u.user_id = rt.remember_token_user_id
+            WHERE rt.remember_token_token = '$esc'
+              AND rt.remember_token_created_at > (NOW() - INTERVAL $expireDays DAY)
+              AND u.user_status = 1
+              AND u.user_archived_at IS NULL
+              AND u.user_type = 1
+            LIMIT 1"));
+        if ($row) {
+            $uid = (int) $row['remember_token_user_id'];
+            if (!$eligible($uid)) {
+                return ['uid' => 0, 'new_token' => null, 'event' => 'refused'];
+            }
+            $new_raw = bin2hex(random_bytes(64));
+            $new_hash = mysqli_real_escape_string($mysqli, hash('sha256', $new_raw));
+            // The "used" marker is written BEFORE the rotation, so a parallel request that loses the race always finds it (grace) instead of a gap
+            // in which the value looks unknown. A loser leaves a duplicate marker behind, which is harmless.
+            $used = mysqli_real_escape_string($mysqli, 'used:' . time() . ':' . $hash);
+            $created = mysqli_real_escape_string($mysqli, (string) $row['remember_token_created_at']);   // the original issue time: the marker expires with the token
+            mysqli_query($mysqli, "INSERT INTO remember_tokens SET remember_token_token = '$used', remember_token_user_id = $uid, remember_token_created_at = '$created'");
+            mysqli_query($mysqli, "UPDATE remember_tokens SET remember_token_token = '$new_hash' WHERE remember_token_id = " . (int) $row['remember_token_id'] . " AND remember_token_token = '$esc'");
+            if (mysqli_affected_rows($mysqli) === 1) {
+                return ['uid' => $uid, 'new_token' => $new_raw, 'event' => 'ok'];
+            }
+            // another request rotated it between the SELECT and the UPDATE: this one is now a "used" value, handled below
+        }
+
+        $used_row = mysqli_fetch_assoc(mysqli_query($mysqli, "
+            SELECT remember_token_user_id, remember_token_token FROM remember_tokens
+            WHERE remember_token_token LIKE 'used:%:$esc' AND remember_token_created_at > (NOW() - INTERVAL $expireDays DAY) ORDER BY remember_token_id ASC LIMIT 1"));   // the FIRST use defines the grace window
+        if (!$used_row) {
+            return $none;
+        }
+        $uid = (int) $used_row['remember_token_user_id'];
+        $used_at = (int) (explode(':', (string) $used_row['remember_token_token'])[1] ?? 0);
+        if (time() - $used_at <= SEC_REMEMBER_GRACE_SECONDS && time() - $used_at >= 0) {
+            return $eligible($uid) ? ['uid' => $uid, 'new_token' => null, 'event' => 'grace'] : ['uid' => 0, 'new_token' => null, 'event' => 'refused'];
+        }
+        // a value that was already rotated, presented again after the grace window: treat the cookie as stolen
+        mysqli_query($mysqli, "DELETE FROM remember_tokens WHERE remember_token_user_id = $uid");
+
+        return ['uid' => 0, 'new_token' => null, 'event' => 'reuse', 'reuse_uid' => $uid];
+    }
+
+    /**
      * After a password change: every other session is signed out and remember-me cookies stop working.
      * $keepRowId = the browser that made the change (null when an admin changed someone else's password).
      */
@@ -355,7 +459,8 @@ if (!function_exists('secSessionLimits')) {
     function secPortalSessionsRevoke(mysqli $mysqli, int $userId): int
     {
         try {
-            mysqli_query($mysqli, "UPDATE users SET user_session_version = user_session_version + 1 WHERE user_id = $userId AND user_type = 2");
+            // MSP-AUTH-3 (hardening): a password, email or login-method change also kills any unused reset link of the account
+            mysqli_query($mysqli, "UPDATE users SET user_session_version = user_session_version + 1, user_password_reset_token = NULL, user_password_reset_token_expire = NULL WHERE user_id = $userId AND user_type = 2");
         } catch (\Throwable $e) {
             return 0;
         }

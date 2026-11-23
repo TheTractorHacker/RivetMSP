@@ -4,6 +4,7 @@
 defined('FROM_API') || die();
 
 require_once $DOCUMENT_ROOT . '/plugins/totp/totp.php';
+require_once $DOCUMENT_ROOT . '/includes/redis_guards.php';
 
 // ── Passkey begin (GET) ──────────────────────────────────────────────────────
 // Returns a WebAuthn assertion challenge stored in api_passkey_challenges.
@@ -13,14 +14,23 @@ if ($method === 'GET') {
     require_once $DOCUMENT_ROOT . '/includes/webauthn.php';
     require_once $DOCUMENT_ROOT . '/includes/load_global_settings.php';
 
-    mysqli_query($mysqli, "CREATE TABLE IF NOT EXISTS api_passkey_challenges (
-        challenge_token VARCHAR(64)  NOT NULL PRIMARY KEY,
-        challenge_b64u  VARCHAR(100) NOT NULL,
-        created_at      TIMESTAMP    DEFAULT CURRENT_TIMESTAMP
-    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
-
-    mysqli_query($mysqli, "DELETE FROM api_passkey_challenges
-                           WHERE created_at < DATE_SUB(NOW(), INTERVAL 5 MINUTE)");
+    // MSP-AUTH-15c: an anonymous call stores one short-lived row; a tighter per-address cap than the endpoint's 30/min (fails closed without Redis), and
+    // the CREATE TABLE IF NOT EXISTS and the purge DELETE run at most once an hour / a minute (Redis claim) instead of on every call.
+    if (!api_rate_limit('auth_challenge_ip:' . getIP(), 10, 60, true)) {
+        header('Retry-After: 60');
+        api_error(429, 'Rate limit exceeded');
+    }
+    if (rivetFailClaim('api-passkey-challenges-table', 3600) !== false) {
+        mysqli_query($mysqli, "CREATE TABLE IF NOT EXISTS api_passkey_challenges (
+            challenge_token VARCHAR(64)  NOT NULL PRIMARY KEY,
+            challenge_b64u  VARCHAR(100) NOT NULL,
+            created_at      TIMESTAMP    DEFAULT CURRENT_TIMESTAMP
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+    }
+    if (rivetFailClaim('api-passkey-challenges-purge', 60) !== false) {
+        mysqli_query($mysqli, "DELETE FROM api_passkey_challenges
+                               WHERE created_at < DATE_SUB(NOW(), INTERVAL 5 MINUTE)");
+    }
 
     $challenge       = random_bytes(32);
     $challenge_b64u  = wa_b64u_encode($challenge);
@@ -60,7 +70,15 @@ if ($method !== 'POST') api_error(405, 'Method not allowed');
 $body = json_decode(file_get_contents('php://input'), true) ?? [];
 
 // ── Passkey complete (POST with passkey_response) ─────────────────────────────
+if (!is_array($body)) {
+    api_error(400, 'Invalid JSON body');
+}
 if (isset($body['passkey_response'], $body['challenge_token'])) {
+    // MSP-AUTH-15d: wrong-typed JSON fields are a 400, not an uncaught TypeError (HTTP 500)
+    if (!is_array($body['passkey_response']) || !is_string($body['challenge_token']) || !is_string($body['passkey_response']['id'] ?? '')
+        || !is_array($body['passkey_response']['response'] ?? []) || !is_string($body['passkey_response']['response']['userHandle'] ?? '')) {
+        api_error(400, 'Invalid passkey request');
+    }
     require_once $DOCUMENT_ROOT . '/includes/webauthn.php';
     require_once $DOCUMENT_ROOT . '/includes/load_global_settings.php';
 
@@ -179,12 +197,27 @@ if (isset($body['passkey_response'], $body['challenge_token'])) {
 }
 
 // ── Password login ────────────────────────────────────────────────────────────
-$username = trim($body['username'] ?? '');
-$password = trim($body['password'] ?? '');
-$totp     = trim($body['totp_code'] ?? '');
-$device   = trim($body['device_name'] ?? 'Mobile App');
+// MSP-AUTH-15d: fields of the wrong JSON type are the same 400 as missing ones (trim() on an array used to throw, an HTTP 500).
+$username = is_string($body['username'] ?? '') ? trim($body['username'] ?? '') : '';
+$password = is_string($body['password'] ?? '') ? trim($body['password'] ?? '') : '';
+$totp     = is_string($body['totp_code'] ?? '') ? trim($body['totp_code'] ?? '') : '';
+$device   = is_string($body['device_name'] ?? 'Mobile App') ? trim($body['device_name'] ?? 'Mobile App') : 'Mobile App';
 
 if (!$username || !$password) api_error(400, 'username and password required');
+
+$api_t0 = microtime(true);   // MSP-AUTH-7: a failed sign-in takes a constant minimum time
+require_once $DOCUMENT_ROOT . '/includes/redis_guards.php';
+$api_ip = (string) getIP();
+
+// ── Password-guess limit (MSP-AUTH-2 / -5, red-team 2026-11-21) ───────────────
+// Counted per identifier TEXT and per address in Redis (rivetAuthFail*, "api" channel), BEFORE any account lookup and the same for known and
+// unknown identifiers, so a lockout cannot be used to find out which names are accounts. It no longer touches users.user_failed_login_count:
+// that counter guards the account's second factor and re-authentication (web MFA step, secReauthPassword), and it used to be incremented
+// here before the password was checked, so an unauthenticated caller could lock any MFA agent out of web sign-in. Five failures per
+// address per account per 5 minutes; 40 per account (from anywhere) per 10 minutes. This endpoint already fails closed without Redis.
+if (rivetAuthFailGate('api', $username, $api_ip, 5, 40) > 0) {
+    api_error(429, 'Too many failed attempts. Try again in 5 minutes.');
+}
 
 $esc_user = mysqli_real_escape_string($mysqli, $username);
 $sql      = mysqli_query($mysqli,
@@ -201,26 +234,6 @@ $sql      = mysqli_query($mysqli,
 );
 $user = mysqli_fetch_assoc($sql);
 
-// ── Rate limiting (5 failures → 5-minute lockout) ────────────────────────────
-// MSP-DS-78 / MSP-DS-12: an attempt is RESERVED atomically before the password or TOTP is checked, so parallel requests cannot all pass a
-// check-then-increment, and the window is measured by the database in UTC (it used to compare UTC_TIMESTAMP() with strtotime() in PHP's
-// zone, shifting every lockout by the UTC offset). A correct sign-in resets the counter below.
-$api_reserved_uid = 0;
-if ($user) {
-    $uid_rl = intval($user['user_id']);
-    mysqli_query($mysqli,
-        "UPDATE users SET
-            user_failed_login_count = IF(user_failed_login_at IS NULL OR user_failed_login_at <= UTC_TIMESTAMP() - INTERVAL 300 SECOND, 1, user_failed_login_count + 1),
-            user_failed_login_at = UTC_TIMESTAMP()
-         WHERE user_id = $uid_rl
-           AND (user_failed_login_count < 5 OR user_failed_login_at IS NULL OR user_failed_login_at <= UTC_TIMESTAMP() - INTERVAL 300 SECOND)"
-    );
-    if (mysqli_affected_rows($mysqli) < 1) {
-        api_error(429, 'Too many failed attempts. Try again in 5 minutes.');
-    }
-    $api_reserved_uid = $uid_rl;
-}
-
 // ── Password verification (constant-time to prevent user enumeration) ─────────
 // Always call password_verify — even for non-existent users — so timing is
 // indistinguishable between "wrong username" and "wrong password". This must run
@@ -228,18 +241,18 @@ if ($user) {
 // so folding the call into that condition would skip password_verify() entirely
 // for a nonexistent user and reintroduce the exact timing oracle this comment
 // describes preventing.
-// Cost must match real user hashes (this install's PASSWORD_DEFAULT resolves to bcrypt
-// cost 12, not the commonly-assumed 10) or the dummy comparison itself becomes a smaller
-// but still measurable timing oracle between valid and invalid usernames.
 // New and rehashed staff passwords are Argon2id (64 MiB, t=3), so the dummy for an unknown user is an Argon2id hash of the same cost.
-// An account still on its old bcrypt hash moves to Argon2id at its next successful sign-in.
+// An account still on its old bcrypt hash moves to Argon2id at its next successful sign-in. (A failure is also padded to a 400 ms floor below.)
 $dummy_hash = '$argon2id$v=19$m=65536,t=3,p=1$N1VaRC5XUEdVbnU5Z2UubA$C4R2R3xEKv6O2YVS6Sq6jZL+L90lDoCQBl+nigKL/t8';
 $hash_to_check = $user ? $user['user_password'] : $dummy_hash;
 $password_ok = password_verify($password, $hash_to_check);
 
 if (!$user || !$password_ok) {
-    api_error(401, 'Invalid credentials');   // the attempt was already counted above
+    rivetAuthFailRecord('api', $username, $api_ip);
+    rivetLoginFailFloor($api_t0);
+    api_error(401, 'Invalid credentials');
 }
+rivetAuthFailClear('api', $username, $api_ip);
 
 // ── 2FA (TOTP) ───────────────────────────────────────────────────────────────
 // The failure counter is NOT reset by a correct password alone: with 2FA enabled the
@@ -256,10 +269,14 @@ if (empty($totp_secret) && trim((string) ($user['user_token'] ?? '')) !== '') {
 }
 if (!empty($totp_secret)) {
     if (empty($totp)) {
-        // The password was right and the client now asks for the code: give this reservation back (the code step counts its own).
-        mysqli_query($mysqli, "UPDATE users SET user_failed_login_count = GREATEST(user_failed_login_count - 1, 0) WHERE user_id = $uid");
-        api_response(200, ['requires_2fa' => true]);
+        api_response(200, ['requires_2fa' => true]);   // nothing is counted for a request that carries no code
     }
+    // The password was right, so this is a second-factor guess: reserve an attempt on the account's database counter (5 per 5 minutes,
+    // atomic, shared with the web code step and re-authentication). Only a caller who holds the password gets this far.
+    if (!secSecondFactorReserve($mysqli, $uid)) {
+        api_error(429, 'Too many failed attempts. Try again in 5 minutes.');
+    }
+    $api_mfa_reserved = true;
     // A single-use recovery code (xxxxx-xxxxx) is accepted in place of the six digit code.
     $totp_via_recovery = secLooksLikeRecoveryCode($totp) && !ctype_digit($totp) && secRecoveryCodeConsume($mysqli, $uid, $totp, (string) getIP());
     if ($totp_via_recovery) {
@@ -285,8 +302,10 @@ if ($mfa_state['applies'] && !$mfa_state['enrolled'] && !$mfa_state['in_grace'])
 secPasswordRehashIfNeeded($mysqli, $uid, $password, (string) $user['user_password']);
 secUserTotpRewrap($mysqli, $uid, $user['user_token'] ?? null);
 
-// ── Reset failure counter on success (password and, when enabled, 2FA both passed) ─────
-mysqli_query($mysqli, "UPDATE users SET user_failed_login_count = 0 WHERE user_id = $uid");
+// ── Reset the second-factor counter on success (the code was reserved above and was right) ─────
+if (!empty($api_mfa_reserved)) {
+    mysqli_query($mysqli, "UPDATE users SET user_failed_login_count = 0 WHERE user_id = $uid");
+}
 
 // ── Issue token ───────────────────────────────────────────────────────────────
 $raw_token  = bin2hex(random_bytes(32));

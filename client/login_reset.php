@@ -10,6 +10,7 @@ require_once '../config.php';
 require_once '../functions.php';
 require_once '../includes/load_global_settings.php';
 require_once '../includes/security_sessions.php';   // MSP-DS-145: secPortalSessionsRevoke()
+require_once '../includes/security_policy.php';     // MSP-AUTH-4 / -7: secPasswordPolicyError(), secPasswordHash()
 
 
 if (empty($config_smtp_host)) {
@@ -91,7 +92,8 @@ if ($_SERVER['REQUEST_METHOD'] == "POST") {
             $token_hash = hash('sha256', $token);
             // MSP-DS-89: the address is URL-encoded from the stored (unescaped) value, so + and & survive the round trip
             $url = "https://$config_base_url/client/login_reset.php?" . http_build_query(['email' => (string) $row['user_email'], 'token' => $token, 'client' => $client]);
-            mysqli_query($mysqli, "UPDATE users SET user_password_reset_token = '$token_hash' WHERE user_id = $user_id LIMIT 1");
+            // MSP-AUTH-3 (hardening): the link expires one hour after it is issued; the expiry is checked wherever the token is looked up
+            mysqli_query($mysqli, "UPDATE users SET user_password_reset_token = '$token_hash', user_password_reset_token_expire = NOW() + INTERVAL 1 HOUR WHERE user_id = $user_id LIMIT 1");
             mysqli_query($mysqli, "INSERT INTO logs SET log_type = 'Contact', log_action = 'Modify', log_description = 'Sent a portal password reset e-mail for $email.', log_ip = '$ip', log_user_agent = '$user_agent', log_client_id = $client");
 
             // Send reset email: Admin > Settings > Email templates, "Client portal password reset" (null when switched off)
@@ -130,8 +132,12 @@ if ($_SERVER['REQUEST_METHOD'] == "POST") {
      */
     } elseif (isset($_POST['password_reset_set_password'])) {
 
-        if (!isset($_POST['new_password']) || !isset($_POST['email']) || !isset($_POST['token']) || !isset($_POST['client'])) {
+        // MSP-AUTH-4/-15d: all four fields must be plain strings, or this is the same "link expired" answer as a wrong token
+        $reset_post_ok = is_string($_POST['new_password'] ?? null) && is_string($_POST['email'] ?? null) && is_string($_POST['token'] ?? null) && isset($_POST['client']) && !is_array($_POST['client']);
+        if (!$reset_post_ok) {
             $_SESSION['login_message'] = WORDING_ERROR;
+            $_POST['new_password'] = $_POST['email'] = $_POST['token'] = '';
+            $_POST['client'] = 0;
         }
 
         $token = sanitizeInput($_POST['token']);
@@ -140,18 +146,27 @@ if ($_SERVER['REQUEST_METHOD'] == "POST") {
         $client = intval($_POST['client']);
 
         // Query user
-        $sql = mysqli_query($mysqli, "SELECT * FROM users LEFT JOIN contacts ON user_id = contact_user_id WHERE user_email = '$email' AND user_password_reset_token = '$token_hash' AND contact_client_id = $client AND user_auth_method = 'local' AND user_type = 2 AND user_status = 1 AND user_archived_at IS NULL LIMIT 1");
+        $sql = mysqli_query($mysqli, "SELECT * FROM users LEFT JOIN contacts ON user_id = contact_user_id WHERE user_email = '$email' AND user_password_reset_token = '$token_hash' AND user_password_reset_token_expire > NOW() AND contact_client_id = $client AND user_auth_method = 'local' AND user_type = 2 AND user_status = 1 AND user_archived_at IS NULL LIMIT 1");
         $user_row = mysqli_fetch_assoc($sql);
-        $contact_id = intval($user_row['contact_id']);
-        $user_id = intval($user_row['user_id']);
-        $name = sanitizeInput($user_row['contact_name']);
+        $contact_id = intval($user_row['contact_id'] ?? 0);
+        $user_id = intval($user_row['user_id'] ?? 0);
+        $name = sanitizeInput($user_row['contact_name'] ?? '');
 
         // Ensure the token is correct
         if ($user_row && hash_equals((string)$user_row['user_password_reset_token'], hash('sha256', $token))) {
 
+            // MSP-AUTH-4: the new password meets the same policy as a staff password. A refusal keeps the link valid (the page shows the form again).
+            $reset_policy_error = secPasswordPolicyError((string) $_POST['new_password'], ['email' => (string) $user_row['user_email'], 'name' => (string) $user_row['contact_name']], $mysqli);
+            if ($reset_policy_error !== null) {
+                $_SESSION['login_message'] = $reset_policy_error;
+                $user_row = null;
+            }
+        }
+        if ($user_row && hash_equals((string)$user_row['user_password_reset_token'], hash('sha256', $token))) {
+
             // Set password, invalidate token, logging
-            $password = password_hash($_POST['new_password'], PASSWORD_DEFAULT);
-            mysqli_query($mysqli, "UPDATE users SET user_password = '$password', user_password_reset_token = NULL WHERE user_id = $user_id LIMIT 1");
+            $password = mysqli_real_escape_string($mysqli, secPasswordHash((string) $_POST['new_password']));   // MSP-AUTH-7: Argon2id, like staff
+            mysqli_query($mysqli, "UPDATE users SET user_password = '$password', user_password_reset_token = NULL, user_password_reset_token_expire = NULL WHERE user_id = $user_id LIMIT 1");
             secPortalSessionsRevoke($mysqli, $user_id);   // MSP-DS-145: a reset signs every open portal session of the account out
             mysqli_query($mysqli, "INSERT INTO logs SET log_type = 'Contact User', log_action = 'Modify', log_description = 'Reset portal password for $email.', log_ip = '$ip', log_user_agent = '$user_agent', log_client_id = $client, log_user_id = $user_id");
 
@@ -187,7 +202,7 @@ if ($_SERVER['REQUEST_METHOD'] == "POST") {
             header("Location: /login.php");
             exit();
 
-        } else {
+        } elseif (empty($reset_policy_error)) {
             $_SESSION['login_message'] = WORDING_ERROR;
         }
 
@@ -322,14 +337,14 @@ if ($_SERVER['REQUEST_METHOD'] == "POST") {
                     $client = intval($_GET['client']);
 
                     $token_hash_get = mysqli_real_escape_string($mysqli, hash('sha256', $token));
-                    $sql = mysqli_query($mysqli, "SELECT * FROM users LEFT JOIN contacts ON user_id = contact_user_id WHERE user_email = '$email' AND user_password_reset_token = '$token_hash_get' AND contact_client_id = $client LIMIT 1");
+                    $sql = mysqli_query($mysqli, "SELECT * FROM users LEFT JOIN contacts ON user_id = contact_user_id WHERE user_email = '$email' AND user_password_reset_token = '$token_hash_get' AND user_password_reset_token_expire > NOW() AND contact_client_id = $client LIMIT 1");
                     $user_row = mysqli_fetch_assoc($sql);
 
                     // Sanity check
                     if ($user_row && hash_equals((string)$user_row['user_password_reset_token'], hash('sha256', $token))) { ?>
 
                         <div class="input-group mb-3">
-                            <input type="password" class="form-control" placeholder="New Password" name="new_password" required minlength="8">
+                            <input type="password" class="form-control" placeholder="New Password" name="new_password" required minlength="<?php echo (int) secSettingInt('password_min_length', $mysqli); ?>">
                             <div class="input-group-append">
                                 <div class="input-group-text">
                                     <span class="fas fa-lock"></span>

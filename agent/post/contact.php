@@ -6,6 +6,9 @@
 
 defined('FROM_POST_HANDLER') || die("Direct file access is not allowed");
 
+require_once dirname(__DIR__, 2) . '/includes/security_policy.php';   // secPasswordHash(), secPasswordPolicyError()
+require_once dirname(__DIR__, 2) . '/includes/security_sessions.php';  // secPortalSessionsRevoke()
+
 if (isset($_POST['add_contact'])) {
 
     validateCSRFToken($_POST['csrf_token']);
@@ -13,6 +16,17 @@ if (isset($_POST['add_contact'])) {
     enforceUserPermission('module_client', 2);
 
     require_once 'contact_model.php';
+
+    // MSP-AUTH-4: a typed portal password meets the same policy as staff passwords (length, not your name/e-mail, optional breach check)
+    if (isset($_POST['contact_password']) && (!is_string($_POST['contact_password']) || trim($_POST['contact_password']) !== '')) {
+        require_once dirname(__DIR__, 2) . '/includes/security_policy.php';
+        $contact_password_error = !is_string($_POST['contact_password']) ? 'Invalid password.'
+            : secPasswordPolicyError(trim($_POST['contact_password']), ['email' => trim((string) ($_POST['email'] ?? '')), 'name' => trim((string) ($_POST['name'] ?? ''))], $mysqli);
+        if ($contact_password_error !== null) {
+            flash_alert($contact_password_error, 'danger');
+            redirect();
+        }
+    }
 
     $client_id = intval($_POST['client_id']);
 
@@ -24,10 +38,10 @@ if (isset($_POST['add_contact'])) {
 
         // Set password
         if (!empty($_POST['contact_password'])) {
-            $password_hash = password_hash(trim($_POST['contact_password']), PASSWORD_DEFAULT);
+            $password_hash = secPasswordHash(trim($_POST['contact_password']));
         } else {
             // Set a random password
-            $password_hash = password_hash(randomString(), PASSWORD_DEFAULT);
+            $password_hash = secPasswordHash(randomString());
         }
 
         mysqli_query($mysqli, "INSERT INTO users SET user_name = '$name', user_email = '$email', user_password = '$password_hash', user_auth_method = '$auth_method', user_type = 2");
@@ -90,6 +104,17 @@ if (isset($_POST['edit_contact'])) {
 
     require_once 'contact_model.php';
 
+    // MSP-AUTH-4: a typed portal password meets the same policy as staff passwords (length, not your name/e-mail, optional breach check)
+    if (isset($_POST['contact_password']) && (!is_string($_POST['contact_password']) || trim($_POST['contact_password']) !== '')) {
+        require_once dirname(__DIR__, 2) . '/includes/security_policy.php';
+        $contact_password_error = !is_string($_POST['contact_password']) ? 'Invalid password.'
+            : secPasswordPolicyError(trim($_POST['contact_password']), ['email' => trim((string) ($_POST['email'] ?? '')), 'name' => trim((string) ($_POST['name'] ?? ''))], $mysqli);
+        if ($contact_password_error !== null) {
+            flash_alert($contact_password_error, 'danger');
+            redirect();
+        }
+    }
+
     $contact_id = intval($_POST['contact_id']);
     $send_email = intval($_POST['send_email'] ?? 0);
 
@@ -113,11 +138,14 @@ if (isset($_POST['edit_contact'])) {
         // MSP-DS-145: a changed sign-in email, login method or password ends the contact's open portal sessions
         if (!$contact_before || strcasecmp((string) $contact_before['user_email'], (string) $email) !== 0 || (string) $contact_before['user_auth_method'] !== (string) $auth_method || !empty($_POST['contact_password'])) {
             secPortalSessionsRevoke($mysqli, $contact_user_id);
+            if (!$contact_before || strcasecmp((string) $contact_before['user_email'], (string) $email) !== 0 || (string) $contact_before['user_auth_method'] !== (string) $auth_method) {
+                secPortalEntraUnbind($mysqli, $contact_user_id);   // MSP-AUTH-12: a new e-mail or sign-in method starts a new Entra binding
+            }
         }
 
         // Set password
         if ($_POST['contact_password']) {
-            $password_hash = password_hash(trim($_POST['contact_password']), PASSWORD_DEFAULT);
+            $password_hash = secPasswordHash(trim($_POST['contact_password']));
             mysqli_query($mysqli, "UPDATE users SET user_password = '$password_hash' WHERE user_id = $contact_user_id");
         }
     // Create New User
@@ -125,10 +153,10 @@ if (isset($_POST['edit_contact'])) {
 
         // Set password
         if ($_POST['contact_password']) {
-            $password_hash = password_hash(trim($_POST['contact_password']), PASSWORD_DEFAULT);
+            $password_hash = secPasswordHash(trim($_POST['contact_password']));
         } else {
             // Set a random password
-            $password_hash = password_hash(randomString(), PASSWORD_DEFAULT);
+            $password_hash = secPasswordHash(randomString());
         }
 
         mysqli_query($mysqli, "INSERT INTO users SET user_name = '$name', user_email = '$email', user_password = '$password_hash', user_auth_method = '$auth_method', user_type = 2");

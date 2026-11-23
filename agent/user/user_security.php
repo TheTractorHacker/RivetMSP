@@ -11,7 +11,7 @@ $sec_sessions = secSessionList($mysqli, $session_user_id);
 $sec_mfa_required = !empty($session_token) && ($session_user_config_force_mfa || secMfaEnforcementState($mysqli, $session_user_id)['applies']);
 
 $sql_api_tokens = mysqli_query($mysqli, "SELECT token_id, token_name, token_fcm_token, token_last_used_at, token_created_at FROM api_tokens WHERE token_user_id = $session_user_id ORDER BY token_created_at DESC");
-$sql_remember_tokens = mysqli_query($mysqli, "SELECT * FROM remember_tokens WHERE remember_token_user_id = $session_user_id ORDER BY remember_token_created_at DESC");
+$sql_remember_tokens = mysqli_query($mysqli, "SELECT * FROM remember_tokens WHERE remember_token_user_id = $session_user_id AND remember_token_token NOT LIKE 'used:%' ORDER BY remember_token_created_at DESC");
 $remember_token_count = mysqli_num_rows($sql_remember_tokens);
 ?>
 
