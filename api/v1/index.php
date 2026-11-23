@@ -120,6 +120,7 @@ if ($resource === 'openapi' || $resource === 'docs') {
         $spec_path = __DIR__ . '/openapi.yaml';
         if (!is_readable($spec_path)) api_error(404, 'Spec not found');
         header('Content-Type: application/yaml; charset=utf-8');
+        header('X-Content-Type-Options: nosniff');
         readfile($spec_path);
         exit;
     }

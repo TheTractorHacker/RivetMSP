@@ -28,6 +28,10 @@ $method_class = [
 $e = fn($s) => htmlspecialchars((string) $s, ENT_QUOTES, 'UTF-8');
 
 header('Content-Type: text/html; charset=utf-8');
+// MSP-DATA-6: self-contained page (inline CSS only), so a locked-down CSP costs nothing; never frameable.
+header("Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'");
+header('X-Frame-Options: DENY');
+header('X-Content-Type-Options: nosniff');
 ?><!DOCTYPE html>
 <html lang="en">
 <head>
