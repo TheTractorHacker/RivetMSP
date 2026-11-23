@@ -30,7 +30,13 @@ if (isset($_POST['accept_quote'], $_POST['url_key'])) {
             redirect();
         }
 
-        mysqli_query($mysqli, "UPDATE quotes SET quote_status = 'Accepted' WHERE quote_id = $quote_id");
+        // MSP-TENANT-5: answer the quote atomically. The state check above and this UPDATE are separate statements, so two concurrent requests (accept + decline,
+        // or two accepts) both passed the check; only the request whose UPDATE really changes a Sent/Viewed quote may record history, notify and mail.
+        mysqli_query($mysqli, "UPDATE quotes SET quote_status = 'Accepted' WHERE quote_id = $quote_id AND quote_status IN ('Sent', 'Viewed')");
+        if (mysqli_affected_rows($mysqli) !== 1) {
+            flash_alert("This quote can no longer be changed", 'danger');
+            redirect();
+        }
         mysqli_query($mysqli, "INSERT INTO history SET history_status = 'Accepted', history_description = 'Client accepted Quote!', history_quote_id = $quote_id");
 
         // Notification
@@ -101,7 +107,13 @@ if (isset($_POST['decline_quote'], $_POST['url_key'])) {
             redirect();
         }
 
-        mysqli_query($mysqli, "UPDATE quotes SET quote_status = 'Declined' WHERE quote_id = $quote_id");
+        // MSP-TENANT-5: answer the quote atomically. The state check above and this UPDATE are separate statements, so two concurrent requests (accept + decline,
+        // or two accepts) both passed the check; only the request whose UPDATE really changes a Sent/Viewed quote may record history, notify and mail.
+        mysqli_query($mysqli, "UPDATE quotes SET quote_status = 'Declined' WHERE quote_id = $quote_id AND quote_status IN ('Sent', 'Viewed')");
+        if (mysqli_affected_rows($mysqli) !== 1) {
+            flash_alert("This quote can no longer be changed", 'danger');
+            redirect();
+        }
         mysqli_query($mysqli, "INSERT INTO history SET history_status = 'Declined', history_description = 'Client declined Quote!', history_quote_id = $quote_id");
 
         // Notification
