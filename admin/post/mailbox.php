@@ -206,6 +206,17 @@ if (isset($_POST['edit_mailbox'])) {
 
     mysqli_query($mysqli, "UPDATE mailboxes SET $set WHERE mailbox_id = $mailbox_id");
 
+    // MSP-DATA-1: per-mailbox sender verification override ('' = use the default)
+    if (isset($_POST['sender_auth_mode_mb'])) {
+        $sa_mode = strtolower(trim((string) $_POST['sender_auth_mode_mb']));
+        if ($sa_mode === '') {
+            mysqli_query($mysqli, "DELETE FROM mail_intake_settings WHERE setting_key = 'sender_auth_mode_mb_$mailbox_id'");
+            \RivetMSP\Mail\MailSettings::flush();
+        } elseif (in_array($sa_mode, \RivetMSP\Mail\SenderAuth::MODES, true)) {
+            \RivetMSP\Mail\MailSettings::set($mysqli, 'sender_auth_mode_mb_' . $mailbox_id, $sa_mode);
+        }
+    }
+
     logAction("Mailbox", "Edit", "$session_name edited mailbox $name ($email)", 0, $mailbox_id);
 
     flash_alert("Mailbox <strong>$name</strong> updated");

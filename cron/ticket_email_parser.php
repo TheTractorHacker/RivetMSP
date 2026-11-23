@@ -305,7 +305,18 @@ function processInboundMessage(
 
     $norm = $intake['norm'] ?? null;
     $prep = $intake['prep'] ?? null;
+    $route = [];
     $mail_message_id = (string) ($norm['message_id'] ?? '');
+
+    // MSP-DATA-1: the From header is the sender's own claim. The provider's Authentication-Results verdict (topmost header, trusted
+    // authserv-id) decides whether the claim may auto-route mail. enforce: anything not verified is held for review (reason
+    // 'unverified_sender'); warn: filed as before, but a positive failure is marked on the ticket and adds no Cc watchers.
+    $auth = ['mode' => 'off', 'status' => 'unknown', 'detail' => ''];
+    if ($norm !== null) {
+        $auth = \RivetMSP\Mail\SenderAuth::assessForMailbox($mysqli, $mailbox_id, $norm, $from_email);
+    }
+    $auth_block = $auth['mode'] === 'enforce' && $auth['status'] !== 'verified';
+    $auth_flag = $auth['mode'] !== 'off' && $auth['status'] === 'unverified' ? $auth['detail'] : '';   // positive evidence the claim is unproven
 
     $from_domain = explode("@", $from_email);
     $from_domain = sanitizeInputRaw(end($from_domain));
@@ -320,8 +331,8 @@ function processInboundMessage(
     }
 
     // Runs addReply() for a ticket number and records the outcome for the mail log. Returns whether the message was handled.
-    $reply_to = function (int $ticket_number, string $detail) use (&$mail_log_outcome, &$mail_log_detail, &$mail_log_ticket_id, &$mail_log_mail_request_id, $from_email, $date, $subject, $reply_body, $attachments, $mailbox_id, $from_name, $ccs, $original_message_file, $mail_message_id, $mysqli): bool {
-        $meta = [];
+    $reply_to = function (int $ticket_number, string $detail) use (&$mail_log_outcome, &$mail_log_detail, &$mail_log_ticket_id, &$mail_log_mail_request_id, $from_email, $date, $subject, $reply_body, $attachments, $mailbox_id, $from_name, $ccs, $original_message_file, $mail_message_id, $mysqli, $auth_flag): bool {
+        $meta = $auth_flag !== '' ? ['sender_unverified' => $auth_flag] : [];
         $handled = addReply($from_email, $date, $subject, $ticket_number, $reply_body, $attachments, $mailbox_id, $from_name, $ccs, $original_message_file, $mail_message_id, $meta);
         if (!$handled) {
             return false;
@@ -375,12 +386,38 @@ function processInboundMessage(
                 return true;
 
             case 'thread':
+                if ($auth_block) {
+                    break;   // an unverified sender may not file into an existing ticket by threading headers; held below
+                }
                 $tn_row = mysqli_fetch_assoc(mysqli_query($mysqli, "SELECT ticket_number FROM tickets WHERE ticket_id = " . intval($route['ticket_id']) . " LIMIT 1"));
                 if ($tn_row && $reply_to(intval($tn_row['ticket_number']), $route['detail'])) {
                     $email_processed = true;
                 }
                 break;
         }
+    }
+
+    // MSP-DATA-1 (enforce): nothing below may auto-file mail whose sender the provider did not vouch for.
+    // Only mail that WOULD have been filed automatically is held (a ticket tag or thread, a known contact, a routable domain, or a
+    // mailbox that queues unknown senders); everything else keeps its old outcome, so spam does not flood the review queue.
+    if (!$email_processed && $auth_block) {
+        $held_would_route = $mailbox_parse_unknown_senders
+            || (($route['action'] ?? '') === 'thread')
+            || preg_match("/\[$config_ticket_prefix_re(\d+)\]/", $subject)
+            || inboundTrustedContact($mysqli, $from_email)
+            || inboundDomainOwnerClient($mysqli, $from_domain, true) > 0;
+    } else {
+        $held_would_route = false;
+    }
+    if (!$email_processed && $auth_block && $held_would_route) {
+        $held_id = 0;
+        if ($mail_message_id !== '' && (new IntakeStore($mysqli))->isImported(\RivetMSP\Mail\MessageId::normalize($mail_message_id))) {
+            $held_id = 0;   // already held on an earlier poll
+        } else {
+            $held_id = createMailRequestFromInbound($mailbox_id, $from_email, $from_name, $subject, $ccs, $date, $message_body, $attachments, $original_message_file, $mail_message_id, 'unverified_sender');
+        }
+        logMailEvent($mailbox_id, $from_email, $from_name, $subject, 'mail_request', 'Sender not verified (' . $auth['detail'] . ') - held for review', null, $held_id ?: null);
+        return true;
     }
 
     // 1. Reply to existing ticket with the number in subject
@@ -441,7 +478,7 @@ function processInboundMessage(
             $contact_email = (string) $rowc['contact_email'];
             $client_id     = intval($rowc['contact_client_id']);
 
-            $email_processed = addTicket($contact_id, $contact_name, $contact_email, $client_id, $date, $subject, $message_body, $attachments, $original_message_file, $ccs, $mailbox_id, $mail_message_id);
+            $email_processed = addTicket($contact_id, $contact_name, $contact_email, $client_id, $date, $subject, $message_body, $attachments, $original_message_file, $ccs, $mailbox_id, $mail_message_id, $auth_flag);
             if ($email_processed) {
                 $mail_log_outcome = 'ticket_created';
                 $mail_log_detail = 'New ticket from known contact';
@@ -468,7 +505,7 @@ function processInboundMessage(
             logAction("Contact", "Create", "Email parser: created contact " . $contact_name, $client_id, $contact_id);
             customAction('contact_create', $contact_id);
 
-            $email_processed = addTicket($contact_id, $contact_name, $contact_email, $client_id, $date, $subject, $message_body, $attachments, $original_message_file, $ccs, $mailbox_id, $mail_message_id);
+            $email_processed = addTicket($contact_id, $contact_name, $contact_email, $client_id, $date, $subject, $message_body, $attachments, $original_message_file, $ccs, $mailbox_id, $mail_message_id, $auth_flag);
             if ($email_processed) {
                 $mail_log_outcome = 'ticket_created';
                 $mail_log_detail = 'New ticket from known domain (new contact created)';

@@ -253,6 +253,22 @@ $quarantine_sql = mysqli_query($mysqli, "SELECT s.*, m.mailbox_name, m.mailbox_e
                     </div>
                 </div>
             </div>
+            <div class="row">
+                <div class="col-md-4 mb-3">
+                    <label class="form-label">Sender verification (default)</label>
+                    <select class="form-select" name="sender_auth_mode">
+                        <?php foreach (['off' => 'Off', 'warn' => 'Warn only (default)', 'enforce' => 'Hold unverified mail for review'] as $sa_v => $sa_l) { ?>
+                        <option value="<?= $sa_v ?>" <?= ($intake_settings['sender_auth_mode'] ?? 'warn') === $sa_v ? 'selected' : '' ?>><?= $sa_l ?></option>
+                        <?php } ?>
+                    </select>
+                    <div class="form-text">Email From addresses can be forged. This uses the mail provider's SPF/DKIM/DMARC verdict (Authentication-Results). Warn only: mail is filed as before, but mail the provider says failed is marked "Unverified sender" and adds no Cc watchers. Hold: mail that is not verified goes to Mail requests (reason: unverified sender) instead of being filed under a client or ticket. A mailbox can override this in its Edit dialog.</div>
+                </div>
+                <div class="col-md-8 mb-3">
+                    <label class="form-label">Trusted authserv-id(s)</label>
+                    <input type="text" class="form-control" name="sender_auth_authserv_ids" maxlength="250" value="<?= nullable_htmlentities($intake_settings['sender_auth_authserv_ids'] ?? '') ?>" placeholder="Blank: Google = mx.google.com, Microsoft 365 = built in">
+                    <div class="form-text">The server name at the start of the Authentication-Results header your provider adds (look at a received message's headers). Required for Standard IMAP mailboxes; IMAP behind a forwarder or filter that does not add the header cannot be verified, so do not choose "Hold" for it. Only the topmost header from a listed server is believed.</div>
+                </div>
+            </div>
             <button type="submit" name="save_mail_intake_settings" class="btn btn-primary"><i class="fas fa-check me-2"></i>Save</button>
         </form>
     </div>
