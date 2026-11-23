@@ -492,6 +492,11 @@ while ($sm = mysqli_fetch_assoc($sql_unifi_site_maps)) {
                             <small class="text-muted" id="rmm_help_api_url">
                                 Tactical RMM: enter API server base URL (no trailing slash).
                             </small>
+                            <div class="form-check small mt-1">
+                                <input type="hidden" name="outbound_allow_private_present" value="1">
+                                <input class="form-check-input" type="checkbox" name="outbound_allow_private" value="1" id="oap_rmm_<?= bin2hex(random_bytes(3)) ?>" <?= rivetOutboundAllowPrivate($mysqli, 'rmm') ? 'checked' : '' ?>>
+                                <label class="form-check-label text-muted">Allow a private (LAN) address for this integration. Off: only public hosts are accepted when you save a new address.</label>
+                            </div>
                         </div>
 
                         <div class="form-group">
@@ -1310,6 +1315,11 @@ while ($sm = mysqli_fetch_assoc($sql_unifi_site_maps)) {
                                 <input type="text" class="form-control form-control-sm" name="integration_host" id="unifi_integration_host"
                                        placeholder="10.1.0.30">
                                 <small class="text-muted">Hostname or IP of your UniFi OS device (UDM, CloudKey, etc.)</small>
+                                <div class="form-check small mt-1">
+                                    <input type="hidden" name="outbound_allow_private_present" value="1">
+                                    <input class="form-check-input" type="checkbox" name="outbound_allow_private" value="1" id="oap_unifi_<?= bin2hex(random_bytes(3)) ?>" <?= rivetOutboundAllowPrivate($mysqli, 'unifi') ? 'checked' : '' ?>>
+                                    <label class="form-check-label text-muted">Allow a private (LAN) address for this integration. Off: only public hosts are accepted when you save a new address.</label>
+                                </div>
                             </div>
 
                             <div class="form-group">

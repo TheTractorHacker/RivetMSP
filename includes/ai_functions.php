@@ -175,7 +175,8 @@ if (!function_exists('aiChat')) {
 
         $response = curl_exec($ch);
         if ($response === false) {
-            $result['error'] = 'AI request failed: ' . curl_error($ch);
+            error_log('AI request failed: ' . curl_error($ch));
+            $result['error'] = 'AI request failed: could not reach the provider';   // MSP-DATA-2: no curl text on screen
             curl_close($ch);
             return $result;
         }
