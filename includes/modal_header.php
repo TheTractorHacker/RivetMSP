@@ -66,6 +66,7 @@ if (strpos($_SERVER['SCRIPT_NAME'] ?? '', '/agent/modals/') !== false) {
     // record that belongs to a client - ?asset_id=, ?project_id=, ?contact_id=, or ?id= in the folders where id is that folder's own record - so the OWNING client
     // of that record is resolved here and checked the same way. A record that does not exist resolves to nothing and falls through to the pop-up's own checks.
     if (empty($session_is_admin)) {
+        $mh_get_client = isset($_GET['client_id']) ? (int) $_GET['client_id'] : 0;
         $mh_perm_rows = null;
         $mh_allowed = static function (int $client) use (&$mh_perm_rows, $mysqli, $session_user_id): bool {
             if ($client <= 0) {
@@ -90,9 +91,7 @@ if (strpos($_SERVER['SCRIPT_NAME'] ?? '', '/agent/modals/') !== false) {
             return (int) ($mh_row[0] ?? 0);
         };
         $mh_candidates = [];
-        if (isset($_GET['client_id'])) {
-            $mh_candidates[] = (int) $_GET['client_id'];
-        }
+        $mh_candidates[] = $mh_get_client;
         if ($mh_dir === 'ticket' && isset($_GET['ticket_id'])) {
             $mh_candidates[] = $mh_owner('tickets', 'ticket_id', 'ticket_client_id', $_GET['ticket_id']);
         }
