@@ -26,6 +26,21 @@ if (isset($_POST['add_opportunity'])) {
         enforceClientAccess();
     }
 
+    // MSP-TENANT-3: the contact must belong to the opportunity's client (a restricted tech could otherwise link another client's contact, and with no
+    // client at all no access check ran). With no client the opportunity carries no contact.
+    require_once dirname(__DIR__, 2) . '/includes/same_client.php';
+    if ($contact_id > 0) {
+        if ($client_id > 0) {
+            if (!childBelongsToClient($mysqli, 'contact', $contact_id, $client_id)) {
+                flash_alert("That contact does not belong to the opportunity's client.", 'error');
+                redirect();
+                exit;
+            }
+        } else {
+            $contact_id = 0;
+        }
+    }
+
     // Validate stage against the known set; fall back to Qualification
     $stages = getOpportunityStages();
     if (!isset($stages[$stage])) {
@@ -93,6 +108,21 @@ if (isset($_POST['edit_opportunity'])) {
 
     if ($client_id) {
         enforceClientAccess();
+    }
+
+    // MSP-TENANT-3: the contact must belong to the opportunity's client (a restricted tech could otherwise link another client's contact, and with no
+    // client at all no access check ran). With no client the opportunity carries no contact.
+    require_once dirname(__DIR__, 2) . '/includes/same_client.php';
+    if ($contact_id > 0) {
+        if ($client_id > 0) {
+            if (!childBelongsToClient($mysqli, 'contact', $contact_id, $client_id)) {
+                flash_alert("That contact does not belong to the opportunity's client.", 'error');
+                redirect();
+                exit;
+            }
+        } else {
+            $contact_id = 0;
+        }
     }
 
     $stages = getOpportunityStages();
