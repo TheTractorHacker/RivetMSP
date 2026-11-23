@@ -133,6 +133,19 @@ if (isset($_POST['save_rmm_integration'])) {
         redirect();
     }
 
+    // MSP-DATA-2: a new or changed address must be a public host unless this integration kind may use a private (LAN) one. A value that is
+    // already stored and unchanged is not re-judged, so existing on-prem Tactical/Level installs keep working.
+    $rmm_prev = $integration_id > 0 ? mysqli_fetch_assoc(mysqli_query($mysqli, "SELECT api_url, web_url FROM rmm_integrations WHERE id=$integration_id LIMIT 1")) : null;
+    $rmm_allow = rivetOutboundPostedToggle($mysqli, 'rmm');
+    foreach ([[$raw_url, $rmm_prev['api_url'] ?? null], [rtrim(sanitizeInput($_POST['integration_web_url'] ?? ''), '/'), $rmm_prev['web_url'] ?? null]] as [$chk_url, $chk_prev]) {
+        $rmm_problem = $chk_url === '' ? null : rivetOutboundUrlProblem($mysqli, 'rmm', $chk_url, $chk_prev, true, $rmm_allow);
+        if ($rmm_problem !== null) {
+            flash_alert(nullable_htmlentities($rmm_problem), 'warning');
+            redirect();
+        }
+    }
+    rivetOutboundSavePostedToggle($mysqli, 'rmm');
+
     if ($integration_id > 0) {
         $set = "name='$name', type='$type', api_url='$api_url', web_url='$web_url', enabled=$enabled";
         if (isset($_POST['integration_default_client_id'])) {
@@ -216,8 +229,8 @@ if (isset($_POST['test_rmm_connection'])) {
         $client = getRmmClient($integration_id);
         $ok     = $client->testConnection();
         echo json_encode(['success' => $ok]);
-    } catch (RuntimeException $e) {
-        echo json_encode(['success' => false, 'error' => $e->getMessage()]);
+    } catch (\Throwable $e) {
+        echo json_encode(['success' => false, 'error' => rivetSafeIntegrationError($e)]);   // MSP-DATA-2: fixed text, details go to the log
     }
     exit;
 }

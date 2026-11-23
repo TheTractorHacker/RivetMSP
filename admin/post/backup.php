@@ -589,6 +589,14 @@ if (isset($_POST['save_backup_s3_settings'])) {
     $s3_path_style = isset($_POST['config_backup_s3_path_style']) ? 1 : 0;
     $s3_prefix     = mysqli_real_escape_string($mysqli, sanitizeInput($_POST['config_backup_s3_prefix'] ?? ''));
 
+    // MSP-DATA-2: a new endpoint must be a public host unless this integration is switched to allow a private (LAN) one; an unchanged one is kept as is
+    $s3_problem = rivetOutboundUrlProblem($mysqli, 's3', sanitizeInput($_POST['config_backup_s3_endpoint'] ?? ''), (string) $config_backup_s3_endpoint, false, rivetOutboundPostedToggle($mysqli, 's3'));
+    if ($s3_problem !== null) {
+        flash_alert(nullable_htmlentities($s3_problem), 'error');
+        redirect();
+    }
+    rivetOutboundSavePostedToggle($mysqli, 's3');
+
     $set = "config_backup_s3_enabled = $s3_enabled, config_backup_s3_endpoint = '$s3_endpoint', config_backup_s3_region = '$s3_region', config_backup_s3_bucket = '$s3_bucket', config_backup_s3_access_key = '$s3_access_key', config_backup_s3_path_style = $s3_path_style, config_backup_s3_prefix = '$s3_prefix'";
 
     // Blank = keep whatever's already saved (same "don't overwrite a secret
@@ -619,8 +627,19 @@ if (isset($_POST['backup_s3_test'])) {
     // key when the field was left blank, same "blank = keep existing" as the
     // save handler above.
     $test_secret = trim($_POST['config_backup_s3_secret_key'] ?? '');
-    if ($test_secret === '') {
+    $test_endpoint = sanitizeInput($_POST['config_backup_s3_endpoint'] ?? '');
+    // MSP-DATA-2: the saved secret is only offered to the SAVED endpoint. Testing a different address needs the secret typed in, otherwise a
+    // crafted endpoint would receive a request signed with the stored key.
+    if ($test_secret === '' && rivetOutboundNormalizeUrl($test_endpoint) === rivetOutboundNormalizeUrl((string) $config_backup_s3_endpoint)) {
         $test_secret = $config_backup_s3_secret_key;
+    } elseif ($test_secret === '') {
+        flash_alert('Enter the secret key to test a different endpoint (the saved key is only used with the saved endpoint)', 'error');
+        redirect();
+    }
+    $test_problem = rivetOutboundUrlProblem($mysqli, 's3', $test_endpoint, (string) $config_backup_s3_endpoint, false, rivetOutboundPostedToggle($mysqli, 's3'));
+    if ($test_problem !== null) {
+        flash_alert(nullable_htmlentities($test_problem), 'error');
+        redirect();
     }
 
     try {
@@ -634,7 +653,7 @@ if (isset($_POST['backup_s3_test'])) {
         $client->headBucket(['Bucket' => $test_bucket]);
         flash_alert("Connected to bucket <strong>" . nullable_htmlentities($test_bucket) . "</strong> successfully");
     } catch (\Throwable $e) {
-        flash_alert('Connection failed: ' . nullable_htmlentities($e->getMessage()), 'error');
+        flash_alert('Connection failed: ' . nullable_htmlentities(rivetSafeIntegrationError($e)), 'error');   // MSP-DATA-2: fixed text, details go to the log
     }
     redirect();
 }

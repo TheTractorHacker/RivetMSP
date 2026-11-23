@@ -213,6 +213,15 @@ $quarantine_sql = mysqli_query($mysqli, "SELECT s.*, m.mailbox_name, m.mailbox_e
     </div>
 </div>
 
+<?php
+// MSP-DATA-1 upgrade notice: shown until the intake settings have been saved once (the default is warn-only, nothing is held back)
+$sa_res = mysqli_query($mysqli, "SELECT 1 FROM mail_intake_settings WHERE setting_key = 'sender_auth_mode' LIMIT 1");
+if (!($sa_res && mysqli_num_rows($sa_res) > 0)) { ?>
+<div class="alert alert-info mt-3 mb-0">
+    <i class="fas fa-fw fa-shield-alt me-1"></i><strong>New: sender verification.</strong> An email's From address is written by the sender and can be forged. Inbound mail is now checked against the SPF/DKIM/DMARC result your mail provider records (Authentication-Results). It is in <strong>warn-only</strong> mode: mail is filed as before, but mail the provider says failed is marked "Unverified sender" and never adds Cc watchers. Review the setting below; "Hold unverified mail for review" sends such mail to Mail requests instead of filing it, but only choose it for mailboxes whose provider adds that header (Microsoft 365 and Google do).
+</div>
+<?php } ?>
+
 <div class="card card-dark mt-3">
     <div class="card-header py-2">
         <h3 class="card-title mt-2"><i class="fas fa-fw fa-sliders-h me-2"></i>Mail intake settings</h3>
@@ -251,6 +260,22 @@ $quarantine_sql = mysqli_query($mysqli, "SELECT s.*, m.mailbox_name, m.mailbox_e
                         <input type="checkbox" class="form-check-input" name="clamav_enabled" value="1" id="clamavSwitch" <?= intval($intake_settings['clamav_enabled']) === 1 ? 'checked' : '' ?>>
                         <label class="form-check-label" for="clamavSwitch">Use ClamAV (<?= \RivetMSP\Mail\ClamScanner::binary() ? 'clamdscan found' : '<span class="text-danger">clamdscan not installed</span>' ?>)</label>
                     </div>
+                </div>
+            </div>
+            <div class="row">
+                <div class="col-md-4 mb-3">
+                    <label class="form-label">Sender verification (default)</label>
+                    <select class="form-select" name="sender_auth_mode">
+                        <?php foreach (['off' => 'Off', 'warn' => 'Warn only (default)', 'enforce' => 'Hold unverified mail for review'] as $sa_v => $sa_l) { ?>
+                        <option value="<?= $sa_v ?>" <?= ($intake_settings['sender_auth_mode'] ?? 'warn') === $sa_v ? 'selected' : '' ?>><?= $sa_l ?></option>
+                        <?php } ?>
+                    </select>
+                    <div class="form-text">Email From addresses can be forged. This uses the mail provider's SPF/DKIM/DMARC verdict (Authentication-Results). Warn only: mail is filed as before, but mail the provider says failed is marked "Unverified sender" and adds no Cc watchers. Hold: mail that is not verified goes to Mail requests (reason: unverified sender) instead of being filed under a client or ticket. A mailbox can override this in its Edit dialog.</div>
+                </div>
+                <div class="col-md-8 mb-3">
+                    <label class="form-label">Trusted authserv-id(s)</label>
+                    <input type="text" class="form-control" name="sender_auth_authserv_ids" maxlength="250" value="<?= nullable_htmlentities($intake_settings['sender_auth_authserv_ids'] ?? '') ?>" placeholder="Blank: Google = mx.google.com, Microsoft 365 = built in">
+                    <div class="form-text">The server name at the start of the Authentication-Results header your provider adds (look at a received message's headers). Required for Standard IMAP mailboxes; IMAP behind a forwarder or filter that does not add the header cannot be verified, so do not choose "Hold" for it. Only the topmost header from a listed server is believed.</div>
                 </div>
             </div>
             <button type="submit" name="save_mail_intake_settings" class="btn btn-primary"><i class="fas fa-check me-2"></i>Save</button>

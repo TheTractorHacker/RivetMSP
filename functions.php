@@ -2781,17 +2781,51 @@ function checkFileUpload($file, $allowed_extensions)
         return false;
     }
 
-    // Read the file content
-    $fileContent = file_get_contents($tmp);
-
-    // Hash the file content using SHA-256
-    $hashedContent = hash('md5', $fileContent);
-
-    // Generate a secure filename using the hashed content
-    // MSP-DS-71: an alphanumeric suffix (randomString() is base64url and added '-'/'_' to ~6% of names, which every caller then rejected)
-    $secureFilename = $hashedContent . bin2hex(random_bytes(1)) . '.' . $extension;
+    // MSP-DATA-3 / MSP-TENANT-4: the stored name is a 128-bit random token. It used to be md5(content) plus ONE random byte, so anyone
+    // who held the file's bytes could find it under /uploads/<kind>/<id>/ in a few hundred requests. Callers keep using the returned
+    // alphanumeric name as the reference stored in the database, so nothing else changes; files saved earlier keep their old names.
+    // MSP-DS-71: hex only (randomString() is base64url and added '-'/'_' to ~6% of names, which every caller then rejected).
+    $secureFilename = bin2hex(random_bytes(16)) . '.' . $extension;
 
     return $secureFilename;
+}
+
+// MSP-DATA-5: checkFileUpload() validates the extension and size only, so a JSON/HTML/script body named shot.png was accepted. Image-only
+// endpoints use this instead: the bytes must actually be an image (or a PDF where the endpoint allows one) of the type the extension
+// claims. Same return value as checkFileUpload(): the stored name, or false.
+function checkImageUpload($file, $allowed_extensions)
+{
+    $name = $file['name'] ?? '';
+    $tmp = $file['tmp_name'] ?? '';
+    $secure = checkFileUpload($file, $allowed_extensions);
+    if ($secure === false || !is_string($tmp) || $tmp === '' || !is_file($tmp)) {
+        return false;
+    }
+
+    $extension = strtolower(pathinfo((string) $secure, PATHINFO_EXTENSION));
+    $by_ext = [
+        'jpg'  => ['image/jpeg'],
+        'jpeg' => ['image/jpeg'],
+        'png'  => ['image/png'],
+        'gif'  => ['image/gif'],
+        'webp' => ['image/webp'],
+        'ico'  => ['image/x-icon', 'image/vnd.microsoft.icon'],
+        'pdf'  => ['application/pdf'],
+    ];
+    if (!isset($by_ext[$extension])) {
+        return false;   // svg and anything else is never an "image" here
+    }
+
+    $finfo = new finfo(FILEINFO_MIME_TYPE);
+    $detected = $finfo->file($tmp);
+    if (!is_string($detected) || !in_array($detected, $by_ext[$extension], true)) {
+        return false;
+    }
+    if ($extension !== 'pdf' && @getimagesize($tmp) === false) {
+        return false;   // the magic bytes look right but it does not parse as an image
+    }
+
+    return $secure;
 }
 
 function sanitizeInput($input) {
@@ -4705,7 +4739,10 @@ function rivetMailSafeExcerpt($html, int $max = 3000): string {
     return nl2br(nullable_htmlentities(mb_substr($text, 0, $max)));
 }
 
-function addTicket($contact_id, $contact_name, $contact_email, $client_id, $date, $subject, $message, $attachments, $original_message_file, $ccs, $mailbox_id = null, $mail_message_id = null) {
+// $sender_unverified (MSP-DATA-1): non-empty when the receiving provider's Authentication-Results did not vouch for the From address
+// (the text says what it reported). Such a message adds no Cc watchers (they would receive every public reply plus the guest link)
+// and the ticket carries an internal note so staff see the sender is unproven.
+function addTicket($contact_id, $contact_name, $contact_email, $client_id, $date, $subject, $message, $attachments, $original_message_file, $ccs, $mailbox_id = null, $mail_message_id = null, $sender_unverified = '') {
     global $mysqli, $config_app_name, $config_ticket_prefix, $config_ticket_client_general_notifications, $config_ticket_new_ticket_notification_email, $config_base_url, $config_ticket_from_name, $config_ticket_from_email, $config_ticket_default_billable;
     $company = getCompanyNameAndPhone();
     $company_name = $company['name'];
@@ -4811,7 +4848,7 @@ function addTicket($contact_id, $contact_name, $contact_email, $client_id, $date
         $att_extension = strtolower(pathinfo($att_name, PATHINFO_EXTENSION));
 
         if (in_array($att_extension, $allowed_extensions)) {
-            $att_saved_filename = md5(uniqid(rand(), true)) . '.' . $att_extension;
+            $att_saved_filename = bin2hex(random_bytes(16)) . '.' . $att_extension;   // MSP-DATA-3: unguessable
             $att_saved_path = $att_dir . $att_saved_filename;
             file_put_contents($att_saved_path, $attachment['content']);
 
@@ -4831,7 +4868,11 @@ function addTicket($contact_id, $contact_name, $contact_email, $client_id, $date
         mysqli_query($mysqli, "INSERT INTO ticket_watchers SET watcher_email = '$contact_email_esc', watcher_ticket_id = $id");
     }
 
-    // Add CCs as ticket watchers
+    // Add CCs as ticket watchers (MSP-DATA-1: never from a message whose sender is unproven)
+    if ($sender_unverified !== '') {
+        $ccs = [];
+        rivetAddUnverifiedSenderNote($mysqli, $id, (string) $sender_unverified);
+    }
     foreach ($ccs as $cc) {
         if (filter_var($cc, FILTER_VALIDATE_EMAIL) && !preg_match($bad_pattern, $cc)) {
             $cc_esc = mysqli_real_escape_string($mysqli, $cc);
@@ -4900,6 +4941,12 @@ function addTicket($contact_id, $contact_name, $contact_email, $client_id, $date
     runTicketCreatedAutomation($mysqli, $id);
 
     return $id;
+}
+
+// MSP-DATA-1: the staff-visible mark that an inbound message's sender was not verified by the mail provider.
+function rivetAddUnverifiedSenderNote($mysqli, $ticket_id, $detail) {
+    $note = mysqli_real_escape_string($mysqli, '<b>Unverified sender.</b> The mail provider did not confirm this message came from the address it claims (' . htmlspecialchars(mb_substr($detail, 0, 120), ENT_QUOTES, 'UTF-8') . '). Do not act on account, payment or access requests in it without confirming by another channel; it was not given Cc watchers.');
+    mysqli_query($mysqli, "INSERT INTO ticket_replies SET ticket_reply = '$note', ticket_reply_type = 'Internal', ticket_reply_by = 0, ticket_reply_ticket_id = " . intval($ticket_id));
 }
 
 // $mail_message_id is the inbound Message-ID; $meta['outcome'] reports what happened ('reply_added', 'ticket_closed',
@@ -5051,6 +5098,9 @@ function addReply($from_email, $date, $subject, $ticket_number, $message, $attac
         $reply_mid_sql = $reply_mid_norm !== '' ? "'" . mysqli_real_escape_string($mysqli, $reply_mid_norm) . "'" : 'NULL';
         mysqli_query($mysqli, "INSERT INTO ticket_replies SET ticket_reply = '$message_esc', ticket_reply_mail_message_id = $reply_mid_sql, ticket_reply_type = '$ticket_reply_type', ticket_reply_time_worked = '00:00:00', ticket_reply_by = $ticket_reply_contact, ticket_reply_ticket_id = $ticket_id");
         $reply_id = mysqli_insert_id($mysqli);
+        if (!empty($meta['sender_unverified'])) {
+            rivetAddUnverifiedSenderNote($mysqli, $ticket_id, (string) $meta['sender_unverified']);
+        }
 
         // New client email reply invalidates any cached AI summary for this ticket
         require_once __DIR__ . '/includes/ai_functions.php';
@@ -5064,7 +5114,7 @@ function addReply($from_email, $date, $subject, $ticket_number, $message, $attac
             $att_extension = strtolower(pathinfo($att_name, PATHINFO_EXTENSION));
 
             if (in_array($att_extension, $allowed_extensions)) {
-                $att_saved_filename = md5(uniqid(rand(), true)) . '.' . $att_extension;
+                $att_saved_filename = bin2hex(random_bytes(16)) . '.' . $att_extension;   // MSP-DATA-3: unguessable
                 $att_saved_path = $ticket_dir . $att_saved_filename;
                 file_put_contents($att_saved_path, $attachment['content']);
 
@@ -5183,7 +5233,7 @@ function createMailRequestFromInbound(int $mailbox_id, string $from_email, strin
     // re-applies its own allow-list against at conversion time.
     foreach ($attachments as $attachment) {
         $att_name = $attachment['name'];
-        $att_saved_filename = md5(uniqid(rand(), true)) . '.bin';
+        $att_saved_filename = bin2hex(random_bytes(16)) . '.bin';   // MSP-DATA-3: unguessable
         file_put_contents($holding_dir . $att_saved_filename, $attachment['content']);
 
         $att_name_esc = mysqli_real_escape_string($mysqli, sanitizeInputRaw($att_name));   // one escape (MSP-DS-159)
@@ -5225,6 +5275,7 @@ function convertMailRequestToTicket(int $mail_request_id, int $client_id): ?int 
     $subject = $req['mail_request_subject'];
     $message_body = (string) $req['mail_request_body'];
     $ccs = !empty($req['mail_request_ccs']) ? explode(',', $req['mail_request_ccs']) : [];
+    $unverified_detail = ($req['mail_request_reason'] ?? '') === 'unverified_sender' ? 'held for review: the mail provider did not verify the sender' : '';
     $received_at = $req['mail_request_received_at'];
     $eml_filename = $req['mail_request_eml_reference_name'];
 
@@ -5265,7 +5316,7 @@ function convertMailRequestToTicket(int $mail_request_id, int $client_id): ?int 
         }
     }
 
-    $ticket_id = addTicket($contact_id, $contact_name, $contact_email, $client_id, $received_at, $subject, $message_body, $attachments, $eml_filename, $ccs, $mailbox_id, $req['mail_request_message_id'] ?? null);
+    $ticket_id = addTicket($contact_id, $contact_name, $contact_email, $client_id, $received_at, $subject, $message_body, $attachments, $eml_filename, $ccs, $mailbox_id, $req['mail_request_message_id'] ?? null, $unverified_detail);
 
     mysqli_query($mysqli, "UPDATE mail_requests SET mail_request_archived_at = NOW(), mail_request_converted_ticket_id = " . intval($ticket_id) . " WHERE mail_request_id = $mail_request_id");
 

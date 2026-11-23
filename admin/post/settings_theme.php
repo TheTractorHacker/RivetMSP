@@ -24,7 +24,7 @@ if (isset($_POST['edit_favicon_settings'])) {
 
     // Check to see if a file is attached
     if (isset($_FILES['file']['tmp_name'])) {
-        if ($new_file_name = checkFileUpload($_FILES['file'], array('ico'))) {
+        if ($new_file_name = checkImageUpload($_FILES['file'], array('ico'))) {
             $file_tmp_path = $_FILES['file']['tmp_name'];
 
             // Delete old file
