@@ -118,6 +118,46 @@ if (!function_exists('secSetting')) {
     }
 
     /**
+     * MSP-AUTH-12: bind a portal account that signs in with Microsoft to one Entra identity (trust on first use): issuer 'entra:<tid>', subject = the
+     * Graph object id. Returns true when the account is (now) bound to exactly this identity, false for an identity that differs from the bound one, a missing
+     * tid/oid, or a claim race that was lost. Not bound yet: the first caller claims it with one conditional UPDATE.
+     */
+    function secPortalEntraBind(mysqli $mysqli, int $userId, string $tid, string $oid): bool
+    {
+        $tid = strtolower(trim($tid));
+        $oid = strtolower(trim($oid));
+        if ($userId <= 0 || !preg_match('/^[0-9a-f-]{32,40}$/', $tid) || !preg_match('/^[0-9a-f-]{32,40}$/', $oid)) {
+            return false;
+        }
+        $issuer = 'entra:' . $tid;
+        $st = $mysqli->prepare("SELECT user_oidc_issuer, user_oidc_subject FROM users WHERE user_id = ? AND user_type = 2 LIMIT 1");
+        $st->bind_param('i', $userId);
+        $st->execute();
+        $cur = $st->get_result()->fetch_assoc();
+        if (!$cur) {
+            return false;
+        }
+        if ((string) ($cur['user_oidc_subject'] ?? '') !== '') {
+            return hash_equals((string) $cur['user_oidc_issuer'], $issuer) && hash_equals((string) $cur['user_oidc_subject'], $oid);
+        }
+        try {
+            $up = $mysqli->prepare("UPDATE users SET user_oidc_issuer = ?, user_oidc_subject = ? WHERE user_id = ? AND user_type = 2 AND (user_oidc_subject IS NULL OR user_oidc_subject = '')");
+            $up->bind_param('ssi', $issuer, $oid, $userId);
+            $up->execute();
+
+            return $up->affected_rows === 1;
+        } catch (\Throwable $e) {
+            return false;   // the unique (issuer, subject) key: that identity is already bound to another account
+        }
+    }
+
+    /** MSP-AUTH-12: forget a portal account's Entra binding (an administrator changed its e-mail or sign-in method). */
+    function secPortalEntraUnbind(mysqli $mysqli, int $userId): void
+    {
+        mysqli_query($mysqli, "UPDATE users SET user_oidc_issuer = NULL, user_oidc_subject = NULL WHERE user_id = $userId AND user_type = 2");
+    }
+
+    /**
      * MSP-DS-146 (re-review MRR-13): number of active portal accounts that sign in with Microsoft while no Entra tenant is pinned (0 when a tenant
      * is set, so the warning only shows while the multi-tenant 'organizations' authority is actually in use). The default is not changed.
      */
