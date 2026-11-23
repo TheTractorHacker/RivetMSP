@@ -21,7 +21,7 @@ $sql = mysqli_query(
     LEFT JOIN contacts ON clients.client_id = contacts.contact_client_id AND contact_primary = 1
     LEFT JOIN locations ON clients.client_id = locations.location_client_id AND location_primary = 1
     WHERE quote_id = $quote_id
-    AND quote_url_key = '$url_key'"
+    AND quote_url_key = BINARY '$url_key'"
 );
 
 if (mysqli_num_rows($sql) !== 1) {

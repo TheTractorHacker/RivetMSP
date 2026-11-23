@@ -33,6 +33,8 @@ Use bearer tokens when you need:
 
 A long-lived, instance-wide key managed under **Settings → API Keys** in the admin panel. It resolves internally to the instance's first active admin user rather than to a specific person, which is why it's blocked from `/credentials` (decrypted secrets) and `/me` (a per-user profile) — there's no real "current user" to answer either request as.
 
+Technically the key acts as the **lowest-id active staff user** (`ORDER BY user_id LIMIT 1`, whatever that user's role is), so that user's name is what audit-log rows record and their role limits what the key can reach; the key itself carries no identity of its own beyond its client scope and read/write permission. Keep that account a long-lived, intentional one (do not archive or demote it without checking which integrations use legacy keys). Binding each key to a named user is a schema change and is not done yet.
+
 Legacy keys are a good fit for server-to-server integrations and scripts that aren't acting as any one technician: RMM webhook receivers, backup-report ingestion, nightly export jobs, that kind of thing.
 
 Two scoping options apply to a legacy key, both set when creating/editing it under Settings → API Keys:
