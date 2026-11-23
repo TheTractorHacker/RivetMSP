@@ -437,10 +437,41 @@ if (!function_exists('secSetting')) {
     }
 
     /**
+     * The ACCOUNT SECOND-FACTOR counter (users.user_failed_login_count; MSP-DS-37 / -140 / red-team MSP-AUTH-1, -2): reserve one attempt,
+     * atomically, BEFORE a second factor (or re-authentication password) is checked: 5 per 5 minutes per account, window measured by the
+     * database in UTC. Returns false when the account is out of attempts. Callers must only use it after the password was proven or from
+     * a signed-in session, never for an unauthenticated guess, so nobody who lacks the password can spend an account's attempts.
+     * A correct check resets it (UPDATE users SET user_failed_login_count = 0).
+     */
+    function secSecondFactorReserve(mysqli $mysqli, int $userId): bool
+    {
+        if ($userId <= 0) {
+            return false;
+        }
+        mysqli_query($mysqli, "UPDATE users SET
+                user_failed_login_count = IF(user_failed_login_at IS NULL OR user_failed_login_at <= UTC_TIMESTAMP() - INTERVAL 300 SECOND, 1, user_failed_login_count + 1),
+                user_failed_login_at = UTC_TIMESTAMP()
+            WHERE user_id = $userId
+              AND (user_failed_login_count < 5 OR user_failed_login_at IS NULL OR user_failed_login_at <= UTC_TIMESTAMP() - INTERVAL 300 SECOND)");
+
+        return mysqli_affected_rows($mysqli) >= 1;
+    }
+
+    /**
      * MSP-WEB-3: re-confirm the signed-in user's own password before a change that can take the account over (email, two-factor, passkeys).
      * A stolen session cookie alone must not be enough. Failures are audited and counted like a failed sign-in.
      */
     function secReauthPassword(mysqli $mysqli, int $userId, string $password, int $userType = 1): bool
+    {
+        return secReauthPasswordResult($mysqli, $userId, $password, $userType) === 'ok';
+    }
+
+    /**
+     * The same check, telling a wrong password ('wrong') from an account that is out of attempts ('locked'); 'ok' when the password is right.
+     * The counter is the account second-factor counter (secSecondFactorReserve), which only a signed-in session or someone holding the password can
+     * spend (MSP-AUTH-2: the mobile API sign-in no longer touches it before its password check).
+     */
+    function secReauthPasswordResult(mysqli $mysqli, int $userId, string $password, int $userType = 1): string
     {
         $userType = $userType === 2 ? 2 : 1;   // 1 = agent (default), 2 = client-portal login (MSP-DS-150)
         // MSP-DS-140: an attempt is reserved atomically BEFORE the password is checked (5 per 5 minutes per account, the same counter
@@ -453,7 +484,7 @@ if (!function_exists('secSetting')) {
         if (mysqli_affected_rows($mysqli) < 1) {
             secAudit('auth.reauth_locked', $userId, 'user', $userId, 'failure', 'Password re-check refused: too many attempts');
 
-            return false;
+            return 'locked';
         }
         $row = mysqli_fetch_assoc(mysqli_query($mysqli, "SELECT user_password FROM users WHERE user_id = $userId AND user_type = $userType AND user_status = 1 AND user_archived_at IS NULL LIMIT 1"));
         $ok = $row && $password !== '' && password_verify($password, (string) $row['user_password']);
@@ -463,7 +494,7 @@ if (!function_exists('secSetting')) {
             secAudit('auth.reauth_failed', $userId, 'user', $userId, 'failure', 'Wrong current password on a security change');
         }
 
-        return $ok;
+        return $ok ? 'ok' : 'wrong';
     }
 
     /** May a remember-me cookie stand in for the second factor for this user? Never for admins or vault users unless the setting allows it. */
