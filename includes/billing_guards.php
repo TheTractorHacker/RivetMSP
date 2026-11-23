@@ -137,6 +137,25 @@ function stripeChargeIdempotencyKey($invoice_id, $amount, $saved_method_id, ?int
  */
 function insertStripePaymentOnce($mysqli, $date, $amount, $currency, $account_id, $method, $pi_id, $invoice_id): int
 {
+    // MSP-MONEY-4: a gateway payment is recorded under the same invoice row lock add_payment / edit_invoice use, so it cannot interleave with an edit
+    // that lowers the total (the payment already happened at Stripe: the edit is what has to wait, then sees it and refuses).
+    mysqli_begin_transaction($mysqli);
+    try {
+        if (!mysqli_query($mysqli, 'SELECT invoice_id FROM invoices WHERE invoice_id = ' . intval($invoice_id) . ' FOR UPDATE')) {
+            throw new \RuntimeException('the invoice row lock could not be taken (lock wait timeout): the payment was NOT recorded here, retry');   // never record without the lock, never report it as a duplicate
+        }
+        $id = insertStripePaymentOnceLocked($mysqli, $date, $amount, $currency, $account_id, $method, $pi_id, $invoice_id);
+        mysqli_commit($mysqli);
+
+        return $id;
+    } catch (\Throwable $e) {
+        mysqli_rollback($mysqli);
+        throw $e;
+    }
+}
+
+function insertStripePaymentOnceLocked($mysqli, $date, $amount, $currency, $account_id, $method, $pi_id, $invoice_id): int
+{
     static $has_provider_ref = null;
 
     $reference = "Stripe - $pi_id";
@@ -360,3 +379,95 @@ function productStockMove($mysqli, $product_id, float $delta, string $note): boo
 }
 
 require_once __DIR__ . '/charge_attempts.php';   // MSP-DS-166 / MSP-DS-32: the shared charge-attempt scheme
+
+/**
+ * MSP-MONEY-3: what money a client carries, for the delete-client guard, the confirmation modal and the audit event written before a delete.
+ * Counts and totals only (no row data). Draft invoices and quotes are not money yet; everything else (sent, paid, cancelled, accepted ...) is
+ * part of the financial record. 'has_money' is true when any of the money tables the delete would remove holds such a row.
+ *
+ * @return array{invoices:int,invoices_total:float,payments:int,payments_total:float,revenues:int,revenues_total:float,recurring_invoices:int,quotes:int,trips:int,has_money:bool}
+ */
+function clientFinancialFootprint($mysqli, int $client_id): array
+{
+    $one = function (string $sql) use ($mysqli): array {
+        $res = mysqli_query($mysqli, $sql);
+        $row = $res ? mysqli_fetch_row($res) : null;
+
+        return [(int) ($row[0] ?? 0), (float) ($row[1] ?? 0)];
+    };
+    [$inv, $inv_total] = $one("SELECT COUNT(*), COALESCE(SUM(invoice_amount), 0) FROM invoices WHERE invoice_client_id = $client_id AND invoice_status <> 'Draft'");
+    [$pay, $pay_total] = $one("SELECT COUNT(*), COALESCE(SUM(payment_amount), 0) FROM payments WHERE payment_invoice_id IN (SELECT invoice_id FROM invoices WHERE invoice_client_id = $client_id)");
+    [$rev, $rev_total] = $one("SELECT COUNT(*), COALESCE(SUM(revenue_amount), 0) FROM revenues WHERE revenue_client_id = $client_id");
+    [$rec] = $one("SELECT COUNT(*) FROM recurring_invoices WHERE recurring_invoice_client_id = $client_id");
+    [$quo] = $one("SELECT COUNT(*) FROM quotes WHERE quote_client_id = $client_id AND quote_status <> 'Draft'");
+    [$trips] = $one("SELECT COUNT(*) FROM trips WHERE trip_client_id = $client_id");
+
+    return [
+        'invoices' => $inv, 'invoices_total' => round($inv_total, 2),
+        'payments' => $pay, 'payments_total' => round($pay_total, 2),
+        'revenues' => $rev, 'revenues_total' => round($rev_total, 2),
+        'recurring_invoices' => $rec, 'quotes' => $quo, 'trips' => $trips,
+        'has_money' => ($inv + $pay + $rev + $rec + $quo + $trips) > 0,
+    ];
+}
+
+/**
+ * MSP-MONEY-7: why a posted payment date cannot be accepted, or null. It must be a real Y-m-d date, not further in the future than the window
+ * (default 7 days, $GLOBALS['config_payment_date_future_days'] overrides it) and not before 2000. Dates before the invoice date are NOT refused:
+ * paying a deposit first or back-dating an entry is legitimate.
+ */
+function paymentDateIssue($date, ?int $now = null): ?string
+{
+    $date = trim((string) $date);
+    $d = DateTime::createFromFormat('!Y-m-d', $date);
+    if (!$d || $d->format('Y-m-d') !== $date) {
+        return 'The payment date is not a valid date (use YYYY-MM-DD)';
+    }
+    $days = max(0, (int) ($GLOBALS['config_payment_date_future_days'] ?? 7));
+    if ($d->getTimestamp() > ($now ?? time()) + $days * 86400) {
+        return "The payment date is more than $days days in the future";
+    }
+    if ((int) $d->format('Y') < 2000) {
+        return 'The payment date is before the year 2000';
+    }
+
+    return null;
+}
+
+/** MSP-MONEY-7: why a payment cannot be booked to this account (it does not exist, or is archived), or null. The account's currency is deliberately not compared. */
+function paymentAccountIssue($mysqli, $account_id): ?string
+{
+    $account_id = intval($account_id);
+    $res = mysqli_query($mysqli, "SELECT account_archived_at FROM accounts WHERE account_id = $account_id LIMIT 1");
+    $row = $res ? mysqli_fetch_assoc($res) : null;
+    if (!$row) {
+        return 'The payment account does not exist';
+    }
+    if ($row['account_archived_at'] !== null) {
+        return 'The payment account is archived';
+    }
+
+    return null;
+}
+
+/**
+ * MSP-MONEY-4: open a transaction that holds the invoice row lock (SELECT ... FOR UPDATE), the same lock add_payment takes, so an invoice edit, a line
+ * edit and a payment cannot interleave between "check the balance" and "write the total". Returns the locked row (read under the lock), or null after
+ * rolling back when the invoice does not exist. The caller commits (or rolls back); it must not START another transaction in between (that commits this one).
+ *
+ * @return array<string,mixed>|null
+ */
+function invoiceLockForUpdate($mysqli, $invoice_id): ?array
+{
+    $invoice_id = intval($invoice_id);
+    mysqli_begin_transaction($mysqli);
+    $res = mysqli_query($mysqli, "SELECT * FROM invoices WHERE invoice_id = $invoice_id LIMIT 1 FOR UPDATE");
+    $row = $res ? mysqli_fetch_assoc($res) : null;
+    if (!$row) {
+        mysqli_rollback($mysqli);
+
+        return null;
+    }
+
+    return $row;
+}

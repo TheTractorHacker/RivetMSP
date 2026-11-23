@@ -195,7 +195,16 @@ if (class_exists(\RivetCore\Retention\RetentionService::class)) {
         // documented convention) is left alone: SecurityBaseline::auditRetentionDays() has no such escape hatch
         // (effective() clamps unconditionally) and would otherwise turn "keep forever" into "keep >= 90 days".
         $audit_retention_days_floored = $audit_retention_days;   // already floored by AuditChain::retentionFromSettings()
-        (new \RivetCore\Retention\RetentionService(new \RivetMSP\Core\Adapter\Database\MysqliDatabaseAdapter($mysqli)))->prune($log_retention_days, $audit_retention_days_floored);
+        // MSP-MONEY-1: the audit prune runs through AuditChain::pruneWithFloor(), the only writer that moves the signed chain floor (first surviving row);
+        // it prunes the audit trail only while the chain verifies, under the floor lock, and checks the cut was a contiguous prefix.
+        $retention_service = new \RivetCore\Retention\RetentionService(new \RivetMSP\Core\Adapter\Database\MysqliDatabaseAdapter($mysqli));
+        $audit_prune = (new \RivetMSP\Audit\AuditChain($mysqli))->pruneWithFloor(
+            fn (int $audit_days): array => $retention_service->prune($log_retention_days, $audit_days),
+            $audit_retention_days_floored
+        );
+        if (strpos($audit_prune['audit'], 'FLOOR NOT MOVED') !== false || strpos($audit_prune['audit'], 'skipped') === 0) {
+            error_log('Audit chain retention: ' . $audit_prune['audit']);
+        }
     } catch (\Throwable $e) {
         error_log('RivetCore retention skipped: ' . $e->getMessage());
     }
@@ -1078,6 +1087,17 @@ while ($row = mysqli_fetch_assoc($sql_recurring_payments)) {
         $provider = getPaymentProvider($provider_id);
         if ($provider->supports('charge_saved_method')) {
             if ($provider_private_key && $stripe_customer_id && $stripe_payment_method_id) {
+
+                // MSP-MONEY-6: the card payment threshold (Admin > Payment Providers) is enforced here as it is on the portal and guest pay pages. Skipped
+                // BEFORE the claim and before any Stripe call; the history row makes the skip (and the billing notification) happen once per invoice and day
+                // although this block runs on every cron tick of the due date.
+                if (!cardPaymentAllowedForInvoice($mysqli, $invoice_amount)) {
+                    if (invoiceHistoryOnce($mysqli, $invoice_id, 'Autopay skipped', 'Autopay skipped: the invoice is at or above the card payment limit. Date', date('Y-m-d'))) {
+                        appNotify("Autopay Skipped", "Invoice $invoice_prefix$invoice_number is at or above the card payment limit, so its automatic card payment was not attempted. Collect it another way.", "/agent/invoice.php?invoice_id=$invoice_id", $client_id, $invoice_id);
+                        logAction("Invoice", "Payment", "Auto Payment for invoice $invoice_prefix$invoice_number skipped: invoice amount is at or above the card payment limit", $client_id, $invoice_id);
+                    }
+                    continue;
+                }
 
                 // MSP-DS-32: this block is reached on every cron run of the due date. Autopay claims (invoice, day) ONCE before any Stripe call, whatever
                 // the outcome (a decline is not retried every 5 minutes); see autopayClaimToday().

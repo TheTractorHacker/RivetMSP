@@ -183,8 +183,20 @@ if (isset($_GET['invoice_id'], $_GET['url_key']) && !isset($_GET['payment_intent
 
     $pi_obj = $provider->verifyCheckoutResult($pi_id);
 
+    // MSP-MONEY-5: the MSP-DS-164 binding (install marker, client, currency) applies to EVERY branch below, not only the webhook: a PaymentIntent from
+    // another install on a shared Stripe account, or one in another currency, is not this invoice's. Checked against the invoice the intent names.
+    require_once '../includes/billing_guards.php';
+    $guest_intent_is_ours = function () use ($mysqli, $pi_obj): bool {
+        $inv = mysqli_fetch_assoc(mysqli_query($mysqli, 'SELECT invoice_client_id, invoice_currency_code FROM invoices WHERE invoice_id = ' . intval($pi_obj->metadata->itflow_invoice_id ?? 0) . ' LIMIT 1'));
+
+        return $inv && stripeIntentMatchesInvoice($pi_obj->metadata, $pi_obj->currency, intval($inv['invoice_client_id']), (string) $inv['invoice_currency_code'], stripeInstallMarker());
+    };
+
     if ($pi_obj->client_secret !== $pi_cs) {
         error_log("Stripe payment error - Payment intent ID/Secret mismatch for $pi_id");
+        exit(WORDING_PAYMENT_FAILED);
+    } elseif (in_array($pi_obj->status, ['processing', 'requires_action', 'succeeded'], true) && !$guest_intent_is_ours()) {
+        error_log("Stripe payment error - PaymentIntent $pi_id does not belong to this install's invoice (install marker, client or currency)");
         exit(WORDING_PAYMENT_FAILED);
     } elseif ($pi_obj->status === "processing") {
         // MSP-DS-35: a bank (ACH) debit is accepted but settles days later. That is not a failure: say so, leave a history row and tell
@@ -267,6 +279,11 @@ if (isset($_GET['invoice_id'], $_GET['url_key']) && !isset($_GET['payment_intent
     $client_name = sanitizeInput($row['client_name']);
     $contact_name = sanitizeInput($row['contact_name']);
     $contact_email = sanitizeInput($row['contact_email']);
+
+    if (!stripeIntentMatchesInvoice($pi_obj->metadata, $pi_currency, $client_id, $invoice_currency_code, stripeInstallMarker())) {   // MSP-MONEY-5 (same check as above, against the row about to be paid)
+        error_log("Stripe payment error - PaymentIntent $pi_id does not match invoice $invoice_id (install marker, client or currency)");
+        exit(WORDING_PAYMENT_FAILED);
+    }
 
     $sql_company = mysqli_query($mysqli, "SELECT * FROM companies WHERE company_id = 1");
     $row = mysqli_fetch_assoc($sql_company);

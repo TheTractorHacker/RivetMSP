@@ -26,6 +26,7 @@ $backdate = function (int $days) use ($db, $anchor, $chain) {
         $h['at'] = gmdate('c', time() - $days * 86400);
         $args = [(int) $h['id'], (string) $h['hash'], $h['at'], (string) $h['kid'], (int) $h['from']];
         if ($m->getNumberOfParameters() > 5) { $h['mode'] = $h['mode'] ?? 'hmac'; $args[] = $h['mode']; }
+        if ($m->getNumberOfParameters() > 6 && isset($h['fid'], $h['fprev'])) { $args[] = (int) $h['fid']; $args[] = (string) $h['fprev']; }   // MSP-MONEY-1: a v2 head signs its floor too
         $h['mac'] = $m->invokeArgs($c, $args);
         return $h;
     };

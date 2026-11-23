@@ -4252,7 +4252,7 @@ function notifyUser($user_id, $type, $details, $action = null, $client_id = 0, $
     }
 }
 
-function logAction($type, $action, $description, $client_id = 0, $entity_id = 0) {
+function logAction($type, $action, $description, $client_id = 0, $entity_id = 0, array $audit_extra = []) {
     global $mysqli, $session_user_agent, $session_ip, $session_user_id;
 
     $client_id = intval($client_id);
@@ -4288,7 +4288,7 @@ function logAction($type, $action, $description, $client_id = 0, $entity_id = 0)
         if ($raw_log_type === 'Login') {
             \RivetMSP\Core\CoreBridge::recordLogin($raw_log_type, $raw_log_action, $raw_log_description, $session_user_id);
         } else {
-            \RivetMSP\Core\CoreBridge::recordAction($raw_log_type, $raw_log_action, $raw_log_description, $session_user_id, $entity_id, $client_id);
+            \RivetMSP\Core\CoreBridge::recordAction($raw_log_type, $raw_log_action, $raw_log_description, $session_user_id, $entity_id, $client_id, $audit_extra);   // MSP-MONEY-2: $audit_extra = old/new values for the audit trail only
         }
     }
 }

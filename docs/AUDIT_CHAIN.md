@@ -29,9 +29,14 @@ An attacker with database access only (no key, no file access) must not be able 
 ## The anchor
 
 The head of the last verified chain is stored twice: in `platform_settings.audit_chain_head` and in the anchor file. Both are
-`{id, hash, at, kid, from, mode, mac}` where `mac` is an HMAC (keyed install) over `id|hash|at|kid|from|mode`. `kid` is a fingerprint of the
+`{id, hash, at, kid, from, mode, v, fid, fprev, mac}` where `mac` is an HMAC (keyed install) over `id|hash|at|kid|from|mode|fid|fprev` under the
+version tag `audit-chain-head-v2` (`v` = 2). A version 1 head (no `v`, `fid`, `fprev`; MAC over the first six fields) still verifies. `kid` is a fingerprint of the
 key, `from` is the start of the keyed segment, `mode` is `hmac` or `plain`, `at` is when it was recorded.
 
+* `fid`/`fprev` are the **floor**: genesis anchors carry `0` / `0000...`, a chain whose rows were pruned carries the first surviving row's id and
+  prev_hash. Every writer of an anchor sets it: `startFreshChain()` (genesis floor), `record()` (carries the floor of the signed file, or on the
+  first `record()` after the upgrade takes it from the oldest sealed row *now*: **trust on first use**, anything cut before that first verify
+  cannot be known), `reanchor()` and the legacy step (the rows as the administrator accepts them), and the retention prune (below).
 * A **genesis anchor** (`id 0`, hash `0000...`) is written by **setup only** (`setup/index.php`, `scripts/setup_cli.php`, via
   `AuditChain::startFreshChain()`, which refuses when any audit row or an anchor file exists), so a fresh install has an anchor before its first
   event. The running application never writes one from database state (M4-6); the only other writers are the administrator's one-time step and
@@ -57,19 +62,50 @@ key, `from` is the start of the keyed segment, `mode` is `hmac` or `plain`, `at`
 4. Compare the **anchor file** with the rows first (row gone, different hash, rows up to it gone), then check the database head (its MAC, then
    the same comparison). The file is compared first so that stripping the DB head's MAC cannot turn "rows were deleted" into a harmless
    "predates signing".
-5. An anchor older than the oldest surviving row is accepted only when the **retention window explains it**: retention is on and the anchor
-   was recorded longer ago than the window. "The surviving row follows the anchor's hash" is not enough (`DELETE audit_id <= N` makes that true).
+5. **The floor (MSP-MONEY-1).** The signed anchor file also carries the *floor*: the first surviving audit_id and its `prev_hash`. The oldest
+   surviving sealed row must be at or after the floor id and carry exactly the floor's `prev_hash`, otherwise `broken` with cause
+   `floor_mismatch` (or `floor_stale` when a retention prune is recorded as pending, see below). `DELETE audit_id <= N` removes the floor
+   row, so the survivor's `prev_hash` is the hash of a deleted row and no longer matches. This holds at any retention setting, including
+   0 (keep forever), with the database head mirror wiped, and also when no sealed row is left (`checked = 0`). Retention does **not** explain a
+   gap any more: only the prune below moves the floor.
+   A head that predates the floor (a version 1 anchor, written before this change) is still judged by the old rule: an anchor older than the oldest
+   surviving row is accepted only when the retention window explains it. The first `record()` after the upgrade replaces it with a version 2 head.
 
 A keyless install keeps the old behaviour: anchors are plain SHA-256 (a database-only writer still cannot move the file), `hmac_from` is
 read from the database because there is nothing to sign it with.
 
-## Retention
+## Retention and the floor
 
-Retention may delete the oldest rows. One function, `AuditChain::effectiveRetentionDays()`, computes the window for the cron job that deletes
+The **only** thing that moves the floor is `AuditChain::pruneWithFloor()`, which `cron/cron.php` calls instead of calling
+`RetentionService::prune()` for the audit trail. Under the floor lock (`rivetmsp_audit_chain_floor`, separate from the sealing lock so sealing is
+never held up) it: (1) verifies the chain and **does not prune the audit trail when it does not verify**; (2) remembers the sealed rows around the
+cut-off; (3) lets the prune run (marker `audit_chain_prune_pending` set); (4) requires the new oldest sealed row's `prev_hash` to be the hash of a row
+that was just deleted (a contiguous prefix; it never sets the floor to "whatever the oldest row is now"); (5) writes the new floor into the signed
+file, then the database mirror, and clears the marker. If (4) or (5) fails the marker stays and `verify()` reports `floor_stale` (fail closed, with
+its own cause) until an administrator has looked and used Re-anchor. When retention removes **every** sealed row (a very quiet install) the floor
+becomes "the chain restarts at genesis after the old head". `verify()` waits for a running prune (up to 30 s) before it reports a floor problem, so a
+prune in progress is not a false alarm. A cut older than the retention window made any other way (a manual `DELETE`) is a break.
+
+**Upgrading / downgrading.** The first `record()` after the upgrade (the next nightly verify, or the first prune) writes a version 2 head; until then the
+old rules apply, so no false alert. A *downgrade* to a release without this change cannot read a version 2 head and reports
+"does not carry a valid key signature": use Re-anchor after rolling back.
+
+The retention window itself (`AuditChain::effectiveRetentionDays()`, shared by the prune and the legacy rule): One function, `AuditChain::effectiveRetentionDays()`, computes the window for the cron job that deletes
 and for the verifier that has to explain the gap: the compliance profile floor (`RetentionPolicy`), then the `SecurityBaseline` floor (90
 days) for any value of 1 or more; `0` keeps forever, and then nothing explains a gap. It reads the settings row itself, so web requests and
 cron agree (cron used to see 0 and a web request an unfloored value). Residual risk: someone who can write `settings` can still set the
-window to the floor; a gap older than the floor is then explained.
+window to the floor, which only makes the next *legitimate* prune delete more (it still has to leave a contiguous, signed floor).
+
+## Rows written by something else (MSP-MONEY-9)
+
+Sealing is a statement "this row was in the table when it was sealed", not "the application wrote it": `seal()` signs every unsealed row, so a row
+inserted straight into `audit_events` by a database writer is sealed with the install's key and then verifies. Every writer in the application seals
+its row right after inserting it (`ChainedAudit`, under the chain lock), so `seal()` now **reports** a row that was still unsealed more than 30 minutes
+after its `created_at`, or that is dated more than 30 minutes before the row sealed ahead of it (backdating): alert `audit_chain.sealed_late`
+(in-app, email, event `audit.chain_late_seal`) listing the audit ids. The rows are still sealed (the chain has to move on). A stopped cron job
+produces the same alert once, after the cron resumes. Limits: a forged row dated *now* and sealed within 30 minutes is not distinguishable from a
+legitimate direct insert (automation rule events and MCP call records are written without a seal and sealed by the next tick); only the
+off-database audit copy (syslog/file sink) keeps the original. Treat database write access as able to add plausible rows.
 
 ## Re-anchor (Administration > Audit trail), admin password required, logged with the previous head
 
@@ -138,5 +174,5 @@ so turning one on later forwards the entries that are still unsealed.
 
 ## Tests
 
-`tests/msp_ds2_173.php`, `tests/msp_mrr_18_21.php`, `tests/msp_m3_10.php` .. `tests/msp_m3_20.php`, `tests/msp_m4_6.php`, `tests/msp_m4_8.php` with `tests/lib/audit_chain_m3.php`
+`tests/msp_rt1121_money_1.php` (floor, prune, upgrade), `tests/msp_ds2_173.php`, `tests/msp_mrr_18_21.php`, `tests/msp_m3_10.php` .. `tests/msp_m3_20.php`, `tests/msp_m4_6.php`, `tests/msp_m4_8.php` with `tests/lib/audit_chain_m3.php`
 (all on a scratch database, real `AuditChain`; each has its `// Run:` line).

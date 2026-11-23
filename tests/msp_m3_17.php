@@ -26,7 +26,9 @@ $c = $wipe(1, 1, 40);
 $ok('M3-17 web: a stored retention of 1 day does not explain a wipe (floored)', $c->verify()['status'] === 'broken');
 // cron: no globals loaded; a legitimate 365 day retention explains a wipe of a head recorded 400 days ago
 $c = $wipe(365, null, 400);
-$ok('M3-17 cron: the stored retention is used (not 0), a legitimate old gap is explained', in_array($c->verify()['status'], ['ok', 'empty'], true));
+// RT-1121 MSP-MONEY-1: a version 2 anchor carries a signed floor, so no retention window explains a wipe any more (only AuditChain::pruneWithFloor() moves the
+// floor; tests/msp_rt1121_money_1.php). The stored retention still decides how much the cron prune deletes, it just can no longer excuse a manual DELETE.
+$ok('M3-17 cron: even a legitimate-looking old gap is not explained by the stored retention (MSP-MONEY-1)', $c->verify()['status'] === 'broken');
 $c = $wipe(0, null, 400);
 $rr = $c->verify(); $ok("M3-17 keep-forever (0) explains nothing", $rr["status"] === "broken"); if ($rr["status"] !== "broken") { var_dump($rr["status"], $rr["reason"]); }
 $reset(); $db->query('DELETE FROM settings');

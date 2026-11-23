@@ -125,7 +125,14 @@ if (isset($_POST['edit_invoice'])) {
 
     enforceClientAccess();
 
+    // MSP-MONEY-4: everything below (status check, balance check, UPDATE) happens under the invoice row lock that add_payment also takes
+    if (invoiceLockForUpdate($mysqli, $invoice_id) === null) {
+        flash_alert('Invoice not found', 'error');
+        redirect();
+    }
+
     if ($block_reason = invoiceChangeBlockReason($mysqli, $invoice_id)) {
+        mysqli_rollback($mysqli);
         flash_alert($block_reason, 'error');
         redirect();
     }
@@ -139,6 +146,7 @@ if (isset($_POST['edit_invoice'])) {
     }
     // Discount must not be negative, nor exceed the line-item subtotal once items exist
     if (moneyToCents($invoice_discount) < 0 || (moneyToCents($invoice_amount) > 0 && moneyToCents($invoice_discount) > moneyToCents($invoice_amount))) {
+        mysqli_rollback($mysqli);
         flash_alert("Discount must be between 0 and the invoice subtotal", 'error');
         redirect();
     }
@@ -147,13 +155,20 @@ if (isset($_POST['edit_invoice'])) {
 
     // MSP-DS-129: the new total may never be lower than what has already been paid
     if (invoiceBalanceDue($mysqli, $invoice_id, $invoice_amount) < 0) {
+        mysqli_rollback($mysqli);
         flash_alert("The new total would be lower than the payments already recorded on this invoice", 'error');
         redirect();
     }
 
+    $before = mysqli_fetch_assoc(mysqli_query($mysqli, "SELECT invoice_amount, invoice_discount_amount, invoice_date, invoice_due FROM invoices WHERE invoice_id = $invoice_id")) ?: [];
     mysqli_query($mysqli,"UPDATE invoices SET invoice_scope = '$scope', invoice_date = '$date', invoice_due = '$due', invoice_category_id = $category, invoice_discount_amount = '$invoice_discount', invoice_amount = '$invoice_amount' WHERE invoice_id = $invoice_id");
+    mysqli_commit($mysqli);
 
-    logAction("Invoice", "Edit", "$session_name edited Invoice $invoice_prefix$invoice_number - $scope", $client_id, $invoice_id);
+    // MSP-MONEY-2: old and new money values for the audit trail
+    logAction("Invoice", "Edit", "$session_name edited Invoice $invoice_prefix$invoice_number - $scope", $client_id, $invoice_id, [
+        'old' => ['amount' => (float) ($before['invoice_amount'] ?? 0), 'discount' => (float) ($before['invoice_discount_amount'] ?? 0), 'date' => (string) ($before['invoice_date'] ?? ''), 'due' => (string) ($before['invoice_due'] ?? '')],
+        'new' => ['amount' => (float) $invoice_amount, 'discount' => (float) $invoice_discount, 'date' => (string) $date, 'due' => (string) $due],
+    ]);
 
     flash_alert("Invoice <strong>$invoice_prefix$invoice_number</strong> edited");
 
@@ -294,7 +309,14 @@ if (isset($_GET['mark_invoice_non-billable'])) {
 
     enforceClientAccess();
 
+    // MSP-MONEY-4: "no payments yet" is checked and acted on under the invoice row lock (a payment landing in between would leave a Non-Billable invoice with money on it)
+    if (invoiceLockForUpdate($mysqli, $invoice_id) === null) {
+        flash_alert('Invoice not found', 'error');
+        redirect();
+    }
+
     if ($block_reason = invoiceChangeBlockReason($mysqli, $invoice_id, true)) {
+        mysqli_rollback($mysqli);
         flash_alert($block_reason, 'error');
         redirect();
     }
@@ -302,6 +324,7 @@ if (isset($_GET['mark_invoice_non-billable'])) {
     mysqli_query($mysqli,"UPDATE invoices SET invoice_status = 'Non-Billable' WHERE invoice_id = $invoice_id");
 
     mysqli_query($mysqli,"INSERT INTO history SET history_status = 'Non-Billable', history_description = 'INVOICE marked Non-Billable', history_invoice_id = $invoice_id");
+    mysqli_commit($mysqli);
 
     logAction("Invoice", "Edit", "$session_name marked invoice $invoice_prefix$invoice_number Non-Billable", $client_id, $invoice_id);
 
@@ -328,7 +351,14 @@ if (isset($_GET['cancel_invoice'])) {
 
     enforceClientAccess();
 
+    // MSP-MONEY-4: "no payments yet" is checked and acted on under the invoice row lock (a payment landing in between would leave a Cancelled invoice with money on it)
+    if (invoiceLockForUpdate($mysqli, $invoice_id) === null) {
+        flash_alert('Invoice not found', 'error');
+        redirect();
+    }
+
     if ($block_reason = invoiceChangeBlockReason($mysqli, $invoice_id, true)) {
+        mysqli_rollback($mysqli);
         flash_alert($block_reason, 'error');
         redirect();
     }
@@ -336,6 +366,7 @@ if (isset($_GET['cancel_invoice'])) {
     mysqli_query($mysqli,"UPDATE invoices SET invoice_status = 'Cancelled' WHERE invoice_id = $invoice_id");
 
     mysqli_query($mysqli,"INSERT INTO history SET history_status = 'Cancelled', history_description = 'Invoice cancelled by $session_name', history_invoice_id = $invoice_id");
+    mysqli_commit($mysqli);
 
     logAction("Invoice", "Edit", "$session_name cancelled invoice $invoice_prefix$invoice_number", $client_id, $invoice_id);
 
@@ -370,10 +401,12 @@ if (isset($_GET['delete_invoice'])) {
     // MSP-DS-56 (re-review MRR-3): the delete is one transaction. The lines are locked first (the same order delete_invoice_item uses: line, then invoice),
     // then the invoice row, and the checks run again under the lock. Stock goes back only for a line whose own DELETE removed a row, so a double
     // click or a race with delete_invoice_item returns each stocked line exactly once.
+    // MSP-MONEY-4: the lock order is now INVOICE first, then its lines, in every handler (payments and line edits take the invoice row first); the old
+    // lines-then-invoice order here could deadlock against delete_invoice_item.
     mysqli_begin_transaction($mysqli);
+    $inv_locked = mysqli_fetch_assoc(mysqli_query($mysqli,"SELECT invoice_id FROM invoices WHERE invoice_id = $invoice_id FOR UPDATE"));
     $lines = mysqli_query($mysqli,"SELECT invoice_items.*, products.product_type FROM invoice_items LEFT JOIN products ON product_id = item_product_id WHERE item_invoice_id = $invoice_id FOR UPDATE");
     $lines = $lines ? mysqli_fetch_all($lines, MYSQLI_ASSOC) : [];
-    $inv_locked = mysqli_fetch_assoc(mysqli_query($mysqli,"SELECT invoice_id FROM invoices WHERE invoice_id = $invoice_id FOR UPDATE"));
     if (!$inv_locked || ($block_reason = invoiceChangeBlockReason($mysqli, $invoice_id, true))) {
         mysqli_rollback($mysqli);
         flash_alert($inv_locked ? $block_reason : "Invoice not found (it may already have been deleted)", 'error');
@@ -450,13 +483,21 @@ if (isset($_POST['add_invoice_item'])) {
 
     enforceClientAccess();
 
+    // MSP-MONEY-4: status check, balance check, line INSERT and the invoice total happen in ONE transaction under the invoice row lock
+    if (invoiceLockForUpdate($mysqli, $invoice_id) === null) {
+        flash_alert('Invoice not found', 'error');
+        redirect();
+    }
+
     if ($block_reason = invoiceChangeBlockReason($mysqli, $invoice_id)) {
+        mysqli_rollback($mysqli);
         flash_alert($block_reason, 'error');
         redirect();
     }
 
     // A negative quantity of a stocked product would ADD inventory and skip the stock check
     if ($product_id && $qty <= 0) {
+        mysqli_rollback($mysqli);
         flash_alert("Quantity must be greater than zero for a product", 'error');
         redirect();
     }
@@ -469,6 +510,7 @@ if (isset($_POST['add_invoice_item'])) {
         $line_tax_pct = floatval(mysqli_fetch_row(mysqli_query($mysqli, "SELECT tax_percent FROM taxes WHERE tax_id = $tax_id"))[0] ?? 0);
     }
     if ($line_block = invoiceLineBlockReason($mysqli, $invoice_id, $subtotal + $subtotal * $line_tax_pct / 100)) {
+        mysqli_rollback($mysqli);
         flash_alert($line_block, 'error');
         redirect();
     }
@@ -489,7 +531,7 @@ if (isset($_POST['add_invoice_item'])) {
     // take the last unit, and a line INSERT that fails (e.g. price x qty out of range) gives the stock back instead of losing it.
     $stock_product = $product_id && sanitizeInput(getFieldById('products', $product_id, 'product_type')) === 'product';
     try {
-        mysqli_begin_transaction($mysqli);
+        // (the transaction is the one opened above with the invoice lock)
         if ($stock_product && !productStockMove($mysqli, $product_id, -$qty, "QTY $qty - Invoice $invoice_id")) {
             mysqli_rollback($mysqli);
             flash_alert("Not Enough <strong>$name</strong> in stock", 'error');
@@ -499,7 +541,6 @@ if (isset($_POST['add_invoice_item'])) {
         if (!$line_ok) {
             throw new RuntimeException('line insert failed');
         }
-        mysqli_commit($mysqli);
     } catch (RuntimeException | mysqli_sql_exception $e) {
         mysqli_rollback($mysqli);
         flash_alert("The line could not be added", 'error');
@@ -525,6 +566,7 @@ if (isset($_POST['add_invoice_item'])) {
     mysqli_query($mysqli,"UPDATE invoices SET invoice_amount = $new_invoice_amount WHERE invoice_id = $invoice_id");
 
     invoiceSettleStatus($mysqli, $invoice_id);
+    mysqli_commit($mysqli);
 
     logAction("Invoice", "Edit", "$session_name added item $name to invoice $invoice_prefix$invoice_number", $client_id, $invoice_id);
 
@@ -610,7 +652,16 @@ if (isset($_POST['edit_invoice_item'])) {
 
     enforceClientAccess();
 
+    // MSP-MONEY-4: under the invoice row lock the payments check, the line UPDATE and the new invoice total are one unit (the discount is re-read under it too)
+    $locked_invoice = invoiceLockForUpdate($mysqli, $invoice_id);
+    if ($locked_invoice === null) {
+        flash_alert('Invoice not found', 'error');
+        redirect();
+    }
+    $invoice_discount = floatval($locked_invoice['invoice_discount_amount']);
+
     if ($block_reason = invoiceChangeBlockReason($mysqli, $invoice_id, true)) {   // MSP-DS-129: lines of an invoice with payments are frozen (the total could drop below what was paid)
+        mysqli_rollback($mysqli);
         flash_alert($block_reason, 'error');
         redirect();
     }
@@ -618,7 +669,6 @@ if (isset($_POST['edit_invoice_item'])) {
     // MSP-DS-56: a stocked line's quantity change moves the DIFFERENCE through stock (same availability check as adding the line), in one transaction with the
     // line UPDATE: the stored line (re-read under its row lock) decides the product and the old quantity, not the posted product_id or the value read above.
     try {
-        mysqli_begin_transaction($mysqli);
         $locked = mysqli_fetch_assoc(mysqli_query($mysqli, "SELECT item_quantity, item_product_id FROM invoice_items WHERE item_id = $item_id FOR UPDATE"));
         if (!$locked) {
             mysqli_rollback($mysqli);
@@ -639,7 +689,6 @@ if (isset($_POST['edit_invoice_item'])) {
         if (!mysqli_query($mysqli,"UPDATE invoice_items SET item_name = '$name', item_description = '$description', item_quantity = $qty, item_price = $price, item_subtotal = $subtotal, item_tax = $tax_amount, item_total = $total, item_tax_id = $tax_id WHERE item_id = $item_id")) {
             throw new RuntimeException('line update failed');
         }
-        mysqli_commit($mysqli);
     } catch (RuntimeException | mysqli_sql_exception $e) {
         mysqli_rollback($mysqli);
         flash_alert("The line could not be updated", 'error');
@@ -652,6 +701,7 @@ if (isset($_POST['edit_invoice_item'])) {
     $new_invoice_amount = max(0, floatval($row['invoice_total']) - $invoice_discount);
 
     mysqli_query($mysqli,"UPDATE invoices SET invoice_amount = $new_invoice_amount WHERE invoice_id = $invoice_id");
+    mysqli_commit($mysqli);
 
     logAction("Invoice", "Edit", "$session_name edited item $name on invoice $invoice_prefix$invoice_number", $client_id, $invoice_id);
 
@@ -691,14 +741,21 @@ if (isset($_GET['delete_invoice_item'])) {
 
     enforceClientAccess();
 
+    // MSP-MONEY-4: the invoice row lock first (the invoice total used below is the one read UNDER it, not the one read before)
+    $row = invoiceLockForUpdate($mysqli, $invoice_id);
+    if ($row === null) {
+        flash_alert('Invoice not found', 'error');
+        redirect();
+    }
+
     if ($block_reason = invoiceChangeBlockReason($mysqli, $invoice_id, true)) {   // MSP-DS-129: lines of an invoice with payments are frozen (the total could drop below what was paid)
+        mysqli_rollback($mysqli);
         flash_alert($block_reason, 'error');
         redirect();
     }
 
     // MSP-DS-56: the line is read again under its row lock, deleted and its ORIGINAL (stored) quantity returned in one transaction: a concurrent edit or a
     // second delete of the same line cannot return stock twice or a stale quantity. Only stocked products ever left stock.
-    mysqli_begin_transaction($mysqli);
     $locked = mysqli_fetch_assoc(mysqli_query($mysqli, "SELECT item_quantity, item_product_id, item_total FROM invoice_items WHERE item_id = $item_id FOR UPDATE"));
     if (!$locked) {
         mysqli_rollback($mysqli);

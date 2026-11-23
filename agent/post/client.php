@@ -442,6 +442,10 @@ if (isset($_GET['delete_client'])) {
     validateCSRFToken($_GET['csrf_token']);
 
     enforceUserPermission('module_client', 3);
+    // MSP-MONEY-3: this handler removes invoices, payments and the rest of the ledger, which module_client alone must not be able to do (delete_payment
+    // needs the finance modules): the same level in sales and financial is required (an administrator has all of them).
+    enforceUserPermission('module_sales', 3);
+    enforceUserPermission('module_financial', 3);
 
     $client_id = intval($_GET['delete_client']);
 
@@ -449,6 +453,32 @@ if (isset($_GET['delete_client'])) {
 
     // Get Client Name
     $client_name = sanitizeInput(getFieldById('clients', $client_id, 'client_name'));
+
+    // MSP-MONEY-3: a client with a financial record is archived, not deleted. An administrator may delete it anyway with the explicit confirmation
+    // (the modal's second step); the counts and totals go into the hash-chained audit trail BEFORE anything is removed, and when that cannot be
+    // written the delete is refused.
+    $money = clientFinancialFootprint($mysqli, $client_id);
+    if ($money['has_money']) {
+        if (empty($session_is_admin) || ($_GET['confirm_ledger_delete'] ?? '') !== '1') {
+            logAction('Client', 'Delete Refused', "$session_name tried to delete client $client_name, which has a financial record ({$money['invoices']} invoices, {$money['payments']} payments); archive it instead", $client_id, $client_id);
+            flash_alert("Client <strong>$client_name</strong> has invoices, payments or other financial records and cannot be deleted" . (!empty($session_is_admin) ? ' without the extra confirmation' : ' by your role') . '. Archive the client instead; an administrator can delete it after confirming that the financial history is to be destroyed.', 'error');
+            redirect('clients.php');
+        }
+    }
+    $audited = false;
+    try {
+        $audit = class_exists(\RivetMSP\Core\CoreBridge::class) ? \RivetMSP\Core\CoreBridge::audit(true) : null;
+        if ($audit !== null) {
+            $audit->log('client.delete', intval($session_user_id) > 0 ? intval($session_user_id) : null, 'client', $client_id, 'delete', mb_strcut("$session_name deleted client $client_name and all associated data", 0, 500, 'UTF-8'), ['client_id' => $client_id, 'client_name' => (string) getFieldById('clients', $client_id, 'client_name'), 'financial' => $money]);
+            $audited = true;
+        }
+    } catch (\Throwable $e) {
+        $audited = false;
+    }
+    if ($money['has_money'] && !$audited) {
+        flash_alert("Client <strong>$client_name</strong> was not deleted: the audit trail could not record the financial history that would be destroyed.", 'error');
+        redirect('clients.php');
+    }
 
     // Delete Associations
     // Delete Client Data
@@ -483,7 +513,7 @@ if (isset($_GET['delete_client'])) {
     mysqli_query($mysqli, "DELETE FROM locations WHERE location_client_id = $client_id");
 
     mysqli_query($mysqli, "DELETE FROM credentials WHERE credential_client_id = $client_id");
-    mysqli_query($mysqli, "DELETE FROM logs WHERE log_client_id = $client_id");
+    // MSP-MONEY-3: the activity log of the client (including its money events) is NOT purged with it; retention is the only thing that ages it out.
     mysqli_query($mysqli, "DELETE FROM networks WHERE network_client_id = $client_id");
     mysqli_query($mysqli, "DELETE FROM notifications WHERE notification_client_id = $client_id");
 
@@ -533,7 +563,7 @@ if (isset($_GET['delete_client'])) {
     //Finally Remove the Client
     mysqli_query($mysqli, "DELETE FROM clients WHERE client_id = $client_id");
 
-    logAction("Client", "Deleted", "$session_name deleted Client $client_name and all associated data");
+    logAction("Client", "Deleted", "$session_name deleted Client $client_name and all associated data" . ($money['has_money'] ? " (financial record destroyed: {$money['invoices']} invoices {$money['invoices_total']}, {$money['payments']} payments {$money['payments_total']}, {$money['revenues']} revenues)" : ''), $client_id, $client_id);
 
     flash_alert("Client <strong>$client_name</strong> deleted along with all associated data", 'error');
 
