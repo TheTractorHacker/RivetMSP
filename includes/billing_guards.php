@@ -360,3 +360,34 @@ function productStockMove($mysqli, $product_id, float $delta, string $note): boo
 }
 
 require_once __DIR__ . '/charge_attempts.php';   // MSP-DS-166 / MSP-DS-32: the shared charge-attempt scheme
+/**
+ * MSP-MONEY-3: what money a client carries, for the delete-client guard, the confirmation modal and the audit event written before a delete.
+ * Counts and totals only (no row data). Draft invoices and quotes are not money yet; everything else (sent, paid, cancelled, accepted ...) is
+ * part of the financial record. 'has_money' is true when any of the money tables the delete would remove holds such a row.
+ *
+ * @return array{invoices:int,invoices_total:float,payments:int,payments_total:float,revenues:int,revenues_total:float,recurring_invoices:int,quotes:int,trips:int,has_money:bool}
+ */
+function clientFinancialFootprint($mysqli, int $client_id): array
+{
+    $one = function (string $sql) use ($mysqli): array {
+        $res = mysqli_query($mysqli, $sql);
+        $row = $res ? mysqli_fetch_row($res) : null;
+
+        return [(int) ($row[0] ?? 0), (float) ($row[1] ?? 0)];
+    };
+    [$inv, $inv_total] = $one("SELECT COUNT(*), COALESCE(SUM(invoice_amount), 0) FROM invoices WHERE invoice_client_id = $client_id AND invoice_status <> 'Draft'");
+    [$pay, $pay_total] = $one("SELECT COUNT(*), COALESCE(SUM(payment_amount), 0) FROM payments WHERE payment_invoice_id IN (SELECT invoice_id FROM invoices WHERE invoice_client_id = $client_id)");
+    [$rev, $rev_total] = $one("SELECT COUNT(*), COALESCE(SUM(revenue_amount), 0) FROM revenues WHERE revenue_client_id = $client_id");
+    [$rec] = $one("SELECT COUNT(*) FROM recurring_invoices WHERE recurring_invoice_client_id = $client_id");
+    [$quo] = $one("SELECT COUNT(*) FROM quotes WHERE quote_client_id = $client_id AND quote_status <> 'Draft'");
+    [$trips] = $one("SELECT COUNT(*) FROM trips WHERE trip_client_id = $client_id");
+
+    return [
+        'invoices' => $inv, 'invoices_total' => round($inv_total, 2),
+        'payments' => $pay, 'payments_total' => round($pay_total, 2),
+        'revenues' => $rev, 'revenues_total' => round($rev_total, 2),
+        'recurring_invoices' => $rec, 'quotes' => $quo, 'trips' => $trips,
+        'has_money' => ($inv + $pay + $rev + $rec + $quo + $trips) > 0,
+    ];
+}
+
