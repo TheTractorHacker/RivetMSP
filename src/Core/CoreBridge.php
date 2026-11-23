@@ -112,13 +112,17 @@ final class CoreBridge
         'SLA Policy', 'SLA Calendar', 'Role', 'Identity Provider', 'Backup', 'Integration', 'Endpoint Agent',
         // Platform wave 2: role changes (logged as "User Role"), the integration pages' own settings types and the master key.
         'User Role', 'RMM Settings', 'Firewall Settings', 'UniFi Settings', 'Master Key',
+        // MSP-MONEY-2: the money trail (the logs table holds these too, but retention purges it and a deleted client takes its rows along). Event names
+        // become e.g. invoice.edit, payment.edit, client.deleted; webhook subscriptions and event rules on "invoice.*" / "client.*" see them now.
+        'Invoice', 'Recurring Invoice', 'Payment', 'Payments', 'Quote', 'Credit', 'Revenue', 'Expense', 'Recurring Expense', 'Payroll',
+        'Auto Payment', 'Refund', 'Account', 'Account Transfer', 'Client',
     ];
 
     /**
      * Mirrors the administrative/security entries of the legacy activity log (settings, users, credentials, API keys, SLA,
      * mailboxes, payment providers...) into the audit trail, e.g. "credential.view", "settings.edit". Logins keep their own names.
      */
-    public static function recordAction(string $logType, string $logAction, string $description, int $userId, int $entityId = 0, int $clientId = 0): void
+    public static function recordAction(string $logType, string $logAction, string $description, int $userId, int $entityId = 0, int $clientId = 0, array $extra = []): void
     {
         // Also backup downloads / saves / deletes (logged under "System") and every export (a CSV or PDF leaving the application).
         $audited = in_array($logType, self::AUDITED_TYPES, true)
@@ -136,7 +140,7 @@ final class CoreBridge
                 $entityId > 0 ? $entityId : null,
                 $slug($logAction),
                 $description,
-                $clientId > 0 ? ['client_id' => $clientId] : []
+                ($clientId > 0 ? ['client_id' => $clientId] : []) + $extra   // MSP-MONEY-2: old/new values from the call site
             );
         } catch (\Throwable) {
             // Auditing must never break the action being logged.
