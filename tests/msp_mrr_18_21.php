@@ -38,9 +38,10 @@ $fresh(); $db->query('DELETE FROM audit_events'); $add(3); $c = $chain(); $c->se
 $ok('MRR-19 wipe + new rows (oldest row does not follow the head) is broken', $chain()->verify()['status'] === 'broken');
 // a head recorded 40 days ago, signed by the real class (headMac via reflection stands in for "it was written back then")
 $fresh(); $a = json_decode(file_get_contents($anchor), true); $a['at'] = gmdate('c', time() - 40 * 86400);
+unset($a['v'], $a['fid'], $a['fprev']);   // RT-1121 MSP-MONEY-1: this is a version 1 head (written before the floor existed): the retention window still explains it; a version 2 head never does (tests/msp_rt1121_money_1.php)
 $m = (new ReflectionClass(AuditChain::class))->getMethod('headMac'); $m->setAccessible(true);
 $a['mac'] = $m->invoke($chain(), (int) $a['id'], $a['hash'], $a['at'], $a['kid'], (int) $a['from'], 'hmac'); file_put_contents($anchor, json_encode($a));
-$d = json_decode(PlatformSettings::get($db, 'audit_chain_head', ''), true); $d['at'] = $a['at']; $d['mac'] = $a['mac']; $set('audit_chain_head', json_encode($d));
+$d = json_decode(PlatformSettings::get($db, 'audit_chain_head', ''), true); unset($d['v'], $d['fid'], $d['fprev']); $d['at'] = $a['at']; $d['mac'] = $a['mac']; $set('audit_chain_head', json_encode($d));
 $db->query('DELETE FROM audit_events');
 $ok('MRR-19 retention explains the wipe when the head is older than the window (30 days)', in_array($chain(30)->verify()['status'], ['ok', 'empty'], true));
 $ok('MRR-19 ...but not when retention keeps forever', $chain(0)->verify()['status'] === 'broken');

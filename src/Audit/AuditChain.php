@@ -839,10 +839,21 @@ final class AuditChain
         if ($retentionDays < 1) {
             return ['pruned' => $prune(0), 'audit' => 'kept (retention 0 keeps the audit trail forever)'];
         }
+        // The cron job calls this on every tick and verify() walks the whole chain: look at the audit trail at most once a day, and only when it holds
+        // rows past the horizon at all. The other tables are pruned on every call as before.
+        $today = gmdate('Y-m-d');
+        $r = $this->db->query('SELECT 1 FROM audit_events WHERE created_at < (NOW() - INTERVAL ' . (int) $retentionDays . ' DAY) LIMIT 1');
+        if (!$r || $r->fetch_row() === null) {
+            return ['pruned' => $prune(0), 'audit' => 'nothing past the horizon'];
+        }
+        if (PlatformSettings::get($this->db, 'audit_prune_last_day', '') === $today) {
+            return ['pruned' => $prune(0), 'audit' => 'already pruned today'];
+        }
         $took = $this->takeFloorLock(60);
         if ($took === -1) {
             return ['pruned' => $prune(0), 'audit' => 'skipped (another prune holds the floor lock)'];
         }
+        PlatformSettings::set($this->db, 'audit_prune_last_day', $today);
         try {
             $pre = $this->verify();
             if (!in_array($pre['status'], ['ok', 'empty'], true)) {
@@ -854,19 +865,16 @@ final class AuditChain
             while ($res && ($row = $res->fetch_assoc())) {
                 $cands[(string) $row['row_hash']] = (int) $row['audit_id'];
             }
-            $res = $this->db->query('SELECT COUNT(*) FROM audit_events WHERE row_hash IS NOT NULL');
-            $sealedBefore = (int) ($res ? ($res->fetch_row()[0] ?? 0) : 0);
+            [$oldId] = $this->oldestSealedFloor();   // the oldest sealed row before the prune (new entries sealed meanwhile do not change it)
             PlatformSettings::set($this->db, 'audit_chain_prune_pending', json_encode(['at' => gmdate('c'), 'floor' => $cur !== null && self::hasFloor($cur) ? (int) $cur['fid'] : null]));
             $pruned = $prune($retentionDays);
-            $res = $this->db->query('SELECT COUNT(*) FROM audit_events WHERE row_hash IS NOT NULL');
-            $sealedAfter = (int) ($res ? ($res->fetch_row()[0] ?? 0) : 0);
-            if ($sealedAfter === $sealedBefore) {
-                PlatformSettings::set($this->db, 'audit_chain_prune_pending', '');   // nothing sealed was removed: the floor stays
+            [$nid, $nprev] = $this->oldestSealedFloor();
+            if ($nid === $oldId || $oldId === 0) {
+                PlatformSettings::set($this->db, 'audit_chain_prune_pending', '');   // the oldest sealed row is still there: nothing sealed was removed, the floor stays
 
                 return ['pruned' => $pruned, 'audit' => 'nothing to prune'];
             }
-            [$nid, $nprev] = $this->oldestSealedFloor();
-            if ($sealedAfter === 0) {
+            if ($nid === 0) {
                 // every sealed row is gone: the chain restarts at genesis after the old head (seal() starts from GENESIS when no sealed row exists)
                 $floor = [(int) $pre['head_id'] + 1, self::GENESIS];
             } elseif (isset($cands[$nprev]) && $cands[$nprev] < $nid) {
@@ -884,7 +892,7 @@ final class AuditChain
             PlatformSettings::set($this->db, 'audit_chain_head', json_encode($head));
             PlatformSettings::set($this->db, 'audit_chain_prune_pending', '');
 
-            return ['pruned' => $pruned, 'audit' => 'pruned ' . ($sealedBefore - $sealedAfter) . ' sealed entries; floor moved to #' . $floor[0]];
+            return ['pruned' => $pruned, 'audit' => 'pruned ' . (int) ($pruned['audit_events'] ?? 0) . ' entries; floor moved to #' . $floor[0]];
         } finally {
             $this->dropFloorLock($took);
         }

@@ -85,6 +85,11 @@ $ok('prune: a manual cut after a prune is still detected', $chain(365)->verify()
 $fresh(6); $before = $fileHead(); $res = $chain(365)->pruneWithFloor($deleter(365), 365);
 $ok('prune: nothing old enough leaves the anchor floor unchanged', $fileHead()['fid'] === $before['fid'] && $chain(365)->verify()['status'] === 'ok');
 
+// the audit trail is looked at once a day
+$build(3, 2, 400); $n = 0; $cnt = function (int $d) use (&$n, $deleter) { $n++; return $deleter(365)($d); };
+$chain(365)->pruneWithFloor($cnt, 365); $r2 = $chain(365)->pruneWithFloor($cnt, 365);
+$ok('prune: a second call the same day does not walk the chain again (audit horizon 0 passed)', str_contains($r2['audit'], 'nothing past the horizon') || str_contains($r2['audit'], 'already pruned today'));
+
 // retention emptied the whole trail (a quiet install): legitimate, and new events chain on
 $build(5, 0, 500, 30);
 $res = $chain(30)->pruneWithFloor($deleter(30), 30);
@@ -94,6 +99,13 @@ $add(3); $chain(30)->seal(); $r = $chain(30)->verify();
 $ok('prune all: new events chain on from genesis and verify ok', $r['status'] === 'ok' && $r['checked'] === 3);
 $c = $chain(30); $c->record($r); $ok('prune all: record() keeps it ok', $chain(30)->verify()['status'] === 'ok');
 $db->query('DELETE FROM audit_events'); $ok('prune all: a real wipe afterwards is still detected', $chain(30)->verify()['status'] === 'broken');
+
+// entries sealed WHILE the prune runs (a busy install) must not look like "nothing was pruned": as many rows are sealed as are deleted here
+$build(5, 2, 400);
+$busy = function (int $d) use ($db, $add, $chain) { $add(5); $chain(365)->seal(); $db->query("DELETE FROM audit_events WHERE created_at < NOW() - INTERVAL $d DAY"); return ['audit_events' => $db->affected_rows]; };
+$res = $chain(365)->pruneWithFloor($busy, 365);
+$ok('prune: rows sealed during the prune do not hide it (floor moved)', str_contains($res['audit'], 'floor moved'));
+$ok('prune: ...and the chain verifies', $chain(365)->verify()['status'] === 'ok');
 
 // retention 0 keeps everything: the callback gets 0 and nothing is pruned
 $fresh(4); $got = null; $chain(0)->pruneWithFloor(function (int $d) use (&$got) { $got = $d; return []; }, 0);
@@ -106,7 +118,7 @@ $got = null; $res = $chain(365)->pruneWithFloor(function (int $d) use (&$got, $d
 $ok('prune: a chain that does not verify is not pruned (callback told 0)', $got === 0 && str_contains($res['audit'], 'skipped'));
 
 // a "prune" that cuts rows that are NOT older than the window (the attacker's DELETE dressed up as retention) does not move the floor
-$fresh(8); $c = $chain(365); $c->seal(); $c->record($c->verify());
+$build(2, 6, 400);   // two rows really are past the horizon, so the prune path runs; the callback then cuts a THIRD, fresh row too
 $evil = function (int $d) use ($db) { $db->query('DELETE FROM audit_events WHERE audit_id < ' . ((int) $db->query('SELECT MIN(audit_id) FROM audit_events')->fetch_row()[0] + 3)); return ['audit_events' => 3]; };
 $res = $chain(365)->pruneWithFloor($evil, 365);
 $ok('prune: rows that are not older than the window never move the floor', str_contains($res['audit'], 'FLOOR NOT MOVED'));
