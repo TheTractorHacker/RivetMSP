@@ -1053,9 +1053,22 @@ if (isset($_POST['create_stripe_customer'])) {
 
 if (isset($_GET['create_stripe_checkout'])) {
 
-    //validateCSRFToken($_GET['csrf_token']);
-
-    // This page is called by autopay_setup_stripe.js, returns a Checkout Session client_secret
+    // This page is called by autopay_setup_stripe.js, returns a Checkout Session client_secret.
+    // MSP-TENANT-6: POST only, with the portal CSRF token (a cross-site page could otherwise make a signed-in billing contact create Stripe setup sessions).
+    // Answers in JSON like the rest of this endpoint; validateCSRFToken() redirects, which a fetch() caller cannot use.
+    header('Content-Type: application/json');
+    if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
+        http_response_code(405);
+        header('Allow: POST');
+        echo json_encode(['error' => 'POST required']);
+        exit();
+    }
+    $csrf_sent = $_POST['csrf_token'] ?? ($_SERVER['HTTP_X_CSRF_TOKEN'] ?? null);
+    if (!is_string($csrf_sent) || empty($_SESSION['csrf_token']) || !hash_equals((string) $_SESSION['csrf_token'], $csrf_sent)) {
+        http_response_code(403);
+        echo json_encode(['error' => 'CSRF token verification failed. Reload the page and try again.']);
+        exit();
+    }
 
     if ($session_contact_primary == 0 && !$session_contact_is_billing_contact) {
         redirect("post.php?logout");
@@ -1115,8 +1128,11 @@ if (isset($_GET['create_stripe_checkout'])) {
         exit();
     }
 
-    // Return URL when checkout finishes
-    $return_url = "https://$config_base_url/client/post.php?stripe_save_card&session_id={CHECKOUT_SESSION_ID}";
+    // Return URL when checkout finishes. Stripe sends the browser back with a plain GET (no way to attach the CSRF token), so the URL carries a one-time
+    // value that only this session was given (MSP-TENANT-6); stripe_save_card refuses anything else. A few are kept so a second open tab still works.
+    $setup_state = bin2hex(random_bytes(16));
+    $_SESSION['stripe_setup_states'] = array_slice(array_merge($_SESSION['stripe_setup_states'] ?? [], [$setup_state]), -5);
+    $return_url = "https://$config_base_url/client/post.php?stripe_save_card&state=$setup_state&session_id={CHECKOUT_SESSION_ID}";
 
     try {
         require_once '../plugins/stripe-php/init.php';
@@ -1146,7 +1162,22 @@ if (isset($_GET['create_stripe_checkout'])) {
 
 if (isset($_GET['stripe_save_card'])) {
 
-    // validateCSRFToken($_GET['csrf_token']); Broken with Stripe Save Card JQ 2026-5-4
+    // MSP-TENANT-6: Stripe's return redirect cannot carry the CSRF token (that is why the old check was removed), so the return URL created by
+    // create_stripe_checkout carries a one-time state value bound to this session. Anything without a matching, unused value is refused before Stripe is contacted.
+    $return_state = (string) ($_GET['state'] ?? '');
+    $known_states = (array) ($_SESSION['stripe_setup_states'] ?? []);
+    $state_ok = false;
+    foreach ($known_states as $i => $known) {
+        if ($return_state !== '' && hash_equals((string) $known, $return_state)) {
+            $state_ok = true;
+            unset($known_states[$i]);
+        }
+    }
+    $_SESSION['stripe_setup_states'] = array_values($known_states);
+    if (!$state_ok) {
+        flash_alert("That card setup link is not valid any more. Please add your card again.", 'danger');
+        redirect("saved_payment_methods.php");
+    }
 
     if ($session_contact_primary == 0 && !$session_contact_is_billing_contact) {
         redirect("post.php?logout");
