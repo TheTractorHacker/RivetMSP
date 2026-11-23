@@ -62,27 +62,62 @@ if (strpos($_SERVER['SCRIPT_NAME'] ?? '', '/agent/modals/') !== false) {
     if ($mh_also !== null && empty($session_is_admin) && (int) lookupUserPermission($mh_also) < 1) {
         $mh_deny('Your role does not have access to this.');
     }
-    // MSP-DS-30: most add / bulk / import pop-ups take ?client_id= and list that client's records; a client-restricted user may only name their own clients
-    if (isset($_GET['client_id']) && (int) $_GET['client_id'] > 0 && empty($session_is_admin)) {
-        $mh_get_client = (int) $_GET['client_id'];
-        $mh_perm_rows = [];
-        $mh_res = mysqli_query($mysqli, 'SELECT client_id FROM user_client_permissions WHERE user_id = ' . (int) $session_user_id);
-        while ($mh_res && ($mh_r = mysqli_fetch_row($mh_res))) {
-            $mh_perm_rows[] = (int) $mh_r[0];
-        }
-        if ($mh_perm_rows !== [] && !in_array($mh_get_client, $mh_perm_rows, true)) {
-            $mh_deny('You do not have access to this client.');
-        }
-    }
-    if ($mh_dir === 'ticket' && isset($_GET['ticket_id']) && empty($session_is_admin)) {
-        $mh_ticket_client = (int) (mysqli_fetch_row(mysqli_query($mysqli, 'SELECT ticket_client_id FROM tickets WHERE ticket_id = ' . (int) $_GET['ticket_id'] . ' LIMIT 1'))[0] ?? 0);
-        if ($mh_ticket_client > 0) {
-            $mh_rows = [];
-            $mh_res = mysqli_query($mysqli, 'SELECT client_id FROM user_client_permissions WHERE user_id = ' . (int) $session_user_id);
-            while ($mh_res && ($mh_r = mysqli_fetch_row($mh_res))) {
-                $mh_rows[] = (int) $mh_r[0];
+    // MSP-DS-30 / MSP-TENANT-2: a client-restricted user may only name their own clients. Besides ?client_id= and (ticket folder) ?ticket_id=, a pop-up can name a
+    // record that belongs to a client - ?asset_id=, ?project_id=, ?contact_id=, or ?id= in the folders where id is that folder's own record - so the OWNING client
+    // of that record is resolved here and checked the same way. A record that does not exist resolves to nothing and falls through to the pop-up's own checks.
+    if (empty($session_is_admin)) {
+        $mh_perm_rows = null;
+        $mh_allowed = static function (int $client) use (&$mh_perm_rows, $mysqli, $session_user_id): bool {
+            if ($client <= 0) {
+                return true;
             }
-            if ($mh_rows !== [] && !in_array($mh_ticket_client, $mh_rows, true)) {
+            if ($mh_perm_rows === null) {
+                $mh_perm_rows = [];
+                $mh_res = mysqli_query($mysqli, 'SELECT client_id FROM user_client_permissions WHERE user_id = ' . (int) $session_user_id);
+                while ($mh_res && ($mh_r = mysqli_fetch_row($mh_res))) {
+                    $mh_perm_rows[] = (int) $mh_r[0];
+                }
+            }
+            return $mh_perm_rows === [] || in_array($client, $mh_perm_rows, true);
+        };
+        $mh_owner = static function (string $table, string $idcol, string $clientcol, $id) use ($mysqli): int {
+            $id = (int) $id;
+            if ($id <= 0) {
+                return 0;
+            }
+            $mh_q = mysqli_query($mysqli, "SELECT $clientcol FROM $table WHERE $idcol = $id LIMIT 1");
+            $mh_row = $mh_q ? mysqli_fetch_row($mh_q) : null;
+            return (int) ($mh_row[0] ?? 0);
+        };
+        $mh_candidates = [];
+        if (isset($_GET['client_id'])) {
+            $mh_candidates[] = (int) $_GET['client_id'];
+        }
+        if ($mh_dir === 'ticket' && isset($_GET['ticket_id'])) {
+            $mh_candidates[] = $mh_owner('tickets', 'ticket_id', 'ticket_client_id', $_GET['ticket_id']);
+        }
+        foreach (['asset_id' => ['assets', 'asset_id', 'asset_client_id'], 'project_id' => ['projects', 'project_id', 'project_client_id'], 'contact_id' => ['contacts', 'contact_id', 'contact_client_id']] as $mh_param => $mh_def) {
+            if (isset($_GET[$mh_param])) {
+                $mh_candidates[] = $mh_owner($mh_def[0], $mh_def[1], $mh_def[2], $_GET[$mh_param]);
+            }
+        }
+        // ?id= is the folder's own record only for these folders, and only in files named <folder>_*; asset_interface_* (interface id) and document_version_* are excluded
+        $mh_id_tables = [
+            'asset' => ['assets', 'asset_id', 'asset_client_id'], 'contact' => ['contacts', 'contact_id', 'contact_client_id'], 'network' => ['networks', 'network_id', 'network_client_id'],
+            'document' => ['documents', 'document_id', 'document_client_id'], 'domain' => ['domains', 'domain_id', 'domain_client_id'], 'certificate' => ['certificates', 'certificate_id', 'certificate_client_id'],
+            'software' => ['software', 'software_id', 'software_client_id'], 'vendor' => ['vendors', 'vendor_id', 'vendor_client_id'], 'location' => ['locations', 'location_id', 'location_client_id'],
+            'rack' => ['racks', 'rack_id', 'rack_client_id'], 'printer' => ['printers', 'printer_id', 'printer_client_id'], 'network_drive' => ['network_drives', 'network_drive_id', 'network_drive_client_id'],
+            'credential' => ['credentials', 'credential_id', 'credential_client_id'], 'service' => ['services', 'service_id', 'service_client_id'], 'file' => ['files', 'file_id', 'file_client_id'],
+            'project' => ['projects', 'project_id', 'project_client_id'], 'folder' => ['folders', 'folder_id', 'folder_client_id'], 'client' => ['clients', 'client_id', 'client_id'],
+        ];
+        $mh_base = basename((string) $_SERVER['SCRIPT_NAME'], '.php');
+        if (isset($_GET['id']) && isset($mh_id_tables[$mh_dir]) && strpos($mh_base, $mh_dir . '_') === 0
+            && strpos($mh_base, 'asset_interface') !== 0 && strpos($mh_base, 'document_version') !== 0) {
+            $mh_def = $mh_id_tables[$mh_dir];
+            $mh_candidates[] = $mh_owner($mh_def[0], $mh_def[1], $mh_def[2], $_GET['id']);
+        }
+        foreach ($mh_candidates as $mh_client) {
+            if (!$mh_allowed($mh_client)) {
                 $mh_deny('You do not have access to this client.');
             }
         }

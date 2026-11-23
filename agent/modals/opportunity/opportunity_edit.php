@@ -89,7 +89,7 @@ ob_start();
                 <select class="form-control select2" name="contact_id" id="opportunity_contact_id">
                     <option value="0" data-client-id="0">- No Contact -</option>
                     <?php
-                    $contact_sql = mysqli_query($mysqli, "SELECT contact_id, contact_name, contact_client_id FROM contacts WHERE contact_archived_at IS NULL ORDER BY contact_name ASC");
+                    $contact_sql = mysqli_query($mysqli, "SELECT contact_id, contact_name, contact_client_id FROM contacts WHERE contact_archived_at IS NULL " . clientScopeSql('contact_client_id') . " ORDER BY contact_name ASC");
                     while ($crow = mysqli_fetch_assoc($contact_sql)) {
                         $ct_id = intval($crow['contact_id']);
                         $ct_name = nullable_htmlentities($crow['contact_name']);

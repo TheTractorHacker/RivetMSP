@@ -106,7 +106,7 @@ if ($comet_users) {
     });
 }
 
-$sql_clients = mysqli_query($mysqli, "SELECT DISTINCT client_id, client_name FROM clients WHERE client_archived_at IS NULL ORDER BY client_name");
+$sql_clients = mysqli_query($mysqli, "SELECT DISTINCT client_id, client_name FROM clients WHERE client_archived_at IS NULL $access_permission_query ORDER BY client_name");
 ?>
 
 <div class="d-flex align-items-center mb-3">

@@ -70,7 +70,7 @@ $sophos_integrations = [];
 while ($i = mysqli_fetch_assoc($sql_sophos)) { $sophos_integrations[] = $i; }
 $default_sophos_id = !empty($sophos_integrations) ? $sophos_integrations[0]['id'] : 0;
 
-$sql_clients = mysqli_query($mysqli, "SELECT client_id, client_name FROM clients WHERE client_archived_at IS NULL ORDER BY client_name");
+$sql_clients = mysqli_query($mysqli, "SELECT client_id, client_name FROM clients WHERE client_archived_at IS NULL $access_permission_query ORDER BY client_name");
 
 $device_icons = [
     'Firewall/Router' => 'shield-alt',
