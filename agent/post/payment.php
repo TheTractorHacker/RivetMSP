@@ -22,7 +22,7 @@ if (isset($_POST['add_payment'])) {
     $date = sanitizeInput($_POST['date']);
     $amount = floatval($_POST['amount']);
     $account = intval($_POST['account']);
-    $currency_code = sanitizeInput($_POST['currency_code']);
+    $currency_code = '';   // MSP-MONEY-7: never taken from the form; it is the invoice's currency (set under the row lock below)
     $payment_method = sanitizeInput($_POST['payment_method']);
     $reference = sanitizeInput($_POST['reference']);
     $email_receipt = intval($_POST['email_receipt'] ?? 0);
@@ -35,12 +35,20 @@ if (isset($_POST['add_payment'])) {
     // two simultaneous submits must not both pass the balance check.
     mysqli_begin_transaction($mysqli);
     $balance_row = mysqli_fetch_assoc(mysqli_query($mysqli,
-        "SELECT invoice_status, invoice_amount - IFNULL((SELECT SUM(payment_amount) FROM payments WHERE payment_invoice_id = invoice_id), 0) AS balance
+        "SELECT invoice_status, invoice_currency_code, invoice_amount - IFNULL((SELECT SUM(payment_amount) FROM payments WHERE payment_invoice_id = invoice_id), 0) AS balance
          FROM invoices WHERE invoice_id = $invoice_id LIMIT 1 FOR UPDATE"));
 
     if (!$balance_row) {
         mysqli_rollback($mysqli);
         flash_alert("Invoice not found", 'error');
+        redirect();
+    }
+    $currency_code = sanitizeInput($balance_row['invoice_currency_code']);
+
+    // MSP-MONEY-7: the account must exist and not be archived, and the date must be a real date inside the accepted window
+    if (($issue = paymentAccountIssue($mysqli, $account) ?? paymentDateIssue($_POST['date'] ?? '')) !== null) {
+        mysqli_rollback($mysqli);
+        flash_alert($issue, 'error');
         redirect();
     }
 
@@ -255,11 +263,34 @@ if (isset($_POST['edit_payment'])) {
     }
     $amount = $valid_amount;
 
+    // MSP-MONEY-4: the invoice row is locked (as add_payment does) so an edit_invoice / item edit / second payment cannot slip between the balance
+    // check and the UPDATE; the invoice and the payment are read again under the lock.
+    mysqli_begin_transaction($mysqli);
+    $payment_row = mysqli_fetch_assoc(mysqli_query($mysqli,
+        "SELECT payment_invoice_id, payment_amount, payment_date, payment_account_id, payment_method, payment_reference, invoice_client_id, invoice_amount, invoice_status
+         FROM invoices LEFT JOIN payments ON payment_invoice_id = invoice_id AND payment_id = $payment_id
+         WHERE invoice_id = $invoice_id LIMIT 1 FOR UPDATE"));
+    if (!$payment_row || $payment_row['payment_invoice_id'] === null) {
+        mysqli_rollback($mysqli);
+        flash_alert("Payment not found", 'error');
+        redirect();
+    }
+
+    // MSP-MONEY-7: the account must exist and not be archived (an unchanged one stays), the date a real date in the accepted window
+    $account_changed = intval($payment_row['payment_account_id']) !== $account;
+    $date_changed = (string) $payment_row['payment_date'] !== (string) ($_POST['date'] ?? '');
+    if (($issue = ($account_changed ? paymentAccountIssue($mysqli, $account) : null) ?? ($date_changed ? paymentDateIssue($_POST['date'] ?? '') : null)) !== null) {
+        mysqli_rollback($mysqli);
+        flash_alert($issue, 'error');
+        redirect();
+    }
+
     // The edited payment plus the other payments on the invoice must not exceed the invoice total
     $other_row = mysqli_fetch_assoc(mysqli_query($mysqli,
         "SELECT IFNULL(SUM(payment_amount), 0) AS other_paid FROM payments WHERE payment_invoice_id = $invoice_id AND payment_id != $payment_id"));
     $other_paid = floatval($other_row['other_paid']);
     if (!paymentFitsBalance($amount + $other_paid, floatval($payment_row['invoice_amount']))) {
+        mysqli_rollback($mysqli);
         flash_alert("Payment can not be more than the balance", 'error');
         redirect();
     }
@@ -279,8 +310,14 @@ if (isset($_POST['edit_payment'])) {
             mysqli_query($mysqli,"INSERT INTO history SET history_status = '$new_status_esc', history_description = 'Payment edited', history_invoice_id = $invoice_id");
         }
     }
+    mysqli_commit($mysqli);
 
-    logAction("Payment", "Edit", "Payment edited amount of " . numfmt_format_currency($currency_format, $amount, $session_company_currency), $client_id, $invoice_id);
+    // MSP-MONEY-2: the audit trail carries what the amount, date and account were before and after
+    logAction("Payment", "Edit", "Payment edited amount of " . numfmt_format_currency($currency_format, $amount, $session_company_currency) . " (was " . numfmt_format_currency($currency_format, floatval($payment_row['payment_amount']), $session_company_currency) . ")", $client_id, $invoice_id, [
+        'payment_id' => $payment_id,
+        'old' => ['amount' => (float) $payment_row['payment_amount'], 'date' => (string) $payment_row['payment_date'], 'account_id' => (int) $payment_row['payment_account_id'], 'method' => (string) $payment_row['payment_method'], 'reference' => (string) $payment_row['payment_reference']],
+        'new' => ['amount' => $amount, 'date' => (string) ($_POST['date'] ?? ''), 'account_id' => $account, 'method' => (string) ($_POST['payment_method'] ?? ''), 'reference' => (string) ($_POST['reference'] ?? '')],
+    ]);
 
     flash_alert("Payment edited: amount is now <strong>" . numfmt_format_currency($currency_format, $amount, $session_company_currency) . "</strong>");
 
@@ -852,7 +889,7 @@ if (isset($_POST['add_bulk_payment'])) {
     $client_id = intval($_POST['client_id']);
     $date = sanitizeInput($_POST['date']);
     $account = intval($_POST['account']);
-    $currency_code = sanitizeInput($_POST['currency_code']);
+    $currency_code = '';   // MSP-MONEY-7: never taken from the form; each payment carries its invoice's currency
     $payment_method = sanitizeInput($_POST['payment_method']);
     $reference = sanitizeInput($_POST['reference']);
     $email_receipt = intval($_POST['email_receipt'] ?? 0);
@@ -877,7 +914,7 @@ if (isset($_POST['add_bulk_payment'])) {
 
     // Only invoices open for payment (not Draft, Paid, Cancelled or Non-Billable), balance computed in SQL
     $result_invoices = mysqli_query($mysqli,
-        "SELECT invoice_id, invoice_prefix, invoice_number, invoice_amount, invoice_status, invoice_url_key,
+        "SELECT invoice_id, invoice_prefix, invoice_number, invoice_amount, invoice_status, invoice_url_key, invoice_currency_code,
             invoice_amount - IFNULL((SELECT SUM(payment_amount) FROM payments WHERE payment_invoice_id = invoice_id), 0) AS invoice_balance
          FROM invoices
          WHERE invoice_client_id = $client_id
@@ -895,6 +932,15 @@ if (isset($_POST['add_bulk_payment'])) {
         $total_balance_cents += $inv['balance_cents'];
         $open_invoices[] = $inv;
     }
+
+    // MSP-MONEY-7: account and date are checked like a single payment; one payment cannot be spread across invoices in different currencies
+    $bulk_currencies = array_values(array_unique(array_map(fn ($i) => strtoupper((string) $i['invoice_currency_code']), $open_invoices)));
+    if (($issue = paymentAccountIssue($mysqli, $account) ?? paymentDateIssue($_POST['date'] ?? '')) !== null || (count($bulk_currencies) > 1 && ($issue = 'This client has open invoices in more than one currency; record the payment on each invoice instead.'))) {
+        mysqli_rollback($mysqli);
+        flash_alert($issue, 'error');
+        redirect();
+    }
+    $currency_code = sanitizeInput($bulk_currencies[0] ?? '');
 
     // Check if the payment exceeds the client's real outstanding balance
     if ($bulk_cents_left > $total_balance_cents) {
@@ -1023,6 +1069,17 @@ if (isset($_GET['delete_payment'])) {
 
     enforceClientAccess();
 
+    // MSP-MONEY-4: serialise with add_payment / edit_invoice on the invoice row, and read the payment again under the lock
+    mysqli_begin_transaction($mysqli);
+    mysqli_query($mysqli, "SELECT invoice_id FROM invoices WHERE invoice_id = $invoice_id FOR UPDATE");
+    $again = mysqli_fetch_assoc(mysqli_query($mysqli, "SELECT payment_amount, payment_date, payment_account_id FROM payments WHERE payment_id = $payment_id"));
+    if (!$again) {
+        mysqli_rollback($mysqli);
+        flash_alert("Payment not found", 'error');
+        redirect();
+    }
+    $deleted_payment_amount = floatval($again['payment_amount']);
+
     //Add up all the payments for the invoice and get the total amount paid to the invoice
     $sql_total_payments_amount = mysqli_query($mysqli,"SELECT SUM(payment_amount) AS total_payments_amount FROM payments WHERE payment_invoice_id = $invoice_id");
     $row = mysqli_fetch_assoc($sql_total_payments_amount);
@@ -1053,7 +1110,12 @@ if (isset($_GET['delete_payment'])) {
     mysqli_query($mysqli,"INSERT INTO history SET history_status = '$invoice_status', history_description = 'Payment deleted', history_invoice_id = $invoice_id");
 
     mysqli_query($mysqli,"DELETE FROM payments WHERE payment_id = $payment_id");
+    mysqli_commit($mysqli);
 
+    // MSP-MONEY-2: what was deleted goes into the audit trail (the amount, date and account are gone from the database after this)
+    logAction("Payment", "Delete", "$session_name deleted Payment of " . numfmt_format_currency($currency_format, $deleted_payment_amount, $session_company_currency) . " on Invoice $invoice_prefix$invoice_number", $client_id, $invoice_id, [
+        'payment_id' => $payment_id, 'old' => ['amount' => $deleted_payment_amount, 'date' => (string) $again['payment_date'], 'account_id' => (int) $again['payment_account_id']], 'invoice_status_after' => $invoice_status,
+    ]);
     logAction("Invoice", "Edit", "$session_name deleted Payment on Invoice $invoice_prefix$invoice_number", $client_id, $invoice_id);
 
     flash_alert("Payment deleted", 'error');

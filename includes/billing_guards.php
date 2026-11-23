@@ -137,6 +137,25 @@ function stripeChargeIdempotencyKey($invoice_id, $amount, $saved_method_id, ?int
  */
 function insertStripePaymentOnce($mysqli, $date, $amount, $currency, $account_id, $method, $pi_id, $invoice_id): int
 {
+    // MSP-MONEY-4: a gateway payment is recorded under the same invoice row lock add_payment / edit_invoice use, so it cannot interleave with an edit
+    // that lowers the total (the payment already happened at Stripe: the edit is what has to wait, then sees it and refuses).
+    mysqli_begin_transaction($mysqli);
+    try {
+        if (!mysqli_query($mysqli, 'SELECT invoice_id FROM invoices WHERE invoice_id = ' . intval($invoice_id) . ' FOR UPDATE')) {
+            throw new \RuntimeException('the invoice row lock could not be taken (lock wait timeout): the payment was NOT recorded here, retry');   // never record without the lock, never report it as a duplicate
+        }
+        $id = insertStripePaymentOnceLocked($mysqli, $date, $amount, $currency, $account_id, $method, $pi_id, $invoice_id);
+        mysqli_commit($mysqli);
+
+        return $id;
+    } catch (\Throwable $e) {
+        mysqli_rollback($mysqli);
+        throw $e;
+    }
+}
+
+function insertStripePaymentOnceLocked($mysqli, $date, $amount, $currency, $account_id, $method, $pi_id, $invoice_id): int
+{
     static $has_provider_ref = null;
 
     $reference = "Stripe - $pi_id";
@@ -360,6 +379,7 @@ function productStockMove($mysqli, $product_id, float $delta, string $note): boo
 }
 
 require_once __DIR__ . '/charge_attempts.php';   // MSP-DS-166 / MSP-DS-32: the shared charge-attempt scheme
+
 /**
  * MSP-MONEY-3: what money a client carries, for the delete-client guard, the confirmation modal and the audit event written before a delete.
  * Counts and totals only (no row data). Draft invoices and quotes are not money yet; everything else (sent, paid, cancelled, accepted ...) is
@@ -391,3 +411,63 @@ function clientFinancialFootprint($mysqli, int $client_id): array
     ];
 }
 
+/**
+ * MSP-MONEY-7: why a posted payment date cannot be accepted, or null. It must be a real Y-m-d date, not further in the future than the window
+ * (default 7 days, $GLOBALS['config_payment_date_future_days'] overrides it) and not before 2000. Dates before the invoice date are NOT refused:
+ * paying a deposit first or back-dating an entry is legitimate.
+ */
+function paymentDateIssue($date, ?int $now = null): ?string
+{
+    $date = trim((string) $date);
+    $d = DateTime::createFromFormat('!Y-m-d', $date);
+    if (!$d || $d->format('Y-m-d') !== $date) {
+        return 'The payment date is not a valid date (use YYYY-MM-DD)';
+    }
+    $days = max(0, (int) ($GLOBALS['config_payment_date_future_days'] ?? 7));
+    if ($d->getTimestamp() > ($now ?? time()) + $days * 86400) {
+        return "The payment date is more than $days days in the future";
+    }
+    if ((int) $d->format('Y') < 2000) {
+        return 'The payment date is before the year 2000';
+    }
+
+    return null;
+}
+
+/** MSP-MONEY-7: why a payment cannot be booked to this account (it does not exist, or is archived), or null. The account's currency is deliberately not compared. */
+function paymentAccountIssue($mysqli, $account_id): ?string
+{
+    $account_id = intval($account_id);
+    $res = mysqli_query($mysqli, "SELECT account_archived_at FROM accounts WHERE account_id = $account_id LIMIT 1");
+    $row = $res ? mysqli_fetch_assoc($res) : null;
+    if (!$row) {
+        return 'The payment account does not exist';
+    }
+    if ($row['account_archived_at'] !== null) {
+        return 'The payment account is archived';
+    }
+
+    return null;
+}
+
+/**
+ * MSP-MONEY-4: open a transaction that holds the invoice row lock (SELECT ... FOR UPDATE), the same lock add_payment takes, so an invoice edit, a line
+ * edit and a payment cannot interleave between "check the balance" and "write the total". Returns the locked row (read under the lock), or null after
+ * rolling back when the invoice does not exist. The caller commits (or rolls back); it must not START another transaction in between (that commits this one).
+ *
+ * @return array<string,mixed>|null
+ */
+function invoiceLockForUpdate($mysqli, $invoice_id): ?array
+{
+    $invoice_id = intval($invoice_id);
+    mysqli_begin_transaction($mysqli);
+    $res = mysqli_query($mysqli, "SELECT * FROM invoices WHERE invoice_id = $invoice_id LIMIT 1 FOR UPDATE");
+    $row = $res ? mysqli_fetch_assoc($res) : null;
+    if (!$row) {
+        mysqli_rollback($mysqli);
+
+        return null;
+    }
+
+    return $row;
+}
