@@ -2,7 +2,16 @@
 defined('FROM_POST_HANDLER') || die("Direct file access is not allowed");
 
 $date = sanitizeInput($_POST['date']);
-$amount = floatval($_POST['amount']);
+// MSP-MONEY-8: a finite number greater than zero (1e999 / nan used to reach the INSERT). A refund is an explicit, negative entry (the Refund modal posts
+// is_refund=1; so does the edit form of an expense that already is one): the sign is only accepted together with that flag.
+$expense_is_refund = ($_POST['is_refund'] ?? '') === '1';
+$expense_raw_amount = str_replace(',', '', trim((string) ($_POST['amount'] ?? '')));
+$expense_amount_value = parsePositiveMoney($expense_is_refund ? ltrim($expense_raw_amount, '-') : $expense_raw_amount);
+if ($expense_amount_value === null) {
+    flash_alert($expense_is_refund ? "A refund needs an amount that is a number greater than zero" : "Expense amount must be a number greater than zero (use the Refund action to record a refund)", 'error');
+    redirect();
+}
+$amount = $expense_is_refund ? -$expense_amount_value : $expense_amount_value;
 $account = intval($_POST['account']);
 $vendor = intval($_POST['vendor']);
 $client_id = intval($_POST['client_id']);

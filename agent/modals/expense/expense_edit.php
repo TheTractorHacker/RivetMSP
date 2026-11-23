@@ -41,6 +41,7 @@ ob_start();
 <form action="post.php" method="post" enctype="multipart/form-data" autocomplete="off">
     <div class="modal-body">
         <input type="hidden" name="csrf_token" value="<?php echo $_SESSION['csrf_token'] ?>">
+        <?php if ($expense_amount < 0) { ?><input type="hidden" name="is_refund" value="1"><?php } /* MSP-MONEY-8: an existing refund stays a (negative) refund */ ?>
         <input type="hidden" name="expense_id" value="<?php echo $expense_id; ?>">
 
         <div class="form-row">

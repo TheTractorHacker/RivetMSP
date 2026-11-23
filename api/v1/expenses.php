@@ -45,7 +45,8 @@ if ($method === 'GET') {
 
 if ($method === 'POST') {
     $description    = mysqli_real_escape_string($mysqli, trim($_POST['description'] ?? ''));
-    $amount         = floatval($_POST['amount'] ?? 0);
+    require_once __DIR__ . '/../../includes/billing_guards.php';
+    $amount         = parsePositiveMoney($_POST['amount'] ?? null) ?? 0;   // MSP-MONEY-8: finite and greater than zero (1e999 / nan used to get through)
     $date           = mysqli_real_escape_string($mysqli, trim($_POST['date'] ?? date('Y-m-d')));
     $reference      = mysqli_real_escape_string($mysqli, trim($_POST['reference'] ?? ''));
     $payment_method = mysqli_real_escape_string($mysqli, trim($_POST['payment_method'] ?? ''));
