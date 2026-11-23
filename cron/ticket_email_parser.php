@@ -397,13 +397,15 @@ function processInboundMessage(
         }
     }
 
+    $subject_has_tag = preg_match("/\[$config_ticket_prefix_re(\d+)\]/", $subject, $ticket_number_matches) === 1;
+
     // MSP-DATA-1 (enforce): nothing below may auto-file mail whose sender the provider did not vouch for.
     // Only mail that WOULD have been filed automatically is held (a ticket tag or thread, a known contact, a routable domain, or a
     // mailbox that queues unknown senders); everything else keeps its old outcome, so spam does not flood the review queue.
     if (!$email_processed && $auth_block) {
         $held_would_route = $mailbox_parse_unknown_senders
             || (($route['action'] ?? '') === 'thread')
-            || preg_match("/\[$config_ticket_prefix_re(\d+)\]/", $subject)
+            || $subject_has_tag
             || inboundTrustedContact($mysqli, $from_email)
             || inboundDomainOwnerClient($mysqli, $from_domain, true) > 0;
     } else {
@@ -421,7 +423,7 @@ function processInboundMessage(
     }
 
     // 1. Reply to existing ticket with the number in subject
-    if (!$email_processed && preg_match("/\[$config_ticket_prefix_re(\d+)\]/", $subject, $ticket_number_matches)) {
+    if (!$email_processed && $subject_has_tag) {
         $ticket_number = intval($ticket_number_matches[1]);
         $email_processed = $reply_to($ticket_number, "Matched ticket #$ticket_number by subject tag");
     }

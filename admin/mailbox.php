@@ -213,6 +213,15 @@ $quarantine_sql = mysqli_query($mysqli, "SELECT s.*, m.mailbox_name, m.mailbox_e
     </div>
 </div>
 
+<?php
+// MSP-DATA-1 upgrade notice: shown until the intake settings have been saved once (the default is warn-only, nothing is held back)
+$sa_res = mysqli_query($mysqli, "SELECT 1 FROM mail_intake_settings WHERE setting_key = 'sender_auth_mode' LIMIT 1");
+if (!($sa_res && mysqli_num_rows($sa_res) > 0)) { ?>
+<div class="alert alert-info mt-3 mb-0">
+    <i class="fas fa-fw fa-shield-alt me-1"></i><strong>New: sender verification.</strong> An email's From address is written by the sender and can be forged. Inbound mail is now checked against the SPF/DKIM/DMARC result your mail provider records (Authentication-Results). It is in <strong>warn-only</strong> mode: mail is filed as before, but mail the provider says failed is marked "Unverified sender" and never adds Cc watchers. Review the setting below; "Hold unverified mail for review" sends such mail to Mail requests instead of filing it, but only choose it for mailboxes whose provider adds that header (Microsoft 365 and Google do).
+</div>
+<?php } ?>
+
 <div class="card card-dark mt-3">
     <div class="card-header py-2">
         <h3 class="card-title mt-2"><i class="fas fa-fw fa-sliders-h me-2"></i>Mail intake settings</h3>
