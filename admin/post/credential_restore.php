@@ -99,6 +99,23 @@ function credentialRestoreSafeCreateLine(string $line, bool $last): bool {
     if (preg_match('/\b(SELECT|UNION|INTO|FROM|INSERT|DELETE|DROP|GRANT)\b/i', $stripped)) {
         return false;
     }
+    // MSP-DATA-7: the character allow-list above is not a grammar. A parenthesis after DEFAULT or AS is an EXPRESSION (DEFAULT (sleep(30)),
+    // GENERATED ALWAYS AS (benchmark(...)), DEFAULT (load_file(...))) that the server evaluates on every insert/select of the staging
+    // table. Legit dumps only have literals, NULL and current_timestamp() there. Backticked identifiers are blanked first so a column
+    // named `default(` cannot confuse the scan.
+    $bare = preg_replace('/`[^`]*`/', '``', $stripped);
+    if ($bare === null || preg_match('/\b(?:DEFAULT|AS)\s*\(/i', $bare)) {
+        return false;
+    }
+    // Any other name followed by "(" must be a column type, a key clause or current_timestamp() - never a function call.
+    if (preg_match_all('/\b([A-Za-z_]\w*)\s*\(/', $bare, $fm)) {
+        foreach ($fm[1] as $fn) {
+            if (!in_array(strtolower($fn), ['int', 'tinyint', 'smallint', 'mediumint', 'bigint', 'integer', 'varchar', 'char', 'varbinary', 'binary', 'decimal', 'numeric',
+                'float', 'double', 'bit', 'datetime', 'timestamp', 'time', 'year', 'enum', 'set', 'key', 'index', 'current_timestamp', 'unique', 'primary', 'fulltext'], true)) {
+                return false;
+            }
+        }
+    }
     $depth = 0;
     foreach (str_split($stripped) as $ch) {
         if ($ch === '(') {
@@ -242,16 +259,24 @@ if (isset($_POST['upload_backup'])) {
             redirect();
         }
 
-        mysqli_query($mysqli, "DROP TABLE IF EXISTS `$staging`");
+        // MSP-DATA-7: with mysqli exceptions on, a rejected statement used to end in an uncaught exception (HTTP 500 with the server's
+        // text); answer with one generic message and keep the details out of the page.
+        try {
+            mysqli_query($mysqli, "DROP TABLE IF EXISTS `$staging`");
 
-        if (!mysqli_query($mysqli, $createSql)) {
-            flash_alert("Failed to create staging table for `$table`: " . mysqli_error($mysqli), "error");
+            if (!mysqli_query($mysqli, $createSql)) {
+                throw new \RuntimeException('create failed');
+            }
+
+            foreach ($inserts as $insertLine) {
+                $insertSql = preg_replace('/^INSERT INTO `' . preg_quote($table, '/') . '`/', "INSERT INTO `$staging`", $insertLine, 1);
+                mysqli_query($mysqli, $insertSql);
+            }
+        } catch (\Throwable $e) {
+            error_log('credential_restore: staging load failed for ' . $table . ': ' . $e->getMessage());
+            @mysqli_query($mysqli, "DROP TABLE IF EXISTS `$staging`");
+            flash_alert("The `$table` table in the uploaded db.sql could not be loaded into the staging area, so the backup was refused", "error");
             redirect();
-        }
-
-        foreach ($inserts as $insertLine) {
-            $insertSql = preg_replace('/^INSERT INTO `' . preg_quote($table, '/') . '`/', "INSERT INTO `$staging`", $insertLine, 1);
-            mysqli_query($mysqli, $insertSql);
         }
     }
 
