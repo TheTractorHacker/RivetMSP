@@ -2,6 +2,16 @@
 
 require_once "includes/inc_all_client.php";
 
+// MSP-TENANT-1: this page only enforces module_client, but it summarises support, credential and sales data. Each query below carries the SQL fragment of the module
+// that owns the rows, so a role holding only module_client sees the contacts / locations and none of the other modules' data.
+$ov_sup  = moduleDenySql('module_support');
+$ov_cred = moduleDenySql('module_credential');
+$ov_hidden_log_types = [];
+if ($ov_sup !== '')  { array_push($ov_hidden_log_types, 'Ticket', 'Asset', 'Document', 'File', 'Folder', 'Network', 'Domain', 'Certificate', 'Software', 'Project', 'Service', 'Vendor', 'Location', 'Rack', 'Printer', 'Structured Doc'); }
+if ($ov_cred !== '') { $ov_hidden_log_types[] = 'Credential'; }
+$ov_log_sql = $ov_hidden_log_types ? " AND log_type NOT IN ('" . implode("','", array_map(fn($t) => mysqli_real_escape_string($mysqli, $t), $ov_hidden_log_types)) . "')" : '';
+$ov_shared_sql = ($ov_sup !== '' ? " AND item_type NOT IN ('Document','File')" : '') . ($ov_cred !== '' ? " AND item_type != 'Credential'" : '');
+
 // ── Queries ───────────────────────────────────────────────────────────────────
 
 $sql_important_contacts = mysqli_query($mysqli,
@@ -21,12 +31,12 @@ $sql_client_locations = mysqli_query($mysqli,
 
 $sql_favorite_assets = mysqli_query($mysqli,
     "SELECT * FROM assets
-     WHERE asset_client_id = $client_id AND asset_favorite = 1 AND asset_archived_at IS NULL
+     WHERE asset_client_id = $client_id AND asset_favorite = 1 AND asset_archived_at IS NULL $ov_sup
      ORDER BY asset_type ASC, asset_name ASC");
 
 $sql_favorite_credentials = mysqli_query($mysqli,
     "SELECT * FROM credentials
-     WHERE credential_client_id = $client_id AND credential_favorite = 1 AND credential_archived_at IS NULL
+     WHERE credential_client_id = $client_id AND credential_favorite = 1 AND credential_archived_at IS NULL $ov_cred
      ORDER BY credential_name ASC");
 
 $sql_open_tickets = mysqli_query($mysqli,
@@ -34,7 +44,7 @@ $sql_open_tickets = mysqli_query($mysqli,
             ticket_updated_at, ticket_status_name, ticket_status_color
      FROM tickets
      LEFT JOIN ticket_statuses ON ticket_status = ticket_status_id
-     WHERE ticket_client_id = $client_id AND ticket_archived_at IS NULL AND ticket_closed_at IS NULL AND ticket_status != 4
+     WHERE ticket_client_id = $client_id AND ticket_archived_at IS NULL AND ticket_closed_at IS NULL AND ticket_status != 4 $ov_sup
      ORDER BY ticket_updated_at DESC LIMIT 6");
 
 /*
@@ -54,7 +64,7 @@ $sql_recent_activities = mysqli_query($mysqli,
     "SELECT log_description, log_type, log_action,
             MAX(log_created_at) AS log_created_at, COUNT(*) AS log_count
      FROM logs
-     WHERE log_client_id = $client_id
+     WHERE log_client_id = $client_id$ov_log_sql
      GROUP BY log_description, log_type, log_action
      ORDER BY log_created_at DESC LIMIT 8");
 
@@ -63,32 +73,32 @@ $sql_recent_activities = mysqli_query($mysqli,
 // "Last activity" tile in the at-a-glance strip below.
 $last_real_event = mysqli_fetch_assoc(mysqli_query($mysqli,
     "SELECT log_description, log_created_at FROM logs
-     WHERE log_client_id = $client_id AND log_action != 'View'
+     WHERE log_client_id = $client_id AND log_action != 'View'$ov_log_sql
      ORDER BY log_created_at DESC LIMIT 1"));
 
 $sql_shared_items = mysqli_query($mysqli,
-    "SELECT * FROM shared_items WHERE item_client_id = $client_id AND item_active = 1 ORDER BY item_created_at ASC LIMIT 5");
+    "SELECT * FROM shared_items WHERE item_client_id = $client_id AND item_active = 1$ov_shared_sql ORDER BY item_created_at ASC LIMIT 5");
 
 // Stale Tickets (no activity in 7+ days)
 $sql_stale_tickets = mysqli_query($mysqli,
     "SELECT ticket_id, ticket_prefix, ticket_number, ticket_subject, ticket_updated_at FROM tickets
      WHERE ticket_client_id = $client_id AND ticket_updated_at < CURRENT_DATE - INTERVAL 7 DAY
-       AND ticket_resolved_at IS NULL AND ticket_closed_at IS NULL AND ticket_archived_at IS NULL
+       AND ticket_resolved_at IS NULL AND ticket_closed_at IS NULL AND ticket_archived_at IS NULL $ov_sup
      ORDER BY ticket_updated_at ASC");
 
 // Expiring (45 day window)
-$sql_domains_expiring            = mysqli_query($mysqli, "SELECT * FROM domains WHERE domain_client_id=$client_id AND domain_expire IS NOT NULL AND domain_archived_at IS NULL AND domain_expire > CURRENT_DATE AND domain_expire < CURRENT_DATE + INTERVAL 45 DAY ORDER BY domain_expire ASC");
-$sql_certificates_expiring       = mysqli_query($mysqli, "SELECT * FROM certificates WHERE certificate_client_id=$client_id AND certificate_expire IS NOT NULL AND certificate_archived_at IS NULL AND certificate_expire > CURRENT_DATE AND certificate_expire < CURRENT_DATE + INTERVAL 45 DAY ORDER BY certificate_expire ASC");
-$sql_licenses_expiring           = mysqli_query($mysqli, "SELECT * FROM software WHERE software_client_id=$client_id AND software_expire IS NOT NULL AND software_archived_at IS NULL AND software_expire > CURRENT_DATE AND software_expire < CURRENT_DATE + INTERVAL 45 DAY ORDER BY software_expire ASC");
-$sql_asset_warranties_expiring   = mysqli_query($mysqli, "SELECT * FROM assets WHERE asset_client_id=$client_id AND asset_warranty_expire IS NOT NULL AND asset_archived_at IS NULL AND asset_warranty_expire > CURRENT_DATE AND asset_warranty_expire < CURRENT_DATE + INTERVAL 45 DAY ORDER BY asset_warranty_expire ASC");
-$sql_asset_retire                = mysqli_query($mysqli, "SELECT * FROM assets WHERE asset_client_id=$client_id AND asset_install_date IS NOT NULL AND asset_archived_at IS NULL AND asset_install_date + INTERVAL 7 YEAR > CURRENT_DATE AND asset_install_date + INTERVAL 7 YEAR <= CURRENT_DATE + INTERVAL 45 DAY ORDER BY asset_install_date ASC");
+$sql_domains_expiring            = mysqli_query($mysqli, "SELECT * FROM domains WHERE domain_client_id=$client_id AND domain_expire IS NOT NULL AND domain_archived_at IS NULL AND domain_expire > CURRENT_DATE AND domain_expire < CURRENT_DATE + INTERVAL 45 DAY $ov_sup ORDER BY domain_expire ASC");
+$sql_certificates_expiring       = mysqli_query($mysqli, "SELECT * FROM certificates WHERE certificate_client_id=$client_id AND certificate_expire IS NOT NULL AND certificate_archived_at IS NULL AND certificate_expire > CURRENT_DATE AND certificate_expire < CURRENT_DATE + INTERVAL 45 DAY $ov_sup ORDER BY certificate_expire ASC");
+$sql_licenses_expiring           = mysqli_query($mysqli, "SELECT * FROM software WHERE software_client_id=$client_id AND software_expire IS NOT NULL AND software_archived_at IS NULL AND software_expire > CURRENT_DATE AND software_expire < CURRENT_DATE + INTERVAL 45 DAY $ov_sup ORDER BY software_expire ASC");
+$sql_asset_warranties_expiring   = mysqli_query($mysqli, "SELECT * FROM assets WHERE asset_client_id=$client_id AND asset_warranty_expire IS NOT NULL AND asset_archived_at IS NULL AND asset_warranty_expire > CURRENT_DATE AND asset_warranty_expire < CURRENT_DATE + INTERVAL 45 DAY $ov_sup ORDER BY asset_warranty_expire ASC");
+$sql_asset_retire                = mysqli_query($mysqli, "SELECT * FROM assets WHERE asset_client_id=$client_id AND asset_install_date IS NOT NULL AND asset_archived_at IS NULL AND asset_install_date + INTERVAL 7 YEAR > CURRENT_DATE AND asset_install_date + INTERVAL 7 YEAR <= CURRENT_DATE + INTERVAL 45 DAY $ov_sup ORDER BY asset_install_date ASC");
 
 // Expired
-$sql_domains_expired             = mysqli_query($mysqli, "SELECT * FROM domains WHERE domain_client_id=$client_id AND domain_expire IS NOT NULL AND domain_archived_at IS NULL AND domain_expire < CURRENT_DATE ORDER BY domain_expire ASC");
-$sql_certificates_expired        = mysqli_query($mysqli, "SELECT * FROM certificates WHERE certificate_client_id=$client_id AND certificate_expire IS NOT NULL AND certificate_archived_at IS NULL AND certificate_expire < CURRENT_DATE ORDER BY certificate_expire ASC");
-$sql_licenses_expired            = mysqli_query($mysqli, "SELECT * FROM software WHERE software_client_id=$client_id AND software_expire IS NOT NULL AND software_archived_at IS NULL AND software_expire < CURRENT_DATE ORDER BY software_expire ASC");
-$sql_asset_warranties_expired    = mysqli_query($mysqli, "SELECT * FROM assets WHERE asset_client_id=$client_id AND asset_warranty_expire IS NOT NULL AND asset_archived_at IS NULL AND asset_warranty_expire < CURRENT_DATE ORDER BY asset_warranty_expire ASC");
-$sql_asset_retired               = mysqli_query($mysqli, "SELECT * FROM assets WHERE asset_client_id=$client_id AND asset_install_date IS NOT NULL AND asset_archived_at IS NULL AND asset_install_date + INTERVAL 7 YEAR < CURRENT_DATE ORDER BY asset_install_date ASC");
+$sql_domains_expired             = mysqli_query($mysqli, "SELECT * FROM domains WHERE domain_client_id=$client_id AND domain_expire IS NOT NULL AND domain_archived_at IS NULL AND domain_expire < CURRENT_DATE $ov_sup ORDER BY domain_expire ASC");
+$sql_certificates_expired        = mysqli_query($mysqli, "SELECT * FROM certificates WHERE certificate_client_id=$client_id AND certificate_expire IS NOT NULL AND certificate_archived_at IS NULL AND certificate_expire < CURRENT_DATE $ov_sup ORDER BY certificate_expire ASC");
+$sql_licenses_expired            = mysqli_query($mysqli, "SELECT * FROM software WHERE software_client_id=$client_id AND software_expire IS NOT NULL AND software_archived_at IS NULL AND software_expire < CURRENT_DATE $ov_sup ORDER BY software_expire ASC");
+$sql_asset_warranties_expired    = mysqli_query($mysqli, "SELECT * FROM assets WHERE asset_client_id=$client_id AND asset_warranty_expire IS NOT NULL AND asset_archived_at IS NULL AND asset_warranty_expire < CURRENT_DATE $ov_sup ORDER BY asset_warranty_expire ASC");
+$sql_asset_retired               = mysqli_query($mysqli, "SELECT * FROM assets WHERE asset_client_id=$client_id AND asset_install_date IS NOT NULL AND asset_archived_at IS NULL AND asset_install_date + INTERVAL 7 YEAR < CURRENT_DATE $ov_sup ORDER BY asset_install_date ASC");
 
 /*
  * Counts behind the at-a-glance strip and the attention row further down.

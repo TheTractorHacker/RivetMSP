@@ -3958,6 +3958,12 @@ function lookupUserPermission($module) {
     return false;
 }
 
+// MSP-TENANT-1: SQL fragment for pages/pop-ups that mix modules (a contact page lists the contact's tickets, assets, credentials, documents...). Appended to a
+// WHERE clause it returns no rows when the role has no access to the owning module, so a role holding only module_client never reads support/credential data.
+function moduleDenySql($module) {
+    return lookupUserPermission($module) >= 1 ? '' : ' AND 1 = 0';
+}
+
 // Single source of truth for "what does resolving a ticket actually mean" - a
 // "Resolved" (4) selection is treated as an immediate alias for "Closed" (5)
 // almost everywhere in this app. Several call sites independently duplicated

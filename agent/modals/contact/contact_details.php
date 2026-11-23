@@ -56,7 +56,7 @@ $sql_related_assets = mysqli_query($mysqli, "SELECT * FROM assets
     LEFT JOIN asset_interfaces ON interface_asset_id = asset_id AND interface_primary = 1
     LEFT JOIN asset_tags ON asset_tag_asset_id = asset_id
     LEFT JOIN tags ON tag_id = asset_tag_tag_id
-    WHERE asset_contact_id = $contact_id
+    WHERE asset_contact_id = $contact_id " . moduleDenySql('module_support') . "
     GROUP BY asset_id
     ORDER BY asset_name ASC"
 );
@@ -66,7 +66,7 @@ $asset_count = mysqli_num_rows($sql_related_assets);
 $sql_linked_software = mysqli_query($mysqli, "SELECT * FROM software_contacts, software
     WHERE software_contacts.contact_id = $contact_id
     AND software_contacts.software_id = software.software_id
-    AND software_archived_at IS NULL
+    AND software_archived_at IS NULL " . moduleDenySql('module_support') . "
     ORDER BY software_name ASC"
 );
 $software_count = mysqli_num_rows($sql_linked_software);
@@ -82,7 +82,7 @@ $sql_related_credentials = mysqli_query($mysqli, "
     FROM credentials
     LEFT JOIN credential_tags ON credential_tags.credential_id = credentials.credential_id
     LEFT JOIN tags ON tags.tag_id = credential_tags.tag_id
-    WHERE credential_contact_id = $contact_id
+    WHERE credential_contact_id = $contact_id " . moduleDenySql('module_credential') . "
     GROUP BY credentials.credential_id
     ORDER BY credential_name ASC
 ");
@@ -92,14 +92,14 @@ $credential_count = mysqli_num_rows($sql_related_credentials);
 $sql_related_tickets = mysqli_query($mysqli, "SELECT * FROM tickets
     LEFT JOIN users ON ticket_assigned_to = user_id
     LEFT JOIN ticket_statuses ON ticket_status = ticket_status_id
-    WHERE ticket_contact_id = $contact_id
+    WHERE ticket_contact_id = $contact_id " . moduleDenySql('module_support') . "
     ORDER BY ticket_id DESC
 ");
 $ticket_count = mysqli_num_rows($sql_related_tickets);
 
 // Related Recurring Tickets Query
 $sql_related_recurring_tickets = mysqli_query($mysqli, "SELECT * FROM recurring_tickets
-    WHERE recurring_ticket_contact_id = $contact_id
+    WHERE recurring_ticket_contact_id = $contact_id " . moduleDenySql('module_support') . "
     ORDER BY recurring_ticket_next_run DESC"
 );
 $recurring_ticket_count = mysqli_num_rows($sql_related_recurring_tickets);
@@ -142,7 +142,7 @@ $note_count = mysqli_num_rows($sql_related_notes);
 // Linked Services
 $sql_linked_services = mysqli_query($mysqli, "SELECT * FROM service_contacts, services
     WHERE service_contacts.contact_id = $contact_id
-    AND service_contacts.service_id = services.service_id
+    AND service_contacts.service_id = services.service_id " . moduleDenySql('module_support') . "
     ORDER BY service_name ASC"
 );
 $services_count = mysqli_num_rows($sql_linked_services);
@@ -153,7 +153,7 @@ $sql_linked_documents = mysqli_query($mysqli, "SELECT * FROM contact_documents, 
     LEFT JOIN users ON document_created_by = user_id
     WHERE contact_documents.contact_id = $contact_id
     AND contact_documents.document_id = documents.document_id
-    AND document_archived_at IS NULL
+    AND document_archived_at IS NULL " . moduleDenySql('module_support') . "
     ORDER BY document_name ASC"
 );
 $document_count = mysqli_num_rows($sql_linked_documents);
@@ -163,7 +163,7 @@ $linked_documents = array();
 $sql_linked_files = mysqli_query($mysqli, "SELECT * FROM contact_files, files
     WHERE contact_files.contact_id = $contact_id
     AND contact_files.file_id = files.file_id
-    AND file_archived_at IS NULL
+    AND file_archived_at IS NULL " . moduleDenySql('module_support') . "
     ORDER BY file_name ASC"
 );
 $file_count = mysqli_num_rows($sql_linked_files);

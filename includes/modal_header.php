@@ -40,6 +40,16 @@ if (strpos($_SERVER['SCRIPT_NAME'] ?? '', '/agent/modals/') !== false) {
         'relationships' => 'module_support', 'service' => 'module_support', 'share_modal' => 'module_support', 'software' => 'module_support',
         'structured_doc' => 'module_support', 'top_nav_tickets_modal' => 'module_support', 'vendor' => 'module_support',
     ][$mh_dir] ?? 'module_support';
+    // MSP-TENANT-1: the folder map above assigns a whole folder to ONE module, but a few pop-ups list another module's records (contact/*_link_* offer
+    // the client's credentials / assets / documents / files / services / software; asset_link_credential lists credentials; product_stock_add lists
+    // expenses). Those pop-ups need the owning module of the records they list as well. Pop-ups that only mix in a few names (service_*, credential_*,
+    // contact_details, asset_details) filter those queries in place with moduleDenySql() instead, so the pop-up itself keeps working.
+    $mh_also = [
+        'contact_link_credential' => 'module_credential', 'asset_link_credential' => 'module_credential',
+        'contact_link_asset' => 'module_support', 'contact_link_document' => 'module_support', 'contact_link_file' => 'module_support',
+        'contact_link_service' => 'module_support', 'contact_link_software' => 'module_support',
+        'product_stock_add' => 'module_financial',
+    ][basename((string) $_SERVER['SCRIPT_NAME'], '.php')] ?? null;
     $mh_deny = static function (string $why): void {
         http_response_code(403);
         header('Content-Type: application/json');
@@ -47,6 +57,9 @@ if (strpos($_SERVER['SCRIPT_NAME'] ?? '', '/agent/modals/') !== false) {
         exit;
     };
     if (empty($session_is_admin) && (int) lookupUserPermission($mh_module) < 1) {
+        $mh_deny('Your role does not have access to this.');
+    }
+    if ($mh_also !== null && empty($session_is_admin) && (int) lookupUserPermission($mh_also) < 1) {
         $mh_deny('Your role does not have access to this.');
     }
     // MSP-DS-30: most add / bulk / import pop-ups take ?client_id= and list that client's records; a client-restricted user may only name their own clients

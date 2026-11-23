@@ -157,6 +157,7 @@ $sql_related_credentials = mysqli_query($mysqli, "
     WHERE credential_asset_id = $asset_id
       AND credential_client_id = (SELECT asset_client_id FROM assets WHERE asset_id = $asset_id)
       AND credential_archived_at IS NULL
+      " . moduleDenySql('module_credential') . "
     GROUP BY credentials.credential_id
     ORDER BY credential_name DESC
 ");
