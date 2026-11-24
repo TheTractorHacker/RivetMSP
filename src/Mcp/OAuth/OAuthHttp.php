@@ -99,7 +99,11 @@ final class OAuthHttp
     {
         try {
             $limiter = new \RivetCore\Redis\RateLimiter(new \RivetMSP\Core\Adapter\Redis\GlobalRedisClientProvider(), 'rivetmsp:');
-            $hit = $limiter->hit($bucket, $limit, $windowSeconds);
+            // Round 4: install-scoped (two installs on one Redis database no longer share a bucket) and so covered by "Clear rate-limit counters" (rl:<scope>*)
+            if (!function_exists('rivetFailScope') && is_file(dirname(__DIR__, 3) . '/includes/redis_guards.php')) {
+                require_once dirname(__DIR__, 3) . '/includes/redis_guards.php';
+            }
+            $hit = $limiter->hit((function_exists('rivetFailScope') ? rivetFailScope() : '') . $bucket, $limit, $windowSeconds);
             if (!$hit['allowed']) {
                 header('Retry-After: ' . $hit['retry_after']);
             }

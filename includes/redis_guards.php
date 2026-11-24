@@ -353,9 +353,11 @@ function rivetAuthFailRefund(string $channel, string $identityKey, string $ip, b
  */
 function rivetLoginThrottle(string $identityKey, string $ip, ?callable $bypass = null): array
 {
-    $byIp = rivetRateLimit('login:ip:' . rivetIpKey($ip), 30, 300);
-    if (!$byIp['allowed']) {
-        return ['wait' => max(1, (int) $byIp['retry_after']), 'by' => 'ip', 'contributed' => false];
+    // Round 4: this counter is GIVEN BACK on a successful sign-in (rivetLoginAddressRefund), so it counts attempts that did not end in a sign-in: an office behind one
+    // NAT no longer locks itself out with its own successful sign-ins, and malformed posts have their own small bucket (login.php) instead of burning this one.
+    $nIp = rivetFailAdd('login-ip:' . rivetIpKey($ip), 300);
+    if ($nIp !== null && $nIp > 30) {
+        return ['wait' => max(1, rivetFailPeek('login-ip:' . rivetIpKey($ip))[1]), 'by' => 'ip', 'contributed' => false];
     }
     $r = rivetAuthFailReserve('web', $identityKey, $ip, 10, 40, 5);
     if ($r['wait'] > 0 && $r['by'] === 'acct' && $bypass !== null && $bypass()) {
@@ -364,6 +366,12 @@ function rivetLoginThrottle(string $identityKey, string $ip, ?callable $bypass =
     }
 
     return $r;
+}
+
+/** Round 4: a successful sign-in gives its attempt back to the per-address limiter (see rivetLoginThrottle). */
+function rivetLoginAddressRefund(string $ip): void
+{
+    rivetFailGiveBack('login-ip:' . rivetIpKey($ip));
 }
 
 /**
@@ -441,8 +449,8 @@ function rivetLogCountByIpKey(mysqli $mysqli, string $ip, string $where, int $ca
 
 /**
  * Round 3: "may a log row be written for this event key now?": true at most once per $windowSeconds per key. Redis (claim) when available; otherwise
- * APCu; otherwise one of 256 marker files in the system temp directory (a shard per key hash, so an attacker's key rotation can write at most 256 rows per
- * window in total and cannot fill the directory). Never false-forever: any failure of the fallbacks answers false (no row), so a refusal stays free of
+ * APCu; otherwise one of 256 marker files per purpose and install in the system temp directory (a shard per key hash, so an attacker's key rotation can write at most 256 rows per
+ * window per purpose and cannot fill the directory). Never false-forever: any failure of the fallbacks answers false (no row), so a refusal stays free of
  * database writes.
  */
 function rivetLogOnce(string $key, int $windowSeconds): bool
@@ -454,7 +462,10 @@ function rivetLogOnce(string $key, int $windowSeconds): bool
     if (function_exists('apcu_add') && function_exists('apcu_enabled') && apcu_enabled()) {
         return (bool) @apcu_add('rivet_logonce:' . rivetFailScope() . $key, 1, $windowSeconds);
     }
-    $file = rtrim(sys_get_temp_dir(), '/') . '/rivet_logonce_' . substr(hash('sha256', rivetFailScope() . $key), 0, 2);
+    // Round 4: 256 shards PER PURPOSE (the text before the first colon) AND per install, so a flood of one kind of event, or another install on this host, no longer
+    // suppresses every other kind of log row; still bounded (256 x the number of purposes marker files, never one per key).
+    $purpose = preg_replace('/[^a-z0-9-]/', '', strtolower(explode(':', $key, 2)[0])) ?: 'x';
+    $file = rtrim(sys_get_temp_dir(), '/') . '/rivet_logonce_' . substr(hash('sha256', rivetFailScope()), 0, 8) . '_' . substr($purpose, 0, 24) . '_' . substr(hash('sha256', $key), 0, 2);
     $mt = @filemtime($file);
     if ($mt !== false && time() - $mt < $windowSeconds) {
         return false;
