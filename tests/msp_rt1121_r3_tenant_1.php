@@ -93,8 +93,13 @@ $ok('credential edit by a credential-only role with NO asset field keeps the lin
 $cred(6, [], ['asset']);
 $ok('... also for a role with module_support when the form sent no asset field [' . $cas() . ']', $cas() === 1);
 $m->query('UPDATE assets SET asset_archived_at = NOW() WHERE asset_id = 1');
+// RT1121-R4: the edit modal now LISTS the archived linked asset, so a posted 0 is a deliberate detach (the r3 "keep it when archived" special case made detaching impossible).
+// Keeping the link on a save is covered by posting the asset itself (the modal keeps it selected).
+$cred(6, ['asset' => 1]);
+$ok('a credential linked to an ARCHIVED asset keeps it when the form posts it back (the modal lists it) [' . $cas() . ']', $cas() === 1);
 $cred(6, ['asset' => 0]);
-$ok('a credential linked to an ARCHIVED asset (not in the picker) is not silently unlinked by a save [' . $cas() . ']', $cas() === 1);
+$ok('... and asset=0 detaches it on purpose [' . $cas() . ']', $cas() === 0);
+$m->query('UPDATE credentials SET credential_asset_id = 1 WHERE credential_id = 10');
 $m->query('UPDATE assets SET asset_archived_at = NULL WHERE asset_id = 1');
 $cred(6, ['asset' => 0]);
 $ok('a support role can still clear a live link on purpose [' . $cas() . ']', $cas() === 0);

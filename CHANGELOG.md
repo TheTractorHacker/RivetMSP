@@ -4,6 +4,19 @@ This file documents all notable changes made to ITFlow.
 
 ## [Unreleased]
 
+### Security (red-team 2026-11-21, round 4, tenant)
+- **Links:** the document, asset and file link handlers (file, vendor, contact, asset, software, service) refuse a record of another client before any name is read, with a generic message; unlinking a legacy cross-client link works again (even for the contact, document and asset handlers' older rows) and never names the foreign record. Unlink statements only touch the row they name (a wrong contact or asset id no longer clears another link).
+- **Search:** global search and the live search return clients and contacts only to roles with Clients (module_client); the Link picker and linked-records lists show vendors only to roles with Support.
+- **Pages:** the remaining Support pages (assets, networks, software, domains, certificates, racks, printers, network drives, tickets, projects, problems, changes and others) answer a refusal with a real HTTP 403; the contact page shows unlink links only to a role that can use them; `Payment Provider` rows (saved payment method deleted) show in the client activity feed for Financial roles.
+- **Portal:** changing a portal contact's e-mail also clears a generic OIDC identity link, so the previous person's SSO identity no longer signs into the account.
+- **Credential Restore:** uploads run one at a time (named lock), so two admins uploading together can no longer break each other's staging tables.
+
+### Added / changed
+- **Products:** a "Remove Stock" action (Sales write, reason required, never below zero) corrects a mistyped count or records shrinkage.
+- **Credentials:** the edit form lists the linked asset even when archived, so "- Select Asset -" detaches it.
+- **Opportunities:** editing a legacy opportunity that has a contact but no client clears the contact and the success message now says so.
+- **Behaviour changes carried from round 3 (for the release notes):** editing a legacy opportunity whose contact has no client clears the contact instead of refusing; a rotated remember-me cookie presented from another address inside the 10 s grace window is refused without revoking the sessions; API sign-in failures are logged at most once per address and account per 5 minutes, and without Redis or APCu a flood of 256+ distinct keys suppresses the API failure rows for every account.
+
 ### Security (red-team 2026-11-21, round 3, data)
 - **API:** the legacy `api/v1/<resource>/<verb>.php` scripts now refuse to run unless the front controller loaded them (403), and the Apache/nginx rules also match PATH_INFO forms (`clients/create.php/x`). They skipped the read-only-key gate.
 - **Outbound URLs:** the never-allowed list (cloud metadata, link-local, NAT64/Teredo/SIIT embeddings of them) now applies with the LAN switch off too; the client portal OIDC issuer is vetted when saved (new "Allow a private (LAN) address" switch) and re-vetted and pinned when fetched; the S3 virtual-host check follows the SDK's own rule (dotted buckets over http, upper-case buckets); the RMM dashboard link / Level organization id is checked by shape only.
