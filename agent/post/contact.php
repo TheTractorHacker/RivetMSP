@@ -139,7 +139,7 @@ if (isset($_POST['edit_contact'])) {
         if (!$contact_before || strcasecmp((string) $contact_before['user_email'], (string) $email) !== 0 || (string) $contact_before['user_auth_method'] !== (string) $auth_method || !empty($_POST['contact_password'])) {
             secPortalSessionsRevoke($mysqli, $contact_user_id);
             if (!$contact_before || strcasecmp((string) $contact_before['user_email'], (string) $email) !== 0 || (string) $contact_before['user_auth_method'] !== (string) $auth_method) {
-                secPortalEntraUnbind($mysqli, $contact_user_id, (string) $auth_method);   // MSP-AUTH-12: a new e-mail or sign-in method starts a new Entra binding
+                secPortalEntraUnbind($mysqli, $contact_user_id, (string) $auth_method, !$contact_before || strcasecmp((string) $contact_before['user_email'], (string) $email) !== 0);   // MSP-AUTH-12: a new e-mail or sign-in method starts a new Entra binding
             }
         }
 
@@ -1067,18 +1067,18 @@ if (isset($_GET['unlink_asset_from_contact'])) {
 
     enforceClientAccess();
 
-    // MSP-TENANT-2 (r3): the contact must exist and belong to the same client as the record it is linked to (otherwise another tenant's contact
-    // name was echoed back and cross-client links could be stored).
+    // MSP-TENANT-2 (r4): unlink must still work for a legacy cross-client link row, so the contact is NOT required to be in this client.
+    // The row is matched on both ids below, and a contact of another client is never named (linkChildLabel).
     require_once dirname(__DIR__, 2) . '/includes/same_client.php';
-    if ($client_id <= 0 || $contact_id <= 0 || !childBelongsToClient($mysqli, 'contact', $contact_id, $client_id)) {
-        flash_alert('That contact does not belong to this record\'s client; nothing was changed.', 'error');
+    if ($client_id <= 0 || $contact_id <= 0) {
+        flash_alert('Nothing was changed.', 'error');
         redirect();
     }
 
     // Get Contact Name for logging
-    $contact_name = sanitizeInput(getFieldById('contacts', $contact_id, 'contact_name'));
+    $contact_name = sanitizeInput(linkChildLabel($mysqli, 'contact', $contact_id, $client_id));
 
-    mysqli_query($mysqli,"UPDATE assets SET asset_contact_id = 0 WHERE asset_id = $asset_id");
+    mysqli_query($mysqli,"UPDATE assets SET asset_contact_id = 0 WHERE asset_id = $asset_id AND asset_contact_id = $contact_id");
 
     logAction("Asset", "Unlink", "$session_name unlinked contact $contact_name from asset $asset_name", $client_id, $asset_id);
 
@@ -1145,16 +1145,16 @@ if (isset($_GET['unlink_software_from_contact'])) {
 
     enforceClientAccess();
 
-    // MSP-TENANT-2 (r3): the contact must exist and belong to the same client as the record it is linked to (otherwise another tenant's contact
-    // name was echoed back and cross-client links could be stored).
+    // MSP-TENANT-2 (r4): unlink must still work for a legacy cross-client link row, so the contact is NOT required to be in this client.
+    // The row is matched on both ids below, and a contact of another client is never named (linkChildLabel).
     require_once dirname(__DIR__, 2) . '/includes/same_client.php';
-    if ($client_id <= 0 || $contact_id <= 0 || !childBelongsToClient($mysqli, 'contact', $contact_id, $client_id)) {
-        flash_alert('That contact does not belong to this record\'s client; nothing was changed.', 'error');
+    if ($client_id <= 0 || $contact_id <= 0) {
+        flash_alert('Nothing was changed.', 'error');
         redirect();
     }
 
     // Get Contact Name for logging
-    $contact_name = sanitizeInput(getFieldById('contacts', $contact_id, 'contact_name'));
+    $contact_name = sanitizeInput(linkChildLabel($mysqli, 'contact', $contact_id, $client_id));
 
     mysqli_query($mysqli,"DELETE FROM software_contacts WHERE contact_id = $contact_id AND software_id = $software_id");
 
@@ -1223,18 +1223,18 @@ if (isset($_GET['unlink_credential_from_contact'])) {
 
     enforceClientAccess();
 
-    // MSP-TENANT-2 (r3): the contact must exist and belong to the same client as the record it is linked to (otherwise another tenant's contact
-    // name was echoed back and cross-client links could be stored).
+    // MSP-TENANT-2 (r4): unlink must still work for a legacy cross-client link row, so the contact is NOT required to be in this client.
+    // The row is matched on both ids below, and a contact of another client is never named (linkChildLabel).
     require_once dirname(__DIR__, 2) . '/includes/same_client.php';
-    if ($client_id <= 0 || $contact_id <= 0 || !childBelongsToClient($mysqli, 'contact', $contact_id, $client_id)) {
-        flash_alert('That contact does not belong to this record\'s client; nothing was changed.', 'error');
+    if ($client_id <= 0 || $contact_id <= 0) {
+        flash_alert('Nothing was changed.', 'error');
         redirect();
     }
 
     // Get Contact Name for logging
-    $contact_name = sanitizeInput(getFieldById('contacts', $contact_id, 'contact_name'));
+    $contact_name = sanitizeInput(linkChildLabel($mysqli, 'contact', $contact_id, $client_id));
 
-    mysqli_query($mysqli,"UPDATE credentials SET credential_contact_id = 0 WHERE credential_id = $credential_id");
+    mysqli_query($mysqli,"UPDATE credentials SET credential_contact_id = 0 WHERE credential_id = $credential_id AND credential_contact_id = $contact_id");
 
     logAction("Credential", "Unlink", "$session_name unlinked contact $contact_name from credential $credential_name", $client_id, $credential_id);
 
@@ -1301,16 +1301,16 @@ if (isset($_GET['unlink_service_from_contact'])) {
 
     enforceClientAccess();
 
-    // MSP-TENANT-2 (r3): the contact must exist and belong to the same client as the record it is linked to (otherwise another tenant's contact
-    // name was echoed back and cross-client links could be stored).
+    // MSP-TENANT-2 (r4): unlink must still work for a legacy cross-client link row, so the contact is NOT required to be in this client.
+    // The row is matched on both ids below, and a contact of another client is never named (linkChildLabel).
     require_once dirname(__DIR__, 2) . '/includes/same_client.php';
-    if ($client_id <= 0 || $contact_id <= 0 || !childBelongsToClient($mysqli, 'contact', $contact_id, $client_id)) {
-        flash_alert('That contact does not belong to this record\'s client; nothing was changed.', 'error');
+    if ($client_id <= 0 || $contact_id <= 0) {
+        flash_alert('Nothing was changed.', 'error');
         redirect();
     }
 
     // Get Contact Name for logging
-    $contact_name = sanitizeInput(getFieldById('contacts', $contact_id, 'contact_name'));
+    $contact_name = sanitizeInput(linkChildLabel($mysqli, 'contact', $contact_id, $client_id));
 
     mysqli_query($mysqli,"DELETE FROM service_contacts WHERE contact_id = $contact_id AND service_id = $service_id");
 
@@ -1380,16 +1380,16 @@ if (isset($_GET['unlink_contact_from_file'])) {
 
     enforceClientAccess();
 
-    // MSP-TENANT-2 (r3): the contact must exist and belong to the same client as the record it is linked to (otherwise another tenant's contact
-    // name was echoed back and cross-client links could be stored).
+    // MSP-TENANT-2 (r4): unlink must still work for a legacy cross-client link row, so the contact is NOT required to be in this client.
+    // The row is matched on both ids below, and a contact of another client is never named (linkChildLabel).
     require_once dirname(__DIR__, 2) . '/includes/same_client.php';
-    if ($client_id <= 0 || $contact_id <= 0 || !childBelongsToClient($mysqli, 'contact', $contact_id, $client_id)) {
-        flash_alert('That contact does not belong to this record\'s client; nothing was changed.', 'error');
+    if ($client_id <= 0 || $contact_id <= 0) {
+        flash_alert('Nothing was changed.', 'error');
         redirect();
     }
 
     // Get Contact Name for logging
-    $contact_name = sanitizeInput(getFieldById('contacts', $contact_id, 'contact_name'));
+    $contact_name = sanitizeInput(linkChildLabel($mysqli, 'contact', $contact_id, $client_id));
 
     mysqli_query($mysqli,"DELETE FROM contact_files WHERE contact_id = $contact_id AND file_id = $file_id");
 

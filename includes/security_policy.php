@@ -196,10 +196,12 @@ if (!function_exists('secSetting')) {
      * when only its e-mail changed, but ANY link is cleared when the method changes to something other than 'oidc' (a contact moved from OIDC to
      * Microsoft would otherwise keep a link that can never match an Entra identity).
      */
-    function secPortalEntraUnbind(mysqli $mysqli, int $userId, ?string $newMethod = null): void
+    function secPortalEntraUnbind(mysqli $mysqli, int $userId, ?string $newMethod = null, bool $emailChanged = false): void
     {
         $userId = (int) $userId;
-        if ($newMethod !== null && $newMethod !== 'oidc') {
+        // RT1121-R4: a changed e-mail means the account now belongs to someone else, so ANY identity link (generic OIDC included) is cleared: the previous
+        // person's (issuer, subject) must not keep signing into the new person's account. The next sign-in can re-link through the verified-e-mail path.
+        if ($emailChanged || ($newMethod !== null && $newMethod !== 'oidc')) {
             mysqli_query($mysqli, "UPDATE users SET user_oidc_issuer = NULL, user_oidc_subject = NULL WHERE user_id = $userId AND user_type = 2 AND (user_oidc_issuer IS NOT NULL OR user_oidc_subject IS NOT NULL)");
 
             return;

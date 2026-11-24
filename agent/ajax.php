@@ -106,6 +106,7 @@ if (isset($_GET['global_search_live'])) {
     require_once dirname(__DIR__) . '/includes/search_scope.php';
     $gs_deny_sales = searchModuleDeny(lookupUserPermission('module_sales'));
     $gs_deny_support = searchModuleDeny(lookupUserPermission('module_support'));
+    $gs_deny_client = searchModuleDeny(lookupUserPermission('module_client')); // MSP-TENANT-5 (r4)
 
     $groups = [];
 
@@ -114,6 +115,7 @@ if (isset($_GET['global_search_live'])) {
         FROM clients
         WHERE client_archived_at IS NULL
             AND (client_name LIKE '%$query%' OR client_abbreviation LIKE '%$query%')
+            $gs_deny_client
             $access_permission_query
         ORDER BY client_id DESC LIMIT 5"
     );
@@ -137,6 +139,7 @@ if (isset($_GET['global_search_live'])) {
             OR contact_email LIKE '%$query%'
             OR contact_phone LIKE '%$phone_query%'
             OR contact_mobile LIKE '%$phone_query%')
+            $gs_deny_client
             $access_permission_query
         ORDER BY contact_id DESC LIMIT 5"
     );

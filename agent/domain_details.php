@@ -1,5 +1,8 @@
 <?php
 
+// MSP-TENANT-1 (r4): declared before the layout include so a role without the module gets a real HTTP 403, not a 200 page after the header
+$page_required_module = 'module_support';
+
 /*
  * Domain detail page (GitHub roadmap #8), ported from RivetIT's agent/domain_details.php, including the
  * "Who's Who" DNS/email provider card (includes/dns_intel.php, copied byte-for-byte - it's pure pattern-matching

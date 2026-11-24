@@ -764,6 +764,10 @@ if (isset($_POST['link_software_to_asset'])) {
 
     enforceClientAccess();
 
+    // MSP-TENANT-2 (r4): the linked record must be in this record's client; checked before any name is read
+    require_once dirname(__DIR__, 2) . '/includes/same_client.php';
+    assertLinkSameClient('asset', $asset_id, $client_id);
+
     // Get Asset Name for logging, and confirm the target asset also belongs
     // to a client this user can access (the check above only covers the
     // software's client).
@@ -797,11 +801,10 @@ if (isset($_GET['unlink_software_from_asset'])) {
 
     enforceClientAccess();
 
-    // Get Asset Name for logging, and confirm the target asset also belongs
-    // to a client this user can access (the check above only covers the
-    // software's client).
-    $asset_name = sanitizeInput(getFieldById('assets', $asset_id, 'asset_name'));
-    enforceClientAccess(intval(getFieldById('assets', $asset_id, 'asset_client_id')));
+    require_once dirname(__DIR__, 2) . '/includes/same_client.php';
+
+    // Get Asset Name for logging (r4: unlink of a legacy cross-client link must keep working; foreign names are never echoed)
+    $asset_name = sanitizeInput(linkChildLabel($mysqli, 'asset', $asset_id, $client_id));
 
     mysqli_query($mysqli,"DELETE FROM software_assets WHERE asset_id = $asset_id AND software_id = $software_id");
 
@@ -831,6 +834,10 @@ if (isset($_POST['link_asset_to_credential'])) {
     $client_id = intval($row['credential_client_id']);
 
     enforceClientAccess();
+
+    // MSP-TENANT-2 (r4): the linked record must be in this record's client; checked before any name is read
+    require_once dirname(__DIR__, 2) . '/includes/same_client.php';
+    assertLinkSameClient('asset', $asset_id, $client_id);
 
     // Get Asset Name for logging, and confirm the target asset also belongs
     // to a client this user can access (the check above only covers the
@@ -871,13 +878,12 @@ if (isset($_GET['unlink_credential_from_asset'])) {
 
     enforceClientAccess();
 
-    // Get Asset Name for logging, and confirm the target asset also belongs
-    // to a client this user can access (the check above only covers the
-    // credential's client).
-    $asset_name = sanitizeInput(getFieldById('assets', $asset_id, 'asset_name'));
-    enforceClientAccess(intval(getFieldById('assets', $asset_id, 'asset_client_id')));
+    require_once dirname(__DIR__, 2) . '/includes/same_client.php';
 
-    mysqli_query($mysqli,"UPDATE credentials SET credential_asset_id = 0 WHERE credential_id = $credential_id");
+    // Get Asset Name for logging (r4: unlink of a legacy cross-client link must keep working; foreign names are never echoed)
+    $asset_name = sanitizeInput(linkChildLabel($mysqli, 'asset', $asset_id, $client_id));
+
+    mysqli_query($mysqli,"UPDATE credentials SET credential_asset_id = 0 WHERE credential_id = $credential_id AND credential_asset_id = $asset_id");
 
     logAction("Credential", "Unlink", "$session_name unlinked asset $asset_name from credential $credential_name", $client_id, $credential_id);
 
@@ -903,6 +909,10 @@ if (isset($_POST['link_service_to_asset'])) {
     $client_id = intval($row['service_client_id']);
 
     enforceClientAccess();
+
+    // MSP-TENANT-2 (r4): the linked record must be in this record's client; checked before any name is read
+    require_once dirname(__DIR__, 2) . '/includes/same_client.php';
+    assertLinkSameClient('asset', $asset_id, $client_id);
 
     // Get Asset Name for logging, and confirm the target asset also belongs
     // to a client this user can access (the check above only covers the
@@ -937,11 +947,10 @@ if (isset($_GET['unlink_service_from_asset'])) {
 
     enforceClientAccess();
 
-    // Get Asset Name for logging, and confirm the target asset also belongs
-    // to a client this user can access (the check above only covers the
-    // service's client).
-    $asset_name = sanitizeInput(getFieldById('assets', $asset_id, 'asset_name'));
-    enforceClientAccess(intval(getFieldById('assets', $asset_id, 'asset_client_id')));
+    require_once dirname(__DIR__, 2) . '/includes/same_client.php';
+
+    // Get Asset Name for logging (r4: unlink of a legacy cross-client link must keep working; foreign names are never echoed)
+    $asset_name = sanitizeInput(linkChildLabel($mysqli, 'asset', $asset_id, $client_id));
 
     mysqli_query($mysqli,"DELETE FROM service_assets WHERE asset_id = $asset_id AND service_id = $service_id");
 
@@ -969,6 +978,10 @@ if (isset($_POST['link_asset_to_file'])) {
     $client_id = intval($row['file_client_id']);
 
     enforceClientAccess();
+
+    // MSP-TENANT-2 (r4): the linked record must be in this record's client; checked before any name is read
+    require_once dirname(__DIR__, 2) . '/includes/same_client.php';
+    assertLinkSameClient('asset', $asset_id, $client_id);
 
     // Get Asset Name for logging, and confirm the target asset also belongs
     // to a client this user can access (the check above only covers the
@@ -1004,11 +1017,10 @@ if (isset($_GET['unlink_asset_from_file'])) {
 
     enforceClientAccess();
 
-    // Get Asset Name for logging, and confirm the target asset also belongs
-    // to a client this user can access (the check above only covers the
-    // file's client).
-    $asset_name = sanitizeInput(getFieldById('assets', $asset_id, 'asset_name'));
-    enforceClientAccess(intval(getFieldById('assets', $asset_id, 'asset_client_id')));
+    require_once dirname(__DIR__, 2) . '/includes/same_client.php';
+
+    // Get Asset Name for logging (r4: unlink of a legacy cross-client link must keep working; foreign names are never echoed)
+    $asset_name = sanitizeInput(linkChildLabel($mysqli, 'asset', $asset_id, $client_id));
 
     mysqli_query($mysqli,"DELETE FROM asset_files WHERE asset_id = $asset_id AND file_id = $file_id");
 

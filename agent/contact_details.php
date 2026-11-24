@@ -539,12 +539,14 @@ if (isset($_GET['contact_id'])) {
                                                     data-modal-url="modals/asset/asset_copy.php?id=<?= $asset_id ?>">
                                                     <i class="fas fa-fw fa-copy me-2"></i>Copy
                                                 </a>
+                                                <?php if (lookupUserPermission("module_client") >= 2 && lookupUserPermission("module_support") >= 2) { // MSP-TENANT-1 (r4): the handler needs write level ?>
                                                 <div class="dropdown-divider"></div>
                                                 <a class="dropdown-item"
                                                     href="post.php?unlink_asset_from_contact&contact_id=<?= $contact_id ?>&asset_id=<?= $asset_id ?>&csrf_token=<?= $_SESSION['csrf_token'] ?>"
                                                     class="btn btn-secondary btn-sm" title="Unlink">
                                                     <i class="fas fa-fw fa-unlink me-2"></i>Unlink
                                                 </a>
+                                                <?php } ?>
                                                 <?php if ($session_is_admin) { ?>
                                                     <div class="dropdown-divider"></div>
                                                     <a class="dropdown-item text-danger" href="post.php?archive_asset=<?= $asset_id ?>&csrf_token=<?php echo $_SESSION['csrf_token'] ?>">
@@ -684,12 +686,14 @@ if (isset($_GET['contact_id'])) {
                                                 <a class="dropdown-item share-link-trigger" href="#" data-bs-toggle="modal" data-bs-target="#shareModal" data-client-id="<?php echo $client_id; ?>" data-item-type="Credential" data-item-ref-id="<?php echo $credential_id; ?>">
                                                     <i class="fas fa-fw fa-share-alt me-2"></i>Share
                                                 </a>
+                                                <?php if (lookupUserPermission("module_client") >= 2 && lookupUserPermission("module_credential") >= 2) { // MSP-TENANT-1 (r4): the handler needs write level ?>
                                                 <div class="dropdown-divider"></div>
                                                 <a class="dropdown-item"
                                                     href="post.php?unlink_credential_from_contact&contact_id=<?php echo $contact_id; ?>&credential_id=<?php echo $credential_id; ?>&csrf_token=<?= $_SESSION['csrf_token'] ?>"
                                                     class="btn btn-secondary btn-sm" title="Unlink">
                                                     <i class="fas fa-fw fa-unlink me-2"></i>Unlink
                                                 </a>
+                                                <?php } ?>
                                                 <?php if ($session_is_admin) { ?>
                                                     <div class="dropdown-divider"></div>
                                                     <a class="dropdown-item text-danger text-bold" href="post.php?delete_credential=<?php echo $credential_id; ?>&csrf_token=<?= $_SESSION['csrf_token'] ?>">
@@ -783,7 +787,9 @@ if (isset($_GET['contact_id'])) {
                                     <td><?php echo $software_license_type; ?></td>
                                     <td><?php echo "$seat_count / $software_seats"; ?></td>
                                     <td class="text-center">
+                                        <?php if (lookupUserPermission("module_client") >= 2 && lookupUserPermission("module_support") >= 2) { ?>
                                         <a href="post.php?unlink_software_from_contact&contact_id=<?php echo $contact_id; ?>&software_id=<?php echo $software_id; ?>&csrf_token=<?= $_SESSION['csrf_token'] ?>" class="btn btn-secondary btn-sm" title="Remove License"><i class="fas fa-fw fa-unlink"></i></a>
+                                        <?php } ?>
                                     </td>
                                 </tr>
 
@@ -1007,7 +1013,9 @@ if (isset($_GET['contact_id'])) {
                                     <td><?php echo $service_category; ?></td>
                                     <td><?php echo $service_importance; ?></td>
                                     <td class="text-center">
+                                        <?php if (lookupUserPermission("module_client") >= 2 && lookupUserPermission("module_support") >= 2) { ?>
                                         <a href="post.php?unlink_service_from_contact&contact_id=<?php echo $contact_id; ?>&service_id=<?php echo $service_id; ?>&csrf_token=<?= $_SESSION['csrf_token'] ?>" class="btn btn-secondary btn-sm" title="Unlink"><i class="fas fa-fw fa-unlink"></i></a>
+                                        <?php } ?>
                                     </td>
                                 </tr>
 
@@ -1075,7 +1083,9 @@ if (isset($_GET['contact_id'])) {
                                             data-modal-url="modals/document/document_view.php?id=<?= $document_id ?>">
                                             <i class="fas fa-fw fa-eye"></i>
                                         </a>
+                                        <?php if (lookupUserPermission("module_support") >= 2) { ?>
                                         <a href="post.php?unlink_contact_from_document&contact_id=<?php echo $contact_id; ?>&document_id=<?php echo $document_id; ?>&csrf_token=<?= $_SESSION['csrf_token'] ?>" class="btn btn-secondary btn-sm" title="Unlink"><i class="fas fa-fw fa-unlink"></i></a>
+                                        <?php } ?>
                                     </td>
                                 </tr>
 
@@ -1140,7 +1150,9 @@ if (isset($_GET['contact_id'])) {
                                     <td><?php echo $file_size_KB; ?> KB</td>
                                     <td><?php echo $file_created_at; ?></td>
                                     <td class="text-center">
+                                        <?php if (lookupUserPermission("module_client") >= 2 && lookupUserPermission("module_support") >= 2) { ?>
                                         <a href="post.php?unlink_contact_from_file&contact_id=<?php echo $contact_id; ?>&file_id=<?php echo $file_id; ?>&csrf_token=<?= $_SESSION['csrf_token'] ?>" class="btn btn-secondary btn-sm" title="Unlink"><i class="fas fa-fw fa-unlink"></i></a>
+                                        <?php } ?>
                                     </td>
                                 </tr>
 

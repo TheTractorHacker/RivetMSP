@@ -126,7 +126,7 @@ if (isset($_POST['edit_opportunity'])) {
             // Older data: a contact but no client. The pop-up keeps that contact selected, so refusing it would make the opportunity impossible to save
             // (even a rename). Drop the orphan contact, save everything else, and say so.
             $contact_id = 0;
-            flash_alert("This opportunity has no client, so its contact was cleared. Pick a client to attach a contact.", 'warning');
+            $contact_cleared = true;   // RT1121-R4: said in the final flash (flash_alert keeps one message, so a second call here was overwritten)
         } else {
             flash_alert("Pick a client before choosing a contact. Nothing was saved.", 'error');
             redirect();
@@ -167,7 +167,11 @@ if (isset($_POST['edit_opportunity'])) {
 
     logAction("Opportunity", "Edit", "$session_name edited opportunity $opportunity_name", $client_id, $opportunity_id);
 
-    flash_alert("Opportunity <strong>$opportunity_name</strong> updated");
+    if (!empty($contact_cleared)) {
+        flash_alert("Opportunity <strong>$opportunity_name</strong> updated. It has no client, so its contact was cleared. Pick a client to attach a contact.", 'warning');
+    } else {
+        flash_alert("Opportunity <strong>$opportunity_name</strong> updated");
+    }
 
     redirect();
 }

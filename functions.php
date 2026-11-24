@@ -4048,7 +4048,7 @@ function clientActivityLogFilterSql() {
         'module_credential' => ['Credential', 'Crednetial'],
         'module_kb'         => ['Knowledge Base'],
         'module_sales'      => ['Invoice', 'Quote', 'Recurring Invoice', 'Contract', 'Opportunity', 'Product', 'CRM Activity', 'CRM Campaign', 'Pax8'],   // RT1121-R3: Pax8 rows carry recurring-invoice prices
-        'module_financial'  => ['Payment', 'Payments', 'Expense', 'Recurring Expense', 'Revenue', 'Trip', 'Credit', 'Account Transfer', 'Stripe', 'Refund', 'Accounting'],
+        'module_financial'  => ['Payment', 'Payments', 'Expense', 'Recurring Expense', 'Revenue', 'Trip', 'Credit', 'Account Transfer', 'Stripe', 'Refund', 'Accounting', 'Payment Provider'],   // RT1121-R4: a saved-payment-method delete is logged against the client under this type
     ];
     $shown = [];
     foreach ($map as $module => $types) {

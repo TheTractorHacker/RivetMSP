@@ -4,6 +4,7 @@ require_once "includes/inc_all.php";
 require_once dirname(__DIR__) . "/includes/search_scope.php";
 $gs_deny_sales = searchModuleDeny(lookupUserPermission("module_sales"));
 $gs_deny_support = searchModuleDeny(lookupUserPermission("module_support"));
+$gs_deny_client = searchModuleDeny(lookupUserPermission("module_client")); // MSP-TENANT-5 (r4): clients/contacts are module_client data (contacts.php, client_overview.php refuse the role)
 
 // Initialize the HTML Purifier to prevent XSS
 require "../plugins/htmlpurifier/HTMLPurifier.standalone.php";
@@ -32,6 +33,7 @@ if (isset($_GET['query'])) {
         LEFT JOIN locations ON clients.client_id = locations.location_client_id AND location_primary = 1
         WHERE client_archived_at IS NULL
             AND (client_name LIKE '%$query%' OR client_abbreviation LIKE '%$query%')
+            $gs_deny_client
             $access_permission_query
         ORDER BY client_id DESC LIMIT 5"
     );
@@ -44,6 +46,7 @@ if (isset($_GET['query'])) {
             OR contact_email LIKE '%$query%'
             OR contact_phone LIKE '%$phone_query%'
             OR contact_mobile LIKE '%$phone_query%')
+            $gs_deny_client
             $access_permission_query
         ORDER BY contact_id DESC LIMIT 5"
     );

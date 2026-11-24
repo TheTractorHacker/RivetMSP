@@ -1,5 +1,8 @@
 <?php
 
+// MSP-TENANT-1 (r4): declared before the layout include so a role without the module gets a real HTTP 403, not a 200 page after the header
+$page_required_module = 'module_support';
+
 /*
  * Structured documentation (roadmap #22) - documents built from an admin-defined field layout
  * (Administration > Structured Documentation Types), one client at a time. A plain text/rich-text
