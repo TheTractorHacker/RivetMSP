@@ -15,7 +15,7 @@ enforceUserPermission('module_support');
 $sql = mysqli_query(
     $mysqli,
     "SELECT SQL_CALC_FOUND_ROWS * FROM racks
-    LEFT JOIN locations ON location_id = rack_location_id
+    LEFT JOIN locations ON location_id = rack_location_id AND location_client_id = rack_client_id
     WHERE rack_client_id = $client_id
     AND rack_$archive_query
     AND (rack_name LIKE '%$q%' OR rack_type LIKE '%$q%' OR rack_units LIKE '%$q%')

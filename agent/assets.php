@@ -105,8 +105,8 @@ $row = mysqli_fetch_assoc(mysqli_query($mysqli, "
     FROM (
         SELECT assets.* FROM assets
         LEFT JOIN clients ON client_id = asset_client_id
-        LEFT JOIN contacts ON asset_contact_id = contact_id
-        LEFT JOIN locations ON asset_location_id = location_id
+        LEFT JOIN contacts ON asset_contact_id = contact_id AND contact_client_id = asset_client_id
+        LEFT JOIN locations ON asset_location_id = location_id AND location_client_id = asset_client_id
         LEFT JOIN asset_interfaces ON interface_asset_id = asset_id AND interface_primary = 1
         LEFT JOIN asset_tags ON asset_tag_asset_id = asset_id
         LEFT JOIN tags ON tag_id = asset_tag_tag_id
@@ -141,8 +141,8 @@ $sql = mysqli_query(
     "SELECT SQL_CALC_FOUND_ROWS *, status_cat.category_color AS asset_status_color
     FROM assets
     LEFT JOIN clients ON asset_client_id = client_id
-    LEFT JOIN contacts ON asset_contact_id = contact_id
-    LEFT JOIN locations ON asset_location_id = location_id
+    LEFT JOIN contacts ON asset_contact_id = contact_id AND contact_client_id = asset_client_id
+    LEFT JOIN locations ON asset_location_id = location_id AND location_client_id = asset_client_id
     LEFT JOIN asset_interfaces ON interface_asset_id = asset_id AND interface_primary = 1
     LEFT JOIN asset_tags ON asset_tag_asset_id = asset_id
     LEFT JOIN tags ON tag_id = asset_tag_tag_id

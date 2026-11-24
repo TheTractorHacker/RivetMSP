@@ -19,7 +19,7 @@ if (isset($_GET['contact_id'])) {
 
     $sql = mysqli_query($mysqli, "SELECT * FROM contacts
         LEFT JOIN clients ON client_id = contact_client_id
-        LEFT JOIN locations ON location_id = contact_location_id
+        LEFT JOIN locations ON location_id = contact_location_id AND location_client_id = contact_client_id
         LEFT JOIN users ON user_id = contact_user_id
         WHERE contact_id = $contact_id
         $client_query
