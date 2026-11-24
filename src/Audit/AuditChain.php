@@ -95,11 +95,15 @@ final class AuditChain
      * signature failing), the time it was recorded (the retention test uses it), the start of the HMAC segment (re-anchored plain chains) and the
      * mode, so none of them can be changed in the database alone (M3-13).
      */
-    private function headMac(int $id, string $hash, string $at, string $kid, int $from, string $mode, ?int $floorId = null, string $floorPrev = ''): string
+    private function headMac(int $id, string $hash, string $at, string $kid, int $from, string $mode, ?int $floorId = null, string $floorPrev = '', bool $era = false): string
     {
         // MSP-MONEY-1: a version 2 head also binds the FLOOR (the first surviving audit_id and its prev_hash), so deleting the oldest rows is a break.
         // $floorId === null is the version 1 head written before the floor existed (it still verifies; the first record() after the upgrade adds the floor).
         $data = $floorId === null ? "audit-chain-head|$id|$hash|$at|$kid|$from|$mode" : "audit-chain-head-v2|$id|$hash|$at|$kid|$from|$mode|$floorId|$floorPrev";
+
+        if ($era) {
+            $data .= '|era1';   // R6 MONEY-9: "a UTC-era marker was first written for this chain": bound into the signature, so it cannot be stripped without the key
+        }
 
         return $this->key !== null ? hash_hmac('sha256', $data, $this->key) : hash('sha256', $data);
     }
@@ -108,18 +112,19 @@ final class AuditChain
      * @param array{0:int,1:string}|null $floor MSP-MONEY-1: [first surviving audit_id, its prev_hash]; null means the genesis floor [0, GENESIS]
      * @return array{id:int,hash:string,at:string,kid:string,from:int,mode:string,mac:string,v:int,fid:int,fprev:string}
      */
-    private function signHead(int $id, string $hash, int $from, ?array $floor = null, ?string $at = null, bool $v1 = false): array
+    private function signHead(int $id, string $hash, int $from, ?array $floor = null, ?string $at = null, bool $v1 = false, ?bool $era = null): array
     {
         $at ??= gmdate('c');
         $kid = $this->keyId();
         $mode = $this->key !== null ? 'hmac' : 'plain';
+        $era = $this->key !== null && ($era ?? $this->eraExpectedNow());
         if ($v1) {
             // R2 MONEY: a head WITHOUT a floor (version 1): kept when the oldest row's position is not explained (see cutPlausible()), so the cut is not signed in
-            return ['id' => $id, 'hash' => $hash, 'at' => $at, 'kid' => $kid, 'from' => $from, 'mode' => $mode, 'mac' => $this->headMac($id, $hash, $at, $kid, $from, $mode)];
+            return ['id' => $id, 'hash' => $hash, 'at' => $at, 'kid' => $kid, 'from' => $from, 'mode' => $mode, 'mac' => $this->headMac($id, $hash, $at, $kid, $from, $mode, null, '', $era)] + ($era ? ['era' => 1] : []);
         }
         [$fid, $fprev] = $floor ?? [0, self::GENESIS];
 
-        return ['id' => $id, 'hash' => $hash, 'at' => $at, 'kid' => $kid, 'from' => $from, 'mode' => $mode, 'v' => 2, 'fid' => $fid, 'fprev' => $fprev, 'mac' => $this->headMac($id, $hash, $at, $kid, $from, $mode, $fid, $fprev)];
+        return ['id' => $id, 'hash' => $hash, 'at' => $at, 'kid' => $kid, 'from' => $from, 'mode' => $mode, 'v' => 2, 'fid' => $fid, 'fprev' => $fprev, 'mac' => $this->headMac($id, $hash, $at, $kid, $from, $mode, $fid, $fprev, $era)] + ($era ? ['era' => 1] : []);
     }
 
     /** @param array<string,mixed> $h does this head carry a floor (version 2)? */
@@ -140,7 +145,7 @@ final class AuditChain
             return false;   // claims version 2 but lost its floor
         }
 
-        return hash_equals($this->headMac((int) $h['id'], (string) $h['hash'], (string) $h['at'], (string) $h['kid'], (int) $h['from'], (string) $h['mode'], $floor ? (int) $h['fid'] : null, $floor ? (string) $h['fprev'] : ''), (string) $h['mac'])
+        return hash_equals($this->headMac((int) $h['id'], (string) $h['hash'], (string) $h['at'], (string) $h['kid'], (int) $h['from'], (string) $h['mode'], $floor ? (int) $h['fid'] : null, $floor ? (string) $h['fprev'] : '', !empty($h['era'])), (string) $h['mac'])
             && (string) $h['kid'] === $this->keyId();
     }
 
@@ -168,6 +173,9 @@ final class AuditChain
         $head = ['id' => (int) $a['id'], 'hash' => (string) $a['hash'], 'at' => (string) ($a['at'] ?? ''), 'kid' => (string) ($a['kid'] ?? ''), 'from' => (int) ($a['from'] ?? 0), 'mode' => (string) ($a['mode'] ?? ''), 'mac' => (string) ($a['mac'] ?? '')];
         if (isset($a['v'])) {
             $head['v'] = (int) $a['v'];
+        }
+        if (!empty($a['era'])) {
+            $head['era'] = 1;
         }
         if (isset($a['fid'], $a['fprev'])) {
             $head['fid'] = (int) $a['fid'];
@@ -241,6 +249,19 @@ final class AuditChain
         return $f !== null && $this->headSigned($f) && $f['mode'] === 'hmac';
     }
 
+    /**
+     * R6: is the chain in use on this install (a valid signed anchor exists, or the install has a key and audit rows)? Then the database switch audit_chain_seal_enabled,
+     * a plain row, cannot turn sealing (and the off-database copy) off: Nightly and ChainedAudit both ask this.
+     */
+    public function inUse(): bool
+    {
+        if ($this->hasSignedAnchor()) {
+            return true;
+        }
+
+        return $this->key !== null && $this->hasAnyRows();
+    }
+
     private ?string $sealBlocked = null;
 
     /** Why the last seal() sealed nothing (M4-6), or null. */
@@ -284,6 +305,8 @@ final class AuditChain
      */
     /** R5: set only by reanchor() while it seals the backlog that built up while sealing was blocked (time spent blocked is not lateness; ordering and future dates are still checked). */
     private bool $ignoreAge = false;
+    /** R6: set only by reanchor() while it seals a backlog whose era nobody recorded: era 0 means every row is clock-checked. */
+    private ?int $eraOverride = null;
 
     public function seal(int $max = 2000): array
     {
@@ -292,7 +315,7 @@ final class AuditChain
         if ($layout === null) {
             return [];
         }
-        $eraFrom = $this->utcEraFrom();
+        $eraFrom = $this->eraOverride ?? $this->utcEraFrom();
         $res = $this->db->query('SELECT audit_id, row_hash, created_at FROM audit_events WHERE row_hash IS NOT NULL ORDER BY audit_id DESC LIMIT 1');
         $last = $res ? $res->fetch_assoc() : null;
         $prev = $last ? (string) $last['row_hash'] : self::GENESIS;
@@ -363,13 +386,18 @@ final class AuditChain
         $f = $this->readEraFile();
         $v = PlatformSettings::get($this->db, 'audit_utc_era_from', '');
         if ($f['state'] === 'ok' && self::eraPlausible($f['era'], $max)) {
-            if ($v === '' && @filemtime($this->eraFile()) > time() - 120) {
-                // R5: the file was written moments ago and the mirror is not there yet (the writer is between the file and the mirror, or its transaction rolled back): not tampering
+            if ($v === '' && (@filemtime($this->eraFile()) > time() - 120 || !$this->hasSealedRowAtOrAbove($f['era']))) {
+                // R5: the file was written moments ago and the mirror is not there yet (the writer is between the file and the mirror, or its transaction rolled back): not tampering.
+                // R6: also when no sealed row exists at or above the era yet: nothing was classified by the mirror, and the first audited insert's transaction can roll back
+                // (taking the mirror with it) any time before the first seal, however long ago the file was written. The signed file is the authority either way.
                 PlatformSettings::set($this->db, 'audit_utc_era_from', $this->signEra($f['era']));
             } elseif ($v !== $this->signEra($f['era'])) {
                 // the mirror was deleted, blanked or changed (a database writer, or a restore that predates it): the file decides
                 PlatformSettings::set($this->db, 'audit_utc_era_from', $this->signEra($f['era']));
                 $this->raiseEraAlert('The UTC-era marker in the database was ' . ($v === '' ? 'missing' : 'changed') . ' and has been restored from the signed file next to the chain anchor. Check who can write to the database.', $v);
+            }
+            if ($this->key !== null && !$this->anchorCarriesEra()) {
+                $this->markEraExpected();   // R6: an install that already had an era marker before the anchor learned to say so
             }
 
             return $f['era'];
@@ -381,8 +409,9 @@ final class AuditChain
 
                 return $trusted;
             }
-            if ($v === '' && !$this->hasSealedRows() && !$this->hasDbHead()) {
-                // R5: only when nothing was ever sealed (else the era was deleted: era 0 + alert below). Nothing recorded anywhere (no UTC row went through the adapter yet): everything that exists is older than the UTC writer (era = MAX+1), except the
+            if ($v === '' && $this->eraInitAllowed()) {
+                // R5: only when nothing was ever sealed (else the era was deleted: era 0 + alert below). R6: or when the SIGNED anchor says no era marker was ever written for
+                // this chain (an upgrade from a release that predates the UTC era: its sealed rows are all older than the era, and a false tamper alert on every such install is not acceptable). Nothing recorded anywhere (no UTC row went through the adapter yet): everything that exists is older than the UTC writer (era = MAX+1), except the
                 // rows written in the last few minutes, which are the ones ChainedAudit is sealing right now: those are UTC already and belong to the era.
                 $r = $this->db->query('SELECT MIN(audit_id) FROM audit_events WHERE row_hash IS NULL AND created_at BETWEEN (UTC_TIMESTAMP() - INTERVAL 5 MINUTE) AND (UTC_TIMESTAMP() + INTERVAL 5 MINUTE)');
                 $fresh = $r ? (int) ($r->fetch_row()[0] ?? 0) : 0;
@@ -410,6 +439,80 @@ final class AuditChain
         $x = $r ? $r->fetch_row() : null;
 
         return (int) ($x[0] ?? 0);
+    }
+
+    /** R6 MONEY-9: does the current signed anchor say an era marker was first written for this chain (or does the era file exist, which a head written now will say)? */
+    private function eraExpectedNow(): bool
+    {
+        if ($this->key === null) {
+            return false;
+        }
+
+        return is_file($this->eraFile()) || $this->anchorCarriesEra();
+    }
+
+    private function anchorCarriesEra(): bool
+    {
+        $st = $this->anchorState;
+        $cur = $this->readAnchor();
+        $this->anchorState = $st;
+
+        return $cur !== null && !empty($cur['era']) && $this->headSigned($cur);
+    }
+
+    /**
+     * R6 MONEY-9: may the era be initialised silently now (no marker recorded anywhere)? Yes on a brand-new chain (nothing sealed, no head), on an install without a key
+     * (nothing is protected there), and when the SIGNED anchor head carries no "era expected" flag: the chain was sealed by a release that predates the UTC era, so a
+     * missing marker is the upgrade path, not a deletion. A flagged anchor with the marker gone is a deletion (era 0 + alert); the flag cannot be stripped without the key.
+     */
+    private function eraInitAllowed(): bool
+    {
+        if ($this->key === null || (!$this->hasSealedRows() && !$this->hasDbHead())) {
+            return true;
+        }
+        $st = $this->anchorState;
+        $a = $this->readAnchor();
+        $this->anchorState = $st;
+
+        return $a !== null && $this->headSigned($a) && $a['mode'] === 'hmac' && empty($a['era']);
+    }
+
+    private function hasSealedRowAtOrAbove(int $id): bool
+    {
+        $r = $this->db->query('SELECT 1 FROM audit_events WHERE row_hash IS NOT NULL AND audit_id >= ' . $id . ' LIMIT 1');
+
+        return $r && $r->fetch_row() !== null;
+    }
+
+    /**
+     * R6 MONEY-9: re-sign the current anchor head (same id, hash, time, floor) with the "era expected" flag, once an era marker exists. Under the floor lock (a concurrent
+     * storeHead() would otherwise be overwritten with an older head); when the lock cannot be had the next head written carries the flag by itself (the era file exists).
+     */
+    private function markEraExpected(): void
+    {
+        if ($this->key === null) {
+            return;
+        }
+        try {
+            $took = $this->takeFloorLock(2);
+            if ($took === -1) {
+                return;
+            }
+            try {
+                $cur = $this->readAnchor();
+                if ($cur === null || !$this->headSigned($cur) || $cur['mode'] !== 'hmac') {
+                    return;
+                }
+                if (empty($cur['era'])) {
+                    $floor = self::hasFloor($cur) ? [(int) $cur['fid'], (string) $cur['fprev']] : null;
+                    $this->writeAnchor($this->signHead((int) $cur['id'], (string) $cur['hash'], (int) $cur['from'], $floor, (string) $cur['at'], $floor === null, true));
+                }
+            } finally {
+                $this->dropFloorLock($took);
+            }
+        } catch (\Throwable $e) {
+            // never stop the audited action
+        }
     }
 
     /** The era a "<id>.<mac>" database value carries when its mac is valid and the id plausible (<= $max), else null. */
@@ -484,6 +587,7 @@ final class AuditChain
         @unlink($tmp);
         if ($ok) {
             $this->chownLikeDir($this->eraFile());   // R5: a root-run script must not leave a 0600 era file the web server user cannot read
+            $this->markEraExpected();                 // R6: from now on the signed anchor says an era marker exists, so deleting it is not mistaken for an upgrade
         }
 
         return $ok;
@@ -521,7 +625,7 @@ final class AuditChain
             }
             // R5: nothing recorded anywhere is only a fresh start when nothing was ever sealed; otherwise the era was deleted (database writer, restore, host move)
             // and re-fixing it here would silently move it past forged rows. The seal path raises the alert and checks every row (era 0) until Re-anchor.
-            if ($c->hasSealedRows() || $c->hasDbHead()) {
+            if (!$c->eraInitAllowed()) {
                 $done = true;
 
                 return;
@@ -564,8 +668,9 @@ final class AuditChain
      * plain-digit database value (the unsigned R2 format) is accepted only when no signed file exists, is not above MAX+1, and is logged; a missing one restarts
      * at MAX(audit_id)+1. The era alert is cleared afterwards.
      */
-    private function healUtcEra(): void
+    private function healUtcEra(): bool
     {
+        $guessed = false;
         $max = $this->maxAuditId() + 1;
         $f = $this->readEraFile();
         $v = PlatformSettings::get($this->db, 'audit_utc_era_from', '');
@@ -577,11 +682,14 @@ final class AuditChain
             $era = $f['raw'];   // the key changed (or the mac was damaged); the number is still the off-database one
         } else {
             $era = $max;
+            $guessed = true;   // R6: nothing recorded this number anywhere (see reanchor(): the backlog is then clock-checked, and it is reported)
             if ($v !== '' && ctype_digit($v) && (int) $v >= 1 && (int) $v <= $max && $f['state'] === 'absent') {
                 $era = (int) $v;   // R2 format
+                $guessed = false;
                 error_log('AUDIT CHAIN: Re-anchor accepted the unsigned UTC-era value #' . $era . ' from the database');
             } elseif ($v !== '' && preg_match('/^(\d{1,18})\.[0-9a-f]{64}$/', $v, $m) === 1 && (int) $m[1] >= 1 && (int) $m[1] <= $max && $f['state'] === 'absent') {
                 $era = (int) $m[1];   // signed under a key that is no longer this one
+                $guessed = false;
             }
         }
         if ($f['state'] !== 'ok' || $f['era'] !== $era) {
@@ -596,6 +704,8 @@ final class AuditChain
         } catch (\Throwable $e) {
             // the alert table may not exist yet
         }
+
+        return $guessed;
     }
 
     private function eraMac(int $id): string
@@ -806,7 +916,7 @@ final class AuditChain
     private function walk(array $out, string $mode, int $from): array
     {
         $prev = null;
-        $afterId = 0;
+        $afterId = -9223372036854775807;   // R6 MONEY-9: below every id (audit_id is a signed int): a forged sealed-looking row at id 0 or below is walked (and breaks the chain), not skipped
         $first = true;
         $seenKeyed = false;
         while (true) {
@@ -1165,17 +1275,20 @@ final class AuditChain
         $out['unsealed'] = $x ? (int) $x[0] : 0;
         // R5 MONEY-9: an unsealed row at or below the newest sealed id (any id gap, a negative id, an id below 1) is never reached by seal() (it only takes ids above the
         // head) and walk() only reads sealed rows: it would sit in the table and on the audit page looking like a normal entry. Count it, list it and say so.
-        $r = $this->db->query('SELECT COUNT(*), MIN(audit_id) FROM audit_events WHERE row_hash IS NULL AND (audit_id < ' . (int) ($out['head_id'] ?? 0) . ' OR audit_id < 1)');
+        $below = 'row_hash IS NULL AND (audit_id < ' . (int) ($out['head_id'] ?? 0) . ' OR audit_id < 1)';
+        $accepted = $this->acceptedUnsealedIds();   // R6: rows an administrator accepted at a Re-anchor (signed list)
+        $skip = $accepted === [] ? '' : ' AND audit_id NOT IN (' . implode(',', array_map('intval', $accepted)) . ')';
+        $r = $this->db->query("SELECT COUNT(*), MIN(audit_id) FROM audit_events WHERE $below$skip");
         $x = $r ? $r->fetch_row() : null;
         $out['late_unsealed'] = $x ? (int) $x[0] : 0;
         if ($out['late_unsealed'] > 0) {
             $ids = [];
-            $r = $this->db->query('SELECT audit_id FROM audit_events WHERE row_hash IS NULL AND (audit_id < ' . (int) ($out['head_id'] ?? 0) . ' OR audit_id < 1) ORDER BY audit_id ASC LIMIT 10');
+            $r = $this->db->query("SELECT audit_id FROM audit_events WHERE $below$skip ORDER BY audit_id ASC LIMIT 10");
             while ($r && ($y = $r->fetch_row())) {
                 $ids[] = '#' . (int) $y[0];
             }
             $out['status'] = 'unsealed_below_head';
-            $out['reason'] = $out['late_unsealed'] . ' audit entr' . ($out['late_unsealed'] === 1 ? 'y' : 'ies') . ' (' . implode(', ', $ids) . ($out['late_unsealed'] > count($ids) ? ' ...' : '') . ') carry an id at or below the newest sealed entry (or below 1) and were never sealed, so the chain cannot vouch for them. The application does not write entries like that: check who can write to the database.';
+            $out['reason'] = $out['late_unsealed'] . ' audit entr' . ($out['late_unsealed'] === 1 ? 'y' : 'ies') . ' (' . implode(', ', $ids) . ($out['late_unsealed'] > count($ids) ? ' ...' : '') . ') carry an id at or below the newest sealed entry (or below 1) and were never sealed, so the chain cannot vouch for them. The application does not normally write entries like that (an audit write by a path that does not take the chain lock, racing a sealing write, can leave one behind: rare, but it happens). Check who can write to the database; if the entries are expected, Re-anchor on Administration > Audit trail accepts them as they are and records which.';
         }
         // R2 MONEY: a floorless (version 1) anchor and an oldest row retention cannot explain: warn (the first record() will not adopt it as the floor)
         if ($file !== null && !self::hasFloor($file) && $out['checked'] > 0 && !$this->cutPlausible([(int) $out['first_id'], (string) $out['first_prev']])) {
@@ -1371,7 +1484,7 @@ final class AuditChain
      *   unless $newChain (the administrator's explicit "start a new chain from here") is set; the caller logs it as such.
      * - The anchor file is written first; when that fails nothing else changes and the reason names the file (M3-19).
      *
-     * @return array{ok:bool,reason:string,previous:string,head_id:?int,checked:int,upgraded:bool,new_chain?:bool}
+     * @return array{ok:bool,reason:string,previous:string,head_id:?int,checked:int,upgraded:bool,new_chain?:bool,sink_rows?:list<array<string,mixed>>,accepted_unsealed?:list<int>}
      */
     public function reanchor(bool $legacy = false, bool $newChain = false): array
     {
@@ -1457,7 +1570,7 @@ final class AuditChain
             $head = null;
             $floor = $out['checked'] === 0 ? [0, self::GENESIS] : [(int) $out['first_id'], (string) $out['first_prev']];   // MSP-MONEY-1: the administrator accepts the rows as they are now
             if ($this->key !== null) {
-                $head = $out['checked'] === 0 ? $this->signHead(0, self::GENESIS, 0) : $this->signHead($headId, (string) $out['head_hash'], $newFrom, $floor);
+                $head = $out['checked'] === 0 ? $this->signHead(0, self::GENESIS, 0, null, null, false, true) : $this->signHead($headId, (string) $out['head_hash'], $newFrom, $floor, null, false, true);   // R6: healUtcEra() below writes the era marker, so the head says one exists
                 if (!$this->writeAnchor($head)) {
                     $res['reason'] = $this->anchorWriteProblem();
 
@@ -1473,7 +1586,14 @@ final class AuditChain
             } else {
                 @unlink($this->anchorFile);
             }
-            $this->healUtcEra();   // R4: only now, after every refusal and the anchor write (a refused Re-anchor must not rewrite the era)
+            $eraGuessed = $this->healUtcEra();   // R4: only now, after every refusal and the anchor write (a refused Re-anchor must not rewrite the era)
+            // R6 MONEY-9: nothing recorded the era (file and mirror both gone) and the chain is not an upgrade from before the era (the legacy one-time step, or a signed anchor
+            // that says no era was ever written): the number is a guess (MAX+1), which would make every row that exists look like pre-era and skip its clock check. So the
+            // backlog is sealed with era 0 (every row clock-checked) and the administrator is told.
+            if ($eraGuessed && !$legacy && $this->hasAnyRows() && !($signed !== null && empty($signed['era']))) {
+                $this->eraOverride = 0;
+                $this->raiseEraAlert('Re-anchor could not recover the UTC-era marker (the signed file next to the anchor and its copy in the database were both missing), so it set a new one after the newest entry and clock-checked every entry it sealed. Entries sealed late or dated out of order are reported separately. If you did not just restore a backup or move the install, check who can write to the database.', 'reanchor-guess');
+            }
             if ($this->key !== null) {
                 PlatformSettings::set($this->db, 'audit_chain_mode', 'hmac');
                 PlatformSettings::set($this->db, 'audit_chain_key_id', $this->keyId());
@@ -1483,13 +1603,26 @@ final class AuditChain
             }
             PlatformSettings::set($this->db, 'audit_chain_head', $out['checked'] === 0 || $head === null ? '' : json_encode($head));
             PlatformSettings::set($this->db, 'audit_chain_prune_pending', '');
-            // R5: rows written while sealing was blocked (no signed anchor yet) are sealed now, without the 'unsealed for long' rule: that time was not their fault
-            $this->ignoreAge = true;
+            // R5: rows written while sealing was blocked (no signed anchor yet) are sealed now, without the 'unsealed for long' rule: that time was not their fault.
+            // R6: only when there was no valid signed anchor (sealing really was blocked; with one in place a row left unsealed for hours IS late), the whole backlog
+            // (a multi-day block holds far more than one batch of 2000), and through sealForSink() so the off-database copy gets those rows too.
+            $this->ignoreAge = $signed === null;
+            $sinkRows = [];
             try {
-                $this->seal();
+                for ($batch = 0; $batch < 1000; $batch++) {
+                    foreach ($this->sealForSink(2000) as $sr) {
+                        $sinkRows[] = $sr;
+                    }
+                    if ($this->lastSealedCount < 2000) {
+                        break;
+                    }
+                }
             } finally {
                 $this->ignoreAge = false;
+                $this->eraOverride = null;
             }
+            $res['sink_rows'] = $sinkRows;
+            $res['accepted_unsealed'] = $this->acceptUnsealedBelowHead();
             $v = $this->verify();
             $this->record($v);
             $res['ok'] = in_array($v['status'], ['ok', 'empty', 'unsealed_below_head'], true);   // R5: unsealed rows below the head are reported by the nightly check, they do not make Re-anchor refuse
@@ -1504,6 +1637,49 @@ final class AuditChain
         }
 
         return $res;
+    }
+
+    private function acceptedMac(string $ids): string
+    {
+        $data = 'audit-accepted-unsealed|' . $ids;
+
+        return $this->key !== null ? hash_hmac('sha256', $data, $this->key) : hash('sha256', $data);
+    }
+
+    /** R6: audit ids an administrator accepted at a Re-anchor although they sit unsealed below the head (signed: a database writer cannot add to the list). @return list<int> */
+    private function acceptedUnsealedIds(): array
+    {
+        $j = json_decode(PlatformSettings::get($this->db, 'audit_chain_accepted_unsealed', ''), true);
+        if (!is_array($j) || !isset($j['ids'], $j['mac']) || !is_array($j['ids']) || !is_string($j['mac'])) {
+            return [];
+        }
+        $ids = array_values(array_map('intval', $j['ids']));
+        if (!hash_equals($this->acceptedMac(implode(',', $ids)), $j['mac'])) {
+            return [];
+        }
+
+        return $ids;
+    }
+
+    /**
+     * R6 MONEY-9: Re-anchor is the administrator accepting the rows as they are. Unsealed rows below the head cannot be sealed (they would break the chain order) and
+     * are reported on every verify; a benign race between writers that do not take the chain lock (RivetCore's own audit calls) produces exactly such a row.
+     * The ids present now are signed into a list the verifier skips, and returned so the caller logs them.
+     *
+     * @return list<int>
+     */
+    private function acceptUnsealedBelowHead(): array
+    {
+        $r = $this->db->query('SELECT COALESCE(MAX(audit_id), 0) FROM audit_events WHERE row_hash IS NOT NULL');
+        $head = $r ? (int) ($r->fetch_row()[0] ?? 0) : 0;
+        $ids = [];
+        $r = $this->db->query("SELECT audit_id FROM audit_events WHERE row_hash IS NULL AND (audit_id < $head OR audit_id < 1) ORDER BY audit_id ASC LIMIT 500");
+        while ($r && ($y = $r->fetch_row())) {
+            $ids[] = (int) $y[0];
+        }
+        PlatformSettings::set($this->db, 'audit_chain_accepted_unsealed', $ids === [] ? '' : json_encode(['ids' => $ids, 'mac' => $this->acceptedMac(implode(',', $ids))]));
+
+        return $ids;
     }
 
     /** @param array<string,mixed> $out @return array<string,mixed> */

@@ -28,6 +28,7 @@ $backdate = function (int $days) use ($db, $anchor, $chain) {
         $args = [(int) $h['id'], (string) $h['hash'], $h['at'], (string) $h['kid'], (int) $h['from']];
         if ($m->getNumberOfParameters() > 5) { $h['mode'] = $h['mode'] ?? 'hmac'; $args[] = $h['mode']; }
         if ($m->getNumberOfParameters() > 6 && isset($h['fid'], $h['fprev'])) { $args[] = (int) $h['fid']; $args[] = (string) $h['fprev']; }   // MSP-MONEY-1: a v2 head signs its floor too
+        if ($m->getNumberOfParameters() > 8 && !empty($h['era']) && isset($h['fid'], $h['fprev'])) { $args[] = true; }   // R6: a head that says an era marker exists signs that too
         $h['mac'] = $m->invokeArgs($c, $args);
         return $h;
     };

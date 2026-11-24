@@ -125,7 +125,7 @@ if ($chain_cols) {
     $sink_problem = $sink_path !== '' ? \RivetMSP\Audit\AuditSink::pathProblem($sink_path, dirname(__DIR__)) : null;
     // M4-6: entries exist but none is sealed (the anchor file is missing, so nothing was sealed): accepting them starts a NEW chain and must be confirmed
     $chain_unsealed_only = \RivetMSP\Audit\AuditChain::deriveKey() !== null && (mysqli_num_rows(mysqli_query($mysqli, "SELECT 1 FROM audit_events LIMIT 1")) > 0) && (mysqli_num_rows(mysqli_query($mysqli, "SELECT 1 FROM audit_events WHERE row_hash IS NOT NULL LIMIT 1")) === 0);
-    $chain_status_label = ['ok' => ['success', 'Intact'], 'broken' => ['danger', 'BROKEN'], 'empty' => ['secondary', 'Nothing sealed yet'], 'key_changed' => ['warning text-dark', 'Key changed'], 'key_unavailable' => ['warning text-dark', 'Key missing']];
+    $chain_status_label = ['ok' => ['success', 'Intact'], 'broken' => ['danger', 'BROKEN'], 'empty' => ['secondary', 'Nothing sealed yet'], 'key_changed' => ['warning text-dark', 'Key changed'], 'key_unavailable' => ['warning text-dark', 'Key missing'], 'unsealed_below_head' => ['danger', 'Entries not covered']];
 ?>
 <div class="card mb-3" id="audit-integrity">
     <div class="card-header py-2"><h3 class="card-title mb-0"><i class="fas fa-fw fa-link me-2"></i>Integrity and copies</h3></div>

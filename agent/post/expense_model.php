@@ -17,10 +17,16 @@ $vendor = intval($_POST['vendor'] ?? 0);
 $client_id = intval($_POST['client_id'] ?? 0);
 $category = intval($_POST['category'] ?? 0);
 // R3 M3: a refund marker is only ever written by the server; one typed or pasted into a description would count against another expense
-$description = expenseStripRefundMarkers(sanitizeInput($_POST['description']));
-// R5: after the (unbounded) strip nothing that still looks like a refund marker may remain
-if (expenseHasRefundMarkerLookalike($description)) {
-    flash_alert("The description may not contain text that looks like a refund marker", 'error');
+// R6: the size cap is checked on the RAW posted text first (the strip below rescans the text once per nesting level: unbounded input must not reach it)
+$expense_raw_description = sanitizeInput($_POST['description']);
+if (strlen(stripslashes($expense_raw_description)) > EXPENSE_DESCRIPTION_MAX_BYTES) {
+    flash_alert("The description is too long (more than " . EXPENSE_DESCRIPTION_MAX_BYTES . " bytes)", 'error');
+    redirect();
+}
+$description = expenseStripRefundMarkers($expense_raw_description);
+// R5: after the strip nothing that still looks like a refund marker may remain (R6: marker-shaped text only; a marker nested deeper than the bounded strip handles too)
+if (expenseRefundMarkerRemains($description) || expenseHasRefundMarkerLookalike($description)) {
+    flash_alert("The description may not contain text that looks like a refund marker (\"[refund of expense #...]\")", 'error');
     redirect();
 }
 $reference = sanitizeInput($_POST['reference']);

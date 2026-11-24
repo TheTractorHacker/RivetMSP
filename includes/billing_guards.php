@@ -559,11 +559,15 @@ const EXPENSE_REFUND_MARKER_PATTERN = '/\s*\[\s*r[eé]fund\s+of\s+expense\s*#\s*
 
 /**
  * Remove every refund marker from a description (posted text is never trusted to carry one: a marker for another expense would count against it).
- * R5: repeated until NOTHING changes (no pass cap: each pass strictly shortens the text, so it ends), so a marker nested at any depth cannot reassemble.
+ * R6: the passes are bounded (EXPENSE_STRIP_MAX_PASSES): each pass removes one nesting level and rescans the whole text, so an unbounded loop was quadratic CPU
+ * on hostile nested input. No honest text nests markers at all; when the bound is reached the text still holds a marker and expenseRefundMarkerRemains() says so
+ * (the callers refuse it). The raw posted text is also length-checked BEFORE this runs (expense_model.php).
  */
+const EXPENSE_STRIP_MAX_PASSES = 8;
+
 function expenseStripRefundMarkers(string $description): string
 {
-    while (true) {
+    for ($i = 0; $i < EXPENSE_STRIP_MAX_PASSES; $i++) {
         $next = preg_replace(EXPENSE_REFUND_MARKER_PATTERN, '', $description);
         if ($next === null || $next === $description) {
             break;
@@ -574,13 +578,24 @@ function expenseStripRefundMarkers(string $description): string
     return trim($description);
 }
 
+/** R6: does a refund marker survive the (bounded) strip? Only deeply nested hostile input does. A pattern error fails closed. */
+function expenseRefundMarkerRemains(string $description): bool
+{
+    $r = preg_match(EXPENSE_REFUND_MARKER_PATTERN, $description);
+
+    return $r === 1 || $r === false;
+}
+
 /**
- * R5: does the (already stripped) text still hold something that looks like the start of a refund marker ('[' then 'refund', any case, accents, spaces)?
- * Posts that do are refused rather than guessed at: a look-alike is never legitimate text and the exact marker is what counts against an expense's cap.
+ * R5: does the (already stripped) text still hold something that looks like a refund marker ('[' then 'refund', then 'of expense': any case, accents, spaces, zero-width
+ * characters)? Posts that do are refused rather than guessed at. R6: only the marker-SHAPED text is refused, not every '[refund': ordinary descriptions such as
+ * '[Refund] Amazon return' or '[Refunded by airline]' are fine (the sum counts only the exact server-written marker at the end, compared binary, so no other
+ * text can count against an expense), and an existing expense carrying such text stays editable.
  */
 function expenseHasRefundMarkerLookalike(string $description): bool
 {
-    $r = preg_match('/\[[\s\x{00A0}\x{200B}-\x{200D}\x{FEFF}]*r\p{L}?\p{M}*\s*fund/iu', $description);
+    $ws = '[\s\x{00A0}\x{200B}-\x{200D}\x{2060}\x{00AD}\x{FEFF}]*';
+    $r = preg_match('/\[' . $ws . 'r\p{L}?\p{M}*' . $ws . 'f' . $ws . 'u' . $ws . 'n' . $ws . 'd' . $ws . 'o' . $ws . 'f' . $ws . 'e' . $ws . 'x' . $ws . 'p/iu', $description);
 
     return $r === 1 || $r === false; // an invalid-UTF-8 text (false) fails closed
 }

@@ -113,7 +113,7 @@ $ok('a backdated row inserted after Re-anchor is still reported', count($c->late
 $src = file_get_contents(dirname(__DIR__) . '/src/Audit/AuditChain.php');
 $ok('prune: rows below the era need BOTH readings to be old', str_contains($src, '(audit_id < " . (int) $era . " AND $oldUtc AND $oldLocal)'));
 $ns = file_get_contents(dirname(__DIR__) . '/src/Platform/Nightly.php');
-$ok('Nightly keeps the sink copy running and reports a switched-off seal while the anchor is missing', str_contains($ns, '$inUse') && str_contains($ns, 'deriveKey() !== null'));
+$ok('Nightly keeps the sink copy running and reports a switched-off seal while the anchor is missing', str_contains($ns, '$inUse') && str_contains($src, 'public function inUse') && str_contains($src, '$this->key !== null && $this->hasAnyRows()'));   // R6: the in-use rule moved into AuditChain::inUse(), shared with ChainedAudit::chainFor
 $ok('the era file is chowned like the anchor', str_contains($src, 'chownLikeDir($this->eraFile())'));
 
 echo $fail === 0 ? "ALL OK\n" : "$fail FAILED\n";

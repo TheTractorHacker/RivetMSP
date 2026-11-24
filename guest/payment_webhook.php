@@ -75,11 +75,29 @@ mysqli_query($mysqli, "
         event_created_at = NOW()
 ");
 if (mysqli_affected_rows($mysqli) === 0) {
-    // Already received this event — acknowledge without reprocessing
-    http_response_code(200);
-    exit('Duplicate event ignored');
+    // R6: a duplicate of an event whose first delivery is still being handled ('received') is NOT acknowledged: that handler can still fail (an invoice lock timeout deletes the
+    // event row and answers 503 on a connection Stripe has already dropped), and Stripe would never retry an event it was told was delivered. Answer 503 so Stripe tries again
+    // (by then the first delivery has settled the row, or deleted it). A 'received' row older than 15 minutes is a handler that died: it is taken over and processed (everything
+    // below is idempotent: one payment per PaymentIntent, one history row per note). Any other status really is a duplicate.
+    $dup = mysqli_fetch_assoc(mysqli_query($mysqli, "SELECT event_id, event_status FROM payment_webhook_events WHERE event_provider_id = $provider_id AND event_provider_ref = '$event_ref_safe' LIMIT 1"));
+    $event_row_id = 0;
+    if ($dup && $dup['event_status'] === 'received') {
+        mysqli_query($mysqli, "UPDATE payment_webhook_events SET event_created_at = NOW() WHERE event_id = " . intval($dup['event_id']) . " AND event_status = 'received' AND event_created_at < NOW() - INTERVAL 15 MINUTE");
+        if (mysqli_affected_rows($mysqli) === 1) {
+            $event_row_id = intval($dup['event_id']);
+        } else {
+            http_response_code(503);
+            exit('Event is being processed, retry later');
+        }
+    }
+    if ($event_row_id === 0) {
+        // Already received and settled this event: acknowledge without reprocessing
+        http_response_code(200);
+        exit('Duplicate event ignored');
+    }
+} else {
+    $event_row_id = intval(mysqli_insert_id($mysqli));
 }
-$event_row_id = intval(mysqli_insert_id($mysqli));
 
 // --- Only successful one-off/autopay payments create a payment record ---
 if (in_array($event_type, ['charge.refunded', 'charge.dispute.created', 'charge.dispute.funds_withdrawn', 'charge.dispute.funds_reinstated', 'charge.dispute.closed'], true)) {
