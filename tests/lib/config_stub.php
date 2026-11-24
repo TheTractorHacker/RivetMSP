@@ -14,15 +14,31 @@ function rivetConfigStubLockPath(string $root, string $kind): string
     return '/dev/shm/rivetmsp-cfgstub-' . substr(md5(realpath($root) ?: $root), 0, 12) . '.' . $kind;
 }
 
+/**
+ * RT1121-R6: open and lock a lock file that the last runner out may delete (no litter in /dev/shm): after the lock is won, the path must still be
+ * the same inode we hold, otherwise the file was removed under us and the lock is worthless, so open again.
+ */
+function rivetConfigStubLockOpen(string $path, int $op)
+{
+    for ($i = 0; $i < 50; $i++) {
+        $h = fopen($path, 'c');
+        if (!$h) { return false; }
+        if (!flock($h, $op)) { fclose($h); return false; }
+        $a = @fstat($h); clearstatcache(true, $path); $b = @stat($path);
+        if ($a && $b && $a['ino'] === $b['ino'] && $a['dev'] === $b['dev']) { return $h; }
+        flock($h, LOCK_UN); fclose($h);
+    }
+
+    return false;
+}
+
 /** Acquire the shared stub for the lifetime of this process. Returns the config.php path. */
 function rivetConfigStubAcquire(string $root): string
 {
     $stub = $root . '/config.php';
-    $main = fopen(rivetConfigStubLockPath($root, 'lock'), 'c');
-    $meta = fopen(rivetConfigStubLockPath($root, 'meta'), 'c');
+    $main = rivetConfigStubLockOpen(rivetConfigStubLockPath($root, 'lock'), LOCK_SH);
+    $meta = $main ? rivetConfigStubLockOpen(rivetConfigStubLockPath($root, 'meta'), LOCK_EX) : false;
     if (!$main || !$meta) { fwrite(STDERR, "cannot open the config stub lock files\n"); exit(2); }
-    flock($main, LOCK_SH);
-    flock($meta, LOCK_EX);
     if (file_exists($stub)) {
         if (!str_contains((string) file_get_contents($stub), RIVET_CONFIG_STUB_MARK)) {
             flock($meta, LOCK_UN);
@@ -33,11 +49,12 @@ function rivetConfigStubAcquire(string $root): string
         file_put_contents($stub, "<?php // " . RIVET_CONFIG_STUB_MARK . "\n\$config_https_only = false; \$config_base_url = 'localhost'; \$config_enable_setup = 0; \$repo_branch = 'test';\n");
     }
     flock($meta, LOCK_UN);
-    register_shutdown_function(static function () use ($stub, $main, $meta) {
+    register_shutdown_function(static function () use ($stub, $main, $meta, $root) {
         flock($meta, LOCK_EX);
-        flock($main, LOCK_UN);                                   // drop our shared hold; the last one out removes the stub
+        flock($main, LOCK_UN);                                   // drop our shared hold; the last one out removes the stub and both lock files
         if (flock($main, LOCK_EX | LOCK_NB)) {
             if (is_file($stub) && str_contains((string) @file_get_contents($stub), RIVET_CONFIG_STUB_MARK)) { @unlink($stub); }
+            @unlink(rivetConfigStubLockPath($root, 'lock')); @unlink(rivetConfigStubLockPath($root, 'meta'));
             flock($main, LOCK_UN);
         }
         flock($meta, LOCK_UN);
@@ -49,8 +66,8 @@ function rivetConfigStubAcquire(string $root): string
 /** For a test that writes its own config.php: block until no runner is active and keep everyone else out until this process exits. */
 function rivetConfigStubExclusive(string $root)
 {
-    $main = fopen(rivetConfigStubLockPath($root, 'lock'), 'c');
-    if (!$main || !flock($main, LOCK_EX)) { fwrite(STDERR, "cannot take the config stub lock\n"); exit(2); }
+    $main = rivetConfigStubLockOpen(rivetConfigStubLockPath($root, 'lock'), LOCK_EX);
+    if (!$main) { fwrite(STDERR, "cannot take the config stub lock\n"); exit(2); }
     // RT1121-R5: no runner can hold the shared lock now, so a config.php carrying the stub marker is provably stale (the last runner out lost its
     // non-blocking exclusive try to us between dropping its shared lock and winning the exclusive one): remove it. A real config.php is never touched.
     $stub = rtrim($root, '/') . '/config.php';

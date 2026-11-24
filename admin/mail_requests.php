@@ -12,12 +12,7 @@ $sql = mysqli_query($mysqli, "SELECT mr.*, m.mailbox_name, m.mailbox_email,
 // RT1121-R5: one IN() pass over mail_log for the verdicts (the column has no index; a correlated subquery per row scanned the table per request).
 $mr_rows = [];
 while ($r = mysqli_fetch_assoc($sql)) { $mr_rows[] = $r; }
-$mr_verdicts = [];
-if ($mr_rows) {
-    $mr_ids = implode(',', array_map(fn($r) => intval($r['mail_request_id']), $mr_rows));
-    $vq = mysqli_query($mysqli, "SELECT mail_log_mail_request_id, mail_log_detail FROM mail_log WHERE mail_log_mail_request_id IN ($mr_ids) ORDER BY mail_log_id");
-    while ($vq && ($v = mysqli_fetch_assoc($vq))) { $mr_verdicts[(int) $v['mail_log_mail_request_id']] = $v['mail_log_detail']; }   // last row per id wins
-}
+$mr_verdicts = $mr_rows ? rivetMailRequestVerdicts($mysqli, $mr_rows) : [];   // R6: one shared decision (functions.php)
 
 ?>
 
@@ -43,7 +38,7 @@ if ($mr_rows) {
                 </thead>
                 <tbody>
                 <?php foreach ($mr_rows as $row) {
-                    $row['verdict_detail'] = $mr_verdicts[(int) $row['mail_request_id']] ?? '';
+                    $row['verdict'] = $mr_verdicts[(int) $row['mail_request_id']] ?? 'unrecorded';
                     $mr_id           = intval($row['mail_request_id']);
                     $mr_from_email   = nullable_htmlentities($row['mail_request_from_email']);
                     $mr_from_name    = nullable_htmlentities($row['mail_request_from_name']);
@@ -60,7 +55,7 @@ if ($mr_rows) {
                         <?php if (($row['mail_request_reason'] ?? '') === 'rate_limited') { ?><span class="badge text-bg-danger ms-1" title="The sender exceeded the hourly message cap">Rate limited</span>
                         <?php } elseif (($row['mail_request_reason'] ?? '') === 'unverified_sender') { ?><span class="badge text-bg-danger ms-1" title="The mail provider did not verify (SPF/DKIM/DMARC) that this message came from the address it claims. Held instead of being filed under a client or ticket.">Unverified sender</span>
                         <?php } elseif (($row['mail_request_reason'] ?? '') === 'sender_mismatch') { ?><span class="badge text-bg-warning ms-1" title="Reply to a ticket by someone who is not its contact">Not the ticket contact</span><?php } ?>
-                        <?php if (($row['mail_request_reason'] ?? '') !== 'unverified_sender' && str_starts_with((string) ($row['verdict_detail'] ?? ''), 'unproven: ')) { ?><span class="badge text-bg-danger ms-1" title="The mail provider did not verify that this message came from the address it claims (failed, or no usable verdict). Confirm by another channel before acting on it.">Not verified</span><?php } ?>
+                        <?= rivetMailRequestVerdictBadge($row['verdict'], $row['mail_request_reason'] ?? '', true) ?>
                     </td>
                     <td><?= $mr_mailbox_name ?: '<span class="text-muted">Unknown</span>' ?></td>
                     <td><?= $mr_received_at ?></td>

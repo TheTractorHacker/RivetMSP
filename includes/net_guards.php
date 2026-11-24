@@ -126,10 +126,17 @@ function rivetOutboundIpCandidates(string $ip): array
             $candidates[] = (string) inet_ntop(substr($bin, 2, 4));                    // 6to4
         }
         if (str_starts_with($bin, "\x00\x64\xff\x9b\x00\x01")) {
-            $candidates[] = (string) inet_ntop(substr($bin, 12));                      // RFC 8215 local-use NAT64 (low 4 bytes)
-            $l48 = substr($bin, 6, 2) . substr($bin, 9, 2);                            // RFC 6052 /48 layout (an all-zero one is just the /96 form: not a candidate, it would read as 0.0.0.0)
-            if ($l48 !== "\0\0\0\0") {
-                $candidates[] = (string) inet_ntop($l48);
+            // R6: the low 4 bytes are ALWAYS a candidate (an operator /96 sub-prefix such as 64:ff9b:1:e000::/96 carries the IPv4 there; refusing a metadata
+            // address behind it is the point of the never-list), except when they are all zero (that would read as 0.0.0.0 for every /48-layout address).
+            // The RFC 6052 /48 reading (IPv4 in bytes 6-7 and 9-10, u byte 8 zero, bytes 11-15 zero) is added only for an address that really has that layout,
+            // so a /96 sub-prefix is not also read as some unrelated IPv4 (224.0.0.0 from the prefix bytes).
+            $low = substr($bin, 12, 4);
+            if ($low !== "\0\0\0\0") {
+                $candidates[] = (string) inet_ntop($low);                              // RFC 8215 local-use NAT64, low 4 bytes
+            }
+            $l48 = substr($bin, 6, 2) . substr($bin, 9, 2);
+            if ($bin[8] === "\0" && substr($bin, 11, 5) === str_repeat("\0", 5) && $l48 !== "\0\0\0\0") {
+                $candidates[] = (string) inet_ntop($l48);                              // RFC 6052 /48 layout
             }
         }
         if (str_starts_with($bin, "\x20\x01\x00\x00")) {

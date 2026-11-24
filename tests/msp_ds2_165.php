@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/lib/scratch_app.php';   // RT1121-R6: scratchFreePort() (below the ephemeral range, per checkout and process)
 // MSP-DS-165: creates sent to QuickBooks/Xero carry a stable idempotency token (QBO ?requestid=, Xero Idempotency-Key), so a retried create
 // whose first response was lost cannot make a second invoice/estimate/payment; a total that differs from RivetMSP's is flagged in the sync log.
 // Runs the REAL QboClient and XeroClient against a local capture server. Run: php tests/msp_ds2_165.php
@@ -29,7 +30,7 @@ elseif (str_contains($u, "/payment")) echo json_encode(["Payment" => ["Id" => "7
 elseif (str_contains($u, "Invoices")) echo json_encode(["Invoices" => [["InvoiceID" => "i1", "InvoiceNumber" => "X", "Total" => 100.0]]]);
 elseif (str_contains($u, "Quotes")) echo json_encode(["Quotes" => [["QuoteID" => "q1", "QuoteNumber" => "Q"]]]);
 else echo json_encode(["Payments" => [["PaymentID" => "p1"]], "Accounts" => [["Code" => "090", "Type" => "BANK", "Status" => "ACTIVE", "EnableAccountsPayments" => true]]]);');
-$port = 21000 + random_int(0, 9000);
+$port = scratchFreePort();
 $proc = proc_open([PHP_BINARY, '-S', "127.0.0.1:$port", "$d/r.php"], [1 => ['file', "$d/srv.out", 'w'], 2 => ['file', "$d/srv.err", 'w']], $pipes);
 for ($i = 0; $i < 30 && !@fsockopen('127.0.0.1', $port); $i++) { usleep(100000); }
 $last = fn () => ($l = file("$d/log", FILE_IGNORE_NEW_LINES)) ? json_decode(end($l), true) : null;

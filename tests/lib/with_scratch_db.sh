@@ -13,6 +13,14 @@ db="rivetmsp_scratch_$sfx"; usr="scr_$sfx"; pw="$(head -c12 /dev/urandom | od -A
 # passes it explicitly instead of falling back to the default host socket; the host socket is refused outright; every run gets its own ini and
 # temp directory (no shared /dev/shm/rt-ini file, no litter in /tmp), removed on exit, INT and TERM; the clock zone is pinned.
 sock="${RIVETMSP_PRIVATE_SOCKET:-/dev/shm/rt-sock/mysqld.sock}"
+# RT1121-R6: the default socket lives in a shared, world-writable directory: a socket owned by ANOTHER login user (uid >= 1000, not this one) is refused;
+# root and system/container uids (< 1000, e.g. the docker mariadb) are accepted. Override: RIVETMSP_ALLOW_FOREIGN_SOCKET=1.
+if [[ -S "$sock" && "${RIVETMSP_ALLOW_FOREIGN_SOCKET:-}" != "1" ]]; then
+    sock_uid="$(stat -c %u "$sock" 2>/dev/null || echo 0)"
+    if [[ "$sock_uid" -ge 1000 && "$sock_uid" != "$(id -u)" ]]; then
+        echo "refusing: $sock is owned by uid $sock_uid, another user (set RIVETMSP_ALLOW_FOREIGN_SOCKET=1 to allow)" >&2; exit 2
+    fi
+fi
 ini_dir=""; tmp_dir=""
 if [[ "$(readlink -f "$sock" 2>/dev/null || echo "$sock")" == "/run/mysqld/mysqld.sock" || "$sock" == "/var/run/mysqld/mysqld.sock" ]] && [[ "${RIVETMSP_ALLOW_HOST_DB:-}" != "1" ]]; then
     echo "refusing: $sock is the host MariaDB socket; set RIVETMSP_ALLOW_HOST_DB=1 to use it on purpose" >&2; exit 2
@@ -32,6 +40,11 @@ fi
 # without Redis; scratch_app.php starts its own Redis and removes these overrides for its php -S child.
 export RIVETMSP_REDIS_HOST=127.0.0.1 RIVETMSP_REDIS_PORT=1 RIVETMSP_REDIS_ENV_FILE=/nonexistent
 export TZ=UTC
+# RT1121-R6: hermetic key ring: a test must never load the host key ring (/etc/rivetmsp/keys.json, readable through the www-data group) and encrypt scratch
+# secrets under it. A key file path that does not exist makes KeyStore use the scratch config's own $config_settings_enc_key. Set the variable
+# yourself (to a throwaway key file) only when a test needs a key file; a path under /etc/rivetmsp is refused.
+export RIVETMSP_KEYFILE="${RIVETMSP_KEYFILE:-/nonexistent/rivetmsp-test-keys.json}"
+if [[ "$RIVETMSP_KEYFILE" == /etc/rivetmsp/* ]]; then echo "refusing: RIVETMSP_KEYFILE=$RIVETMSP_KEYFILE is the host key ring" >&2; exit 2; fi
 # RT1121-R4: identity checks beyond the socket path. A test reaching the database over TCP (RIVETMSP_TEST_DB_HOST) would bypass the private socket
 # (the host MariaDB also listens on 127.0.0.1:3306), so only 'localhost' is accepted; and a server that reports the host's own name is refused.
 if [[ -n "${RIVETMSP_TEST_DB_HOST:-}" && "${RIVETMSP_TEST_DB_HOST}" != "localhost" && "${RIVETMSP_ALLOW_HOST_DB:-}" != "1" ]]; then
@@ -55,13 +68,20 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 $M -e "CREATE DATABASE \`$db\`; CREATE USER '$usr'@'localhost' IDENTIFIED BY '$pw'; GRANT ALL ON \`$db\`.* TO '$usr'@'localhost';" 2>&1 | grep -v -i "requiretty\|\^~\|sudo:" 
+load_log="$(mktemp /dev/shm/rt-load.XXXXXX)"
 # SCRATCH_TABLES="history invoices" loads only those CREATE TABLE statements (fast on a busy server); default is the whole schema.
 if [[ -n "${SCRATCH_TABLES:-}" ]]; then
     for t in ${SCRATCH_TABLES}; do
         awk -v t="CREATE TABLE \`$t\` (" 'index($0,t)==1{p=1} p{print} p&&/^\) ENGINE/{p=0}' "$root/db.sql"
-    done | $M "$db" 2>&1 | grep -v -i "requiretty\|\^~\|sudo:"
+    done | $M "$db" > "$load_log" 2>&1; load_rc=${PIPESTATUS[1]}
 else
-    $M "$db" < "$root/db.sql" 2>&1 | grep -v -i "requiretty\|\^~\|sudo:"
+    $M "$db" < "$root/db.sql" > "$load_log" 2>&1; load_rc=$?
 fi
+# RT1121-R6: a schema that did not load (e.g. "ERROR 1005 ... No more room in record file" when the tmpfs is full) is an ENVIRONMENT failure, not a test
+# failure: stop with rc 78 and a clear message instead of running the test on a partial schema.
+if [[ $load_rc -ne 0 ]] || grep -q '^ERROR' "$load_log"; then
+    echo "scratch schema load failed (environment problem, not a test failure):" >&2; grep -v -i "requiretty\|\^~\|sudo:" "$load_log" | head -5 >&2; rm -f "$load_log"; exit 78
+fi
+rm -f "$load_log"
 RIVETMSP_TEST_DB=1 RIVETMSP_TEST_DB_NAME="$db" RIVETMSP_TEST_DB_USER="$usr" RIVETMSP_TEST_DB_PASS="$pw" "$@"
 exit $?

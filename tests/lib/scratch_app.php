@@ -5,11 +5,15 @@
 function scratchFreePort(): int
 {
     // RT1121-R3: other agents/lanes share this machine; SCRATCH_PORT_MIN / SCRATCH_PORT_MAX pick a range of your own
-    // RT1121-R5: with no explicit range, each checkout gets its own 4000-port window (hash of its path), so lanes in different worktrees do not share one
-    $win = (crc32((string) (realpath(dirname(__DIR__, 2)) ?: dirname(__DIR__, 2))) % 10) * 4000;
-    $lo = (int) (getenv('SCRATCH_PORT_MIN') ?: 20000 + $win); $hi = (int) (getenv('SCRATCH_PORT_MAX') ?: 23999 + $win);
-    for ($i = 0; $i < 50; $i++) {
-        $p = random_int(min($lo, $hi), max($lo, $hi));
+    // RT1121-R6: the default windows (1000 ports each) all lie BELOW the kernel's ephemeral range (32768+), where outgoing connections and docker take
+    // ports; the window comes from the checkout path AND the process id, so lanes in one checkout and parallel tests spread over 12 windows.
+    // With only SCRATCH_PORT_MIN set, the range is MIN..MIN+999 (never a swapped or lane-spanning range).
+    $win = ((crc32((string) (realpath(dirname(__DIR__, 2)) ?: dirname(__DIR__, 2))) + getmypid()) % 12) * 1000;
+    $lo = (int) (getenv('SCRATCH_PORT_MIN') ?: 20000 + $win);
+    $hi = (int) (getenv('SCRATCH_PORT_MAX') ?: $lo + 999);
+    if ($hi < $lo) { [$lo, $hi] = [$hi, $lo]; }
+    for ($i = 0; $i < 80; $i++) {
+        $p = random_int($lo, $hi);
         $s = @stream_socket_server("tcp://127.0.0.1:$p", $en, $es);
         if ($s) { fclose($s); return $p; }
     }
@@ -29,7 +33,7 @@ function scratchAppStart(bool $withRedis = true): array
     file_put_contents($dir . '/config.php', "<?php\n\$dbhost='localhost';\n\$dbusername='$u';\n\$dbpassword='$pw';\n\$database='$db';\n"
         . "\$mysqli = mysqli_connect('localhost','$u','$pw','$db') or die('Database Connection Failed');\n\$config_app_name='RivetMSP';\n"
         . "\$config_base_url='127.0.0.1:{$app['port']}';\n\$config_https_only=FALSE;\n\$repo_branch='master';\n\$installation_id='scratchinstallation000000000000001';\n"
-        . "\$config_settings_enc_key='" . bin2hex(random_bytes(16)) . "';\n\$config_enable_setup=1;\n");
+        . "\$config_settings_enc_key='" . bin2hex(random_bytes(16)) . "';\n\$config_keyfile='';\n\$config_enable_setup=1;\n");   // RT1121-R6: never the host key ring
     if ($withRedis) {
         $app['redis_port'] = scratchFreePort();
         $app['pids'][] = (int) shell_exec('redis-server --port ' . $app['redis_port'] . ' --bind 127.0.0.1 --save "" --appendonly no --daemonize no >/dev/null 2>&1 & echo $!');
