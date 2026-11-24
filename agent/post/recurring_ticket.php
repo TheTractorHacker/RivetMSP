@@ -480,7 +480,7 @@ if (isset($_POST['bulk_assign_recurring_ticket'])) {
                 $agent_name = "No One";
             } else {
                 // Get & verify assigned agent details
-                $agent_details_sql = mysqli_query($mysqli, "SELECT user_name, user_email FROM users LEFT JOIN user_settings ON users.user_id = user_settings.user_id WHERE users.user_id = $assign_to");
+                $agent_details_sql = mysqli_query($mysqli, "SELECT user_name, user_email FROM users LEFT JOIN user_settings ON users.user_id = user_settings.user_id WHERE users.user_id = $assign_to AND user_type = 1 AND user_archived_at IS NULL");
                 $agent_details = mysqli_fetch_assoc($agent_details_sql);
 
                 $agent_name = sanitizeInput($agent_details['user_name']);

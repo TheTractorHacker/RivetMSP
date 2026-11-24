@@ -7,4 +7,8 @@ $destination = sanitizeInput($_POST['destination']);
 $miles = floatval($_POST['miles']);
 $roundtrip = intval($_POST['roundtrip'] ?? 0);
 $purpose = sanitizeInput($_POST['purpose']);
-$user_id = intval($_POST['user']);
+$user_id = staffUserIdOrZero($mysqli, intval($_POST['user']));
+if ($user_id === 0) {
+    flash_alert('Pick a staff member for the trip.', 'error');
+    redirect();
+}

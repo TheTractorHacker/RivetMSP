@@ -298,6 +298,10 @@ if (isset($_POST['edit_ticket'])) {
     $ticket_id = intval($_POST['ticket_id']);
     $contact_id = intval($_POST['contact_id']);
     $assigned_to = intval($_POST['assigned_to']);
+    if ($assigned_to > 0 && staffUserIdOrZero($mysqli, $assigned_to) === 0) {
+        flash_alert("Invalid agent!", 'error');
+        redirect();
+    }
     $notify = intval($_POST['contact_notify'] ?? 0);
     $category_id = intval($_POST['category_id']);
     $ticket_subject = sanitizeInput($_POST['subject']);
@@ -1132,7 +1136,7 @@ if (isset($_POST['quick_assign_ticket'])) {
         $agent_name  = 'No One';
         $ticket_reply = 'Ticket unassigned.';
     } else {
-        $agent_sql  = mysqli_query($mysqli, "SELECT user_name, user_email FROM users WHERE user_id = $assigned_to AND user_archived_at IS NULL LIMIT 1");
+        $agent_sql  = mysqli_query($mysqli, "SELECT user_name, user_email FROM users WHERE user_id = $assigned_to AND user_type = 1 AND user_archived_at IS NULL LIMIT 1");
         $agent      = mysqli_fetch_assoc($agent_sql);
         if (!$agent) { echo json_encode(['ok' => false, 'error' => 'Invalid agent']); exit; }
         $agent_name  = sanitizeInput($agent['user_name']);
@@ -1277,7 +1281,7 @@ if (isset($_POST['assign_ticket'])) {
         $agent_name = "No One";
     } else {
         // Get & verify assigned agent details
-        $agent_details_sql = mysqli_query($mysqli, "SELECT user_name, user_email FROM users WHERE users.user_id = $assigned_to");
+        $agent_details_sql = mysqli_query($mysqli, "SELECT user_name, user_email FROM users WHERE users.user_id = $assigned_to AND user_type = 1 AND user_archived_at IS NULL");
         $agent_details = mysqli_fetch_assoc($agent_details_sql);
 
         $agent_name = sanitizeInput($agent_details['user_name']);
@@ -1525,7 +1529,7 @@ if (isset($_POST['bulk_assign_ticket'])) {
                 $agent_name = "No One";
             } else {
                 // Get & verify assigned agent details
-                $agent_details_sql = mysqli_query($mysqli, "SELECT user_name, user_email FROM users LEFT JOIN user_settings ON users.user_id = user_settings.user_id WHERE users.user_id = $assign_to");
+                $agent_details_sql = mysqli_query($mysqli, "SELECT user_name, user_email FROM users LEFT JOIN user_settings ON users.user_id = user_settings.user_id WHERE users.user_id = $assign_to AND user_type = 1 AND user_archived_at IS NULL");
                 $agent_details = mysqli_fetch_assoc($agent_details_sql);
 
                 $agent_name = sanitizeInput($agent_details['user_name']);

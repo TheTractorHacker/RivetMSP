@@ -306,6 +306,17 @@ if (isset($_POST['add_product_stock'])) {
     $expense = intval($_POST['expense']);
     $note = sanitizeInput($_POST['note']);
 
+    // Stock is only ever ADDED here: a zero, negative or absurd quantity would drive stock below zero outside productStockMove's row lock (MSP-DS-56).
+    if ($qty < 1 || $qty > 1000000) {
+        flash_alert('Enter a whole number of units between 1 and 1,000,000 to add; nothing was changed.', 'error');
+        redirect();
+    }
+    $product_name_check = mysqli_fetch_row(mysqli_query($mysqli, "SELECT product_id FROM products WHERE product_id = $product_id"));
+    if (!$product_name_check) {
+        flash_alert('Product not found; nothing was changed.', 'error');
+        redirect();
+    }
+
     // MSP-TENANT-1 (r2): the optional expense link is a financial record. A role without module_financial (the built-in Technician) can still add stock but
     // cannot link an expense, and a linked expense must be one the user may see (client scope).
     if ($expense > 0) {

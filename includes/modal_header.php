@@ -98,7 +98,10 @@ if (strpos($_SERVER['SCRIPT_NAME'] ?? '', '/agent/modals/') !== false) {
         }
         foreach (['asset_id' => ['assets', 'asset_id', 'asset_client_id'], 'project_id' => ['projects', 'project_id', 'project_client_id'], 'contact_id' => ['contacts', 'contact_id', 'contact_client_id'],
                   'invoice_id' => ['invoices', 'invoice_id', 'invoice_client_id'], 'quote_id' => ['quotes', 'quote_id', 'quote_client_id'], 'contract_id' => ['contracts', 'contract_id', 'contract_client_id'],
-                  'kb_article_id' => ['kb_articles', 'kb_article_id', 'kb_article_client_id']] as $mh_param => $mh_def) {
+                  'kb_article_id' => ['kb_articles', 'kb_article_id', 'kb_article_client_id'],
+                  // MSP-TENANT-2 (r3): folder and the other record ids a pop-up reads as a plain GET param (folder_add?current_folder_id=)
+                  'current_folder_id' => ['folders', 'folder_id', 'folder_client_id'], 'folder_id' => ['folders', 'folder_id', 'folder_client_id'], 'parent_folder' => ['folders', 'folder_id', 'folder_client_id'],
+                  'vendor_id' => ['vendors', 'vendor_id', 'vendor_client_id'], 'location_id' => ['locations', 'location_id', 'location_client_id']] as $mh_param => $mh_def) {
             if (isset($_GET[$mh_param])) {
                 $mh_candidates[] = $mh_owner($mh_def[0], $mh_def[1], $mh_def[2], $_GET[$mh_param]);
             }

@@ -1015,7 +1015,7 @@ if (isset($_POST['link_contact_to_asset'])) {
     validateCSRFToken($_POST['csrf_token']);
 
     enforceUserPermission('module_client', 2);
-    enforceUserPermission('module_support', 1); // MSP-TENANT-1 (r2): the pop-up needs the owning module, so the handler does too
+    enforceUserPermission('module_support', 2); // MSP-TENANT-1 (r3): these handlers WRITE support records (asset/software/service/file join rows), so they need write level, not read
 
     $asset_id = intval($_POST['asset_id']);
     $contact_id = intval($_POST['contact_id']);
@@ -1027,6 +1027,14 @@ if (isset($_POST['link_contact_to_asset'])) {
     $client_id = intval($row['asset_client_id']);
 
     enforceClientAccess();
+
+    // MSP-TENANT-2 (r3): the contact must exist and belong to the same client as the record it is linked to (otherwise another tenant's contact
+    // name was echoed back and cross-client links could be stored).
+    require_once dirname(__DIR__, 2) . '/includes/same_client.php';
+    if ($client_id <= 0 || $contact_id <= 0 || !childBelongsToClient($mysqli, 'contact', $contact_id, $client_id)) {
+        flash_alert('That contact does not belong to this record\'s client; nothing was changed.', 'error');
+        redirect();
+    }
 
     // Get Contact Name for logging
     $contact_name = sanitizeInput(getFieldById('contacts', $contact_id, 'contact_name'));
@@ -1046,7 +1054,7 @@ if (isset($_GET['unlink_asset_from_contact'])) {
     validateCSRFToken($_GET['csrf_token']); // MSP-DS-53: a GET link carries its token in the query string
 
     enforceUserPermission('module_client', 2);
-    enforceUserPermission('module_support', 1); // MSP-TENANT-1 (r2): the pop-up needs the owning module, so the handler does too
+    enforceUserPermission('module_support', 2); // MSP-TENANT-1 (r3): these handlers WRITE support records (asset/software/service/file join rows), so they need write level, not read
 
     $contact_id = intval($_GET['contact_id']);
     $asset_id = intval($_GET['asset_id']);
@@ -1058,6 +1066,14 @@ if (isset($_GET['unlink_asset_from_contact'])) {
     $client_id = intval($row['asset_client_id']);
 
     enforceClientAccess();
+
+    // MSP-TENANT-2 (r3): the contact must exist and belong to the same client as the record it is linked to (otherwise another tenant's contact
+    // name was echoed back and cross-client links could be stored).
+    require_once dirname(__DIR__, 2) . '/includes/same_client.php';
+    if ($client_id <= 0 || $contact_id <= 0 || !childBelongsToClient($mysqli, 'contact', $contact_id, $client_id)) {
+        flash_alert('That contact does not belong to this record\'s client; nothing was changed.', 'error');
+        redirect();
+    }
 
     // Get Contact Name for logging
     $contact_name = sanitizeInput(getFieldById('contacts', $contact_id, 'contact_name'));
@@ -1077,7 +1093,7 @@ if (isset($_POST['link_software_to_contact'])) {
     validateCSRFToken($_POST['csrf_token']);
 
     enforceUserPermission('module_client', 2);
-    enforceUserPermission('module_support', 1); // MSP-TENANT-1 (r2): the pop-up needs the owning module, so the handler does too
+    enforceUserPermission('module_support', 2); // MSP-TENANT-1 (r3): these handlers WRITE support records (asset/software/service/file join rows), so they need write level, not read
 
     $software_id = intval($_POST['software_id']);
     $contact_id = intval($_POST['contact_id']);
@@ -1089,6 +1105,14 @@ if (isset($_POST['link_software_to_contact'])) {
     $client_id = intval($row['software_client_id']);
 
     enforceClientAccess();
+
+    // MSP-TENANT-2 (r3): the contact must exist and belong to the same client as the record it is linked to (otherwise another tenant's contact
+    // name was echoed back and cross-client links could be stored).
+    require_once dirname(__DIR__, 2) . '/includes/same_client.php';
+    if ($client_id <= 0 || $contact_id <= 0 || !childBelongsToClient($mysqli, 'contact', $contact_id, $client_id)) {
+        flash_alert('That contact does not belong to this record\'s client; nothing was changed.', 'error');
+        redirect();
+    }
 
     // Get Contact Name for logging
     $contact_name = sanitizeInput(getFieldById('contacts', $contact_id, 'contact_name'));
@@ -1108,7 +1132,7 @@ if (isset($_GET['unlink_software_from_contact'])) {
     validateCSRFToken($_GET['csrf_token']); // MSP-DS-53
 
     enforceUserPermission('module_client', 2);
-    enforceUserPermission('module_support', 1); // MSP-TENANT-1 (r2): the pop-up needs the owning module, so the handler does too
+    enforceUserPermission('module_support', 2); // MSP-TENANT-1 (r3): these handlers WRITE support records (asset/software/service/file join rows), so they need write level, not read
 
     $contact_id = intval($_GET['contact_id']);
     $software_id = intval($_GET['software_id']);
@@ -1120,6 +1144,14 @@ if (isset($_GET['unlink_software_from_contact'])) {
     $client_id = intval($row['software_client_id']);
 
     enforceClientAccess();
+
+    // MSP-TENANT-2 (r3): the contact must exist and belong to the same client as the record it is linked to (otherwise another tenant's contact
+    // name was echoed back and cross-client links could be stored).
+    require_once dirname(__DIR__, 2) . '/includes/same_client.php';
+    if ($client_id <= 0 || $contact_id <= 0 || !childBelongsToClient($mysqli, 'contact', $contact_id, $client_id)) {
+        flash_alert('That contact does not belong to this record\'s client; nothing was changed.', 'error');
+        redirect();
+    }
 
     // Get Contact Name for logging
     $contact_name = sanitizeInput(getFieldById('contacts', $contact_id, 'contact_name'));
@@ -1139,7 +1171,7 @@ if (isset($_POST['link_contact_to_credential'])) {
     validateCSRFToken($_POST['csrf_token']);
 
     enforceUserPermission('module_client', 2);
-    enforceUserPermission('module_credential', 1); // MSP-TENANT-1 (r2): the pop-up needs the owning module, so the handler does too
+    enforceUserPermission('module_credential', 2); // MSP-TENANT-1 (r3): these handlers WRITE credential records, so they need write level, not read
 
     $credential_id = intval($_POST['credential_id']);
     $contact_id = intval($_POST['contact_id']);
@@ -1151,6 +1183,14 @@ if (isset($_POST['link_contact_to_credential'])) {
     $client_id = intval($row['credential_client_id']);
 
     enforceClientAccess();
+
+    // MSP-TENANT-2 (r3): the contact must exist and belong to the same client as the record it is linked to (otherwise another tenant's contact
+    // name was echoed back and cross-client links could be stored).
+    require_once dirname(__DIR__, 2) . '/includes/same_client.php';
+    if ($client_id <= 0 || $contact_id <= 0 || !childBelongsToClient($mysqli, 'contact', $contact_id, $client_id)) {
+        flash_alert('That contact does not belong to this record\'s client; nothing was changed.', 'error');
+        redirect();
+    }
 
     // Get Contact Name for logging
     $contact_name = sanitizeInput(getFieldById('contacts', $contact_id, 'contact_name'));
@@ -1170,7 +1210,7 @@ if (isset($_GET['unlink_credential_from_contact'])) {
     validateCSRFToken($_GET['csrf_token']);
 
     enforceUserPermission('module_client', 2);
-    enforceUserPermission('module_credential', 1); // MSP-TENANT-1 (r2): the pop-up needs the owning module, so the handler does too
+    enforceUserPermission('module_credential', 2); // MSP-TENANT-1 (r3): these handlers WRITE credential records, so they need write level, not read
 
     $contact_id = intval($_GET['contact_id']);
     $credential_id = intval($_GET['credential_id']);
@@ -1182,6 +1222,14 @@ if (isset($_GET['unlink_credential_from_contact'])) {
     $client_id = intval($row['credential_client_id']);
 
     enforceClientAccess();
+
+    // MSP-TENANT-2 (r3): the contact must exist and belong to the same client as the record it is linked to (otherwise another tenant's contact
+    // name was echoed back and cross-client links could be stored).
+    require_once dirname(__DIR__, 2) . '/includes/same_client.php';
+    if ($client_id <= 0 || $contact_id <= 0 || !childBelongsToClient($mysqli, 'contact', $contact_id, $client_id)) {
+        flash_alert('That contact does not belong to this record\'s client; nothing was changed.', 'error');
+        redirect();
+    }
 
     // Get Contact Name for logging
     $contact_name = sanitizeInput(getFieldById('contacts', $contact_id, 'contact_name'));
@@ -1201,7 +1249,7 @@ if (isset($_POST['link_service_to_contact'])) {
     validateCSRFToken($_POST['csrf_token']);
 
     enforceUserPermission('module_client', 2);
-    enforceUserPermission('module_support', 1); // MSP-TENANT-1 (r2): the pop-up needs the owning module, so the handler does too
+    enforceUserPermission('module_support', 2); // MSP-TENANT-1 (r3): these handlers WRITE support records (asset/software/service/file join rows), so they need write level, not read
 
     $service_id = intval($_POST['service_id']);
     $contact_id = intval($_POST['contact_id']);
@@ -1213,6 +1261,14 @@ if (isset($_POST['link_service_to_contact'])) {
     $client_id = intval($row['service_client_id']);
 
     enforceClientAccess();
+
+    // MSP-TENANT-2 (r3): the contact must exist and belong to the same client as the record it is linked to (otherwise another tenant's contact
+    // name was echoed back and cross-client links could be stored).
+    require_once dirname(__DIR__, 2) . '/includes/same_client.php';
+    if ($client_id <= 0 || $contact_id <= 0 || !childBelongsToClient($mysqli, 'contact', $contact_id, $client_id)) {
+        flash_alert('That contact does not belong to this record\'s client; nothing was changed.', 'error');
+        redirect();
+    }
 
     // Get Contact Name for logging
     $contact_name = sanitizeInput(getFieldById('contacts', $contact_id, 'contact_name'));
@@ -1232,7 +1288,7 @@ if (isset($_GET['unlink_service_from_contact'])) {
     validateCSRFToken($_GET['csrf_token']);
 
     enforceUserPermission('module_client', 2);
-    enforceUserPermission('module_support', 1); // MSP-TENANT-1 (r2): the pop-up needs the owning module, so the handler does too
+    enforceUserPermission('module_support', 2); // MSP-TENANT-1 (r3): these handlers WRITE support records (asset/software/service/file join rows), so they need write level, not read
 
     $contact_id = intval($_GET['contact_id']);
     $service_id = intval($_GET['service_id']);
@@ -1244,6 +1300,14 @@ if (isset($_GET['unlink_service_from_contact'])) {
     $client_id = intval($row['service_client_id']);
 
     enforceClientAccess();
+
+    // MSP-TENANT-2 (r3): the contact must exist and belong to the same client as the record it is linked to (otherwise another tenant's contact
+    // name was echoed back and cross-client links could be stored).
+    require_once dirname(__DIR__, 2) . '/includes/same_client.php';
+    if ($client_id <= 0 || $contact_id <= 0 || !childBelongsToClient($mysqli, 'contact', $contact_id, $client_id)) {
+        flash_alert('That contact does not belong to this record\'s client; nothing was changed.', 'error');
+        redirect();
+    }
 
     // Get Contact Name for logging
     $contact_name = sanitizeInput(getFieldById('contacts', $contact_id, 'contact_name'));
@@ -1263,7 +1327,7 @@ if (isset($_POST['link_contact_to_file'])) {
     validateCSRFToken($_POST['csrf_token']);
 
     enforceUserPermission('module_client', 2);
-    enforceUserPermission('module_support', 1); // MSP-TENANT-1 (r2): the pop-up needs the owning module, so the handler does too
+    enforceUserPermission('module_support', 2); // MSP-TENANT-1 (r3): these handlers WRITE support records (asset/software/service/file join rows), so they need write level, not read
 
     $file_id = intval($_POST['file_id']);
     $contact_id = intval($_POST['contact_id']);
@@ -1275,6 +1339,14 @@ if (isset($_POST['link_contact_to_file'])) {
     $client_id = intval($row['file_client_id']);
 
     enforceClientAccess();
+
+    // MSP-TENANT-2 (r3): the contact must exist and belong to the same client as the record it is linked to (otherwise another tenant's contact
+    // name was echoed back and cross-client links could be stored).
+    require_once dirname(__DIR__, 2) . '/includes/same_client.php';
+    if ($client_id <= 0 || $contact_id <= 0 || !childBelongsToClient($mysqli, 'contact', $contact_id, $client_id)) {
+        flash_alert('That contact does not belong to this record\'s client; nothing was changed.', 'error');
+        redirect();
+    }
 
     // Get Contact Name for logging
     $contact_name = sanitizeInput(getFieldById('contacts', $contact_id, 'contact_name'));
@@ -1295,7 +1367,7 @@ if (isset($_GET['unlink_contact_from_file'])) {
     validateCSRFToken($_GET['csrf_token']);
 
     enforceUserPermission('module_client', 2);
-    enforceUserPermission('module_support', 1); // MSP-TENANT-1 (r2): the pop-up needs the owning module, so the handler does too
+    enforceUserPermission('module_support', 2); // MSP-TENANT-1 (r3): these handlers WRITE support records (asset/software/service/file join rows), so they need write level, not read
 
     $contact_id = intval($_GET['contact_id']);
     $file_id = intval($_GET['file_id']);
@@ -1307,6 +1379,14 @@ if (isset($_GET['unlink_contact_from_file'])) {
     $client_id = intval($row['file_client_id']);
 
     enforceClientAccess();
+
+    // MSP-TENANT-2 (r3): the contact must exist and belong to the same client as the record it is linked to (otherwise another tenant's contact
+    // name was echoed back and cross-client links could be stored).
+    require_once dirname(__DIR__, 2) . '/includes/same_client.php';
+    if ($client_id <= 0 || $contact_id <= 0 || !childBelongsToClient($mysqli, 'contact', $contact_id, $client_id)) {
+        flash_alert('That contact does not belong to this record\'s client; nothing was changed.', 'error');
+        redirect();
+    }
 
     // Get Contact Name for logging
     $contact_name = sanitizeInput(getFieldById('contacts', $contact_id, 'contact_name'));

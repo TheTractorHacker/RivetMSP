@@ -460,7 +460,7 @@ if (isset($_GET['delete_client'])) {
     $money = clientFinancialFootprint($mysqli, $client_id);
     if ($money['has_money']) {
         if (empty($session_is_admin) || ($_GET['confirm_ledger_delete'] ?? '') !== '1') {
-            logAction('Client', 'Delete Refused', "$session_name tried to delete client $client_name, which has a financial record ({$money['invoices']} invoices, {$money['payments']} payments); archive it instead", $client_id, $client_id);
+            logAction('Client', 'Delete Refused', "$session_name tried to delete client $client_name, which has a financial record; archive it instead", $client_id, $client_id);
             flash_alert("Client <strong>$client_name</strong> has invoices, payments or other financial records and cannot be deleted" . (!empty($session_is_admin) ? ' without the extra confirmation' : ' by your role') . '. Archive the client instead; an administrator can delete it after confirming that the financial history is to be destroyed.', 'error');
             redirect('clients.php');
         }
