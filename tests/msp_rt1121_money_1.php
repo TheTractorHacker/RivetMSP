@@ -126,7 +126,7 @@ $r = $chain(365)->verify(); $ok('prune: ...and verify fails closed as a floor mi
 
 // the floor write failing after a real prune: fail closed (floor_stale), not silently ok
 $build(3, 5, 400); $savedAnchor = file_get_contents($anchor);
-$brk = function (int $d) use ($db, $anchor) { $db->query('DELETE FROM audit_events WHERE audit_id < ' . ((int) $db->query('SELECT MIN(audit_id) FROM audit_events')->fetch_row()[0] + 3)); @unlink($anchor); mkdir($anchor); return ['audit_events' => 3]; };   // the anchor path is now a directory: it cannot be replaced
+$brk = function (int $d) use ($anchor) { @unlink($anchor); mkdir($anchor); return []; };   // R4: the chain deletes the audit prefix itself (era-aware); the callable only breaks the anchor path (now a directory: it cannot be replaced)
 $res = $chain(365)->pruneWithFloor($brk, 365);
 $ok('prune: a failed floor write is reported', str_contains($res['audit'], 'FLOOR NOT MOVED'));
 $ok('prune: ...and the pending marker stays', PlatformSettings::get($db, 'audit_chain_prune_pending', '') !== '');

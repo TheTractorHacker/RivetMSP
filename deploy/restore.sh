@@ -405,6 +405,8 @@ set_genesis_anchor_aside() {
     to="${f}.pre-restore-$(date -u +%Y%m%d%H%M%S)"
     while [[ -e "${to}" ]]; do to="${to}-1"; done
     if mv -- "${f}" "${to}"; then
+        # R4: the UTC-era file written next to it by setup describes the setup database, not the restored one (the restored database's own signed era marker is adopted instead)
+        if [[ -f "${f}.era" && ! -L "${f}.era" ]]; then mv -- "${f}.era" "${to}.era" 2>/dev/null || true; fi
         warn "Moved the setup audit-chain anchor aside to ${to}: after this restore use Re-anchor on Administration > Audit trail (the chain is 'anchor missing' until then)."
         log "AUDIT ANCHOR MOVED ${f} -> ${to}"
     else

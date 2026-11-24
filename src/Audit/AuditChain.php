@@ -359,7 +359,7 @@ final class AuditChain
         $max = $this->maxAuditId() + 1;
         $f = $this->readEraFile();
         $v = PlatformSettings::get($this->db, 'audit_utc_era_from', '');
-        if ($f['state'] === 'ok' && $f['era'] <= $max) {
+        if ($f['state'] === 'ok' && self::eraPlausible($f['era'], $max)) {
             if ($v !== $this->signEra($f['era'])) {
                 // the mirror was deleted, blanked or changed (a database writer, or a restore that predates it): the file decides
                 PlatformSettings::set($this->db, 'audit_utc_era_from', $this->signEra($f['era']));
@@ -413,7 +413,13 @@ final class AuditChain
             return null;
         }
 
-        return (int) $m[1] <= $max ? (int) $m[1] : null;
+        return self::eraPlausible((int) $m[1], $max) ? (int) $m[1] : null;
+    }
+
+    /** An era above MAX(audit_id)+1 is implausible, except on an empty table (every row was pruned: the ids carry on from the old counter). */
+    private static function eraPlausible(int $era, int $max): bool
+    {
+        return $era <= $max || $max <= 1;
     }
 
     /** One alert per distinct bad value (the key carries a short hash of it), so a new tamper value always alerts. */
@@ -516,7 +522,7 @@ final class AuditChain
         $max = $this->maxAuditId() + 1;
         $f = $this->readEraFile();
         if ($f['state'] === 'ok') {
-            return $f['era'] <= $max ? $f['era'] : null;
+            return self::eraPlausible($f['era'], $max) ? $f['era'] : null;
         }
         if ($f['state'] === 'invalid') {
             return null;
@@ -536,7 +542,7 @@ final class AuditChain
         $max = $this->maxAuditId() + 1;
         $f = $this->readEraFile();
         $v = PlatformSettings::get($this->db, 'audit_utc_era_from', '');
-        if ($f['state'] === 'ok' && $f['era'] <= $max) {
+        if ($f['state'] === 'ok' && self::eraPlausible($f['era'], $max)) {
             $era = $f['era'];
         } elseif ($f['state'] === 'invalid' && $f['raw'] >= 1 && $f['raw'] <= $max) {
             $era = $f['raw'];   // the key changed (or the mac was damaged); the number is still the off-database one
@@ -1230,7 +1236,7 @@ final class AuditChain
             [$oldId] = $this->oldestSealedFloor();   // the oldest sealed row before the prune (new entries sealed meanwhile do not change it)
             $allowed = [];   // the boundary row and the few sealed rows after it: rows that cross the cut-off while the prune runs may go with it
             if ($boundary !== null) {
-                $nx = $this->db->query('SELECT audit_id, row_hash FROM audit_events WHERE row_hash IS NOT NULL AND audit_id >= ' . (int) $boundary['audit_id'] . " AND audit_id < " . ($limit + 50) . " ORDER BY audit_id ASC LIMIT 50");
+                $nx = $this->db->query('SELECT audit_id, row_hash FROM audit_events WHERE row_hash IS NOT NULL AND audit_id >= ' . (int) $boundary['audit_id'] . " AND audit_id < $limit ORDER BY audit_id ASC LIMIT 50");
                 while ($nx && ($row = $nx->fetch_assoc())) {
                     $allowed[(string) $row['row_hash']] = (int) $row['audit_id'];
                 }
