@@ -133,13 +133,15 @@ if (isset($_POST['edit_contact'])) {
 
     // Update Existing User
     if ($contact_user_id > 0) {
+        // RT1121-R5: compare the UNESCAPED address with the stored one ($email is SQL-escaped, so an apostrophe made every edit look like an e-mail change)
+        $email_cmp = ($email !== '') ? $email_raw : '';
         $contact_before = mysqli_fetch_assoc(mysqli_query($mysqli, "SELECT user_email, user_auth_method FROM users WHERE user_id = $contact_user_id LIMIT 1"));
         mysqli_query($mysqli, "UPDATE users SET user_name = '$name', user_email = '$email', user_auth_method = '$auth_method' WHERE user_id = $contact_user_id");
         // MSP-DS-145: a changed sign-in email, login method or password ends the contact's open portal sessions
-        if (!$contact_before || strcasecmp((string) $contact_before['user_email'], (string) $email) !== 0 || (string) $contact_before['user_auth_method'] !== (string) $auth_method || !empty($_POST['contact_password'])) {
+        if (!$contact_before || strcasecmp((string) $contact_before['user_email'], $email_cmp) !== 0 || (string) $contact_before['user_auth_method'] !== (string) $auth_method || !empty($_POST['contact_password'])) {
             secPortalSessionsRevoke($mysqli, $contact_user_id);
-            if (!$contact_before || strcasecmp((string) $contact_before['user_email'], (string) $email) !== 0 || (string) $contact_before['user_auth_method'] !== (string) $auth_method) {
-                secPortalEntraUnbind($mysqli, $contact_user_id, (string) $auth_method, !$contact_before || strcasecmp((string) $contact_before['user_email'], (string) $email) !== 0);   // MSP-AUTH-12: a new e-mail or sign-in method starts a new Entra binding
+            if (!$contact_before || strcasecmp((string) $contact_before['user_email'], $email_cmp) !== 0 || (string) $contact_before['user_auth_method'] !== (string) $auth_method) {
+                secPortalEntraUnbind($mysqli, $contact_user_id, (string) $auth_method, !$contact_before || strcasecmp((string) $contact_before['user_email'], $email_cmp) !== 0);   // MSP-AUTH-12: a new e-mail or sign-in method starts a new Entra binding
             }
         }
 
