@@ -1,6 +1,6 @@
 <?php
 // Round 3, TENANT lane (red team 2026-11-21, peer review of the round-2 fixes). Real handlers / pop-ups / SQL in a scratch DB; each assertion failed on rt1121-r2.
-// Run: RIVETMSP_PRIVATE_SOCKET=... bash tests/lib/with_scratch_db.sh php tests/msp_rt1121_r3_tenant_1.php
+// Run: bash tests/lib/with_scratch_db.sh php tests/msp_rt1121_r3_tenant_1.php
 if (getenv('RIVETMSP_TEST_DB') !== '1' || !preg_match('/scratch/i', (string) getenv('RIVETMSP_TEST_DB_NAME'))) { fwrite(STDERR, "scratch DB only\n"); exit(2); }
 require __DIR__ . '/lib/handler_run.php';
 putenv('RT_TEST_VAULT=1');
