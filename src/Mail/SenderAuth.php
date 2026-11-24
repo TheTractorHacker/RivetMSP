@@ -100,6 +100,9 @@ final class SenderAuth
 
         $trusted = [];
         foreach (preg_split('/[\s,;]+/', strtolower($trustedIds), -1, PREG_SPLIT_NO_EMPTY) ?: [] as $id) {
+            if ($id === 'none') {
+                continue;   // round 6: "none" is the opt-out word, never a server name (an older stored list may still contain it; a forged 'Authentication-Results: none; ...' must not be trusted)
+            }
             $trusted[] = $id;
         }
         // RT1121-R2: the admin list ADDS to the provider defaults of this mailbox type (it never replaces them), so entering an IMAP
@@ -232,6 +235,7 @@ final class SenderAuth
         $depth = 0;
         $inQuote = false;
         $cQuote = false;
+        $quotedRuns = 0;
         $n = strlen($s);
         for ($i = 0; $i < $n; $i++) {
             $c = $s[$i];
@@ -242,9 +246,11 @@ final class SenderAuth
             if ($c === '"' && $depth > 0) {
                 // Round 4: a quoted string INSIDE a comment (a provider echoing the envelope sender, google.com: domain of "a b"@x designates ...) is read as a quoted
                 // run: a ')' inside it does not close the comment, so what it hides stays hidden (never mis-read as another method). Unbalanced: refused below.
-                // Round 5: a quoted run in a comment is only an envelope local-part: its closing quote must be followed directly by '@'. Anything else (a provider that
-                // un-escapes the local-part could otherwise close the run and the comment early and have text injected at depth 0 parsed as a result) is refused.
-                if ($cQuote && ($s[$i + 1] ?? '') !== '@') {
+                // Round 6: a provider that UN-ESCAPES the quoted-pair lets the envelope local-part carry a quote of its own and close the run (and the comment) early, so text
+                // the attacker chose is parsed at depth 0. A genuine header has at most ONE quoted run (the echoed local-part); every injection needs a second run or leaves
+                // one unterminated (the provider's own closing quote), so more than one closed run is refused (and an unbalanced one is refused below). This replaces the
+                // round-5 "must be followed by @" rule, which also discarded genuine verdicts whose comment merely quoted some other words.
+                if ($cQuote && ++$quotedRuns > 1) {
                     return null;
                 }
                 $cQuote = !$cQuote;
@@ -293,8 +299,11 @@ final class SenderAuth
         'github.io' => 1, 'herokuapp.com' => 1, 'appspot.com' => 1, 'blogspot.com' => 1, 'azurewebsites.net' => 1,
         'pages.dev' => 1, 'workers.dev' => 1, 'onmicrosoft.com' => 1, 'vercel.app' => 1, 'netlify.app' => 1, 'web.app' => 1, 'firebaseapp.com' => 1,
         'cloudfront.net' => 1, 'amazonaws.com' => 1, 'azureedge.net' => 1, 'cloudapp.net' => 1, 'trafficmanager.net' => 1, 'sharepoint.com' => 1,
-        'googleusercontent.com' => 1, 'gitlab.io' => 1, 'fly.dev' => 1, 'onrender.com' => 1, 'repl.co' => 1, 'glitch.me' => 1, 'surge.sh' => 1,
+        'azurestaticapps.net' => 1, 'myshopify.com' => 1, 'r2.dev' => 1, 'duckdns.org' => 1, 'co.com' => 1, 'k12.ca.us' => 1, 'k12.ny.us' => 1, 'k12.tx.us' => 1, 'k12.fl.us' => 1, 'us.com' => 1, 'eu.org' => 1, 'ngrok.io' => 1, 'ngrok-free.app' => 1, 'cloudflare.net' => 1, 'wixsite.com' => 1, 'weebly.com' => 1, 'squarespace.com' => 1, 'webflow.io' => 1, 'bubbleapps.io' => 1, 'pythonanywhere.com' => 1, 'selfhost.eu' => 1, 'dyndns.org' => 1, 'no-ip.org' => 1, 'ddns.net' => 1, 'hopto.org' => 1, 'zapto.org' => 1, 'cloudapp.azure.com' => 1, 'azurewebsites.windows.net' => 1, 'blob.core.windows.net' => 1, 's3.amazonaws.com' => 1, 'run.app' => 1, 'cloudfunctions.net' => 1, 'netlify.com' => 1, 'googleusercontent.com' => 1, 'gitlab.io' => 1, 'fly.dev' => 1, 'onrender.com' => 1, 'repl.co' => 1, 'glitch.me' => 1, 'surge.sh' => 1,
     ];
+
+    /** Round 6: organisational domains that look like a second-level registry to the pattern in isPublicSuffix() but are not public suffixes. */
+    private const REGISTRABLE_EXCEPTIONS = ['go.to' => 1, 'net.hr' => 1, 'or.to' => 1, 'ne.to' => 1];
 
     /**
      * Round 5: is $d a public suffix (never an organisational domain)? The built-in list plus a pattern for the generic second-level registries of country
@@ -306,6 +315,10 @@ final class SenderAuth
     {
         if (isset(self::PUBLIC_SUFFIXES[$d])) {
             return true;
+        }
+        // Round 6: real, registrable names the pattern below would swallow (go.to, net.hr): mail from them was shown 'unverified' for no reason
+        if (isset(self::REGISTRABLE_EXCEPTIONS[$d])) {
+            return false;
         }
 
         return preg_match('/^(com?|org?|net|gov|gob|gouv|edu|ac|ne|or|go|mil|sch|ltd|plc|nom)\.[a-z]{2}$/', $d) === 1;

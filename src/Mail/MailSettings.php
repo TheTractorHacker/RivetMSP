@@ -88,9 +88,14 @@ final class MailSettings
 
     /** Validate and store; returns the stored value. Throws \InvalidArgumentException for an unknown key or bad number. */
     /** RT1121-R5: validate-only form of the authserv-id list check (callers validate before they write anything else). @throws \InvalidArgumentException */
-    public static function normaliseAuthservIds(string $value): string
+    public static function normaliseAuthservIds(string $value, bool $perMailbox = false): string
     {
         $ids = preg_split('/[\s,;]+/', strtolower(trim($value)), -1, PREG_SPLIT_NO_EMPTY) ?: [];
+        // Round 6: "none" is not a server name. As the WHOLE value of one mailbox's list it means "ignore the global list for this mailbox"; anywhere else it would make
+        // a forged 'Authentication-Results: none; dmarc=pass ...' header trusted, so it is refused in the global list and when combined with other ids.
+        if (in_array('none', $ids, true) && !($perMailbox && count($ids) === 1)) {
+            throw new \InvalidArgumentException('"none" is not a server name: it can only be the whole value of one mailbox\'s list (to ignore the global list)');
+        }
         foreach ($ids as $id) {
             if (!preg_match('/^(\*\.)?[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$/', $id)) {
                 throw new \InvalidArgumentException("Invalid authserv-id: $id");
@@ -111,7 +116,7 @@ final class MailSettings
                 throw new \InvalidArgumentException('Sender verification must be off, warn or enforce');
             }
         } elseif ($key === 'sender_auth_authserv_ids' || self::isMailboxAuthservKey($key)) {
-            $value = self::normaliseAuthservIds($value);
+            $value = self::normaliseAuthservIds($value, self::isMailboxAuthservKey($key));
         } elseif (isset(self::NUMERIC[$key])) {
             if (!preg_match('/^\d+$/', $value)) {
                 throw new \InvalidArgumentException("$key must be a whole number");

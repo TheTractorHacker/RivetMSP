@@ -87,13 +87,15 @@ if (isset($_POST['edit_oidc_provider'])) {
     require_once dirname(__DIR__, 2) . '/includes/net_guards.php';
     $oidc_prev = (string) (mysqli_fetch_row(mysqli_query($mysqli, "SELECT config_oidc_issuer FROM settings WHERE company_id = 1"))[0] ?? '');
     $oidc_allow = rivetOutboundPostedToggle($mysqli, 'oidc');
+    $oidc_vet_warning = '';
     if ($oidc_issuer !== '') {
         $oidc_problem = rivetOutboundUrlProblem($mysqli, 'oidc', $oidc_issuer, '', true, $oidc_allow)   /* round 4: no grandfathering for oidc, the fetch-time check never grandfathers either (a stored LAN issuer must show its hint now, not break sign-in later) */;
         if ($oidc_problem !== null) {
-            flash_alert(nullable_htmlentities($oidc_problem), 'warning');
             if ($oidc_enabled === 1) {
+                flash_alert(nullable_htmlentities($oidc_problem), 'warning');
                 redirect();
             }
+            $oidc_vet_warning = nullable_htmlentities($oidc_problem);   // round 6: flash_alert keeps ONE message, so the warning is folded into the success message below
             // round 5: OIDC is being switched OFF (or saved off): a decommissioned or LAN issuer must not keep an unusable SSO button alive, so the rest is saved with the warning
         }
     }
@@ -114,7 +116,11 @@ if (isset($_POST['edit_oidc_provider'])) {
 
     logAction("Settings", "Edit", "$session_name edited OpenID Connect provider settings");
 
-    flash_alert("OpenID Connect settings updated");
+    if ($oidc_vet_warning !== '') {
+        flash_alert("OpenID Connect settings updated (OpenID Connect is off). Warning: the issuer URL was saved but is not usable: " . $oidc_vet_warning, 'warning');
+    } else {
+        flash_alert("OpenID Connect settings updated");
+    }
 
     redirect();
 

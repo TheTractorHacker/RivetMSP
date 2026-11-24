@@ -22,7 +22,7 @@ if (isset($_GET['logout']) || isset($_POST['logout'])) {
     // without this, logging out wouldn't actually end the session.
     if (!empty($_COOKIE['rememberme'])) {
         if (is_string($_COOKIE['rememberme'])) {
-            secRememberMeSignOut($mysqli, $_COOKIE['rememberme']);   // round 4: also the chain's "used" markers, so an older rotated value cannot bring the session back
+            secRememberMeSignOut($mysqli, $_COOKIE['rememberme'], (int) $session_user_id);   // round 4: also the chain's "used" markers, so an older rotated value cannot bring the session back
         }
         setcookie('rememberme', '', time() - 3600, '/', null, true, true);
         unset($_COOKIE['rememberme']);

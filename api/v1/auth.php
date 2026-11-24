@@ -252,14 +252,18 @@ $user = mysqli_fetch_assoc($sql);
 // unauthenticated caller could lock any MFA agent out of web sign-in. Five per address (IPv6: /64) per account per 5 minutes; 40 per account
 // (from anywhere, one address adds at most 3) per 10 minutes. This endpoint already fails closed without Redis.
 $api_identity = rivetAuthIdentityKey($user ? (int) $user['user_id'] : null, $username, $mysqli);
-// Round 5: an address (the /64) that already signed this account in lives in a Redis marker (30 days, set only after a correct password), so an owner is not
-// locked out by a neighbour spraying the same IPv6 /48, and a failure-only per-/48 bucket bounds identity-independent spraying (IPv6 only).
-$api_trust_key = 'api-trusted:' . $api_identity . ':' . rivetIpKey($api_ip);
-$api_trusted = static fn (): bool => rivetFailPeek($api_trust_key)[0] > 0;
+// Round 5: an address that already signed this account in lives in a Redis marker (30 days), so an owner is not locked out by a neighbour spraying the same
+// IPv6 /48, and a failure-only per-/48 bucket bounds identity-independent spraying. Round 6: the bucket also covers an IPv4 address; the marker is keyed on the /48
+// (a phone that changes /64 inside its carrier's /48 stays trusted), is written only after a COMPLETE sign-in (password, TOTP, MFA policy), and lives under its own
+// prefix so "Clear rate-limit counters" does not wipe it.
+$api_trusted = static fn (): bool => rivetTrustHas('api', $api_identity, $api_ip);
 [$api_n48, $api_w48] = rivetIp48Add('api', $api_ip);
-$api_res = ($api_n48 > 60 && !$api_trusted())
-    ? ['wait' => $api_w48, 'by' => 'agg', 'contributed' => false, 'agg_added' => false]
-    : rivetAuthFailReserve('api', $api_identity, $api_ip, 5, 40, 3);
+if ($api_n48 > 60 && !$api_trusted()) {
+    rivetIp48Refund('api', $api_ip);   // round 6: a request this bucket refuses never reached a password check, so it is not counted
+    $api_res = ['wait' => $api_w48, 'by' => 'agg', 'contributed' => false, 'agg_added' => false];
+} else {
+    $api_res = rivetAuthFailReserve('api', $api_identity, $api_ip, 5, 40, 3);
+}
 if ($api_res['wait'] > 0 && $api_res['by'] === 'agg' && $api_trusted()) {
     $api_res = rivetAuthFailReserve('api', $api_identity, $api_ip, 5, 40, 3, true);
 }
@@ -298,10 +302,6 @@ if (!$user || !$password_ok) {
 }
 rivetAuthFailRefund('api', $api_identity, $api_ip, $api_res['contributed'], !empty($api_res['agg_added']));
 rivetIp48Refund('api', $api_ip);
-if ($user) {   // the marker is a plain SET (EX 30 days): a correct password for this account from this /64 (never set by a failure)
-    $api_tc = rivetFailClient();
-    if ($api_tc) { try { $api_tc->set(rivetFailKey($api_trust_key), '1', 'EX', 30 * 86400); } catch (\Throwable $e) {} }
-}
 
 // ── 2FA (TOTP) ───────────────────────────────────────────────────────────────
 // The failure counter is NOT reset by a correct password alone: with 2FA enabled the
@@ -381,6 +381,8 @@ if (\RivetMSP\Crypto\VaultV3::enabled($mysqli) && ($vault_dek = \RivetMSP\Crypto
     $esc_tok_dek = mysqli_real_escape_string($mysqli, \RivetMSP\Crypto\VaultV3::wrapForToken($vault_dek, $raw_token));
     mysqli_query($mysqli, "UPDATE api_tokens SET token_enc_dek = '$esc_tok_dek' WHERE token_hash = '$esc_hash'");
 }
+
+rivetTrustSet('api', $api_identity, $api_ip);   // round 6: only now (after the second factor and the MFA policy)
 
 api_response(200, [
     'token' => $raw_token,
