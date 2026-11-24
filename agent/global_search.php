@@ -902,7 +902,8 @@ if (isset($_GET['query'])) {
                                 $asset_contact_id = intval($row['asset_contact_id']);
                                 $device_icon = getAssetIcon($asset_type);
 
-                                $contact_name = nullable_htmlentities($row['contact_name']);
+                                // RT1121-R5: a role without module_client never sees a contact's name (its link would 403 anyway)
+                                $contact_name = $gs_deny_client === '' ? nullable_htmlentities($row['contact_name']) : '';
                                 $contact_id = nullable_htmlentities($row['contact_id']);
                                 if (empty($contact_name)) {
                                     $contact_name_display = "-";
