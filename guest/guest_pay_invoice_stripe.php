@@ -316,9 +316,7 @@ if (isset($_GET['invoice_id'], $_GET['url_key']) && !isset($_GET['payment_intent
     // R2 MONEY-4: status and over-payment from the total as it was under the lock when the payment was recorded, not the copy read before the Stripe return
     if (($locked_state = stripePaymentLockedState()) !== null) {
         $invoice_amount = $locked_state['invoice_amount'];
-        if ($locked_state['overpaid_cents'] > 0) {
-            invoiceHistoryOnce($mysqli, $invoice_id, 'Payment overpaid', "Invoice is now overpaid by " . ($locked_state['overpaid_cents'] / 100) . " after Stripe payment. PaymentIntent", $pi_id);
-        }
+        // R4: the 'Payment overpaid' history row is written once, by stripePaymentFinalStatus() below
     }
 
     // Stripe expense: only after the balance matched and this PaymentIntent was recorded for the first time,
@@ -332,10 +330,13 @@ if (isset($_GET['invoice_id'], $_GET['url_key']) && !isset($_GET['payment_intent
     $invoice_status = stripePaymentFinalStatus($mysqli, $invoice_id, $pi_id);
     mysqli_query($mysqli, "INSERT INTO history SET history_status = '$invoice_status', history_description = 'Online Payment added (client) - $ip - $os - $browser', history_invoice_id = $invoice_id");
 
-    // Notify
-    appNotify("Invoice Paid", "Invoice $invoice_prefix$invoice_number has been paid by $client_name - $ip - $os - $browser", "/agent/invoice.php?invoice_id=$invoice_id", $pi_client_id);
+    // Notify. R4: a payment that landed on an invoice that was no longer payable is recorded and billing was told: no "Invoice Paid" notice, event or receipt
+    $payment_needs_review = stripePaymentNeedsReview();
+    if (!$payment_needs_review) {
+        appNotify("Invoice Paid", "Invoice $invoice_prefix$invoice_number has been paid by $client_name - $ip - $os - $browser", "/agent/invoice.php?invoice_id=$invoice_id", $pi_client_id);
 
-    customAction('invoice_pay', $invoice_id);
+        customAction('invoice_pay', $invoice_id);
+    }
 
     $extended_log_desc = '';
     if (!$pi_livemode) {
@@ -357,7 +358,7 @@ if (isset($_GET['invoice_id'], $_GET['url_key']) && !isset($_GET['payment_intent
     $config_invoice_from_email = sanitizeInput($settings['config_invoice_from_email']);
     $config_invoice_paid_notification_email = sanitizeInput($settings['config_invoice_paid_notification_email']);
 
-    if (!empty($config_smtp_host)) {
+    if (!empty($config_smtp_host) && !$payment_needs_review) {
         $subject = "Payment Received - Invoice $invoice_prefix$invoice_number";
         $body = "Hello $contact_name,<br><br>We have received online payment for the amount of " . $pi_currency . $pi_amount_paid . " for invoice <a href='https://$config_base_url/guest/guest_view_invoice.php?invoice_id=$invoice_id&url_key=$invoice_url_key'>$invoice_prefix$invoice_number</a>. Please keep this email as a receipt for your records.<br><br>Amount: " . numfmt_format_currency($currency_format, $pi_amount_paid, $invoice_currency_code) . "<br><br>Thank you for your business!<br><br><br>~<br>$company_name - Billing<br>$config_invoice_from_email<br>$company_phone";
 

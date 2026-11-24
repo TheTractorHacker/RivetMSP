@@ -14,6 +14,7 @@ use RivetMSP\Platform\PlatformSettings;
 $ad = new MysqliDatabaseAdapter($db);
 $write = fn () => $ad->execute("INSERT INTO audit_events (event_type, action, summary) VALUES ('test', 'x', 'row')");
 $alerts = fn (string $like = 'audit_chain.sealed_late%') => (int) $db->query("SELECT COUNT(*) FROM recovery_alerts WHERE alert_key LIKE '$like'")->fetch_row()[0];
+$noEra = fn () => @unlink($anchor . '.era');   // R4: the era also lives in a signed file; these R3 checks are about a database value with no file (an install upgraded from R3)
 $eraRaw = fn () => PlatformSettings::get($db, 'audit_utc_era_from', '');
 
 // ---- the era is signed
@@ -24,28 +25,28 @@ $ok('trustedUtcEra() accepts it', $chain()->trustedUtcEra() !== null);
 $good = $eraRaw();
 
 // the attack: raise the era above every audit id (plain digits), then insert a row backdated 3 days and one dated in the future
-$set('audit_utc_era_from', '999999999');
+$noEra(); $set('audit_utc_era_from', '999999999');
 $ok('an unsigned era is not trusted', $chain()->trustedUtcEra() === null);
 $db->query("INSERT INTO audit_events (event_type, action, summary, created_at) VALUES ('payment_provider.edit','forged','row', UTC_TIMESTAMP() - INTERVAL 3 DAY), ('payment_provider.edit','forged2','row', UTC_TIMESTAMP() + INTERVAL 5 HOUR)");
 $c = $chain(); $c->seal();
 $ok('with an unsigned era the clock rules still run (era 0): the backdated and the future row are both reported', count($c->lateSealedIds()) >= 2);
-$ok('...an alert about the untrusted marker is raised too', $alerts('audit_chain.era_invalid') === 1 && $alerts() >= 1);
+$ok('...an alert about the untrusted marker is raised too', $alerts('audit_chain.era_invalid%') === 1 && $alerts() >= 1);
 // a signed value for ANOTHER id, a valid-looking mac copied from elsewhere, and a mac over a higher id are all refused
-$set('audit_utc_era_from', '999999999.' . substr($good, strpos($good, '.') + 1));
+$noEra(); $set('audit_utc_era_from', '999999999.' . substr($good, strpos($good, '.') + 1));
 $ok('a mac copied from another value does not validate a raised era', $chain()->trustedUtcEra() === null);
 $set('audit_utc_era_from', $good);
 $ok('the genuine value is trusted again', $chain()->trustedUtcEra() !== null);
 // a signed era above MAX+1 (implausible: only possible with the key) is refused too
 $m = new ReflectionMethod(AuditChain::class, 'signEra'); $m->setAccessible(true);
-$set('audit_utc_era_from', $m->invoke($chain(), 999999999));
+$noEra(); $set('audit_utc_era_from', $m->invoke($chain(), 999999999));
 $ok('a validly signed but implausible era (above MAX(audit_id)+1) is refused', $chain()->trustedUtcEra() === null);
 $set('audit_utc_era_from', $good);
 
 // Re-anchor (the administrator accepting the rows) re-signs an unsigned or forged marker
-$set('audit_utc_era_from', '999999999');
+$noEra(); $set('audit_utc_era_from', '999999999');
 $res = $chain()->reanchor();
 $ok('Re-anchor re-signs a forged era marker (restarting it at MAX+1) so the detector is trusted again', $chain()->trustedUtcEra() !== null && $chain()->trustedUtcEra() <= (int) $db->query('SELECT MAX(audit_id)+1 FROM audit_events')->fetch_row()[0]);
-$set('audit_utc_era_from', '2');
+$noEra(); $set('audit_utc_era_from', '2');
 $chain()->reanchor();
 $ok('...and keeps the number of a plausible unsigned value (the pre-signing format)', $chain()->trustedUtcEra() === 2);
 
@@ -73,7 +74,7 @@ $db->query("INSERT INTO audit_events (event_type, action, summary) VALUES ('test
 $c = $chain(90); $c->seal(); $c->record($c->verify());
 // what RetentionService does: its cut-off is the SESSION's NOW() (the cron runs in the company zone)
 $svc = function (int $d) use ($db) { if ($d < 1) { return []; } $db->query("DELETE FROM audit_events WHERE created_at < NOW() - INTERVAL $d DAY"); return ['audit_events' => $db->affected_rows]; };
-$res = $chain(90)->pruneWithFloor($svc, 90);
+$res = $chain(90)->pruneWithFloor($svc, 90);   // R4: the audit trail is pruned by the chain itself (era-aware); the callable only gets 0
 $left = array_column($db->query('SELECT action FROM audit_events ORDER BY audit_id')->fetch_all(MYSQLI_NUM), 0);
 $ok('rows 89d20h and 89d14h old (UTC) are kept at +11:00 (they were deleted up to 11 h early)', in_array('keep89d20h', $left, true) && in_array('keep89d14h', $left, true));
 $ok('rows older than 90 days are pruned', !in_array('old91d', $left, true) && !in_array('old120d', $left, true));
