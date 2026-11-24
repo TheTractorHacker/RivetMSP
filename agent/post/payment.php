@@ -950,7 +950,20 @@ if (isset($_POST['add_bulk_payment'])) {
 
     // MSP-MONEY-7: account and date are checked like a single payment; one payment cannot be spread across invoices in different currencies
     $bulk_currencies = array_values(array_unique(array_map(fn ($i) => strtoupper((string) $i['invoice_currency_code']), $open_invoices)));
-    if (($issue = paymentAccountIssue($mysqli, $account) ?? paymentDateIssue($_POST['date'] ?? '')) !== null || (count($bulk_currencies) > 1 && ($issue = 'This client has open invoices in more than one currency; record the payment on each invoice instead.'))) {
+    $bulk_multi_issue = null;
+    if (count($bulk_currencies) > 1) {
+        // R2 MONEY-7: open invoices in a second currency no longer block the payment: it applies to the currency posted (default: the company currency) and the
+        // exceeds-balance check runs against that subset only.
+        $bulk_pick = strtoupper(trim((string) ($_POST['currency'] ?? ''))) ?: strtoupper((string) $session_company_currency);
+        if (!in_array($bulk_pick, $bulk_currencies, true)) {
+            $bulk_multi_issue = 'This client has open invoices in several currencies (' . implode(', ', $bulk_currencies) . ') and none in ' . $bulk_pick . '; choose the currency of the payment.';
+        } else {
+            $open_invoices = array_values(array_filter($open_invoices, fn ($i) => strtoupper((string) $i['invoice_currency_code']) === $bulk_pick));
+            $total_balance_cents = array_sum(array_column($open_invoices, 'balance_cents'));
+            $bulk_currencies = [$bulk_pick];
+        }
+    }
+    if (($issue = paymentAccountIssue($mysqli, $account) ?? paymentDateIssue($_POST['date'] ?? '') ?? $bulk_multi_issue) !== null) {
         mysqli_rollback($mysqli);
         flash_alert($issue, 'error');
         redirect();

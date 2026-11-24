@@ -100,7 +100,7 @@ if ($quote_status == "Sent") {
 
 //Update status to Viewed only if invoice_status = "Sent"
 if ($quote_status == 'Sent') {
-    mysqli_query($mysqli, "UPDATE quotes SET quote_status = 'Viewed' WHERE quote_id = $quote_id");
+    mysqli_query($mysqli, "UPDATE quotes SET quote_status = 'Viewed' WHERE quote_id = $quote_id AND quote_status = 'Sent'");
 }
 
 // MSP-DS-162: at most one "viewed" notification per quote per hour

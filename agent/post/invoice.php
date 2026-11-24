@@ -408,7 +408,7 @@ if (isset($_GET['delete_invoice'])) {
     // click or a race with delete_invoice_item returns each stocked line exactly once.
     // MSP-MONEY-4: the lock order is now INVOICE first, then its lines, in every handler (payments and line edits take the invoice row first); the old
     // lines-then-invoice order here could deadlock against delete_invoice_item.
-    mysqli_begin_transaction($mysqli);
+    beginMoneyTransaction($mysqli);   // R2: READ COMMITTED (see billing_guards.php)
     $inv_locked = mysqli_fetch_assoc(mysqli_query($mysqli,"SELECT invoice_id FROM invoices WHERE invoice_id = $invoice_id FOR UPDATE"));
     $lines = mysqli_query($mysqli,"SELECT invoice_items.*, products.product_type FROM invoice_items LEFT JOIN products ON product_id = item_product_id WHERE item_invoice_id = $invoice_id FOR UPDATE");
     $lines = $lines ? mysqli_fetch_all($lines, MYSQLI_ASSOC) : [];
