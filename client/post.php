@@ -879,16 +879,24 @@ if (isset($_GET['add_payment_by_provider'])) {
     if ($payment_intent && $payment_intent->status == "succeeded" && stripeAmountToMinor($balance_to_pay, $invoice_currency_code) === intval($payment_intent->amount_received)) {
 
         // Record the payment first, exactly once per PaymentIntent (the webhook may have recorded it already)
-        $stripe_payment_recorded = insertStripePaymentOnce($mysqli, $pi_date, $pi_amount_paid, $pi_currency, $account_id, 'Stripe', $pi_id, $invoice_id);
-        chargeAttemptFinish($mysqli, $charge_attempt_id, 'succeeded');
+        try {
+            $stripe_payment_recorded = insertStripePaymentOnce($mysqli, $pi_date, $pi_amount_paid, $pi_currency, $account_id, 'Stripe', $pi_id, $invoice_id);
+            chargeAttemptFinish($mysqli, $charge_attempt_id, 'succeeded');
+        } catch (\Throwable $e) {
+            // R2 MONEY: the card WAS charged but the invoice lock timed out: the webhook records the payment; leave the attempt claimed and say so
+            error_log("Stripe payment $pi_id for invoice $invoice_id taken but not recorded now: " . $e->getMessage());
+            logApp("Stripe", "error", "Payment $pi_id for invoice ID $invoice_id was taken at Stripe but could not be recorded now (" . $e->getMessage() . "); the webhook will record it");
+            flash_alert("Your card was charged, but the invoice was busy and the payment could not be recorded yet. It will be recorded automatically in a moment; please do not pay again.", 'warning');
+            redirect();
+        }
         if (!$stripe_payment_recorded) {
             flash_alert("Payment already recorded", 'info');
             redirect();
         }
 
         // Update Invoice Status
-        mysqli_query($mysqli, "UPDATE invoices SET invoice_status = 'Paid' WHERE invoice_id = $invoice_id");
-        mysqli_query($mysqli, "INSERT INTO history SET history_status = 'Paid', history_description = 'Online Payment added (agent)', history_invoice_id = $invoice_id");
+        $stripe_final_status = stripePaymentFinalStatus($mysqli, $invoice_id, $pi_id);
+        mysqli_query($mysqli, "INSERT INTO history SET history_status = '$stripe_final_status', history_description = 'Online Payment added (agent)', history_invoice_id = $invoice_id");
 
         // Email receipt
         if (!empty($config_smtp_host)) {

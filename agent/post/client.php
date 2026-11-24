@@ -465,6 +465,7 @@ if (isset($_GET['delete_client'])) {
             redirect('clients.php');
         }
     }
+    // client.delete is the intent record, written (and sealed) BEFORE the first DELETE; client.deleted (below, via logAction) is the completion record. Two events by design.
     $audited = false;
     try {
         $audit = class_exists(\RivetMSP\Core\CoreBridge::class) ? \RivetMSP\Core\CoreBridge::audit(true) : null;

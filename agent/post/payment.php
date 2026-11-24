@@ -314,7 +314,7 @@ if (isset($_POST['edit_payment'])) {
 
     // MSP-MONEY-2: the audit trail carries what the amount, date and account were before and after
     logAction("Payment", "Edit", "Payment edited amount of " . numfmt_format_currency($currency_format, $amount, $session_company_currency) . " (was " . numfmt_format_currency($currency_format, floatval($payment_row['payment_amount']), $session_company_currency) . ")", $client_id, $invoice_id, [
-        'payment_id' => $payment_id,
+        'payment_id' => $payment_id, 'audit_entity_id' => $payment_id, 'invoice_id' => $invoice_id,
         'old' => ['amount' => (float) $payment_row['payment_amount'], 'date' => (string) $payment_row['payment_date'], 'account_id' => (int) $payment_row['payment_account_id'], 'method' => (string) $payment_row['payment_method'], 'reference' => (string) $payment_row['payment_reference']],
         'new' => ['amount' => $amount, 'date' => (string) ($_POST['date'] ?? ''), 'account_id' => $account, 'method' => (string) ($_POST['payment_method'] ?? ''), 'reference' => (string) ($_POST['reference'] ?? '')],
     ]);
@@ -576,16 +576,24 @@ if (isset($_POST['add_payment_stripe'])) {
     if ($payment_intent && $payment_intent->status == "succeeded" && moneyToCents($balance_to_pay) === moneyToCents($pi_amount_paid)) {
 
         // Record the payment first, exactly once per PaymentIntent (the webhook may have recorded it already)
-        $stripe_payment_id = insertStripePaymentOnce($mysqli, $pi_date, $pi_amount_paid, $pi_currency, $account_id, 'Stripe', $pi_id, $invoice_id);
-        chargeAttemptFinish($mysqli, $charge_attempt_id, 'succeeded');
+        try {
+            $stripe_payment_id = insertStripePaymentOnce($mysqli, $pi_date, $pi_amount_paid, $pi_currency, $account_id, 'Stripe', $pi_id, $invoice_id);
+            chargeAttemptFinish($mysqli, $charge_attempt_id, 'succeeded');
+        } catch (\Throwable $e) {
+            // R2 MONEY: charged at Stripe, invoice lock timed out: the webhook records it; leave the attempt claimed
+            error_log("Stripe payment $pi_id for invoice $invoice_id taken but not recorded now: " . $e->getMessage());
+            logApp("Stripe", "error", "Payment $pi_id for invoice ID $invoice_id was taken at Stripe but could not be recorded now (" . $e->getMessage() . "); the webhook will record it");
+            flash_alert("The card was charged but the invoice was busy, so the payment is not recorded yet. The Stripe webhook will record it; do not charge again.", 'error');
+            redirect();
+        }
         if (!$stripe_payment_id) {
             flash_alert("Payment already recorded", 'info');
             redirect();
         }
 
         // Update Invoice Status
-        mysqli_query($mysqli, "UPDATE invoices SET invoice_status = 'Paid' WHERE invoice_id = $invoice_id");
-        mysqli_query($mysqli, "INSERT INTO history SET history_status = 'Paid', history_description = 'Online Payment added (agent)', history_invoice_id = $invoice_id");
+        $stripe_final_status = stripePaymentFinalStatus($mysqli, $invoice_id, $pi_id);
+        mysqli_query($mysqli, "INSERT INTO history SET history_status = '$stripe_final_status', history_description = 'Online Payment added (agent)', history_invoice_id = $invoice_id");
 
         // Enqueue a one-way push of this payment to the accounting provider.
         enqueueAccountingSync($mysqli, 'payment', intval($stripe_payment_id));
@@ -795,16 +803,23 @@ if (isset($_GET['add_payment_stripe'])) {
     if ($payment_intent && $payment_intent->status == "succeeded" && moneyToCents($balance_to_pay) === moneyToCents($pi_amount_paid)) {
 
         // Record the payment first, exactly once per PaymentIntent (the webhook may have recorded it already)
-        $stripe_payment_recorded = insertStripePaymentOnce($mysqli, $pi_date, $pi_amount_paid, $pi_currency, $config_stripe_account, 'Stripe', $pi_id, $invoice_id);
-        chargeAttemptFinish($mysqli, $charge_attempt_id, 'succeeded');
+        try {
+            $stripe_payment_recorded = insertStripePaymentOnce($mysqli, $pi_date, $pi_amount_paid, $pi_currency, $config_stripe_account, 'Stripe', $pi_id, $invoice_id);
+            chargeAttemptFinish($mysqli, $charge_attempt_id, 'succeeded');
+        } catch (\Throwable $e) {
+            error_log("Stripe payment $pi_id for invoice $invoice_id taken but not recorded now: " . $e->getMessage());
+            logApp("Stripe", "error", "Payment $pi_id for invoice ID $invoice_id was taken at Stripe but could not be recorded now (" . $e->getMessage() . "); the webhook will record it");
+            flash_alert("The card was charged but the invoice was busy, so the payment is not recorded yet. The Stripe webhook will record it; do not charge again.", 'error');
+            redirect();
+        }
         if (!$stripe_payment_recorded) {
             flash_alert("Payment already recorded", 'info');
             redirect();
         }
 
         // Update Invoice Status
-        mysqli_query($mysqli, "UPDATE invoices SET invoice_status = 'Paid' WHERE invoice_id = $invoice_id");
-        mysqli_query($mysqli, "INSERT INTO history SET history_status = 'Paid', history_description = 'Online Payment added (agent)', history_invoice_id = $invoice_id");
+        $stripe_final_status = stripePaymentFinalStatus($mysqli, $invoice_id, $pi_id);
+        mysqli_query($mysqli, "INSERT INTO history SET history_status = '$stripe_final_status', history_description = 'Online Payment added (agent)', history_invoice_id = $invoice_id");
 
         // Email receipt
         if ((!empty($config_smtp_host) || !empty($config_smtp_provider))) {
@@ -1114,7 +1129,7 @@ if (isset($_GET['delete_payment'])) {
 
     // MSP-MONEY-2: what was deleted goes into the audit trail (the amount, date and account are gone from the database after this)
     logAction("Payment", "Delete", "$session_name deleted Payment of " . numfmt_format_currency($currency_format, $deleted_payment_amount, $session_company_currency) . " on Invoice $invoice_prefix$invoice_number", $client_id, $invoice_id, [
-        'payment_id' => $payment_id, 'old' => ['amount' => $deleted_payment_amount, 'date' => (string) $again['payment_date'], 'account_id' => (int) $again['payment_account_id']], 'invoice_status_after' => $invoice_status,
+        'payment_id' => $payment_id, 'audit_entity_id' => $payment_id, 'invoice_id' => $invoice_id, 'old' => ['amount' => $deleted_payment_amount, 'date' => (string) $again['payment_date'], 'account_id' => (int) $again['payment_account_id']], 'invoice_status_after' => $invoice_status,
     ]);
     logAction("Invoice", "Edit", "$session_name deleted Payment on Invoice $invoice_prefix$invoice_number", $client_id, $invoice_id);
 

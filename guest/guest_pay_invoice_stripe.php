@@ -303,10 +303,22 @@ if (isset($_GET['invoice_id'], $_GET['url_key']) && !isset($_GET['payment_intent
     }
 
     // Add Payment to History (exactly once per PaymentIntent; the webhook may have won the race)
-    $guest_recorded = insertStripePaymentOnce($mysqli, $pi_date, $pi_amount_paid, $pi_currency, $stripe_account, 'Stripe', $pi_id, $invoice_id);
+    try {
+        $guest_recorded = insertStripePaymentOnce($mysqli, $pi_date, $pi_amount_paid, $pi_currency, $stripe_account, 'Stripe', $pi_id, $invoice_id);
+    } catch (\Throwable $e) {
+        error_log("Stripe payment $pi_id for invoice $invoice_id not recorded now (invoice busy): " . $e->getMessage());   // R2 MONEY: the webhook records it
+        exit(WORDING_PAYMENT_FAILED);
+    }
     chargeAttemptSettleIntent($mysqli, $pi_id, $invoice_id, moneyToCents($pi_amount_paid), 'succeeded', 'guest');
     if (!$guest_recorded) {
         exit(WORDING_PAYMENT_FAILED);
+    }
+    // R2 MONEY-4: status and over-payment from the total as it was under the lock when the payment was recorded, not the copy read before the Stripe return
+    if (($locked_state = stripePaymentLockedState()) !== null) {
+        $invoice_amount = $locked_state['invoice_amount'];
+        if ($locked_state['overpaid_cents'] > 0) {
+            invoiceHistoryOnce($mysqli, $invoice_id, 'Payment overpaid', "Invoice is now overpaid by " . ($locked_state['overpaid_cents'] / 100) . " after Stripe payment. PaymentIntent", $pi_id);
+        }
     }
 
     // Stripe expense: only after the balance matched and this PaymentIntent was recorded for the first time,
@@ -333,7 +345,12 @@ if (isset($_GET['invoice_id'], $_GET['url_key']) && !isset($_GET['payment_intent
     if (!$pi_livemode) {
         $extended_log_desc = '(DEV MODE)';
     }
-    mysqli_query($mysqli, "INSERT INTO logs SET log_type = 'Payment', log_action = 'Create', log_description = 'Stripe payment of $pi_currency $pi_amount_paid against invoice $invoice_prefix$invoice_number - $pi_id $extended_log_desc', log_ip = '$ip', log_user_agent = '$user_agent', log_client_id = $pi_client_id");
+    // R2 MONEY-2: through logAction so the payment is in the audit chain too (amount, currency, PaymentIntent, invoice)
+    $session_ip = $ip ?? '';
+    $session_user_agent = $user_agent ?? '';
+    logAction('Payment', 'Create', "Stripe payment of $pi_currency $pi_amount_paid against invoice $invoice_prefix$invoice_number - $pi_id $extended_log_desc", $pi_client_id, intval($guest_recorded), [
+        'amount' => (float) $pi_amount_paid, 'currency' => $pi_currency, 'pi_id' => $pi_id, 'invoice_id' => $invoice_id, 'source' => 'guest_return',
+    ]);
 
     // Email Receipt
     $sql_settings = mysqli_query($mysqli, "SELECT * FROM settings WHERE company_id = 1");

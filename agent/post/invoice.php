@@ -310,10 +310,12 @@ if (isset($_GET['mark_invoice_non-billable'])) {
     enforceClientAccess();
 
     // MSP-MONEY-4: "no payments yet" is checked and acted on under the invoice row lock (a payment landing in between would leave a Non-Billable invoice with money on it)
-    if (invoiceLockForUpdate($mysqli, $invoice_id) === null) {
+    $locked_inv = invoiceLockForUpdate($mysqli, $invoice_id);
+    if ($locked_inv === null) {
         flash_alert('Invoice not found', 'error');
         redirect();
     }
+    $status_audit = ['old' => ['amount' => (float) $locked_inv['invoice_amount'], 'status' => (string) $locked_inv['invoice_status'], 'currency' => (string) $locked_inv['invoice_currency_code']]];   // R2 MONEY-2: what was written off / cancelled
 
     if ($block_reason = invoiceChangeBlockReason($mysqli, $invoice_id, true)) {
         mysqli_rollback($mysqli);
@@ -326,7 +328,7 @@ if (isset($_GET['mark_invoice_non-billable'])) {
     mysqli_query($mysqli,"INSERT INTO history SET history_status = 'Non-Billable', history_description = 'INVOICE marked Non-Billable', history_invoice_id = $invoice_id");
     mysqli_commit($mysqli);
 
-    logAction("Invoice", "Edit", "$session_name marked invoice $invoice_prefix$invoice_number Non-Billable", $client_id, $invoice_id);
+    logAction("Invoice", "Edit", "$session_name marked invoice $invoice_prefix$invoice_number Non-Billable", $client_id, $invoice_id, $status_audit);
 
     flash_alert("Invoice marked Non-Billable");
 
@@ -352,10 +354,12 @@ if (isset($_GET['cancel_invoice'])) {
     enforceClientAccess();
 
     // MSP-MONEY-4: "no payments yet" is checked and acted on under the invoice row lock (a payment landing in between would leave a Cancelled invoice with money on it)
-    if (invoiceLockForUpdate($mysqli, $invoice_id) === null) {
+    $locked_inv = invoiceLockForUpdate($mysqli, $invoice_id);
+    if ($locked_inv === null) {
         flash_alert('Invoice not found', 'error');
         redirect();
     }
+    $status_audit = ['old' => ['amount' => (float) $locked_inv['invoice_amount'], 'status' => (string) $locked_inv['invoice_status'], 'currency' => (string) $locked_inv['invoice_currency_code']]];   // R2 MONEY-2: what was written off / cancelled
 
     if ($block_reason = invoiceChangeBlockReason($mysqli, $invoice_id, true)) {
         mysqli_rollback($mysqli);
@@ -368,7 +372,7 @@ if (isset($_GET['cancel_invoice'])) {
     mysqli_query($mysqli,"INSERT INTO history SET history_status = 'Cancelled', history_description = 'Invoice cancelled by $session_name', history_invoice_id = $invoice_id");
     mysqli_commit($mysqli);
 
-    logAction("Invoice", "Edit", "$session_name cancelled invoice $invoice_prefix$invoice_number", $client_id, $invoice_id);
+    logAction("Invoice", "Edit", "$session_name cancelled invoice $invoice_prefix$invoice_number", $client_id, $invoice_id, $status_audit);
 
     flash_alert("Invoice <strong>$invoice_prefix$invoice_number</strong> cancelled", 'error');
 
@@ -385,11 +389,12 @@ if (isset($_GET['delete_invoice'])) {
     $invoice_id = intval($_GET['delete_invoice']);
 
     // Get Invoice Number and Prefix and Client ID for Logging
-    $sql = mysqli_query($mysqli,"SELECT invoice_prefix, invoice_number, invoice_client_id FROM invoices WHERE invoice_id = $invoice_id");
+    $sql = mysqli_query($mysqli,"SELECT invoice_prefix, invoice_number, invoice_client_id, invoice_amount, invoice_status, invoice_currency_code, invoice_date FROM invoices WHERE invoice_id = $invoice_id");
     $row = mysqli_fetch_assoc($sql);
     $invoice_prefix = sanitizeInput($row['invoice_prefix']);
     $invoice_number = intval($row['invoice_number']);
     $client_id = intval($row['invoice_client_id']);
+    $deleted_invoice_audit = ['audit_entity_id' => $invoice_id, 'old' => ['amount' => (float) $row['invoice_amount'], 'status' => (string) $row['invoice_status'], 'currency' => (string) $row['invoice_currency_code'], 'date' => (string) $row['invoice_date']]];   // R2 MONEY-2: the row is gone after the DELETE
 
     enforceClientAccess();
 
@@ -447,7 +452,7 @@ if (isset($_GET['delete_invoice'])) {
     mysqli_query($mysqli,"UPDATE tickets SET ticket_invoice_id = 0 WHERE ticket_invoice_id = $invoice_id");
     mysqli_commit($mysqli);
 
-    logAction("Invoice", "Delete", "$session_name deleted invoice $invoice_prefix$invoice_number", $client_id);
+    logAction("Invoice", "Delete", "$session_name deleted invoice $invoice_prefix$invoice_number", $client_id, $invoice_id, $deleted_invoice_audit);
 
     flash_alert("Invoice <strong>$invoice_prefix$invoice_number</strong> deleted", 'error');
 

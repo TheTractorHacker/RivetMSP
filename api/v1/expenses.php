@@ -47,13 +47,19 @@ if ($method === 'POST') {
     $description    = mysqli_real_escape_string($mysqli, trim($_POST['description'] ?? ''));
     require_once __DIR__ . '/../../includes/billing_guards.php';
     $amount         = parsePositiveMoney($_POST['amount'] ?? null) ?? 0;   // MSP-MONEY-8: finite and greater than zero (1e999 / nan used to get through)
-    $date           = mysqli_real_escape_string($mysqli, trim($_POST['date'] ?? date('Y-m-d')));
+    $date_raw       = trim((string) ($_POST['date'] ?? date('Y-m-d')));
+    $date           = mysqli_real_escape_string($mysqli, $date_raw);
     $reference      = mysqli_real_escape_string($mysqli, trim($_POST['reference'] ?? ''));
     $payment_method = mysqli_real_escape_string($mysqli, trim($_POST['payment_method'] ?? ''));
     $client_id      = intval($_POST['client_id'] ?? 0);
-    $currency       = mysqli_real_escape_string($mysqli, trim($_POST['currency'] ?? 'USD'));
+    $currency_raw   = strtoupper(trim((string) ($_POST['currency'] ?? 'USD')));
+    $currency       = mysqli_real_escape_string($mysqli, $currency_raw);
 
-    if (!$description || $amount <= 0) api_error(400, 'description and amount required');
+    if (!$description || $amount <= 0) api_error(400, 'description and amount required (amount: a number greater than zero)');
+    // R2 MONEY-8: a real date and a 3-letter currency code (the amount, date and currency used to be stored as posted)
+    $date_check = DateTime::createFromFormat('!Y-m-d', $date_raw);
+    if (!$date_check || $date_check->format('Y-m-d') !== $date_raw) api_error(400, 'date must be YYYY-MM-DD');
+    if (!preg_match('/^[A-Z]{3}$/', $currency_raw)) api_error(400, 'currency must be a 3-letter code');
 
     if ($client_id && !api_client_scope_ok($client_id)) {
         api_error(403, 'Access denied');
@@ -68,7 +74,7 @@ if ($method === 'POST') {
 
         // MSP-DS-144: the extension comes from the sniffed type, never from the client's file name
         $ext      = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/gif' => 'gif', 'application/pdf' => 'pdf'][$mime];
-        $filename = time() . '_' . bin2hex(random_bytes(4)) . '.' . $ext;
+        $filename = bin2hex(random_bytes(16)) . '.' . $ext;   // R2: 128 random bits like checkFileUpload() (was time() + 32 bits)
         $dest     = $_SERVER['DOCUMENT_ROOT'] . '/uploads/expenses/' . $filename;
         @mkdir(dirname($dest), 0755, true);
         if (!move_uploaded_file($_FILES['receipt']['tmp_name'], $dest)) {
@@ -77,12 +83,19 @@ if ($method === 'POST') {
         $receipt_name = "'" . mysqli_real_escape_string($mysqli, $filename) . "'";
     }
 
-    mysqli_query($mysqli,
-        "INSERT INTO expenses (expense_description, expense_amount, expense_currency_code, expense_date,
-                               expense_reference, expense_payment_method, expense_receipt, expense_client_id)
-         VALUES ('$description', $amount, '$currency', '$date', '$reference', '$payment_method', $receipt_name, $client_id)"
-    );
+    try {
+        $inserted = mysqli_query($mysqli,
+            "INSERT INTO expenses (expense_description, expense_amount, expense_currency_code, expense_date,
+                                   expense_reference, expense_payment_method, expense_receipt, expense_client_id)
+             VALUES ('$description', $amount, '$currency', '$date', '$reference', '$payment_method', $receipt_name, $client_id)"
+        );
+    } catch (\Throwable $e) {
+        $inserted = false;
+    }
 
+    if (!$inserted) {
+        api_error(500, 'Expense could not be saved');   // R2: a database error is a clean JSON error, not an uncaught exception
+    }
     api_response(201, ['id' => mysqli_insert_id($mysqli)]);
 }
 

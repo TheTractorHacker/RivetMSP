@@ -71,6 +71,13 @@ final class CoreBridge
     private static function auditListener(): \Closure
     {
         return static function (string $eventType, ?int $actor, ?string $entityType, ?string $entityId, string $action, ?string $summary, array $metadata): void {
+            // R2 MONEY: pay rates (employee name and salary in the summary) and account movements stay in the audit chain but never fan out to webhooks or event
+            // rules, including ones subscribed to "*" / "payroll.*" (a Teams or Slack channel saved with "all events").
+            foreach (self::NO_FANOUT_PREFIXES as $pfx) {
+                if (str_starts_with($eventType, $pfx)) {
+                    return;
+                }
+            }
             $file = dirname(__DIR__, 2) . '/includes/event_bus.php';
             if (is_file($file)) {
                 require_once $file;
@@ -78,6 +85,9 @@ final class CoreBridge
             }
         };
     }
+
+    /** Audit event name prefixes that are recorded in the chain but not sent to webhooks / event rules (compensation and account balances). */
+    private const NO_FANOUT_PREFIXES = ['payroll.', 'account.', 'account_transfer.'];
 
     /** Maps the legacy Login log entries onto RivetCore audit events (names match RivetIT). */
     public static function recordLogin(string $logType, string $logAction, string $description, int $userId): void
@@ -116,6 +126,8 @@ final class CoreBridge
         // become e.g. invoice.edit, payment.edit, client.deleted; webhook subscriptions and event rules on "invoice.*" / "client.*" see them now.
         'Invoice', 'Recurring Invoice', 'Payment', 'Payments', 'Quote', 'Credit', 'Revenue', 'Expense', 'Recurring Expense', 'Payroll',
         'Auto Payment', 'Refund', 'Account', 'Account Transfer', 'Client',
+        // R2 MONEY-2: log types that still went unaudited: accounting imports, Stripe customer / saved-method changes, trips (money by the MSP-MONEY-3 guard), tax rates and product prices.
+        'Accounting', 'Stripe', 'Trip', 'Tax', 'Product',
     ];
 
     /**
@@ -132,6 +144,12 @@ final class CoreBridge
             return;
         }
         $slug = static fn (string $v): string => trim((string) preg_replace('/[^a-z0-9]+/', '_', strtolower($v)), '_');
+        // R2 MONEY: the legacy log row keeps the id it always carried (a payment edit is logged against its invoice); the audit event can name its own
+        // entity with 'audit_entity_id' (the payment id), which is not stored as metadata.
+        if (isset($extra['audit_entity_id'])) {
+            $entityId = (int) $extra['audit_entity_id'];
+            unset($extra['audit_entity_id']);
+        }
         try {
             self::chainedAudit()->log(
                 $slug($logType) . '.' . $slug($logAction),

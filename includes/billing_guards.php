@@ -156,12 +156,30 @@ function insertStripePaymentOnce($mysqli, $date, $amount, $currency, $account_id
 {
     // MSP-MONEY-4: a gateway payment is recorded under the same invoice row lock add_payment / edit_invoice use, so it cannot interleave with an edit
     // that lowers the total (the payment already happened at Stripe: the edit is what has to wait, then sees it and refuses).
+    $GLOBALS['__stripe_payment_state'] = null;
     mysqli_begin_transaction($mysqli);
     try {
-        if (!mysqli_query($mysqli, 'SELECT invoice_id FROM invoices WHERE invoice_id = ' . intval($invoice_id) . ' FOR UPDATE')) {
+        $lock = mysqli_query($mysqli, 'SELECT invoice_id, invoice_amount, invoice_status FROM invoices WHERE invoice_id = ' . intval($invoice_id) . ' FOR UPDATE');
+        if (!$lock) {
             throw new \RuntimeException('the invoice row lock could not be taken (lock wait timeout): the payment was NOT recorded here, retry');   // never record without the lock, never report it as a duplicate
         }
+        // R2 MONEY-4: the total and what is paid are read HERE, under the lock, not by the caller before the (possibly slow) gateway call: the caller's copy can
+        // be stale (edit_invoice lowered the total meanwhile) and its status / mismatch flag were computed from it.
+        $inv = mysqli_fetch_assoc($lock) ?: null;
+        $paid_before = $inv ? (float) (mysqli_fetch_row(mysqli_query($mysqli, 'SELECT COALESCE(SUM(payment_amount), 0) FROM payments WHERE payment_invoice_id = ' . intval($invoice_id)))[0] ?? 0) : 0.0;
         $id = insertStripePaymentOnceLocked($mysqli, $date, $amount, $currency, $account_id, $method, $pi_id, $invoice_id);
+        if ($inv && $id > 0) {
+            $paid_after = $paid_before + floatval($amount);
+            $status = invoiceStatusAfterPayment($inv['invoice_amount'], $paid_after);
+            if (invoiceStatusAcceptsPayment($inv['invoice_status'])) {
+                mysqli_query($mysqli, "UPDATE invoices SET invoice_status = '$status' WHERE invoice_id = " . intval($invoice_id));   // never flips a Cancelled / Draft invoice
+            }
+            $GLOBALS['__stripe_payment_state'] = [
+                'invoice_amount' => (float) $inv['invoice_amount'], 'paid_before' => $paid_before, 'paid_after' => $paid_after, 'status' => $status, 'status_before' => (string) $inv['invoice_status'],
+                'balance_before_cents' => moneyToCents($inv['invoice_amount']) - moneyToCents($paid_before),
+                'overpaid_cents' => max(0, moneyToCents($paid_after) - moneyToCents($inv['invoice_amount'])),
+            ];
+        }
         mysqli_commit($mysqli);
 
         return $id;
@@ -169,6 +187,41 @@ function insertStripePaymentOnce($mysqli, $date, $amount, $currency, $account_id
         mysqli_rollback($mysqli);
         throw $e;
     }
+}
+
+/**
+ * R2 MONEY-4: what insertStripePaymentOnce() saw under the invoice lock for the payment it just recorded (null when it recorded nothing): the invoice total
+ * and the paid sum at that moment, the balance before this payment, the status it set and how much the invoice is now overpaid, in cents.
+ *
+ * @return array{invoice_amount:float,paid_before:float,paid_after:float,status:string,status_before:string,balance_before_cents:int,overpaid_cents:int}|null
+ */
+function stripePaymentLockedState(): ?array
+{
+    return $GLOBALS['__stripe_payment_state'] ?? null;
+}
+
+/**
+ * R2 MONEY-4: the status an invoice has after a gateway payment that insertStripePaymentOnce() just recorded, derived from the total and payments as they
+ * were under the invoice lock (not from the copy the caller read before the Stripe call); flags an over-payment once. The status is written only when the
+ * invoice could still receive a payment (a Cancelled or Draft invoice is not flipped to Paid by a payment that arrived late). Falls back to 'Paid' when the
+ * recording left no state (an older caller).
+ */
+function stripePaymentFinalStatus($mysqli, $invoice_id, string $pi_id): string
+{
+    $st = stripePaymentLockedState();
+    if ($st === null) {
+        mysqli_query($mysqli, "UPDATE invoices SET invoice_status = 'Paid' WHERE invoice_id = " . intval($invoice_id));
+
+        return 'Paid';
+    }
+    if (invoiceStatusAcceptsPayment($st['status_before'])) {
+        mysqli_query($mysqli, "UPDATE invoices SET invoice_status = '" . $st['status'] . "' WHERE invoice_id = " . intval($invoice_id));
+    }
+    if ($st['overpaid_cents'] > 0) {
+        invoiceHistoryOnce($mysqli, intval($invoice_id), 'Payment overpaid', 'Invoice is now overpaid by ' . ($st['overpaid_cents'] / 100) . ' after an online payment. PaymentIntent', $pi_id);
+    }
+
+    return $st['status'];
 }
 
 function insertStripePaymentOnceLocked($mysqli, $date, $amount, $currency, $account_id, $method, $pi_id, $invoice_id): int
@@ -396,6 +449,34 @@ function productStockMove($mysqli, $product_id, float $delta, string $note): boo
     $note = mysqli_real_escape_string($mysqli, $note);
     mysqli_query($mysqli, "INSERT INTO product_stock SET stock_qty = $delta, stock_note = '$note', stock_product_id = $product_id");
     return mysqli_affected_rows($mysqli) === 1;
+}
+
+/**
+ * R2 MONEY-8: a refund is bound to the expense it refunds. Returns ['error' => string] or ['original' => row, 'remaining' => float, 'marker' => string]. The original must
+ * exist and be a positive expense (a refund cannot be refunded); the refund may not exceed the original minus the refunds already booked against it. Earlier refunds are
+ * recognised by the marker this function adds to the refund's description (no schema change).
+ *
+ * @return array<string,mixed>
+ */
+function expenseRefundBinding($mysqli, int $original_id, float $refund_amount): array
+{
+    $res = mysqli_query($mysqli, 'SELECT * FROM expenses WHERE expense_id = ' . intval($original_id) . ' LIMIT 1');
+    $orig = $res ? mysqli_fetch_assoc($res) : null;
+    if (!$orig) {
+        return ['error' => 'The expense being refunded does not exist'];
+    }
+    if (moneyToCents($orig['expense_amount']) <= 0) {
+        return ['error' => 'Only a normal (positive) expense can be refunded'];
+    }
+    $marker = '[refund of expense #' . intval($original_id) . ']';
+    $r = mysqli_query($mysqli, "SELECT COALESCE(SUM(-expense_amount), 0) FROM expenses WHERE expense_amount < 0 AND expense_description LIKE '%" . mysqli_real_escape_string($mysqli, str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $marker)) . "%'");
+    $earlier = $r ? (float) (mysqli_fetch_row($r)[0] ?? 0) : 0.0;
+    $remaining = (moneyToCents($orig['expense_amount']) - moneyToCents($earlier)) / 100;
+    if (moneyToCents($refund_amount) > moneyToCents($remaining)) {
+        return ['error' => 'The refund is more than what is left of the original expense (' . number_format(max(0, $remaining), 2, '.', '') . ')'];
+    }
+
+    return ['original' => $orig, 'remaining' => $remaining, 'marker' => $marker];
 }
 
 require_once __DIR__ . '/charge_attempts.php';   // MSP-DS-166 / MSP-DS-32: the shared charge-attempt scheme

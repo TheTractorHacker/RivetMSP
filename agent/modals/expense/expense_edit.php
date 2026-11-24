@@ -41,7 +41,7 @@ ob_start();
 <form action="post.php" method="post" enctype="multipart/form-data" autocomplete="off">
     <div class="modal-body">
         <input type="hidden" name="csrf_token" value="<?php echo $_SESSION['csrf_token'] ?>">
-        <?php if ($expense_amount < 0) { ?><input type="hidden" name="is_refund" value="1"><?php } /* MSP-MONEY-8: an existing refund stays a (negative) refund */ ?>
+        <?php /* MSP-MONEY-8: an existing refund stays a (negative) refund unless the box below is cleared (R2: then it is saved as a normal expense with the amount typed) */ ?>
         <input type="hidden" name="expense_id" value="<?php echo $expense_id; ?>">
 
         <div class="form-row">
@@ -64,6 +64,12 @@ ob_start();
                     </div>
                     <input type="text" class="form-control" inputmode="decimal" pattern="-?[0-9]*\.?[0-9]{0,2}" name="amount" value="<?php echo number_format($expense_amount, 2, '.', ''); ?>" placeholder="0.00" required>
                 </div>
+                <?php if ($expense_amount < 0) { ?>
+                <div class="form-check mt-1">
+                    <input type="checkbox" class="form-check-input" id="expense_is_refund" name="is_refund" value="1" checked>
+                    <label class="form-check-label small" for="expense_is_refund">This is a refund (clear it to turn the entry into a normal expense)</label>
+                </div>
+                <?php } ?>
             </div>
 
         </div>
