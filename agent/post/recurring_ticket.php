@@ -23,6 +23,11 @@ if (isset($_POST['add_recurring_ticket'])) {
     assertSameClient('contact', $contact_id, $client_id);
     assertSameClient('asset', $asset_id, $client_id);
     assertSameClient('asset', $_POST['additional_assets'] ?? [], $client_id);
+    // RT1121-R6: a technician restricted to other clients is not assigned (or notified about) this client's recurring ticket
+    if ($assigned_to > 0 && !staffMayWorkClient($mysqli, $assigned_to, $client_id)) {
+        flash_alert('That technician is restricted to other clients; nothing was changed.', 'error');
+        redirect();
+    }
 
     $start_date = sanitizeInput($_POST['start_date']);
 
@@ -66,6 +71,11 @@ if (isset($_POST['edit_recurring_ticket'])) {
     assertSameClientUnlessUnchanged('contact', $contact_id, intval(getFieldById('recurring_tickets', $recurring_ticket_id, 'recurring_ticket_contact_id')), $client_id);
     assertSameClientUnlessUnchanged('asset', $asset_id, intval(getFieldById('recurring_tickets', $recurring_ticket_id, 'recurring_ticket_asset_id')), $client_id);
     assertSameClient('asset', $_POST['additional_assets'] ?? [], $client_id);
+    // RT1121-R6: a changed technician must be allowed to work this client (an unchanged legacy assignee stays saveable)
+    if ($assigned_to > 0 && $assigned_to !== intval(getFieldById('recurring_tickets', $recurring_ticket_id, 'recurring_ticket_assigned_to')) && !staffMayWorkClient($mysqli, $assigned_to, $client_id)) {
+        flash_alert('That technician is restricted to other clients; nothing was changed.', 'error');
+        redirect();
+    }
 
     mysqli_query($mysqli, "UPDATE recurring_tickets SET recurring_ticket_subject = '$subject', recurring_ticket_details = '$details', recurring_ticket_priority = '$priority', recurring_ticket_frequency = '$frequency', recurring_ticket_billable = $billable, recurring_ticket_next_run = '$next_run_date', recurring_ticket_assigned_to = $assigned_to, recurring_ticket_asset_id = $asset_id, recurring_ticket_contact_id = $contact_id, recurring_ticket_category = $category_id WHERE recurring_ticket_id = $recurring_ticket_id");
 
@@ -500,6 +510,10 @@ if (isset($_POST['bulk_assign_recurring_ticket'])) {
 
                 if (!$agent_name) {
                     flash_alert("Invalid agent!", 'error');
+                    redirect();
+                }
+                if (!staffMayWorkClient($mysqli, $assign_to, $client_id)) {   // RT1121-R6
+                    flash_alert("That technician is restricted to other clients; nothing was changed.", 'error');
                     redirect();
                 }
             }

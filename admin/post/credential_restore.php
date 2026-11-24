@@ -407,6 +407,10 @@ function credentialRestoreExtractTable(array $lines, string $table): array {
             } else {
                 $rejected++;
             }
+        } elseif (preg_match('/^(INSERT(\s+IGNORE)?|REPLACE)\s+INTO\s+`?' . preg_quote($table, '/') . '`?(\s|\(|$)/i', $line)) {
+            // RT1121-R6: INSERT IGNORE / REPLACE INTO (mariadb-dump --insert-ignore / --replace), an unquoted table name or a lower-case keyword
+            // used to match neither branch and staged zero rows while the page still said "Backup loaded".
+            $rejected++;
         }
     }
 
@@ -500,6 +504,7 @@ if (isset($_POST['upload_backup'])) {
     // RT1121-R2: validate BOTH tables first, then load into temporary names and swap them in together, so a refusal at any point leaves the
     // previously staged backup (and its owner row) exactly as it was - never a half-staged refused backup under another admin's ownership.
     $prepared = [];
+    $stagedCounts = [];
     foreach ($tables as $table => $staging) {
 
         [$create, $inserts, $rejectedInserts] = credentialRestoreExtractTable($lines, $table);
@@ -523,6 +528,7 @@ if (isset($_POST['upload_backup'])) {
             redirect();
         }
         $prepared[$table] = [$staging, $createSql, $inserts];
+        $stagedCounts[$table] = count($inserts);
     }
 
     // RT1121-R4: the *_new / *_old table names are fixed, so two uploads running at once destroyed each other's tables and could pair one admin's owner row with the
@@ -609,7 +615,9 @@ if (isset($_POST['upload_backup'])) {
 
     logAction("Credential", "Restore", "$session_name uploaded a backup (" . sanitizeInput($_FILES['backup_zip']['name']) . ") for the Credential Restore tool");
 
-    flash_alert("Backup loaded - you can now decrypt and browse its credentials below");
+    $stagedSummary = [];
+    foreach ($stagedCounts as $tbl => $n) { $stagedSummary[] = $n . ' INSERT statement' . ($n === 1 ? '' : 's') . " for `$tbl`"; }
+    flash_alert("Backup loaded (" . implode(', ', $stagedSummary) . ") - you can now decrypt and browse its credentials below");
 
     redirect();
 

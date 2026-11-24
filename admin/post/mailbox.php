@@ -112,21 +112,7 @@ if (isset($_POST['add_mailbox'])) {
 
     $order = intval(mysqli_fetch_row(mysqli_query($mysqli, "SELECT COALESCE(MAX(mailbox_order),0)+1 FROM mailboxes"))[0]);
 
-    // RT1121-R5: validate the per-mailbox sender-verification settings BEFORE anything is written, so a bad value refuses the whole edit
-    // (it used to save the IMAP/mode changes and then redirect before the audit log line).
-    $sa_mode_new = isset($_POST['sender_auth_mode_mb']) ? strtolower(trim((string) $_POST['sender_auth_mode_mb'])) : null;
-    if ($sa_mode_new !== null && $sa_mode_new !== '' && !in_array($sa_mode_new, \RivetMSP\Mail\SenderAuth::MODES, true)) {
-        flash_alert('The sender verification mode was not recognised; nothing was saved.', 'error');
-        redirect();
-    }
-    if (isset($_POST['sender_auth_authserv_ids_mb'])) {
-        try {
-            \RivetMSP\Mail\MailSettings::normaliseAuthservIds((string) $_POST['sender_auth_authserv_ids_mb']);
-        } catch (\InvalidArgumentException $e) {
-            flash_alert('The trusted authserv-id list was not saved (nothing was changed): ' . htmlspecialchars($e->getMessage(), ENT_QUOTES, 'UTF-8'), 'error');
-            redirect();
-        }
-    }
+    // RT1121-R6: add_mailbox does not persist per-mailbox sender-verification settings (the validation block lives in edit_mailbox, before its UPDATE)
 
     $name_sql = trim($from_name) !== '' ? "'$from_name'" : 'NULL';
     $host_sql = trim($imap_host) !== '' ? "'$imap_host'" : 'NULL';
@@ -197,6 +183,24 @@ if (isset($_POST['edit_mailbox'])) {
         redirect();
     }
 
+    // RT1121-R6: validate the per-mailbox sender-verification settings BEFORE anything is written, so a bad value refuses the whole edit
+    // (it used to save the IMAP/mode changes and then redirect before the audit log line).
+    $sa_mode_old_row = mysqli_fetch_assoc(mysqli_query($mysqli, "SELECT setting_value FROM mail_intake_settings WHERE setting_key = 'sender_auth_mode_mb_$mailbox_id' LIMIT 1"));
+    $sa_mode_old = $sa_mode_old_row ? (string) $sa_mode_old_row['setting_value'] : '';
+    $sa_mode_new = isset($_POST['sender_auth_mode_mb']) ? strtolower(trim((string) $_POST['sender_auth_mode_mb'])) : null;
+    if ($sa_mode_new !== null && $sa_mode_new !== '' && !in_array($sa_mode_new, \RivetMSP\Mail\SenderAuth::MODES, true)) {
+        flash_alert('The sender verification mode was not recognised; nothing was saved.', 'error');
+        redirect();
+    }
+    if (isset($_POST['sender_auth_authserv_ids_mb'])) {
+        try {
+            \RivetMSP\Mail\MailSettings::normaliseAuthservIds((string) $_POST['sender_auth_authserv_ids_mb']);
+        } catch (\InvalidArgumentException $e) {
+            flash_alert('The trusted authserv-id list was not saved (nothing was changed): ' . htmlspecialchars($e->getMessage(), ENT_QUOTES, 'UTF-8'), 'error');
+            redirect();
+        }
+    }
+
     $name_sql = trim($from_name) !== '' ? "'$from_name'" : 'NULL';
     $host_sql = trim($imap_host) !== '' ? "'$imap_host'" : 'NULL';
     $username_sql = trim($imap_username) !== '' ? "'$imap_username'" : 'NULL';
@@ -249,7 +253,7 @@ if (isset($_POST['edit_mailbox'])) {
     }
 
     $sa_log = '';
-    if ($sa_mode_new !== null) { $sa_log .= ' sender verification mode=' . ($sa_mode_new === '' ? 'default' : $sa_mode_new) . ';'; }
+    if ($sa_mode_new !== null) { $sa_log .= ' sender verification mode ' . ($sa_mode_old === '' ? 'default' : $sa_mode_old) . ' -> ' . ($sa_mode_new === '' ? 'default' : $sa_mode_new) . ';'; }
     if (isset($_POST['sender_auth_authserv_ids_mb'])) { $sa_log .= ' authserv-ids=' . (trim((string) $_POST['sender_auth_authserv_ids_mb']) === '' ? 'default' : substr(\RivetMSP\Mail\MailSettings::normaliseAuthservIds((string) $_POST['sender_auth_authserv_ids_mb']), 0, 200)) . ';'; }
     logAction("Mailbox", "Edit", "$session_name edited mailbox $name ($email)" . ($sa_log !== '' ? ' -' . $sa_log : ''), 0, $mailbox_id);
 

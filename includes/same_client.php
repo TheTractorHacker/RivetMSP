@@ -1,5 +1,5 @@
 <?php
-// A child object linked to a ticket or service must belong to that record's client (MSP-DS-11 / MSP-DS-30 / MSP-INJ-12).
+// A child object linked to a ticket, asset, contact or other record must belong to that record's client (MSP-DS-11 / MSP-DS-30 / MSP-INJ-12).
 
 /**
  * True when object $id of $kind belongs to $client_id. An id of 0 (nothing chosen) is fine. A project with client 0 is a shared
@@ -25,6 +25,12 @@ function childBelongsToClient(mysqli $mysqli, string $kind, int $id, int $client
     ];
     if ($id <= 0) {
         return true;
+    }
+    // RT1121-R6 (MSP-TENANT-2): a network interface belongs to the client of the asset that owns it
+    if ($kind === 'interface') {
+        $res = mysqli_query($mysqli, "SELECT asset_client_id AS c FROM asset_interfaces JOIN assets ON asset_id = interface_asset_id WHERE interface_id = $id LIMIT 1");
+        $row = $res ? mysqli_fetch_assoc($res) : null;
+        return $row && (int) $row['c'] === $client_id;
     }
     if (!isset($map[$kind])) {
         return false;
@@ -56,7 +62,7 @@ function assertSameClient(string $kind, $id, int $client_id): void
     global $mysqli;
     $ids = is_array($id) ? $id : [$id];
     if (!childrenBelongToClient($mysqli, $kind, $ids, $client_id)) {
-        flash_alert("That $kind does not belong to this ticket's client.", 'error');
+        flash_alert("That $kind does not belong to this record's client; nothing was changed.", 'error');
         redirect();
         exit;
     }

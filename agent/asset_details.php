@@ -180,7 +180,7 @@ if (isset($_GET['asset_id'])) {
                 connected_assets.asset_type AS connected_asset_type
             FROM asset_interfaces AS ai
             LEFT JOIN networks AS n
-              ON n.network_id = ai.interface_network_id
+              ON n.network_id = ai.interface_network_id AND n.network_client_id = (SELECT asset_client_id FROM assets WHERE asset_id = $asset_id)   /* RT1121-R6: another client's network never shows here */
             LEFT JOIN asset_interface_links AS ail
               ON (ail.interface_a_id = ai.interface_id OR ail.interface_b_id = ai.interface_id)
             LEFT JOIN asset_interfaces AS connected_interfaces
@@ -189,6 +189,7 @@ if (isset($_GET['asset_id'])) {
                   OR
                   (ail.interface_b_id = ai.interface_id AND ail.interface_a_id = connected_interfaces.interface_id)
               )
+              AND connected_interfaces.interface_asset_id IN (SELECT asset_id FROM assets WHERE asset_client_id = (SELECT asset_client_id FROM assets WHERE asset_id = $asset_id))   /* RT1121-R6: cabling to another client's asset is not shown */
             LEFT JOIN assets AS connected_assets
               ON connected_assets.asset_id = connected_interfaces.interface_asset_id
             WHERE

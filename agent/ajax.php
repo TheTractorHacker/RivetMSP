@@ -638,8 +638,15 @@ if (isset($_GET['get_client_assets'])) {
         ORDER BY asset_favorite DESC, asset_name"
     );
 
+    // RT1121-R6 (MSP-TENANT-5): the linked contact's name is client data; a role without module_client gets no contact names
+    require_once dirname(__DIR__) . '/includes/search_scope.php';
+    $ga_hide_contacts = searchModuleDeny(lookupUserPermission('module_client')) !== '';
+
     $response = ['assets' => []];
     while ($row = mysqli_fetch_assoc($asset_sql)) {
+        if ($ga_hide_contacts) {
+            $row['contact_name'] = '';
+        }
         $response['assets'][] = $row;
     }
 

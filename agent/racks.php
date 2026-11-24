@@ -82,7 +82,7 @@ $num_rows = mysqli_fetch_row(mysqli_query($mysqli, "SELECT FOUND_ROWS()"));
                 $rack_created_at = nullable_htmlentities($row['rack_created_at']);
 
                 // Fetch rack units
-                $unit_sql = mysqli_query($mysqli, "SELECT * FROM rack_units LEFT JOIN assets ON unit_asset_id = asset_id WHERE unit_rack_id = $rack_id ORDER BY unit_start_number ASC");
+                $unit_sql = mysqli_query($mysqli, "SELECT * FROM rack_units LEFT JOIN assets ON unit_asset_id = asset_id AND asset_client_id = $client_id WHERE unit_rack_id = $rack_id ORDER BY unit_start_number ASC");
                 $rack_units_data = [];
                 while ($unit_row = mysqli_fetch_assoc($unit_sql)) {
                     $rack_units_data[] = $unit_row;

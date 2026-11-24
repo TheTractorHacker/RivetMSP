@@ -150,9 +150,16 @@ $cr = $f('admin/post/credential_restore.php');
 $lock = strpos($cr, "GET_LOCK(CONCAT('rivet_credential_restore:', LEFT(MD5(DATABASE()), 10)), 0)"); $first = strpos($cr, 'DROP TABLE IF EXISTS `$new`');
 $ok('the upload takes a named lock before it touches any *_new table', $lock !== false && $first !== false && $lock < $first);
 $ok('the lock is released on the success and the failure path', substr_count($cr, "RELEASE_LOCK(CONCAT('rivet_credential_restore:', LEFT(MD5(DATABASE()), 10)))") >= 2);
+// RT1121-R6: the assertion used to probe the retired name 'rivet_credential_restore' (always true, whatever the handler does). It now uses the exact
+// per-database lock expression the handler contains (read from its source), held on a second connection: the same database is refused, another database is not.
+preg_match("/GET_LOCK\\((CONCAT\\('rivet_credential_restore:', LEFT\\(MD5\\(DATABASE\\(\\)\\), 10\\))\\), 0\\)/", $cr, $lm);
+$lockExpr = $lm[1] ?? "'rivet_credential_restore'";
+$ok('the handler lock is named per database (not the retired global name)', $lockExpr !== "'rivet_credential_restore'" && str_contains($lockExpr, 'DATABASE()'));
 $m2 = new mysqli('localhost', getenv('RIVETMSP_TEST_DB_USER'), getenv('RIVETMSP_TEST_DB_PASS'), getenv('RIVETMSP_TEST_DB_NAME'));
-$m2->query("SELECT GET_LOCK('rivet_credential_restore', 0)");
-$ok('a second connection really cannot take the lock while the first holds it', intval($one("SELECT GET_LOCK('rivet_credential_restore', 0)")) === 0);
+$m2->query("SELECT GET_LOCK($lockExpr), 0)");
+$ok('a second upload in the same database is refused while the first holds the per-database lock', intval($one("SELECT GET_LOCK($lockExpr), 0)")) === 0);
+$otherDb = "CONCAT('rivet_credential_restore:', LEFT(MD5('some_other_database'), 10))";
+$ok('an upload for a different database is not blocked', intval($one("SELECT GET_LOCK($otherDb, 0)")) === 1);
 $m2->close();
 
 echo $fail ? "\n$fail FAILED\n" : "\nALL OK\n";
