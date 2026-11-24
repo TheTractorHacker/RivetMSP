@@ -50,6 +50,7 @@ $ok('same client 2 minutes later: recovered with a fresh token (not theft)', $rc
 $ok('nothing was revoked and the fresh token works', $revoked() === 0 && secRememberMeClaim($m, (string) $rc2['new_token'], 30)['event'] === 'ok');
 // round 3: recovery is SINGLE-USE and short. A second presentation of the same old value is reuse (it used to mint a new token every time for an hour)
 $live0 = $live();
+$age(60);   // past the 10-second grace of the recovery itself
 $rc3 = secRememberMeClaim($m, 'c-c', 30);
 $ok('round 3: the same old value again (from the same client) is NOT recovered again: reuse, everything revoked', $rc3['event'] === 'reuse' && $rc3['new_token'] === null && $live() === 0 && $revoked() === 1 && $live0 >= 1);
 $ok('round 3: the recovery window is 5 minutes at most', SEC_REMEMBER_RECOVER_SECONDS <= 300);

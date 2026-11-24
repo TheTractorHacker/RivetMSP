@@ -188,6 +188,18 @@ function rivetFailAdd(string $bucket, int $windowSeconds): ?int
     }
 }
 
+/** Give one count back (never below zero), atomically: a request that was counted up front turned out to be fine. */
+function rivetFailGiveBack(string $bucket): void
+{
+    $c = rivetFailClient();
+    if ($c) {
+        try {
+            $c->eval("local n = tonumber(redis.call('get', KEYS[1]) or '0') if n > 0 then return redis.call('decr', KEYS[1]) end return 0", 1, rivetFailKey($bucket));
+        } catch (\Throwable $e) {
+        }
+    }
+}
+
 function rivetFailClear(string $bucket): void
 {
     $c = rivetFailClient();
