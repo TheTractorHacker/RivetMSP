@@ -5028,7 +5028,8 @@ function rivetAddUnverifiedSenderNote($mysqli, $ticket_id, $detail, $kind = 'unv
     } elseif ($kind === 'unrecorded') {
         $text = '<b>Sender verification was not recorded.</b> This message was held for review and the result of the provider\'s check was not kept. Confirm account, payment or access requests in it by another channel; it was not given Cc watchers.';
     } elseif ($kind === 'cc_dropped') {
-        $text = 'Cc recipients were not added: the sender\'s verification result is not kept with a held request. Add watchers by hand if they belong.';
+        // RT1121-R5: the verdict IS read from the mail log now, so do not claim it is not kept; 'ok' also covers "verification was off", so do not claim it was verified either
+        $text = 'Cc recipients were not added (a converted held request never adds Cc watchers). Nothing suggests the sender was spoofed; add watchers by hand if they belong.';
     } else {
         $text = '<b>Unverified sender.</b> The mail provider did not confirm this message came from the address it claims (' . $d . '). Do not act on account, payment or access requests in it without confirming by another channel; it was not given Cc watchers.';
     }
@@ -5048,6 +5049,29 @@ function rivetMailRequestVerdict($mysqli, $mail_request_id, $reason = '') {
         return 'unrecorded';
     }
     return str_starts_with((string) $row['mail_log_detail'], 'unproven: ') ? 'unproven' : 'ok';
+}
+
+// RT1121-R5: the same verdict for many requests in ONE query (list pages). $rows = list of ['mail_request_id' =>, 'mail_request_reason' =>]; returns id => 'unproven'|'ok'|'unrecorded'.
+function rivetMailRequestVerdicts($mysqli, array $rows) {
+    $out = [];
+    $ids = [];
+    foreach ($rows as $r) {
+        $id = intval($r['mail_request_id'] ?? 0);
+        if ($id <= 0) { continue; }
+        if ((string) ($r['mail_request_reason'] ?? '') === 'unverified_sender') { $out[$id] = 'unproven'; continue; }
+        $ids[$id] = true;
+    }
+    if ($ids) {
+        $r = mysqli_query($mysqli, "SELECT mail_log_mail_request_id AS rid, mail_log_detail FROM mail_log WHERE mail_log_mail_request_id IN (" . implode(',', array_keys($ids)) . ") ORDER BY mail_log_id DESC");
+        while ($r && ($row = mysqli_fetch_assoc($r))) {
+            $rid = intval($row['rid']);
+            if (!isset($out[$rid])) {   // newest row per request wins (rows arrive newest first)
+                $out[$rid] = str_starts_with((string) $row['mail_log_detail'], 'unproven: ') ? 'unproven' : 'ok';
+            }
+        }
+    }
+    foreach ($ids as $id => $_) { $out[$id] = $out[$id] ?? 'unrecorded'; }
+    return $out;
 }
 
 // $mail_message_id is the inbound Message-ID; $meta['outcome'] reports what happened ('reply_added', 'ticket_closed',
