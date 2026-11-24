@@ -120,7 +120,7 @@ secPortalEntraUnbind($m, 20, 'oidc');
 $ok('(unchanged) method oidc and no e-mail change: the generic OIDC link is kept', $one('SELECT user_oidc_subject FROM users WHERE user_id = 20') === 'sub-jane');
 secPortalEntraUnbind($m, 20, 'oidc', true);
 $ok('method oidc but the e-mail changed: issuer and subject are cleared', $one('SELECT user_oidc_subject FROM users WHERE user_id = 20') === null && $one('SELECT user_oidc_issuer FROM users WHERE user_id = 20') === null);
-$ok('both portal edit paths pass the e-mail change', str_contains($f('agent/post/contact.php'), "strcasecmp((string) \$contact_before['user_email'], (string) \$email) !== 0);") && str_contains($f('client/post.php'), "email_changed"));
+$ok('both portal edit paths pass the e-mail change', str_contains($f('agent/post/contact.php'), "strcasecmp((string) \$contact_before['user_email'], \$email_cmp) !== 0);") && str_contains($f('client/post.php'), "email_changed"));
 
 // ---- 9. stock can be removed again (and never below zero)
 $m->query("INSERT INTO products (product_id, product_name, product_type) VALUES (1,'Widget','product')");
@@ -147,9 +147,9 @@ $ok('credential_edit lists the linked asset even when archived', str_contains($m
 
 // ---- 11. credential restore upload: one at a time
 $cr = $f('admin/post/credential_restore.php');
-$lock = strpos($cr, "GET_LOCK('rivet_credential_restore', 0)"); $first = strpos($cr, 'DROP TABLE IF EXISTS `$new`');
+$lock = strpos($cr, "GET_LOCK(CONCAT('rivet_credential_restore:', LEFT(MD5(DATABASE()), 10)), 0)");   // r5: scoped per database $first = strpos($cr, 'DROP TABLE IF EXISTS `$new`');
 $ok('the upload takes a named lock before it touches any *_new table', $lock !== false && $first !== false && $lock < $first);
-$ok('the lock is released on the success and the failure path', substr_count($cr, "RELEASE_LOCK('rivet_credential_restore')") >= 2);
+$ok('the lock is released on the success and the failure path', substr_count($cr, "RELEASE_LOCK(CONCAT('rivet_credential_restore:', LEFT(MD5(DATABASE()), 10)))") >= 2);
 $m2 = new mysqli('localhost', getenv('RIVETMSP_TEST_DB_USER'), getenv('RIVETMSP_TEST_DB_PASS'), getenv('RIVETMSP_TEST_DB_NAME'));
 $m2->query("SELECT GET_LOCK('rivet_credential_restore', 0)");
 $ok('a second connection really cannot take the lock while the first holds it', intval($one("SELECT GET_LOCK('rivet_credential_restore', 0)")) === 0);
