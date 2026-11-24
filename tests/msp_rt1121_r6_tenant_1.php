@@ -147,13 +147,13 @@ $ok('add_recurring_ticket with an allowed technician works', $cnt('recurring_tic
 $ok('add_ticket_schedule with a restricted technician: refused, no appointment', str_contains($alert, 'restricted') && $cnt('ticket_schedules') === 0);
 
 // ---- 12. mail verdicts: one classifier, 'unknown' visible in the modal
-$ok('rivetMailVerdictClassify', rivetMailVerdictClassify(null, 'unverified_sender') === 'unproven' && rivetMailVerdictClassify(null, '') === 'unrecorded' && rivetMailVerdictClassify('unproven: [unknown] x', 'unverified_sender') === 'unknown' && rivetMailVerdictClassify('unproven: spf', '') === 'unproven' && rivetMailVerdictClassify('queued', '') === 'ok');
+$ok('rivetMailRequestVerdictOf (the one decision function)', rivetMailRequestVerdictOf('unverified_sender', null) === 'unproven' && rivetMailRequestVerdictOf('', null) === 'unrecorded' && rivetMailRequestVerdictOf('unverified_sender', 'unproven: [unknown] x') === 'unproven' && rivetMailRequestVerdictOf('', 'unproven: [unknown] x') === 'unknown' && rivetMailRequestVerdictOf('', 'unproven: spf') === 'unproven' && rivetMailRequestVerdictOf('', 'queued') === 'ok');
 $m->query("INSERT INTO mail_requests (mail_request_id, mail_request_from_email, mail_request_reason) VALUES (1,'a@x.test',''),(2,'b@x.test','unverified_sender')");
 $m->query("INSERT INTO mail_log (mail_log_mail_request_id, mail_log_detail) VALUES (1,'unproven: [unknown] no Authentication-Results'),(2,'unproven: [unknown] none')");
 $v = rivetMailRequestVerdicts($m, [['mail_request_id' => 1, 'mail_request_reason' => ''], ['mail_request_id' => 2, 'mail_request_reason' => 'unverified_sender']]);
 ksort($v);
-$ok('batched and single verdict agree for [unknown] rows (also with reason unverified_sender)', $v === [1 => 'unknown', 2 => 'unknown'] && rivetMailRequestVerdict($m, 1, '') === 'unknown' && rivetMailRequestVerdict($m, 2, 'unverified_sender') === 'unknown');
-$ok('the view modal has a badge for the unknown verdict', str_contains($f('agent/modals/mail_request/mail_request_view.php'), "\$mr_verdict === 'unknown'"));
+$ok('batched and single verdict agree for [unknown] rows (also with reason unverified_sender)', $v === [1 => 'unknown', 2 => 'unproven'] && rivetMailRequestVerdict($m, 1, '') === 'unknown' && rivetMailRequestVerdict($m, 2, 'unverified_sender') === 'unproven');   // merged R6: the reason unverified_sender is a reported failure and wins over the [unknown] marker
+$ok('the view modal shows the verdict badge (the shared badge helper covers unknown)', str_contains($f('agent/modals/mail_request/mail_request_view.php'), "rivetMailRequestVerdictBadge(\$mr_verdict"));
 
 // ---- 13. credential restore reader: INSERT IGNORE / REPLACE / unquoted are counted as unreadable (never "0 rows loaded")
 define('FROM_POST_HANDLER', 1);

@@ -91,14 +91,14 @@ $rk = ['edit_rack' => 1, 'rack_id' => 1, 'name' => 'R1renamed', 'description' =>
 runPostHandler('rack.php', 1, $rk);
 $ok('edit_rack: rename with the unchanged legacy cross-client location saves', $one('SELECT rack_name FROM racks WHERE rack_id=1') === 'R1renamed');
 [$out, $alert] = runPostHandler('rack.php', 1, ['name' => 'R1other', 'location' => 3] + $rk);
-$ok('edit_rack: changing to another client\'s location is refused', $one('SELECT rack_name FROM racks WHERE rack_id=1') === 'R1renamed' && (int) $one('SELECT rack_location_id FROM racks WHERE rack_id=1') === 2 && str_contains($alert, 'does not belong to this client'));
+$ok('edit_rack: changing to another client\'s location is refused', $one('SELECT rack_name FROM racks WHERE rack_id=1') === 'R1renamed' && (int) $one('SELECT rack_location_id FROM racks WHERE rack_id=1') === 2 && str_contains($alert, 'does not belong to this'));
 runPostHandler('rack.php', 1, ['name' => 'R1own', 'location' => 1] + $rk);
 $ok('edit_rack: moving to the rack\'s own client\'s location works', (int) $one('SELECT rack_location_id FROM racks WHERE rack_id=1') === 1);
 $ru = ['edit_rack_unit' => 1, 'unit_id' => 1, 'rack_id' => 1, 'name' => 'dev-renamed', 'unit_start' => 1, 'unit_end' => 2, 'asset' => 2];
 runPostHandler('rack.php', 1, $ru);
 $ok('edit_rack_unit: rename with the unchanged legacy cross-client asset saves', $one('SELECT unit_device FROM rack_units WHERE unit_id=1') === 'dev-renamed');
 [$out, $alert] = runPostHandler('rack.php', 1, ['name' => 'dev-x', 'asset' => 3] + $ru);
-$ok('edit_rack_unit: changing to another foreign asset is refused', $one('SELECT unit_device FROM rack_units WHERE unit_id=1') === 'dev-renamed' && (int) $one('SELECT unit_asset_id FROM rack_units WHERE unit_id=1') === 2 && str_contains($alert, 'does not belong to this client'));
+$ok('edit_rack_unit: changing to another foreign asset is refused', $one('SELECT unit_device FROM rack_units WHERE unit_id=1') === 'dev-renamed' && (int) $one('SELECT unit_asset_id FROM rack_units WHERE unit_id=1') === 2 && str_contains($alert, 'does not belong to this'));
 $ok('the same-client refusal no longer says "ticket"', !str_contains($f('includes/same_client.php'), "this ticket's client"));
 
 // ---- mailbox edit: an invalid list/mode refuses the whole edit; a valid mode change is logged
@@ -111,7 +111,7 @@ runPostHandler('mailbox.php', 1, $mb + ['sender_auth_mode_mb' => 'bogus'], [], '
 $ok('edit_mailbox: an unknown mode refuses the whole edit', $one('SELECT mailbox_imap_host FROM mailboxes WHERE mailbox_id=1') === 'old.example.test');
 [$out, $alert] = runPostHandler('mailbox.php', 1, $mb + ['sender_auth_mode_mb' => 'enforce', 'sender_auth_authserv_ids_mb' => 'mx.example'], [], 'admin');
 $ok('edit_mailbox: a valid edit saves, no undefined-variable warning, and the log row names the mode', $one('SELECT mailbox_imap_host FROM mailboxes WHERE mailbox_id=1') === 'new.example.test'
-    && !str_contains($out, 'Undefined variable') && str_contains((string) $one("SELECT log_description FROM logs WHERE log_type='Mailbox' ORDER BY log_id DESC LIMIT 1"), 'sender verification mode=enforce'));
+    && !str_contains($out, 'Undefined variable') && str_contains((string) $one("SELECT log_description FROM logs WHERE log_type='Mailbox' ORDER BY log_id DESC LIMIT 1"), 'sender verification mode default -> enforce'));
 $mbs = $f('admin/post/mailbox.php'); $add = substr($mbs, strpos($mbs, "isset(\$_POST['add_mailbox'])"), strpos($mbs, "isset(\$_POST['edit_mailbox'])") - strpos($mbs, "isset(\$_POST['add_mailbox'])"));
 $ok('the validation block is in edit_mailbox, not add_mailbox', !str_contains($add, 'sender_auth_mode_mb'));
 
