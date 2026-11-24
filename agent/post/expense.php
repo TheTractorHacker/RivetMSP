@@ -15,11 +15,16 @@ if (isset($_POST['add_expense'])) {
     require_once 'expense_model.php';
 
     // R2 MONEY-8: a refund names the expense it refunds; its account, vendor, category and client are copied from that expense (not trusted from the form),
-    // and it cannot exceed what is left of the original.
+    // and it cannot exceed what is left of the original. R3 M3: the original is locked while the cap is checked and the refund inserted (one transaction),
+    // so two refunds of the same expense cannot both pass the cap.
     $refund_marker = '';
+    $refund_tx = false;
     if ($expense_is_refund) {
-        $refund_binding = expenseRefundBinding($mysqli, intval($_POST['refund_of'] ?? 0), $expense_amount_value);
+        beginMoneyTransaction($mysqli);
+        $refund_tx = true;
+        $refund_binding = expenseRefundBinding($mysqli, intval($_POST['refund_of'] ?? 0), $expense_amount_value, 0, true);
         if (isset($refund_binding['error'])) {
+            mysqli_rollback($mysqli);
             flash_alert($refund_binding['error'], 'error');   // generic for unknown and out-of-scope ids alike
             redirect();
         }
@@ -29,9 +34,7 @@ if (isset($_POST['add_expense'])) {
         $category = intval($refund_orig['expense_category_id']);
         $client_id = intval($refund_orig['expense_client_id']);
         $refund_marker = $refund_binding['marker'];
-        if (strpos($description, $refund_marker) === false) {
-            $description = mb_strcut($description, 0, 400 - strlen($refund_marker), 'UTF-8') . ' ' . $refund_marker;
-        }
+        $description = trim($description . ' ' . $refund_marker);   // the description is TEXT: no cap (R3: it used to be cut to ~376 bytes)
     }
 
     if ($client_id) { enforceClientAccess(); } // MSP-DS-55: internal (no-client) rows have no client to check
@@ -41,6 +44,9 @@ if (isset($_POST['add_expense'])) {
     mysqli_query($mysqli,"INSERT INTO expenses SET expense_date = '$date', expense_amount = $amount, expense_currency_code = '$company_currency_sql', expense_account_id = $account, expense_vendor_id = $vendor, expense_client_id = $client_id, expense_category_id = $category, expense_description = '$description', expense_reference = '$reference'");
 
     $expense_id = mysqli_insert_id($mysqli);
+    if ($refund_tx) {
+        mysqli_commit($mysqli);
+    }
 
     // Check for and process attachment
     $extended_alert_description = '';
@@ -81,18 +87,68 @@ if (isset($_POST['edit_expense'])) {
     $client_id = intval(getFieldById('expenses', $expense_id, 'expense_client_id'));
     if ($client_id) { enforceClientAccess(); } // MSP-DS-55: internal (no-client) rows have no client to check
 
+    // R3 M3: a row that is stored as a refund (negative) STAYS a bound refund whatever the form says (the flag is forced before the model reads the amount):
+    // it can no longer be edited into a normal expense, which freed its share of the original's cap.
+    $stored_row_pre = mysqli_fetch_assoc(mysqli_query($mysqli, 'SELECT expense_amount FROM expenses WHERE expense_id = ' . $expense_id));
+    if ($stored_row_pre && moneyToCents($stored_row_pre['expense_amount']) < 0) {
+        $_POST['is_refund'] = '1';
+    }
+
     require_once 'expense_model.php';
 
     // The form may also reassign the expense to a different client - confirm
     // access to that destination client too.
     if ($client_id) { enforceClientAccess(); } // MSP-DS-55: internal (no-client) rows have no client to check
 
-    // R2 MONEY-8: the refund flag is only valid on a row that already IS a refund (editing cannot turn a normal expense into a negative one); a stored refund
-    // saved without the flag becomes a normal expense with the positive amount typed (the "This is a refund" box on the edit form).
+    // R2 MONEY-8: the refund flag is only valid on a row that already IS a refund (editing cannot turn a normal expense into a negative one).
     $stored_expense_amount = floatval(getFieldById('expenses', $expense_id, 'expense_amount'));
     if ($expense_is_refund && $stored_expense_amount >= 0) {
         flash_alert("An expense can only be saved as a refund when it already is one; use the Refund action on the expense", 'error');
         redirect();
+    }
+
+    // R3 M3: everything below runs under the row locks of ONE transaction: this row first, then (for a refund) the original it refunds, so refunds of the same
+    // expense and an edit of the original are serialised (no two refunds both passing the cap; the original cannot be lowered below its booked refunds).
+    beginMoneyTransaction($mysqli);
+    $lock_res = mysqli_query($mysqli, 'SELECT expense_amount, expense_description, expense_account_id, expense_vendor_id, expense_category_id, expense_client_id FROM expenses WHERE expense_id = ' . $expense_id . ' FOR UPDATE');
+    $stored_row = $lock_res ? mysqli_fetch_assoc($lock_res) : null;
+    if (!$stored_row) {
+        mysqli_rollback($mysqli);
+        flash_alert("Expense not found", 'error');
+        redirect();
+    }
+    if (moneyToCents($stored_row['expense_amount']) < 0) {
+        // A stored refund: bound to the expense its (server-written) marker names; account, vendor, category and client stay what they were (copied from the original).
+        $refund_of = expenseRefundMarkerId((string) $stored_row['expense_description']);
+        $refund_binding = $refund_of > 0 ? expenseRefundBinding($mysqli, $refund_of, $expense_amount_value, $expense_id, true) : ['error' => 'Expense not found'];
+        if (isset($refund_binding['original'])) {
+            $refund_marker = $refund_binding['marker'];
+        } elseif ($refund_of > 0 && ($refund_binding['error'] ?? '') !== 'Expense not found') {
+            mysqli_rollback($mysqli);
+            flash_alert($refund_binding['error'], 'error');
+            redirect();
+        } else {
+            // Legacy refund (no marker) or one whose original is gone or out of the user's scope: it can only be lowered or kept, never raised.
+            $refund_marker = $refund_of > 0 ? '[refund of expense #' . $refund_of . ']' : '';
+            if (moneyToCents($expense_amount_value) > moneyToCents(-floatval($stored_row['expense_amount']))) {
+                mysqli_rollback($mysqli);
+                flash_alert("A refund that is not bound to an expense can only be lowered, not raised", 'error');
+                redirect();
+            }
+        }
+        $account = intval($stored_row['expense_account_id']);
+        $vendor = intval($stored_row['expense_vendor_id']);
+        $category = intval($stored_row['expense_category_id']);
+        $client_id = intval($stored_row['expense_client_id']);
+        $description = trim($description . ($refund_marker !== '' ? ' ' . $refund_marker : ''));
+    } else {
+        // A normal expense: it cannot be lowered below what has been refunded against it.
+        $booked = expenseRefundedSoFar($mysqli, $expense_id);
+        if ($booked > 0 && moneyToCents($amount) < moneyToCents($booked)) {
+            mysqli_rollback($mysqli);
+            flash_alert("The amount cannot be lower than the refunds already booked against this expense (" . number_format($booked, 2, '.', '') . ")", 'error');
+            redirect();
+        }
     }
 
     // Get old receipt
@@ -119,6 +175,7 @@ if (isset($_POST['edit_expense'])) {
     }
 
     mysqli_query($mysqli,"UPDATE expenses SET expense_date = '$date', expense_amount = $amount, expense_account_id = $account, expense_vendor_id = $vendor, expense_client_id = $client_id, expense_category_id = $category, expense_description = '$description', expense_reference = '$reference' WHERE expense_id = $expense_id");
+    mysqli_commit($mysqli);
 
     logAction("Expense", "Edit", "$session_name edited expense $description", $client_id, $expense_id);
 

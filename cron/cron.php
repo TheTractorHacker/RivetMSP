@@ -787,7 +787,20 @@ if ($config_send_invoice_reminders == 1) {
                 $todays_date = date('Y-m-d');
                 // R2 MONEY-4: the fee is added under the invoice row lock to the total AS IT IS NOW (an edit may have changed the invoice since the list above was read):
                 // a stale "amount + fee" write would undo that edit. The balance is re-read under the lock too; a payment that settled the invoice meanwhile means no fee.
-                $late_locked = invoiceLockForUpdate($mysqli, $invoice_id);
+                // R3: invoiceLockForUpdate() THROWS on a lock wait timeout (mysqli reports errors as exceptions here): an agent edit holding the invoice must not abort the whole
+                // cron tick. The fee and the overdue email are retried on the next tick (the day's claim marker is taken back), the rest of the loop goes on.
+                try {
+                    $late_locked = invoiceLockForUpdate($mysqli, $invoice_id);
+                } catch (\Throwable $e) {
+                    try {
+                        mysqli_rollback($mysqli);
+                    } catch (\Throwable $e2) {
+                        // nothing to roll back
+                    }
+                    mysqli_query($mysqli, "DELETE FROM history WHERE history_invoice_id = $invoice_id AND history_description = '$overdue_marker'");
+                    error_log("Cron: late fee for invoice $invoice_id skipped, the invoice is locked (retried next tick): " . $e->getMessage());
+                    continue;
+                }
                 if ($late_locked === null) {
                     continue;
                 }
@@ -1192,14 +1205,8 @@ while ($row = mysqli_fetch_assoc($sql_recurring_payments)) {
                     }
 
                     // Update Invoice Status: from the total and the payments as they were under the lock when the payment was recorded (never a stale read)
-                    $autopay_state = stripePaymentLockedState();
-                    $autopay_status = $autopay_state['status'] ?? 'Paid';
-                    if ($autopay_state === null || invoiceStatusAcceptsPayment($autopay_state['status_before'])) {
-                        mysqli_query($mysqli, "UPDATE invoices SET invoice_status = '$autopay_status' WHERE invoice_id = $invoice_id");
-                    }
-                    if ($autopay_state !== null && $autopay_state['overpaid_cents'] > 0) {
-                        invoiceHistoryOnce($mysqli, $invoice_id, 'Payment overpaid', "Invoice is now overpaid by " . ($autopay_state['overpaid_cents'] / 100) . " after autopay. PaymentIntent", $pi_id);
-                    }
+                    $autopay_state = stripePaymentLockedState();   // R3: the status was written under the invoice lock by insertStripePaymentOnce(); read it, never write it again
+                    $autopay_status = stripePaymentFinalStatus($mysqli, $invoice_id, $pi_id);
                     mysqli_query($mysqli, "INSERT INTO history SET history_status = '$autopay_status', history_description = 'Online Payment added (autopay)', history_invoice_id = $invoice_id");
 
                     // EXPENSE: Stripe gateway fee as an expense (if configured)

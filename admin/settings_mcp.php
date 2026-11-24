@@ -38,7 +38,8 @@ $checks = $_SESSION['mcp_checks'] ?? null;
 $pending = $tables_ready ? McpIdentityLinks::pending($mysqli) : [];
 $linkable = $tables_ready ? McpIdentityLinks::linkableAgents($mysqli) : [];
 $linked = McpIdentityLinks::linkedAgents($mysqli);
-$activity = $mysqli->query("SELECT created_at, actor_user_id, summary, request_id FROM audit_events
+$mcp_audit_era = rivetAuditEra($mysqli);   // R3 M4: audit_events.created_at is UTC from the UTC era on, company time before it
+$activity = $mysqli->query("SELECT audit_id, created_at, actor_user_id, summary, request_id FROM audit_events
     WHERE event_type = 'mcp.tool_call' ORDER BY audit_id DESC LIMIT 15")->fetch_all(MYSQLI_ASSOC);
 $badge = ['ok' => 'success', 'warn' => 'warning', 'fail' => 'danger', 'skip' => 'secondary'];
 $csrf = $_SESSION['csrf_token'];
@@ -431,7 +432,7 @@ $write_pending = $write_ready ? (new \RivetMSP\Mcp\PendingActions($mysqli))->pen
             <div class="table-responsive"><table class="table table-sm mb-0">
                 <thead><tr><th>When</th><th>Agent</th><th>Call</th></tr></thead><tbody>
                 <?php foreach ($activity as $a) { ?>
-                    <tr><td class="small text-nowrap"><?= nullable_htmlentities($a['created_at']) ?></td><td class="small">#<?= (int) $a['actor_user_id'] ?></td><td class="small"><?= nullable_htmlentities($a['summary']) ?></td></tr>
+                    <tr><td class="small text-nowrap"><?= nullable_htmlentities(rivetAuditTime($a['created_at'], $a['audit_id'], $mcp_audit_era, true, 'Y-m-d H:i:s', (string) $a['created_at'])) ?></td><td class="small">#<?= (int) $a['actor_user_id'] ?></td><td class="small"><?= nullable_htmlentities($a['summary']) ?></td></tr>
                 <?php } ?>
                 </tbody></table></div>
         <?php } ?>

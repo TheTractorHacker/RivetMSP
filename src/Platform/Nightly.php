@@ -82,6 +82,12 @@ final class Nightly
             RecoveryAlerts::clear($db, 'audit_chain.broken');
             RecoveryAlerts::clear($db, 'audit_chain.key');
         }
+        // R3: an oldest entry that retention does not explain was only visible on the audit page; raise it once (cleared when the warning goes away)
+        if (($res['warning'] ?? '') === 'unexplained_cut') {
+            RecoveryAlerts::raise($db, 'audit_chain.unexplained_cut', 'Oldest audit entries are missing', (string) ($res['warning_text'] ?? ''), 'audit.chain_broken', ['status' => 'warning', 'cause' => 'unexplained_cut'], '/admin/audit_trail.php');
+        } else {
+            RecoveryAlerts::clear($db, 'audit_chain.unexplained_cut');
+        }
 
         return ['status' => $res['status'], 'checked' => $res['checked'], 'broken_at' => $res['broken_at']];
     }

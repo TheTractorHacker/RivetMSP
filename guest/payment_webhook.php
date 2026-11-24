@@ -203,7 +203,7 @@ if (!stripeIntentMatchesInvoice($pi->metadata, $pi_currency, $client_id, $invoic
     http_response_code(200);
     exit('OK');
 }
-chargeAttemptSettleIntent($mysqli, $pi_id, $invoice_id, moneyToCents($pi_amount_paid), 'succeeded');   // MSP-DS-32: the debit cleared (or a charge whose response was lost)
+// R3: the charge attempt is settled only AFTER the payment is recorded (below): settling it first and then answering 503 on an invoice lock timeout left a settled attempt and no payment, so the same balance could be charged again before Stripe retried
 $client_name           = sanitizeInput($inv['client_name']);
 $contact_name          = sanitizeInput($inv['contact_name']);
 $contact_email         = sanitizeInput($inv['contact_email']);
@@ -249,6 +249,7 @@ try {
     http_response_code(503);
     exit('Retry later');
 }
+chargeAttemptSettleIntent($mysqli, $pi_id, $invoice_id, moneyToCents($pi_amount_paid), 'succeeded');   // MSP-DS-32: the debit cleared (or a charge whose response was lost); recorded here or by a concurrent handler
 if (!$webhook_recorded) {
     // A concurrent handler recorded this PaymentIntent between the check above and now
     mysqli_query($mysqli, "UPDATE payment_webhook_events SET event_status = 'ignored' WHERE event_id = $event_row_id");
@@ -269,11 +270,8 @@ if (moneyToCents($pi_amount_paid) !== $balance_before_cents && invoiceHistoryOnc
     appNotify("Invoice Payment Needs Review", "Stripe payment $pi_id for invoice $invoice_prefix$invoice_number was $pi_currency $pi_amount_paid but the balance was " . ($balance_before_cents / 100) . ". It was recorded; check for an over- or under-payment.", "/agent/invoice.php?invoice_id=$invoice_id", $client_id);
 }
 
-// Recompute invoice status from total payments
-$paid_row = mysqli_fetch_assoc(mysqli_query($mysqli, "SELECT SUM(payment_amount) AS amount_paid FROM payments WHERE payment_invoice_id = $invoice_id"));
-$total_paid = floatval($paid_row['amount_paid']);
-$invoice_status = invoiceStatusAfterPayment($invoice_amount, $total_paid);
-mysqli_query($mysqli, "UPDATE invoices SET invoice_status = '$invoice_status' WHERE invoice_id = $invoice_id");
+// R3: the status was written under the invoice lock by insertStripePaymentOnce(); this only reads it (and tells billing when the invoice stopped being payable meanwhile)
+$invoice_status = stripePaymentFinalStatus($mysqli, $invoice_id, $pi_id);
 mysqli_query($mysqli, "INSERT INTO history SET history_status = '$invoice_status', history_description = 'Online Payment added (webhook)', history_invoice_id = $invoice_id");
 
 // Gateway fee expense (if configured)

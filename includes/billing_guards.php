@@ -24,8 +24,8 @@ function moneyToCents($value): int
     return (int) round($f);
 }
 
-/** Largest amount a DECIMAL(15,2) money column holds (13 integer digits). */
-const MONEY_MAX_AMOUNT = 9999999999999.99;
+/** Largest accepted amount: 11 integer digits plus cents = 13 significant digits, so the float survives being interpolated into SQL (PHP prints floats with precision=14; R3 made this 99,999,999,999.99, the DECIMAL(15,2) column holds more). */
+const MONEY_MAX_AMOUNT = 99999999999.99;
 
 /**
  * Parse a posted payment amount. Returns the amount rounded to cents, or null when it is not a
@@ -153,10 +153,29 @@ function stripeChargeIdempotencyKey($invoice_id, $amount, $saved_method_id, ?int
  */
 function beginMoneyTransaction($mysqli): void
 {
-    try {
-        @mysqli_query($mysqli, 'SET TRANSACTION ISOLATION LEVEL READ COMMITTED');   // applies to the next transaction only; a no-op failure inside a running one is harmless
-    } catch (\Throwable $e) {
-        // keep the session default
+    // R3: InnoDB refuses READ COMMITTED writes under binlog_format=STATEMENT (error 1665 on every locked read and write): with the binary log on in that format the
+    // transaction stays at the session default (the locking reads in the money paths do not depend on the isolation level).
+    static $rc_ok = null;
+    if ($rc_ok === null) {
+        $rc_ok = true;
+        try {
+            $r = mysqli_query($mysqli, 'SELECT @@log_bin, @@binlog_format');
+            $x = $r ? mysqli_fetch_row($r) : null;
+            if ($x && (int) $x[0] === 1 && strtoupper((string) $x[1]) === 'STATEMENT') {
+                $rc_ok = false;
+            }
+        } catch (\Throwable $e) {
+            // unknown: try READ COMMITTED
+        }
+    }
+    $GLOBALS['__money_tx_read_committed'] = false;
+    if ($rc_ok) {
+        try {
+            @mysqli_query($mysqli, 'SET TRANSACTION ISOLATION LEVEL READ COMMITTED');   // applies to the next transaction only; a no-op failure inside a running one is harmless
+            $GLOBALS['__money_tx_read_committed'] = true;   // @@transaction_isolation does not show a one-shot SET TRANSACTION, so productStockMove() reads this
+        } catch (\Throwable $e) {
+            // keep the session default
+        }
     }
     mysqli_begin_transaction($mysqli);
 }
@@ -226,12 +245,25 @@ function stripePaymentFinalStatus($mysqli, $invoice_id, string $pi_id): string
 {
     $st = stripePaymentLockedState();
     if ($st === null) {
-        mysqli_query($mysqli, "UPDATE invoices SET invoice_status = 'Paid' WHERE invoice_id = " . intval($invoice_id));
+        // an older caller left no state: still never flip an invoice that cannot take a payment
+        mysqli_query($mysqli, "UPDATE invoices SET invoice_status = 'Paid' WHERE invoice_id = " . intval($invoice_id) . " AND invoice_status IN ('Sent', 'Viewed', 'Partial', 'Overdue')");
 
         return 'Paid';
     }
-    if (invoiceStatusAcceptsPayment($st['status_before'])) {
-        mysqli_query($mysqli, "UPDATE invoices SET invoice_status = '" . $st['status'] . "' WHERE invoice_id = " . intval($invoice_id));
+    // R3: the status was written ONCE, by insertStripePaymentOnce() under the invoice lock. It is not written again here after the commit (a second UPDATE from the
+    // remembered state overwrote whatever a concurrent locked edit or payment had set in between, e.g. Paid over Partial).
+    if (!invoiceStatusAcceptsPayment($st['status_before'])) {
+        // the invoice was cancelled / put back to Draft / made Non-Billable after the caller's payable check: the money is recorded, the status is left alone and billing is told
+        $row = mysqli_fetch_assoc(mysqli_query($mysqli, 'SELECT invoice_prefix, invoice_number, invoice_client_id FROM invoices WHERE invoice_id = ' . intval($invoice_id))) ?: [];
+        if (invoiceHistoryOnce($mysqli, intval($invoice_id), 'Payment unrecorded', 'Stripe payment recorded on an invoice that is no longer payable (' . preg_replace('/[^A-Za-z \-]/', '', (string) $st['status_before']) . '); refund or credit needed. Stripe PaymentIntent', $pi_id) && function_exists('appNotify')) {
+            try {
+                appNotify('Invoice Payment Needs Review', 'Stripe payment ' . $pi_id . ' for invoice ' . ($row['invoice_prefix'] ?? '') . ($row['invoice_number'] ?? '') . ' arrived after the invoice stopped being payable (' . $st['status_before'] . '). It was recorded and the status was left as it is: refund or credit it.', '/agent/invoice.php?invoice_id=' . intval($invoice_id), intval($row['invoice_client_id'] ?? 0));
+            } catch (\Throwable $e) {
+                // the history row is the record
+            }
+        }
+
+        return (string) $st['status_before'];
     }
     if ($st['overpaid_cents'] > 0) {
         invoiceHistoryOnce($mysqli, intval($invoice_id), 'Payment overpaid', 'Invoice is now overpaid by ' . ($st['overpaid_cents'] / 100) . ' after an online payment. PaymentIntent', $pi_id);
@@ -439,6 +471,9 @@ function cardPaymentAllowedForInvoice($mysqli, $invoice_amount, ?int $provider_i
     // returns first". Without an id (the guest pages) it is the active Stripe provider, then the lowest active id: deterministic, never arbitrary.
     $where = $provider_id !== null && $provider_id > 0 ? 'payment_provider_id = ' . intval($provider_id) . ' AND payment_provider_active = 1' : 'payment_provider_active = 1';
     $row = mysqli_fetch_assoc(mysqli_query($mysqli, "SELECT payment_provider_threshold FROM payment_providers WHERE $where ORDER BY (payment_provider_name = 'Stripe') DESC, payment_provider_id ASC LIMIT 1")) ?: [];
+    if ($row === [] && $provider_id !== null && $provider_id > 0) {
+        return false;   // R3: the named provider is inactive or unknown: its threshold is not known, so "no limit" would fail open; the card is not charged through it
+    }
     $threshold = floatval($row['payment_provider_threshold'] ?? 0);
     return $threshold == 0 || $threshold > floatval($invoice_amount);
 }
@@ -455,22 +490,34 @@ function productStockMove($mysqli, $product_id, float $delta, string $note): boo
     if ($delta == 0.0) {
         return true;
     }
-    mysqli_query($mysqli, "SELECT product_id FROM products WHERE product_id = $product_id FOR UPDATE");
-    if ($delta < 0) {
-        // R2 MONEY (MSP-DS-56 regression): a plain SELECT here reads the REPEATABLE-READ snapshot the caller's transaction fixed BEFORE it waited
-        // for the product lock (invoiceLockForUpdate + the block-reason reads), so two invoices both saw the last unit. A locking read always sees
-        // the latest committed rows, whatever snapshot the transaction holds.
-        $avail_res = mysqli_query($mysqli, "SELECT COALESCE(SUM(stock_qty), 0) FROM product_stock WHERE stock_product_id = $product_id FOR UPDATE");
-        if (!$avail_res) {
-            return false;   // the read failed (lock timeout, snapshot conflict): never take stock on a guess
+    try {
+        if (!mysqli_query($mysqli, "SELECT product_id FROM products WHERE product_id = $product_id FOR UPDATE")) {
+            return false;   // the product row lock was not obtained (lock wait timeout with mysqli errors off): never move stock unserialised
         }
-        $available = floatval(mysqli_fetch_row($avail_res)[0] ?? 0);
-        if ($available + $delta < 0) {
-            return false;
+        if ($delta < 0) {
+            // R2 MONEY (MSP-DS-56 regression): the sum must come from the latest COMMITTED rows, not from the snapshot the caller's transaction fixed before it waited for the
+            // product lock (two invoices both saw the last unit). R3: under READ COMMITTED (beginMoneyTransaction) a plain read already does that, and the product row lock
+            // above has serialised every other writer of THIS product; the R2 "SUM ... FOR UPDATE" locked every row of the unindexed product_stock table (cross-product lock
+            // waits, a deadlock with delete_invoice), so it is kept only as the fallback for a transaction that is not READ COMMITTED.
+            $read_committed = !empty($GLOBALS['__money_tx_read_committed']);   // set by beginMoneyTransaction() for the transaction it opened
+            $avail_res = mysqli_query($mysqli, "SELECT COALESCE(SUM(stock_qty), 0) FROM product_stock WHERE stock_product_id = $product_id" . ($read_committed ? '' : ' FOR UPDATE'));
+            if (!$avail_res) {
+                return false;   // the read failed (lock timeout, snapshot conflict): never take stock on a guess
+            }
+            $available = floatval(mysqli_fetch_row($avail_res)[0] ?? 0);
+            if ($available + $delta < 0) {
+                return false;
+            }
         }
+    } catch (\Throwable $e) {
+        return false;   // mysqli throws (STRICT) on a lock wait timeout or a deadlock: the caller rolls back and reports that the line could not be saved
     }
     $note = mysqli_real_escape_string($mysqli, $note);
-    mysqli_query($mysqli, "INSERT INTO product_stock SET stock_qty = $delta, stock_note = '$note', stock_product_id = $product_id");
+    try {
+        mysqli_query($mysqli, "INSERT INTO product_stock SET stock_qty = $delta, stock_note = '$note', stock_product_id = $product_id");
+    } catch (\Throwable $e) {
+        return false;
+    }
     return mysqli_affected_rows($mysqli) === 1;
 }
 
@@ -494,16 +541,43 @@ function userMayAccessClient(int $client_id): bool
     return (bool) ($hit && mysqli_num_rows($hit) > 0);
 }
 
+/** R3 M3: the refund marker. It is only ever written by the server (a posted description has every marker removed), and always at the end of the description. */
+const EXPENSE_REFUND_MARKER_PATTERN = '/\s*\[refund of expense #\d+\]/';
+
+/** Remove every refund marker from a description (posted text is never trusted to carry one: a marker for another expense would count against it). */
+function expenseStripRefundMarkers(string $description): string
+{
+    return trim((string) preg_replace(EXPENSE_REFUND_MARKER_PATTERN, '', $description));
+}
+
+/** The expense id a STORED refund description names (0 when it carries no marker). */
+function expenseRefundMarkerId(string $description): int
+{
+    return preg_match('/\[refund of expense #(\d+)\]\s*$/', $description, $m) === 1 ? (int) $m[1] : (preg_match('/\[refund of expense #(\d+)\]/', $description, $m) === 1 ? (int) $m[1] : 0);
+}
+
+/** What is already refunded against an expense (positive number), leaving $exclude_id (the refund being edited) out. */
+function expenseRefundedSoFar($mysqli, int $original_id, int $exclude_id = 0): float
+{
+    $marker = '[refund of expense #' . intval($original_id) . ']';
+    $r = mysqli_query($mysqli, "SELECT COALESCE(SUM(-expense_amount), 0) FROM expenses WHERE expense_amount < 0 AND expense_id <> " . intval($exclude_id) . " AND expense_description LIKE '%" . mysqli_real_escape_string($mysqli, str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $marker)) . "%'");
+
+    return $r ? (float) (mysqli_fetch_row($r)[0] ?? 0) : 0.0;
+}
+
 /**
  * R2 MONEY-8: a refund is bound to the expense it refunds. Returns ['error' => string] or ['original' => row, 'remaining' => float, 'marker' => string]. The original must
  * exist and be a positive expense (a refund cannot be refunded); the refund may not exceed the original minus the refunds already booked against it. Earlier refunds are
  * recognised by the marker this function adds to the refund's description (no schema change).
  *
+ * R3 M3: $lock reads the original FOR UPDATE (the caller has a transaction open), so two refunds of the same expense are serialised and cannot both pass the cap;
+ * $exclude_id leaves the refund being EDITED out of the sum (its own amount is what is being replaced).
+ *
  * @return array<string,mixed>
  */
-function expenseRefundBinding($mysqli, int $original_id, float $refund_amount): array
+function expenseRefundBinding($mysqli, int $original_id, float $refund_amount, int $exclude_id = 0, bool $lock = false): array
 {
-    $res = mysqli_query($mysqli, 'SELECT * FROM expenses WHERE expense_id = ' . intval($original_id) . ' LIMIT 1');
+    $res = mysqli_query($mysqli, 'SELECT * FROM expenses WHERE expense_id = ' . intval($original_id) . ' LIMIT 1' . ($lock ? ' FOR UPDATE' : ''));
     $orig = $res ? mysqli_fetch_assoc($res) : null;
     // The access check comes BEFORE any detail (amount, remaining, positivity) is returned, and an unknown id and one the user may not see give the SAME generic error.
     if (!$orig || (intval($orig['expense_client_id']) > 0 && !userMayAccessClient(intval($orig['expense_client_id'])))) {
@@ -513,8 +587,7 @@ function expenseRefundBinding($mysqli, int $original_id, float $refund_amount): 
         return ['error' => 'Only a normal (positive) expense can be refunded'];
     }
     $marker = '[refund of expense #' . intval($original_id) . ']';
-    $r = mysqli_query($mysqli, "SELECT COALESCE(SUM(-expense_amount), 0) FROM expenses WHERE expense_amount < 0 AND expense_description LIKE '%" . mysqli_real_escape_string($mysqli, str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $marker)) . "%'");
-    $earlier = $r ? (float) (mysqli_fetch_row($r)[0] ?? 0) : 0.0;
+    $earlier = expenseRefundedSoFar($mysqli, $original_id, $exclude_id);
     $remaining = (moneyToCents($orig['expense_amount']) - moneyToCents($earlier)) / 100;
     if (moneyToCents($refund_amount) > moneyToCents($remaining)) {
         return ['error' => 'The refund is more than what is left of the original expense (' . number_format(max(0, $remaining), 2, '.', '') . ')'];

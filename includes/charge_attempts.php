@@ -196,7 +196,7 @@ function chargeAttemptClaim($mysqli, $invoice_id, string $source, $method_id = 0
     $method_id = intval($method_id);
     $source = substr(preg_replace('/[^a-z_]/', '', strtolower($source)), 0, 20);
     try {
-        mysqli_begin_transaction($mysqli);
+        beginMoneyTransaction($mysqli);   // R3: READ COMMITTED like the other money paths (a plain read before a locking read fails with 1020 under innodb_snapshot_isolation)
         $inv = mysqli_fetch_assoc(mysqli_query($mysqli, "SELECT invoice_amount, invoice_status FROM invoices WHERE invoice_id = $invoice_id FOR UPDATE"));
         if (!$inv) {
             mysqli_rollback($mysqli);

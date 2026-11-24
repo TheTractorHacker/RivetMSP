@@ -11,7 +11,8 @@ require __DIR__ . '/../includes/billing_guards.php';
 // parsing bounds
 $ok('184467440737095557 (wraps to 40.96) is refused', parsePositiveMoney('184467440737095557') === null && parsePositiveMoney('184467440737095600') === null);
 $ok('1e14 and 1e19 are refused (over DECIMAL(15,2))', parsePositiveMoney('1e14') === null && parsePositiveMoney('1e19') === null);
-$ok('the largest DECIMAL(15,2) amount is accepted', parsePositiveMoney('9999999999999.99') === 9999999999999.99);
+// R3: the cap is 99,999,999,999.99 (13 significant digits) so a float survives being interpolated into SQL (precision=14); the DECIMAL(15,2) column holds more
+$ok('the largest accepted amount is accepted and survives string interpolation', parsePositiveMoney('99999999999.99') === 99999999999.99 && (string) parsePositiveMoney('99999999999.99') === '99999999999.99' && parsePositiveMoney('100000000000') === null);
 $ok('moneyToCents clamps instead of wrapping', moneyToCents('1e19') === PHP_INT_MAX && moneyToCents('-1e19') === PHP_INT_MIN && moneyToCents(INF) === 0);
 $ok('normal amounts are unchanged', parsePositiveMoney('12.345') === 12.35 && parsePositiveMoney('0') === null && parsePositiveMoney('-1') === null);
 
@@ -38,7 +39,8 @@ mysqli_commit($A);
 $ok('B (old snapshot, now holds the product lock) is refused: the unit is gone', productStockMove($B, 1, -1.0, 'B') === false);
 mysqli_rollback($B);
 $s = file_get_contents(__DIR__ . '/../includes/billing_guards.php');
-$ok('the stock read is FOR UPDATE', str_contains($s, 'WHERE stock_product_id = $product_id FOR UPDATE'));
+// R3: under READ COMMITTED the stock sum is a plain read (the product row lock serialises writers of that product); FOR UPDATE stays as the fallback for another isolation level
+$ok('the stock read is a plain read at READ COMMITTED and a locking read otherwise', str_contains($s, "WHERE stock_product_id = \$product_id\" . (\$read_committed ? '' : ' FOR UPDATE')"));
 $t = file_get_contents(__DIR__ . '/../agent/post/ticket.php');
 $ok('add_invoice_from_ticket locks an existing invoice before its checks', ($p = strpos($t, "if (isset(\$_POST['add_invoice_from_ticket']))")) !== false && strpos($t, 'invoiceLockForUpdate($mysqli, $invoice_id)', $p) < strpos($t, 'invoiceChangeBlockReason($mysqli, $invoice_id)', $p));
 $c = file_get_contents(__DIR__ . '/../cron/cron.php');
