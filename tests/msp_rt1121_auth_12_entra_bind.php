@@ -17,7 +17,10 @@ if (!function_exists('secPortalEntraBind')) { exit(1); }
 $m->query("INSERT INTO users (user_id, user_name, user_email, user_password, user_type, user_status, user_auth_method) VALUES (40, 'Pat', 'pat@acme.test', 'x', 2, 1, 'azure'), (41, 'Sam', 'sam@acme.test', 'x', 2, 1, 'azure')");
 $tidA = '11111111-2222-3333-4444-555555555555'; $tidB = '99999999-2222-3333-4444-555555555555';
 $oid1 = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee'; $oid2 = 'bbbbbbbb-bbbb-cccc-dddd-eeeeeeeeeeee';
-$ok('first sign-in binds the account (trust on first use)', secPortalEntraBind($m, 40, $tidA, $oid1) === true);
+// round 3: a first bind needs an APPROVED directory (the pinned tenant or the administrator's list), not just whoever signs in first
+$ok('round 3: with nothing approved, a first bind is refused (no trust on first use)', secPortalEntraBind($m, 40, $tidA, $oid1) === false);
+secSettingSet($m, 'portal_entra_allowed_tids', "$tidA\n$tidB");
+$ok('first sign-in from an approved directory binds the account', secPortalEntraBind($m, 40, $tidA, $oid1) === true);
 $row = $m->query("SELECT user_oidc_issuer i, user_oidc_subject s FROM users WHERE user_id = 40")->fetch_assoc();
 $ok('stored as entra:<tid> / <oid>', $row['i'] === "entra:$tidA" && $row['s'] === $oid1);
 $ok('the same identity signs in again', secPortalEntraBind($m, 40, strtoupper($tidA), strtoupper($oid1)) === true);
@@ -34,9 +37,10 @@ $m->query("INSERT INTO clients (client_id, client_name) VALUES (7, 'Acme'), (8, 
 $m->query("INSERT INTO users (user_id, user_name, user_email, user_password, user_type, user_status, user_auth_method) VALUES (50, 'Ann', 'ann@acme.test', 'x', 2, 1, 'azure'), (51, 'Bob', 'bob@acme.test', 'x', 2, 1, 'azure'), (52, 'Cy', 'cy@other.test', 'x', 2, 1, 'azure')");
 $m->query("INSERT INTO contacts (contact_id, contact_name, contact_email, contact_client_id, contact_user_id) VALUES (500, 'Ann', 'ann@acme.test', 7, 50), (501, 'Bob', 'bob@acme.test', 7, 51), (502, 'Cy', 'cy@other.test', 8, 52)");
 $ok('first contact of a client binds to its tenant', secPortalEntraBind($m, 50, $tidA, 'aaaaaaaa-0000-cccc-dddd-eeeeeeeeeeee') === true);
-$ok("another contact of the SAME client cannot be claimed from a different tenant (the attacker's own)", secPortalEntraBind($m, 51, $tidB, 'bbbbbbbb-0000-cccc-dddd-eeeeeeeeeeee') === false);
+$tidX = '77777777-2222-3333-4444-555555555555';
+$ok("round 3: another contact of the SAME client cannot be claimed from a directory nobody approved (the attacker's own)", secPortalEntraBind($m, 51, $tidX, 'bbbbbbbb-0000-cccc-dddd-eeeeeeeeeeee') === false);
 $ok('the same tenant can bind the next contact of that client', secPortalEntraBind($m, 51, $tidA, 'cccccccc-0000-cccc-dddd-eeeeeeeeeeee') === true);
-$ok('a contact of a DIFFERENT client is not constrained by it', secPortalEntraBind($m, 52, $tidB, 'dddddddd-0000-cccc-dddd-eeeeeeeeeeee') === true);
+$ok('round 3: a client whose contacts live in two APPROVED directories is not locked out (no first-binder-wins per client)', secPortalEntraBind($m, 52, $tidB, 'dddddddd-0000-cccc-dddd-eeeeeeeeeeee') === true);
 $m->query("UPDATE users SET user_oidc_issuer = 'https://idp.example', user_oidc_subject = 'sub-123' WHERE user_id = 40");
 secPortalEntraUnbind($m, 40);
 $row = $m->query("SELECT user_oidc_issuer i, user_oidc_subject s FROM users WHERE user_id = 40")->fetch_assoc();

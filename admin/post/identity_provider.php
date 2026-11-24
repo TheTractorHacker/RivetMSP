@@ -63,6 +63,19 @@ if (isset($_POST['edit_oidc_provider'])) {
     $oidc_client_id = sanitizeInput(trim($_POST['oidc_client_id'] ?? ''));
     $oidc_client_secret_raw = trim($_POST['oidc_client_secret'] ?? '');
 
+    // Round 3 (MSP-DATA-2 class): a NEW or changed issuer URL must be a public https host unless this integration may use a private (LAN) one (an internal
+    // Keycloak or Authentik is legitimate: the switch below). The sign-in later fetches discovery, keys and token endpoints from it, so an unvetted
+    // address is a request from this server to anywhere. An unchanged stored issuer is not re-judged.
+    $oidc_prev = (string) (mysqli_fetch_row(mysqli_query($mysqli, "SELECT config_oidc_issuer FROM settings WHERE company_id = 1 LIMIT 1"))[0] ?? '');
+    if ($oidc_enabled && $oidc_issuer !== '') {
+        $oidc_problem = rivetOutboundUrlProblem($mysqli, 'oidc', $oidc_issuer, $oidc_prev, true, rivetOutboundPostedToggle($mysqli, 'oidc'));
+        if ($oidc_problem !== null) {
+            flash_alert(nullable_htmlentities($oidc_problem), 'warning');
+            redirect();
+        }
+        rivetOutboundSavePostedToggle($mysqli, 'oidc');
+    }
+
     // Same "blank means keep current" rule as the Microsoft Entra secret above - the field is never
     // redisplayed, so a blank submit here is never "clear it".
     if ($oidc_client_secret_raw !== '') {

@@ -11,5 +11,5 @@ $api = file_get_contents(__DIR__ . '/../api/v1/auth.php');
 $ok('same dummy as the API path', str_contains($api, $hash));
 $t = microtime(true); $r = password_verify('x', $hash); $dt = microtime(true) - $t;
 $ok(sprintf('the dummy check really costs work (%.0f ms) and returns false', $dt * 1000), $r === false && $dt > 0.005);
-$pos = strpos($s, '$login_hash_budget = 3;'); $ok('the budget is set before the per-row verification loop, rows past it are not checked', $pos !== false && $pos < strpos($s, 'while ($r = mysqli_fetch_assoc($sql))') && str_contains($s, '$login_hashes_done >= $login_hash_budget'));
+$pos = strpos($s, '$login_hash_budget = 3;'); $ok('the budget is set before the per-row verification loop, no real row is dropped (round 3: verified up to a cap of 10)', $pos !== false && $pos < strpos($s, 'while ($r = mysqli_fetch_assoc($sql))') && str_contains($s, '$login_hashes_done >= $login_hash_cap') && str_contains($s, '$login_hash_cap    = 10'));
 exit($fail ? 1 : 0);

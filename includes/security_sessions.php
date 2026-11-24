@@ -249,6 +249,15 @@ if (!function_exists('secSessionLimits')) {
      */
     function secLogoutAuthorized(): bool
     {
+        // Round 3: a logout the SERVER decided on (a password or e-mail change, a revoked session) sets a one-time flag in the session and redirects to
+        // ?logout; the flag is consumed here, lives 60 seconds, and nothing secret is put in a URL (it used to be the CSRF token in the query string).
+        if (isset($_SESSION['force_logout'])) {
+            $fresh = time() - (int) $_SESSION['force_logout'] <= 60;
+            unset($_SESSION['force_logout']);
+            if ($fresh) {
+                return true;
+            }
+        }
         $t = ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' ? ($_POST['csrf_token'] ?? null) : ($_GET['csrf_token'] ?? null);
 
         return is_string($t) && is_string($_SESSION['csrf_token'] ?? null) && $_SESSION['csrf_token'] !== '' && hash_equals($_SESSION['csrf_token'], $t);

@@ -639,7 +639,7 @@ if (!function_exists('secSetting')) {
             require_once __DIR__ . '/redis_guards.php';
         }
         $reauth_key = 'reauth:' . $userType . ':' . $userId;
-        $reauth_n = function_exists('rivetFailAdd') ? rivetFailAdd($reauth_key, 300) : null;
+        $reauth_n = (function_exists('rivetFailAdd') && function_exists('rivetRedisGuardsOn') && rivetRedisGuardsOn()) ? rivetFailAdd($reauth_key, 300) : null;   // only when the Redis module is ON (never a default-host fallback)
         if ($reauth_n !== null) {
             $reserved = $reauth_n <= 5;
         } else {

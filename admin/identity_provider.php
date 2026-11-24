@@ -130,6 +130,11 @@ require_once "includes/inc_all_admin.php";
                     <input class="form-control" type="url" id="oidc_issuer" name="oidc_issuer" value="<?= nullable_htmlentities($config_oidc_issuer) ?>" placeholder="https://login.example.org/application/o/rivetmsp" maxlength="255">
                 </div>
                 <small class="form-text text-muted">Use the exact issuer from the provider's OpenID discovery document (<code>.well-known/openid-configuration</code>). HTTPS is required.</small>
+                <div class="form-check small mt-1">
+                    <input type="hidden" name="outbound_allow_private_present" value="1">
+                    <input class="form-check-input" type="checkbox" name="outbound_allow_private" value="1" id="oap_oidc" <?= rivetOutboundAllowPrivate($mysqli, 'oidc') ? 'checked' : '' ?>>
+                    <label class="form-check-label text-muted" for="oap_oidc">Allow a private (LAN) address for this provider (for example an internal Keycloak or Authentik). Off: a new or changed issuer must be a public host.</label>
+                </div>
             </div>
             <div class="form-group">
                 <label for="oidc_client_id">Client ID</label>

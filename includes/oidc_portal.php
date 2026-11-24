@@ -74,7 +74,7 @@ function portalOidcHttp(string $url, ?array $post = null, ?string $bearer = null
             }
         }
         throw new RuntimeException('The identity provider did not return a valid response from ' . $path
-            . ' (' . ($body === false ? 'no response, ' . curl_errno($ch) : 'HTTP ' . $status) . $code . ').');
+            . ' (' . ($body === false ? 'no response' : 'HTTP ' . $status) . $code . ').');   // round 3: no curl errno (it would tell closed from filtered ports)
     }
     $json = json_decode($body, true, 16);
     if (!is_array($json)) {
