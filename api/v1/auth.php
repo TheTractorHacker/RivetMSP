@@ -252,7 +252,17 @@ $user = mysqli_fetch_assoc($sql);
 // unauthenticated caller could lock any MFA agent out of web sign-in. Five per address (IPv6: /64) per account per 5 minutes; 40 per account
 // (from anywhere, one address adds at most 3) per 10 minutes. This endpoint already fails closed without Redis.
 $api_identity = rivetAuthIdentityKey($user ? (int) $user['user_id'] : null, $username, $mysqli);
-$api_res = rivetAuthFailReserve('api', $api_identity, $api_ip, 5, 40, 3);
+// Round 5: an address (the /64) that already signed this account in lives in a Redis marker (30 days, set only after a correct password), so an owner is not
+// locked out by a neighbour spraying the same IPv6 /48, and a failure-only per-/48 bucket bounds identity-independent spraying (IPv6 only).
+$api_trust_key = 'api-trusted:' . $api_identity . ':' . rivetIpKey($api_ip);
+$api_trusted = static fn (): bool => rivetFailPeek($api_trust_key)[0] > 0;
+[$api_n48, $api_w48] = rivetIp48Add('api', $api_ip);
+$api_res = ($api_n48 > 60 && !$api_trusted())
+    ? ['wait' => $api_w48, 'by' => 'agg', 'contributed' => false, 'agg_added' => false]
+    : rivetAuthFailReserve('api', $api_identity, $api_ip, 5, 40, 3);
+if ($api_res['wait'] > 0 && $api_res['by'] === 'agg' && $api_trusted()) {
+    $api_res = rivetAuthFailReserve('api', $api_identity, $api_ip, 5, 40, 3, true);
+}
 if ($api_res['wait'] > 0) {
     api_error(429, 'Too many failed attempts. Try again in 5 minutes.');
 }
@@ -278,15 +288,20 @@ if (!$user || !$password_ok) {
     // Round 4: bounded per ADDRESS KEY as well (a caller that varies the username used to write one row per request): at most 5 rows per address key per 5 minutes,
     // each also an auth.login_failed audit event (webhooks, event rules and the audit chain), which the type-separation had silently cut off.
     if (rivetLogOnce('api-login-failed:' . rivetIpKey($api_ip) . ':' . $api_identity, 300)
-        && (rivetFailAdd('api-login-failed-n:' . rivetIpKey($api_ip), 300) ?? 1) <= 5) {
-        $session_user_id = $user ? (int) $user['user_id'] : 0;
+        && (rivetFailAdd('api-login-failed-n:' . rivetIpAggregateKey($api_ip), 300) ?? 1) <= 5) {
+        $session_user_id = 0;   // round 5: the actor of a failed sign-in is nobody (as on the web path); the targeted account is the ENTITY id below, never the actor
         logAction('API', 'Login Failed', 'Failed mobile API sign-in for ' . substr(preg_replace('/[^\x20-\x7e]/', '?', $username), 0, 80), 0, $user ? (int) $user['user_id'] : 0);
         $session_user_id = 0;
     }
     rivetLoginFailFloor($api_t0);
     api_error(401, 'Invalid credentials');
 }
-rivetAuthFailRefund('api', $api_identity, $api_ip, $api_res['contributed']);
+rivetAuthFailRefund('api', $api_identity, $api_ip, $api_res['contributed'], !empty($api_res['agg_added']));
+rivetIp48Refund('api', $api_ip);
+if ($user) {   // the marker is a plain SET (EX 30 days): a correct password for this account from this /64 (never set by a failure)
+    $api_tc = rivetFailClient();
+    if ($api_tc) { try { $api_tc->set(rivetFailKey($api_trust_key), '1', 'EX', 30 * 86400); } catch (\Throwable $e) {} }
+}
 
 // ── 2FA (TOTP) ───────────────────────────────────────────────────────────────
 // The failure counter is NOT reset by a correct password alone: with 2FA enabled the

@@ -318,6 +318,34 @@ if (!function_exists('secSessionLimits')) {
             $uid = (int) $row['remember_token_user_id'];
             $cr  = mysqli_real_escape_string($mysqli, (string) $row['remember_token_created_at']);
             mysqli_query($mysqli, "DELETE FROM remember_tokens WHERE remember_token_user_id = $uid AND remember_token_created_at = '$cr' AND remember_token_token LIKE 'used:%'");
+
+            return;
+        }
+        // Round 5: the browser signs out holding a ROTATED-AWAY value (the rotation response was lost and a grace request gave it a session). That value is a "used:"
+        // marker now: follow its successor markers to the chain's live token(s) and delete them, then the value's own markers, so the stale cookie cannot be recovered
+        // after Sign out. Only the markers of THIS cookie lineage are followed, never another device's tokens that share the issue second.
+        $cur = $esc;
+        $seen = [];
+        for ($i = 0; $i < 8 && $cur !== '' && !isset($seen[$cur]); $i++) {
+            $seen[$cur] = true;
+            $next = '';
+            $uid = 0;
+            $mr = mysqli_query($mysqli, "SELECT remember_token_user_id, remember_token_token FROM remember_tokens WHERE remember_token_token LIKE 'used:%:$cur' ORDER BY remember_token_id ASC LIMIT 20");
+            while ($mr && ($m = mysqli_fetch_row($mr))) {
+                $uid = (int) $m[0];
+                $p = explode(':', (string) $m[1]);
+                if (count($p) >= 5 && $p[2] === 'succ' && preg_match('/^[0-9a-f]{64}$/', $p[3])) {
+                    $next = $p[3];   // the latest successor wins (ORDER BY id ASC)
+                }
+            }
+            if ($uid > 0) {
+                mysqli_query($mysqli, "DELETE FROM remember_tokens WHERE remember_token_user_id = $uid AND remember_token_token LIKE 'used:%:$cur'");
+            }
+            if ($next !== '') {
+                $n = mysqli_real_escape_string($mysqli, $next);
+                mysqli_query($mysqli, "DELETE FROM remember_tokens WHERE remember_token_token = '$n'");
+            }
+            $cur = $next !== '' ? mysqli_real_escape_string($mysqli, $next) : '';
         }
     }
 
@@ -397,6 +425,10 @@ if (!function_exists('secSessionLimits')) {
             mysqli_query($mysqli, "INSERT INTO remember_tokens SET remember_token_token = '$used', remember_token_user_id = $uid, remember_token_created_at = '$created'");
             mysqli_query($mysqli, "UPDATE remember_tokens SET remember_token_token = '$new_hash' WHERE remember_token_id = " . (int) $row['remember_token_id'] . " AND remember_token_token = '$esc'");
             if (mysqli_affected_rows($mysqli) === 1) {
+                // Round 5: tie the old value to the token minted from it, so a later recovery / sign-out acts on THIS lineage only (not on every row of the user with the same issue second)
+                $succ = mysqli_real_escape_string($mysqli, 'used:' . time() . ':succ:' . hash('sha256', $new_raw) . ':' . $hash);
+                mysqli_query($mysqli, "INSERT INTO remember_tokens SET remember_token_token = '$succ', remember_token_user_id = $uid, remember_token_created_at = '$created'");
+
                 return ['uid' => $uid, 'new_token' => $new_raw, 'event' => 'ok'];
             }
             // another request rotated it between the SELECT and the UPDATE: this one is now a "used" value, handled below
@@ -410,10 +442,26 @@ if (!function_exists('secSessionLimits')) {
         $fps = [];
         $created_at = null;
         $recovered_at = null;   // round 3: when this old value was exchanged for a fresh token (single use)
+        $recover_times = [];
+        $succ_hash = null;
+        $displaced = false;
+        $uid_hint = 0;
         while ($used_res && ($ur = mysqli_fetch_assoc($used_res))) {
             $p = explode(':', (string) $ur['remember_token_token']);
             if (count($p) >= 4 && $p[2] === 'recover') {
                 $recovered_at = $recovered_at === null ? (int) $p[1] : min($recovered_at, (int) $p[1]);
+                $recover_times[] = (int) $p[1];
+                continue;
+            }
+            if (count($p) >= 5 && $p[2] === 'succ' && preg_match('/^[0-9a-f]{64}$/', $p[3])) {
+                $succ_hash = $p[3];   // the token minted from this value (the latest marker wins: ORDER BY id ASC)
+                $created_at ??= (string) $ur['remember_token_created_at'];
+                $uid_hint = (int) $ur['remember_token_user_id'];
+                continue;
+            }
+            if (count($p) >= 4 && $p[2] === 'displaced') {
+                $displaced = true;   // this very token was replaced by a recovery
+                $uid_hint = (int) $ur['remember_token_user_id'];
                 continue;
             }
             $used_row ??= $ur;
@@ -423,7 +471,9 @@ if (!function_exists('secSessionLimits')) {
             }
         }
         if (!$used_row) {
-            return $none;
+            // Round 5: a token that a recovery replaced (the real browser's own, when a holder of an older cookie exchanged it first) is told apart from an unknown one:
+            // it is refused and logged (refused_grace), nothing is revoked.
+            return $displaced ? ['uid' => 0, 'new_token' => null, 'event' => 'refused_grace'] : $none;
         }
         $uid = (int) $used_row['remember_token_user_id'];
         $first = explode(':', (string) $used_row['remember_token_token']);
@@ -450,9 +500,22 @@ if (!function_exists('secSessionLimits')) {
                 return ['uid' => 0, 'new_token' => null, 'event' => 'refused'];
             }
             $created  = mysqli_real_escape_string($mysqli, (string) $created_at);
-            // Round 4: only a chain that is still signed in can be recovered: when no live (non "used:") token of this chain is left, the user signed out
-            // (or an administrator revoked it), and the old value must not bring the session back. Nothing is revoked: it is simply refused.
-            $live = mysqli_fetch_row(mysqli_query($mysqli, "SELECT COUNT(*) FROM remember_tokens WHERE remember_token_user_id = $uid AND remember_token_created_at = '$created' AND remember_token_token NOT LIKE 'used:%'"));
+            // Round 5: recover only when the token minted from THIS value is still live (it was never presented, so the browser never got it). When it was rotated again
+            // (the browser holds a newer one) or deleted (sign-out, revoke), the old value is refused and the legitimate device's token is never evicted. A value
+            // with no successor marker (rotated before this version) keeps the round-4 rule: the chain must still have a live token. At most 3 recoveries per value.
+            $past_recoveries = 0;
+            foreach ($recover_times as $rt) {
+                $past_recoveries += (time() - $rt > SEC_REMEMBER_GRACE_SECONDS) ? 1 : 0;
+            }
+            if ($past_recoveries >= 3) {
+                return ['uid' => 0, 'new_token' => null, 'event' => 'refused_grace'];
+            }
+            $succ_esc = $succ_hash !== null ? mysqli_real_escape_string($mysqli, $succ_hash) : null;
+            if ($succ_esc !== null) {
+                $live = mysqli_fetch_row(mysqli_query($mysqli, "SELECT COUNT(*) FROM remember_tokens WHERE remember_token_user_id = $uid AND remember_token_token = '$succ_esc'"));
+            } else {
+                $live = mysqli_fetch_row(mysqli_query($mysqli, "SELECT COUNT(*) FROM remember_tokens WHERE remember_token_user_id = $uid AND remember_token_created_at = '$created' AND remember_token_token NOT LIKE 'used:%'"));
+            }
             if ((int) ($live[0] ?? 0) < 1) {
                 return ['uid' => 0, 'new_token' => null, 'event' => 'refused_grace'];
             }
@@ -472,12 +535,20 @@ if (!function_exists('secSessionLimits')) {
             if ($rmark_id <= 0 || $first_id !== $rmark_id) {
                 return ['uid' => $uid, 'new_token' => null, 'event' => 'grace'];
             }
-            // exactly ONE live token per chain: the successor whose cookie never arrived is replaced, not added to (a second lost response, repeated
-            // recoveries or a thief that shares the address and User-Agent cannot accumulate tokens)
-            mysqli_query($mysqli, "DELETE FROM remember_tokens WHERE remember_token_user_id = $uid AND remember_token_created_at = '$created' AND remember_token_token NOT LIKE 'used:%'");
+            // exactly ONE live token per chain: the successor whose cookie never arrived is replaced, not added to. Round 5: only THAT token (a tombstone marker lets its
+            // holder be told apart from an unknown value), never another device's token that shares the issue second.
+            if ($succ_esc !== null) {
+                mysqli_query($mysqli, "DELETE FROM remember_tokens WHERE remember_token_user_id = $uid AND remember_token_token = '$succ_esc'");
+                $tomb = mysqli_real_escape_string($mysqli, 'used:' . time() . ':displaced:' . $succ_hash);
+                mysqli_query($mysqli, "INSERT INTO remember_tokens SET remember_token_token = '$tomb', remember_token_user_id = $uid, remember_token_created_at = '$created'");
+            } else {
+                mysqli_query($mysqli, "DELETE FROM remember_tokens WHERE remember_token_user_id = $uid AND remember_token_created_at = '$created' AND remember_token_token NOT LIKE 'used:%'");
+            }
             $new_raw  = bin2hex(random_bytes(64));
             $new_hash = mysqli_real_escape_string($mysqli, hash('sha256', $new_raw));
             mysqli_query($mysqli, "INSERT INTO remember_tokens SET remember_token_token = '$new_hash', remember_token_user_id = $uid, remember_token_created_at = '$created'");
+            $succ2 = mysqli_real_escape_string($mysqli, 'used:' . time() . ':succ:' . $new_hash . ':' . $hash);
+            mysqli_query($mysqli, "INSERT INTO remember_tokens SET remember_token_token = '$succ2', remember_token_user_id = $uid, remember_token_created_at = '$created'");
 
             return ['uid' => $uid, 'new_token' => $new_raw, 'event' => 'recovered'];
         }

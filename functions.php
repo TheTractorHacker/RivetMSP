@@ -4570,6 +4570,23 @@ function staffUserIdOrZero($mysqli, int $user_id): int {
     return ($res && mysqli_num_rows($res) > 0) ? $user_id : 0;
 }
 
+/**
+ * Round 5: may this staff account be given work on $client_id? A technician restricted to some clients (user_client_permissions rows) must not be assigned
+ * (or have the ticket subject and client name e-mailed to them for) a client outside that list; no rows = unrestricted. Not staff = never.
+ */
+function staffMayWorkClient($mysqli, int $user_id, int $client_id): bool {
+    if (staffUserIdOrZero($mysqli, $user_id) === 0) {
+        return false;
+    }
+    if ($client_id <= 0) {
+        return true;
+    }
+    $r = mysqli_query($mysqli, "SELECT (SELECT COUNT(*) FROM user_client_permissions WHERE user_id = " . intval($user_id) . ") AS n_all, (SELECT COUNT(*) FROM user_client_permissions WHERE user_id = " . intval($user_id) . " AND client_id = " . intval($client_id) . ") AS n_this");
+    $row = $r ? mysqli_fetch_assoc($r) : null;
+
+    return $row !== null && ((int) $row['n_all'] === 0 || (int) $row['n_this'] > 0);
+}
+
 function resolveTicketAssignee(int $explicit_assigned_to, int $client_id = 0): int {
     global $config_ticket_default_technician_id, $mysqli;
     if ($explicit_assigned_to > 0) {

@@ -491,7 +491,7 @@ if (isset($_POST['add_payment_stripe'])) {
 
     // Get Client Payment Details - must belong to THIS invoice's client, otherwise a
     // saved_payment_id belonging to a different client could be charged for this invoice.
-    $sql = mysqli_query($mysqli, "SELECT * FROM client_saved_payment_methods LEFT JOIN payment_providers ON saved_payment_provider_id = payment_provider_id LEFT JOIN client_payment_provider ON saved_payment_client_id = client_id WHERE saved_payment_id = $saved_payment_id AND saved_payment_client_id = $client_id LIMIT 1");
+    $sql = mysqli_query($mysqli, "SELECT * FROM client_saved_payment_methods LEFT JOIN payment_providers ON saved_payment_provider_id = payment_provider_id LEFT JOIN client_payment_provider ON client_payment_provider.client_id = saved_payment_client_id AND client_payment_provider.payment_provider_id = saved_payment_provider_id WHERE saved_payment_id = $saved_payment_id AND saved_payment_client_id = $client_id LIMIT 1");
     $row = mysqli_fetch_assoc($sql);
 
     if (!$row) {

@@ -48,10 +48,12 @@ $age(120);
 $rc2 = secRememberMeClaim($m, 'c-c', 30);
 $ok('same client 2 minutes later: recovered with a fresh token (not theft)', $rc2['event'] === 'recovered' && $rc2['uid'] === 1 && is_string($rc2['new_token']));
 $ok('nothing was revoked and the fresh token works', $revoked() === 0 && secRememberMeClaim($m, (string) $rc2['new_token'], 30)['event'] === 'ok');
-// round 4: a second lost response is recovered again but REPLACES the live token (exactly one stays live); the window is back to an hour
+// round 5: the old value is recovered again ONLY while the token minted from it is still unused. Here the browser already used the recovery token (the
+// claim above rotated it), so the old value is a stale cookie: refused, and the legitimate device's current token is NOT evicted (R4 review #54).
 $age(60);   // past the 10-second grace of the recovery itself
+$liveBefore = $live();
 $rc3 = secRememberMeClaim($m, 'c-c', 30);
-$ok('round 4: the same old value again from the same client within the window is recovered again, still exactly ONE live token, nothing revoked', $rc3['event'] === 'recovered' && is_string($rc3['new_token']) && $live() === 1 && $revoked() === 0);
+$ok('round 5: the old value after its recovery token was used is refused (not recovered again) and the current token survives', $rc3['event'] === 'refused_grace' && $rc3['uid'] === 0 && $live() === $liveBefore && $revoked() === 0);
 $ok('round 4: the recovery window is an hour', SEC_REMEMBER_RECOVER_SECONDS === 3600);
 // a parallel request of the recovery itself (inside the grace window of the recovery) gets a session but no second token
 $m->query("DELETE FROM remember_tokens"); $put('c-c2'); $as('203.0.113.5', 'Browser/1'); $sess();

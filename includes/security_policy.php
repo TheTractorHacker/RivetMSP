@@ -255,7 +255,7 @@ if (!function_exists('secSetting')) {
     }
 
     /**
-     * MSP-DS-146 (re-review MRR-13): number of active portal accounts that sign in with Microsoft while no Entra tenant is pinned (0 when a tenant
+     * MSP-DS-146 (re-review MRR-13): number of active portal accounts that sign in with Microsoft, are NOT yet bound to an Entra directory, and no Entra tenant is pinned (0 when a tenant
      * is set, so the warning only shows while the multi-tenant 'organizations' authority is actually in use). The default is not changed.
      */
     function secPortalEntraUnpinnedAzureUsers(?mysqli $mysqli = null): int
@@ -264,7 +264,7 @@ if (!function_exists('secSetting')) {
         if (!($mysqli instanceof mysqli) || secPortalEntraTenantNormalize(secSetting('portal_entra_tenant', $mysqli)) !== '') {
             return 0;
         }
-        $r = @mysqli_query($mysqli, "SELECT COUNT(*) FROM users WHERE user_type = 2 AND user_status = 1 AND user_archived_at IS NULL AND user_auth_method = 'azure'");
+        $r = @mysqli_query($mysqli, "SELECT COUNT(*) FROM users WHERE user_type = 2 AND user_status = 1 AND user_archived_at IS NULL AND user_auth_method = 'azure' AND (user_oidc_subject IS NULL OR user_oidc_subject = '' OR user_oidc_issuer IS NULL OR user_oidc_issuer NOT LIKE 'entra:%')");   // round 5: only contacts NOT yet bound to a directory (a bound one cannot change tenant)
 
         return $r ? (int) mysqli_fetch_row($r)[0] : 0;
     }

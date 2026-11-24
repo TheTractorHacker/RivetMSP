@@ -288,13 +288,13 @@ function rivetAuthFailBuckets(string $channel, string $identityKey, string $ip):
  * (perAccount / accountShare) * perAddress per channel, not perAccount; the per-address and per-/48 limits and the 30-per-5-minute address limiter bound it further.
  * Round 4: the per-aggregate (IPv4 address / IPv6 /48) count is also a REFUSAL limit ($aggCeiling, default 2 x $perAddress per 300 s, by = 'addr'): one /48
  * holds 65 536 /64s and rotating them gave unlimited guesses with no account-wide 429 (the per-address limit is per /64). It refuses only that /48, never the
- * owner (the trusted-client bypass skips it like the account ceiling), and for IPv4 it equals the per-address key so it can never trip first.
+ * owner (round 5: it is answered as by = 'agg' and the trusted-client bypass skips it like the account ceiling), and for IPv4 it equals the per-address key so it can never trip first.
  * A correct password then calls rivetAuthFailRefund(); a wrong one needs nothing more. Open (allowed, nothing counted) when Redis is down.
- * @return array{wait:int, by:string, contributed:bool} wait seconds (0 = allowed), by = 'addr' | 'acct' | '' , contributed = the account count went up
+ * @return array{wait:int, by:string, contributed:bool, agg_added:bool} wait seconds (0 = allowed), by = 'addr' (this /64) | 'agg' (this /48, trusted clients are let through) | 'acct' | '' , contributed = the account count went up, agg_added = the /48 count went up
  */
 function rivetAuthFailReserve(string $channel, string $identityKey, string $ip, int $perAddress, int $perAccount, int $accountShare, bool $skipAccount = false, ?int $aggCeiling = null): array
 {
-    $open = ['wait' => 0, 'by' => '', 'contributed' => false];
+    $open = ['wait' => 0, 'by' => '', 'contributed' => false, 'agg_added' => false];
     $c = rivetFailClient();
     if (!$c) {
         return $open;
@@ -304,12 +304,12 @@ function rivetAuthFailReserve(string $channel, string $identityKey, string $ip, 
         . "local pa, pc, sh, skip = tonumber(ARGV[1]), tonumber(ARGV[2]), tonumber(ARGV[3]), tonumber(ARGV[6]) "
         . "local ag = tonumber(redis.call('get', KEYS[3]) or '0') local cap = tonumber(ARGV[7]) "
         . "if a >= pa then return {1, redis.call('ttl', KEYS[1])} end "
-        . "if skip == 0 and cap > 0 and ag >= cap then return {1, redis.call('ttl', KEYS[3])} end "
+        . "if skip == 0 and cap > 0 and ag >= cap then return {3, redis.call('ttl', KEYS[3])} end "
         . "if skip == 0 and c >= pc then return {2, redis.call('ttl', KEYS[2])} end "
         . "a = redis.call('incr', KEYS[1]) if a == 1 then redis.call('expire', KEYS[1], ARGV[4]) end "
         . "local k = 0 if skip == 0 then local g = redis.call('incr', KEYS[3]) if g == 1 then redis.call('expire', KEYS[3], ARGV[4]) end "
         . "if g <= sh then c = redis.call('incr', KEYS[2]) if c == 1 then redis.call('expire', KEYS[2], ARGV[5]) end k = 1 end end "
-        . "return {0, 0, k}";
+        . "return {0, 0, k, 1 - skip}";
     try {
         $r = $c->eval($lua, 3, rivetFailKey($b['aip']), rivetFailKey($b['acct']), rivetFailKey($b['agg']), (string) $perAddress, (string) $perAccount, (string) $accountShare, '300', '600', $skipAccount ? '1' : '0', (string) ($aggCeiling ?? 2 * $perAddress));
     } catch (\Throwable $e) {
@@ -319,24 +319,31 @@ function rivetAuthFailReserve(string $channel, string $identityKey, string $ip, 
         return $open;
     }
     if ((int) $r[0] !== 0) {
-        return ['wait' => max(1, (int) $r[1]), 'by' => (int) $r[0] === 1 ? 'addr' : 'acct', 'contributed' => false];
+        return ['wait' => max(1, (int) $r[1]), 'by' => [1 => 'addr', 2 => 'acct', 3 => 'agg'][(int) $r[0]] ?? 'addr', 'contributed' => false, 'agg_added' => false];
     }
 
-    return ['wait' => 0, 'by' => '', 'contributed' => !empty($r[2])];
+    return ['wait' => 0, 'by' => '', 'contributed' => !empty($r[2]), 'agg_added' => !empty($r[3])];
 }
 
 /** A correct password: this address's attempts are forgotten and the account-wide count gives back the one this attempt added. */
-function rivetAuthFailRefund(string $channel, string $identityKey, string $ip, bool $contributed): void
+function rivetAuthFailRefund(string $channel, string $identityKey, string $ip, bool $contributed, ?bool $aggAdded = null): void
 {
+    // Round 5: the /48 (or IPv4) aggregate is a REFUSAL limit now, and EVERY reserved attempt incremented it (not only the first few that also counted toward the
+    // account), so a success gives back that one increment whether or not it 'contributed'; $aggAdded null = same as $contributed (the pre-round-5 callers).
+    $aggAdded = $aggAdded ?? $contributed;
     $b = rivetAuthFailBuckets($channel, $identityKey, $ip);
     rivetFailClear($b['aip']);
-    if ($contributed) {
+    if ($contributed || $aggAdded) {
         $c = rivetFailClient();
         if ($c) {
             try {
                 $dec = "local n = tonumber(redis.call('get', KEYS[1]) or '0') if n > 0 then return redis.call('decr', KEYS[1]) end return 0";
-                $c->eval($dec, 1, rivetFailKey($b['acct']));
-                $c->eval($dec, 1, rivetFailKey($b['agg']));
+                if ($contributed) {
+                    $c->eval($dec, 1, rivetFailKey($b['acct']));
+                }
+                if ($aggAdded) {
+                    $c->eval($dec, 1, rivetFailKey($b['agg']));
+                }
             } catch (\Throwable $e) {
             }
         }
@@ -344,10 +351,35 @@ function rivetAuthFailRefund(string $channel, string $identityKey, string $ip, b
 }
 
 /**
+ * Round 5: identity-INDEPENDENT failure bucket per IPv6 /48 (one /48 holds 65 536 /64s; the per-/64 limiters and the logs lockout let a /48 spray unlimited accounts
+ * with 20 guesses each). Counts attempts (including refused ones, like login-ip), is given back on a success, and is a no-op for IPv4 (the per-address bucket is the same
+ * key). Returns [count, wait seconds]; [0, 0] for IPv4 or when Redis is down.
+ * @return array{0:int,1:int}
+ */
+function rivetIp48Add(string $channel, string $ip): array
+{
+    $agg = rivetIpAggregateKey($ip);
+    if (!str_ends_with($agg, '/48')) {
+        return [0, 0];
+    }
+    $n = rivetFailAdd($channel . '-ip48:' . $agg, 300);
+
+    return $n === null ? [0, 0] : [$n, $n > 0 ? max(1, rivetFailPeek($channel . '-ip48:' . $agg)[1]) : 0];
+}
+
+function rivetIp48Refund(string $channel, string $ip): void
+{
+    $agg = rivetIpAggregateKey($ip);
+    if (str_ends_with($agg, '/48')) {
+        rivetFailGiveBack($channel . '-ip48:' . $agg);
+    }
+}
+
+/**
  * Sign-in throttle for the web form. 30 attempts per address (the /64 for IPv6) every 5 minutes (counts every attempt, it is the attacker's own
  * bucket), then the atomic per-address and per-account reservation above (10 and 40). When only the ACCOUNT-wide ceiling refuses and $bypass()
  * says this request comes from a trusted client (a valid remember-me cookie, an address with an earlier sign-in), the request is let through on the
- * per-address limit alone, so a distributed attacker who fills the ceiling cannot keep the owner out. Open if Redis is down; the per-address
+ * per-address limit alone (round 5: also when only the /48 ceiling or the /48 bucket refuses), so a distributed attacker who fills the ceiling cannot keep the owner out. Open if Redis is down; the per-address
  * lockout from the logs table in login.php still applies.
  * @return array{wait:int, by:string, contributed:bool} wait = 0 when allowed
  */
@@ -357,10 +389,22 @@ function rivetLoginThrottle(string $identityKey, string $ip, ?callable $bypass =
     // NAT no longer locks itself out with its own successful sign-ins, and malformed posts have their own small bucket (login.php) instead of burning this one.
     $nIp = rivetFailAdd('login-ip:' . rivetIpKey($ip), 300);
     if ($nIp !== null && $nIp > 30) {
-        return ['wait' => max(1, rivetFailPeek('login-ip:' . rivetIpKey($ip))[1]), 'by' => 'ip', 'contributed' => false];
+        return ['wait' => max(1, rivetFailPeek('login-ip:' . rivetIpKey($ip))[1]), 'by' => 'ip', 'contributed' => false, 'agg_added' => false];
+    }
+    // Round 5: the trusted-client answer is computed at most once per request (it can scan the logs table).
+    $trusted = null;
+    $isTrusted = static function () use (&$trusted, $bypass): bool {
+        return $trusted ??= ($bypass !== null && (bool) $bypass());
+    };
+    // Round 5: failure-only bucket per IPv6 /48, independent of the identity (a /48 rotating /64s and identities sprayed unlimited accounts). Answered as 'agg' so a
+    // trusted client (valid remember-me cookie, an address with an earlier sign-in) in that /48 is not locked out by a neighbour's spray.
+    [$n48, $w48] = rivetIp48Add('login', $ip);
+    $over48 = $n48 > 100 && !$isTrusted();
+    if ($over48) {
+        return ['wait' => $w48, 'by' => 'agg', 'contributed' => false, 'agg_added' => false];
     }
     $r = rivetAuthFailReserve('web', $identityKey, $ip, 10, 40, 5);
-    if ($r['wait'] > 0 && $r['by'] === 'acct' && $bypass !== null && $bypass()) {
+    if ($r['wait'] > 0 && ($r['by'] === 'acct' || $r['by'] === 'agg') && $isTrusted()) {
         $r = rivetAuthFailReserve('web', $identityKey, $ip, 10, 40, 5, true);
         $r['by'] = $r['wait'] > 0 ? $r['by'] : 'bypass';
     }
@@ -372,6 +416,7 @@ function rivetLoginThrottle(string $identityKey, string $ip, ?callable $bypass =
 function rivetLoginAddressRefund(string $ip): void
 {
     rivetFailGiveBack('login-ip:' . rivetIpKey($ip));
+    rivetIp48Refund('login', $ip);
 }
 
 /**
@@ -425,9 +470,9 @@ function rivetFailClaim(string $key, int $windowSeconds): ?bool
  * Round 3: rows of `logs` that match $where AND come from the same ADDRESS KEY as $ip (rivetIpKey: the address for IPv4, the /64 for IPv6), so a
  * client that rotates addresses inside one /64 cannot dodge a per-address rule that is meant to be per /64. $where is trusted SQL written by the
  * caller (no user text). IPv4 is one exact-match COUNT; IPv6 reads the (few) matching rows' addresses and compares their /64 in PHP.
- * @param int $cap rows read per page for IPv6 (up to 20 pages); $stopAt stop counting at this many matches (0 = count all)
+ * @param int $cap rows read per page for IPv6 (up to $maxPages <= 20 pages); $stopAt stop counting at this many matches (0 = count all)
  */
-function rivetLogCountByIpKey(mysqli $mysqli, string $ip, string $where, int $cap = 500, int $stopAt = 0): int
+function rivetLogCountByIpKey(mysqli $mysqli, string $ip, string $where, int $cap = 500, int $stopAt = 0, int $maxPages = 20): int
 {
     if (!str_ends_with(rivetIpKey($ip), '/64')) {
         $e = mysqli_real_escape_string($mysqli, $ip);
@@ -440,7 +485,7 @@ function rivetLogCountByIpKey(mysqli $mysqli, string $ip, string $where, int $ca
     // Round 4: scanned in pages of $cap rows (newest first), up to 20 pages, and stopped early once $stopAt matches are found, so IPv6 noise from other /64s
     // (500 rows of someone else's failures) can no longer push this /64's own rows out of the window and keep it below a threshold.
     $before = 0;
-    for ($page = 0; $page < 20; $page++) {
+    for ($page = 0; $page < max(1, min(20, $maxPages)); $page++) {
         $lt = $before > 0 ? " AND log_id < $before" : '';
         $r = mysqli_query($mysqli, "SELECT log_id, log_ip FROM logs WHERE $where AND log_ip LIKE '%:%'$lt ORDER BY log_id DESC LIMIT " . max(1, $cap));
         $rows = 0;

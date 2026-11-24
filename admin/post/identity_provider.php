@@ -91,7 +91,10 @@ if (isset($_POST['edit_oidc_provider'])) {
         $oidc_problem = rivetOutboundUrlProblem($mysqli, 'oidc', $oidc_issuer, '', true, $oidc_allow)   /* round 4: no grandfathering for oidc, the fetch-time check never grandfathers either (a stored LAN issuer must show its hint now, not break sign-in later) */;
         if ($oidc_problem !== null) {
             flash_alert(nullable_htmlentities($oidc_problem), 'warning');
-            redirect();
+            if ($oidc_enabled === 1) {
+                redirect();
+            }
+            // round 5: OIDC is being switched OFF (or saved off): a decommissioned or LAN issuer must not keep an unusable SSO button alive, so the rest is saved with the warning
         }
     }
     rivetOutboundSavePostedToggle($mysqli, 'oidc');

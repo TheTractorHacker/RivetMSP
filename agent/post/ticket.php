@@ -341,6 +341,12 @@ if (isset($_POST['edit_ticket'])) {
     assertSameClient('location', $location_id, $client_id);
     assertSameClient('project', $project_id, $client_id);
 
+    // Round 5: a CHANGED assignee must be staff who may work this client (an unchanged one is left alone)
+    if ($assigned_to > 0 && $assigned_to !== intval(getFieldById('tickets', $ticket_id, 'ticket_assigned_to')) && !staffMayWorkClient($mysqli, $assigned_to, $client_id)) {
+        flash_alert("Invalid agent!", 'error');
+        redirect();
+    }
+
     // Category is the source of truth for delivery method when it maps to one;
     // leave ticket_delivery_method untouched for categories with no mapping.
     $derived_delivery_method = getTicketDeliveryMethodForCategory($mysqli, $category_id);
@@ -1138,7 +1144,7 @@ if (isset($_POST['quick_assign_ticket'])) {
     } else {
         $agent_sql  = mysqli_query($mysqli, "SELECT user_name, user_email FROM users WHERE user_id = $assigned_to AND user_type = 1 AND user_archived_at IS NULL LIMIT 1");
         $agent      = mysqli_fetch_assoc($agent_sql);
-        if (!$agent) { echo json_encode(['ok' => false, 'error' => 'Invalid agent']); exit; }
+        if (!$agent || !staffMayWorkClient($mysqli, $assigned_to, $client_id)) { echo json_encode(['ok' => false, 'error' => 'Invalid agent']); exit; }
         $agent_name  = sanitizeInput($agent['user_name']);
         $agent_email = sanitizeInput($agent['user_email']);
         $ticket_reply = "Ticket re-assigned to $agent_name.";
@@ -1311,6 +1317,12 @@ if (isset($_POST['assign_ticket'])) {
 
     if (!$ticket_subject) {
         flash_alert("Invalid ticket!", 'error');
+        redirect();
+    }
+
+    // Round 5: a technician restricted to other clients is not a valid assignee for this client's ticket (and is not e-mailed its subject)
+    if ($assigned_to > 0 && !staffMayWorkClient($mysqli, $assigned_to, $client_id)) {
+        flash_alert("Invalid agent!", 'error');
         redirect();
     }
 
@@ -1517,6 +1529,10 @@ if (isset($_POST['bulk_assign_ticket'])) {
             // Don't Enforce Client Access if Ticket doesn't have an assigned client
             if ($client_id) {
                 enforceClientAccess();
+            }
+
+            if ($assign_to > 0 && !staffMayWorkClient($mysqli, $assign_to, $client_id)) {
+                continue;   // round 5: a technician restricted to other clients is not assigned this client's ticket
             }
 
             if ($ticket_status == 1 && $assigned_to !== 0) {
@@ -4248,6 +4264,11 @@ if (isset($_POST['add_ticket_tech'])) {
 
     $client_id = intval(getFieldById('tickets', $ticket_id, 'ticket_client_id'));
     if ($client_id) enforceClientAccess();
+
+    if ($user_id > 0 && !staffMayWorkClient($mysqli, $user_id, $client_id)) {
+        flash_alert("That technician is restricted to other clients", 'error');
+        redirect("ticket.php?ticket_id=$ticket_id");
+    }
 
     if ($user_id > 0) {
         mysqli_query($mysqli, "INSERT IGNORE INTO ticket_techs

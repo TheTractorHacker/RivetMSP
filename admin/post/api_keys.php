@@ -38,6 +38,12 @@ if (isset($_POST['add_api_key'])) {
         flash_alert("API key must be at least 32 characters", 'error');
         redirect();
     }
+    // Round 5: length alone let 32 x 'a' through a crafted POST; guessing is bounded by entropy only (the lookup comes before the failure counter), so a value with
+    // fewer than 12 distinct characters (a random 32-character key has about 25) is refused. Generated keys are never affected.
+    if (strlen(count_chars($secret_raw, 3)) < 12) {
+        flash_alert("API key is too repetitive: use the generated key or at least 12 different characters", 'error');
+        redirect();
+    }
     $secret = hash('sha256', $secret_raw); // Store only the hash
 
     // Credential decryption password

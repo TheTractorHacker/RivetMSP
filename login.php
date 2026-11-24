@@ -47,6 +47,8 @@ if (
 require_once "includes/inc_set_timezone.php";
 
 $session_ip = sanitizeInput(getIP());
+// Round 5: ONE refusal body for every 'wrong password' outcome (indentation differences used to tell a correct password for a portal-off / SSO account apart by length)
+$login_refusal_html = "\n              <div class='alert alert-danger'>\n                Incorrect username or password.\n              </div>";
 $session_user_agent = sanitizeInput($_SERVER['HTTP_USER_AGENT'] ?? '');
 
 // IMPORTANT (Option B support): ensure this exists in this scope so logAction() can use it
@@ -62,7 +64,7 @@ if (rivetFailPeek('login-ip-locked:' . $login_ip_key)[0] > 0) {
     $failed_login_count = 15;
 } elseif (rivetFailClaim('login-ip-scan:' . $login_ip_key, 5) !== false) {
     // Round 3: counted per address KEY (IPv6: the /64), so rotating addresses inside one /64 cannot dodge the lockout (it used to count the exact address)
-    $failed_login_count = rivetLogCountByIpKey($mysqli, $session_ip, "log_type = 'Login' AND log_action IN ('Failed', 'MFA Failed') AND log_created_at > (NOW() - INTERVAL 10 MINUTE)", 500, 15);
+    $failed_login_count = rivetLogCountByIpKey($mysqli, $session_ip, "log_type = 'Login' AND log_action IN ('Failed', 'MFA Failed') AND log_created_at > (NOW() - INTERVAL 10 MINUTE)", 500, 15, ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' ? 20 : 1);   // round 5: a plain GET (any /64 can send one) reads ONE page; the guess POSTs read up to 20
     if ($failed_login_count >= 15) {
         rivetFailAdd('login-ip-locked:' . $login_ip_key, 60);
     }
@@ -290,10 +292,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (isset($_POST['login']) || isset($_
             // MSP-AUTH-10/-7 (round 2): no 0.4 s pad here. Nothing is looked up on this path, so there is no timing to hide, and a pad only
             // let an unthrottled caller hold a PHP worker per request. It returns at once, as it did before the floor existed.
             header("HTTP/1.1 401 Unauthorized");
-            $response = "
-              <div class='alert alert-danger'>
-                Incorrect username or password.
-              </div>";
+            $response = $login_refusal_html;
         } else {
             // Password-guessing throttle (Redis through RivetCore; open if Redis is unavailable). MSP-AUTH-8: per address (IPv6: its /64) and per ACCOUNT,
             // keyed on the resolved account so every spelling of the e-mail shares one bucket; an attempt is reserved atomically here and given back
@@ -314,7 +313,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (isset($_POST['login']) || isset($_
                 // Round 3: the SAME query runs for an unknown e-mail (user id 0) so a known and an unknown account cost the same, and the address is matched
                 // per address KEY (IPv6: the /64), so an owner whose privacy address rotated inside the same /64 is still recognised.
                 $ids = implode(',', array_map('intval', $login_ids === [] ? [0] : $login_ids));
-                $seen = rivetLogCountByIpKey($mysqli, $login_ip, "log_type IN ('Login', 'Client Login') AND log_action = 'Success' AND log_user_id IN ($ids) AND log_created_at > (NOW() - INTERVAL 30 DAY)", 200) > 0;
+                $seen = rivetLogCountByIpKey($mysqli, $login_ip, "log_type IN ('Login', 'Client Login') AND log_action = 'Success' AND log_user_id IN ($ids) AND log_created_at > (NOW() - INTERVAL 30 DAY)", 200, 1) > 0;   // round 5: only "> 0" matters, stop at the first match
 
                 return $login_ids !== [] && ($remember_ok || $seen);
             };
@@ -327,10 +326,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (isset($_POST['login']) || isset($_
                 // request is free for the attacker, so it must not write to the database either).
                 // Round 3: when the per-ADDRESS limiter refuses (by 'ip') the attacker picks the identity, so the claim is on the address key alone; a refusal by
                 // the per-address or per-account reservation keeps the per-identity claim, and at most 5 such rows are written per address key per 5 minutes.
+                // Round 5: a refusal by the /48 ('agg') or the account ('acct') is keyed on the /48 (IPv4: the address), not the /64: one /48 has 65 536 /64s, and each fresh one
+                // used to get its own claim and its own 5 rows, so a sprayer wrote a database row per request at line rate.
+                $throttle_key = in_array($login_res['by'], ['agg', 'acct'], true) ? rivetIpAggregateKey($login_ip) : $login_ip_key;
                 $throttle_claim = $login_res['by'] === 'ip'
                     ? rivetFailClaim('login-throttled-ip:' . $login_ip_key, 300)
-                    : rivetFailClaim('login-throttled:' . $login_ip_key . ':' . $login_identity, 300);
-                if ($throttle_claim === true && ($login_res['by'] === 'ip' || (rivetFailAdd('login-throttled-n:' . $login_ip_key, 300) ?? 99) <= 5)) {
+                    : rivetFailClaim('login-throttled:' . $throttle_key . ':' . $login_identity, 300);
+                if ($throttle_claim === true && ($login_res['by'] === 'ip' || (rivetFailAdd('login-throttled-n:' . $throttle_key, 300) ?? 99) <= 5)) {
                     logAction("Login", "Throttled", "Too many sign-in attempts for $email");
                 }
                 // MSP-AUTH-8 (round 2): the account-wide ceiling tripped (a spread-out guess): tell the account owner, once an hour
@@ -472,10 +474,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (isset($_POST['login']) || isset($_
             rivetLoginFailFloor($login_t0);   // MSP-AUTH-7: a wrong password takes the same time whichever hash it was checked against (1.0 s floor, round 3)
             header("HTTP/1.1 401 Unauthorized");
 
-            $response = "
-              <div class='alert alert-danger'>
-                Incorrect username or password.
-              </div>";
+            $response = $login_refusal_html;
         } else {
 
             if ($is_login_step) {
@@ -486,7 +485,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (isset($_POST['login']) || isset($_
                         && intval($clientRow['contact_id'] ?? 0) > 0 && (string) ($clientRow['user_auth_method'] ?? '') === 'local');
                 if ($refund_ok) {
                     rivetLoginAddressRefund($login_ip);
-                    rivetAuthFailRefund('web', $login_identity, $login_ip, !empty($login_res['contributed']));   // the password was right: this address's failures are forgotten
+                    rivetAuthFailRefund('web', $login_identity, $login_ip, !empty($login_res['contributed']), !empty($login_res['agg_added']));   // the password was right: this address's failures are forgotten
                 }
             }
 
@@ -909,10 +908,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (isset($_POST['login']) || isset($_
                         rivetLoginFailFinish($login_t0, $is_login_step ? $login_hashes_done : null, $login_hash_budget, $password ?? '', $login_dummy_hash);
                         header("HTTP/1.1 401 Unauthorized");
 
-                        $response = "
-                          <div class='alert alert-danger'>
-                            Incorrect username or password.
-                          </div>";
+                        $response = $login_refusal_html;
                     } else {
 
                         // Client login user id can be clobbered by SELECT users.*, contacts.*, clients.* collisions.
@@ -967,10 +963,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (isset($_POST['login']) || isset($_
                             rivetLoginFailFinish($login_t0, $is_login_step ? $login_hashes_done : null, $login_hash_budget, $password ?? '', $login_dummy_hash);   // round 4: after the log row, so the floor covers it
 
                             header("HTTP/1.1 401 Unauthorized");
-                            $response = "
-                              <div class='alert alert-danger'>
-                                Incorrect username or password.
-                              </div>";
+                            $response = $login_refusal_html;
                         }
                     }
                 }

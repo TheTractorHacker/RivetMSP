@@ -15,7 +15,7 @@ require_once "includes/inc_all_admin.php";
             <?php $unpinned_azure_users = secPortalEntraUnpinnedAzureUsers($mysqli); if ($unpinned_azure_users > 0) { ?>
             <div class="alert alert-warning">
                 <i class="fas fa-fw fa-exclamation-triangle me-1"></i>
-                <strong>No Entra tenant is set.</strong> <?php echo $unpinned_azure_users; ?> portal contact(s) sign in with Microsoft. A contact is bound to a directory the first time it signs in, and only a directory listed under "Approved Entra directories" below can be bound: contacts whose directory is not listed (and not yet bound) cannot sign in until you add it. Approvals are global, not per client. Enter your tenant below to limit sign-in to it.
+                <strong>No Entra tenant is set.</strong> <?php echo $unpinned_azure_users; ?> portal contact(s) that sign in with Microsoft are not yet bound to a directory. A contact is bound to a directory the first time it signs in, and only a directory listed under "Approved Entra directories" below can be bound: contacts whose directory is not listed (and not yet bound) cannot sign in until you add it. Approvals are global, not per client. Enter your tenant below to limit sign-in to it.
             </div>
             <?php } ?>
 

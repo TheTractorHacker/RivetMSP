@@ -38,7 +38,7 @@ if (!isset($_SESSION['logged']) || !$_SESSION['logged']) {
                 $session_user_id = (int) $rm['uid'];
                 $session_ip = sanitizeInput(getIP());
                 $session_user_agent = sanitizeInput($_SERVER['HTTP_USER_AGENT'] ?? '');
-                logAction('Login', 'Remember-me Recovered', 'A remember-me cookie whose rotated replacement never arrived was exchanged once for a fresh one', 0, (int) $rm['uid']);
+                logAction('Login', 'Remember-me Recovered', 'A remember-me cookie whose rotated replacement never arrived was exchanged for a fresh one (at most 3 times per value; the replacement token is retired)', 0, (int) $rm['uid']);
             }
         } elseif ($rm['event'] === 'reuse') {
             $session_user_id = (int) $rm['reuse_uid'];   // logAction() attributes the row to the account whose cookie was replayed
@@ -53,7 +53,7 @@ if (!isset($_SESSION['logged']) || !$_SESSION['logged']) {
             $session_user_id = 0;
             $session_ip = sanitizeInput(getIP());
             $session_user_agent = sanitizeInput($_SERVER['HTTP_USER_AGENT'] ?? '');
-            logAction('Login', 'Remember-me Refused', 'A rotated or signed-out remember-me cookie was presented again and refused (nothing was revoked)');
+            logAction('Login', 'Remember-me Refused', 'A rotated, replaced or signed-out remember-me cookie was presented again and refused (nothing was revoked)');
         } elseif ($rm['event'] === 'none') {
             setcookie('rememberme', '', time() - 3600, '/', null, true, true);
         }
