@@ -22,6 +22,11 @@ if (isset($_POST['upload_files'])) {
 
     enforceClientAccess();
 
+    // MSP-TENANT-2 (r5): the optional contact / asset the files are attached to must belong to this client
+    require_once dirname(__DIR__, 2) . '/includes/same_client.php';
+    assertSameClient('contact', $contact_id, $client_id);
+    assertSameClient('asset', $asset_id, $client_id);
+
     // Create client directory if it doesn't exist
     if (!is_dir($client_dir)) {
         mkdir($client_dir, 0755, true);

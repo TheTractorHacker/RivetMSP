@@ -25,6 +25,10 @@ if (isset($_POST['add_rack'])) {
 
     enforceClientAccess();
 
+    // MSP-TENANT-2 (r5)
+    require_once dirname(__DIR__, 2) . '/includes/same_client.php';
+    assertSameClient('location', $location, $client_id);
+
     mysqli_query($mysqli,"INSERT INTO racks SET rack_name = '$name', rack_description = '$description', rack_type = '$type', rack_model = '$model', rack_depth = '$depth', rack_units = $units, rack_location_id = $location, rack_physical_location = '$physical_location', rack_notes = '$notes', rack_client_id = $client_id");
 
     $rack_id = mysqli_insert_id($mysqli);
@@ -73,6 +77,10 @@ if (isset($_POST['edit_rack'])) {
     $client_id = intval(getFieldById('racks', $rack_id, 'rack_client_id'));
 
     enforceClientAccess();
+
+    // MSP-TENANT-2 (r5): linked records must belong to this client, checked BEFORE the write
+    require_once dirname(__DIR__, 2) . '/includes/same_client.php';
+    assertSameClient('location', $location, $client_id);
 
     mysqli_query($mysqli,"UPDATE racks SET rack_name = '$name', rack_description = '$description', rack_type = '$type', rack_model = '$model', rack_depth = '$depth', rack_units = $units, rack_location_id = $location, rack_physical_location = '$physical_location', rack_notes = '$notes' WHERE rack_id = $rack_id");
 
@@ -204,6 +212,10 @@ if (isset($_POST['add_rack_unit'])) {
 
     enforceClientAccess();
 
+    // MSP-TENANT-2 (r5): linked records must belong to this client, checked BEFORE the write
+    require_once dirname(__DIR__, 2) . '/includes/same_client.php';
+    assertSameClient('asset', $asset, $client_id);
+
     // **New Validation Check**
     if ($unit_start > $unit_end) {
         flash_alert("Unit Start number cannot be higher than Unit End number.", 'error');
@@ -253,7 +265,11 @@ if (isset($_POST['edit_rack_unit'])) {
 
     enforceClientAccess();
 
-    mysqli_query($mysqli,"UPDATE rack_units SET unit_device = '$name', unit_asset_id = $asset, unit_start_number = $unit_start, unit_end_number = $unit_end WHERE unit_id = $unit_id");
+    // MSP-TENANT-2 (r5): linked records must belong to this client, checked BEFORE the write
+    require_once dirname(__DIR__, 2) . '/includes/same_client.php';
+    assertSameClient('asset', $asset, $client_id);
+
+    mysqli_query($mysqli,"UPDATE rack_units SET unit_device = '$name', unit_asset_id = $asset, unit_start_number = $unit_start, unit_end_number = $unit_end WHERE unit_id = $unit_id AND unit_rack_id = $rack_id");
 
     logAction("Rack", "Edit", "$session_name edited device $name in rack $rack_name", $client_id, $rack_id);
 

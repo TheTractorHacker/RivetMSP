@@ -18,6 +18,13 @@ if (isset($_POST['add_asset'])) {
 
     enforceClientAccess();
 
+    // MSP-TENANT-2 (r5): contact, vendor, location and network must belong to this client, checked BEFORE the INSERT
+    require_once dirname(__DIR__, 2) . '/includes/same_client.php';
+    assertSameClient('contact', $contact, $client_id);
+    assertSameClient('vendor', $vendor, $client_id);
+    assertSameClient('location', $location, $client_id);
+    assertSameClient('network', $network, $client_id);
+
     $alert_extended = "";
 
     mysqli_query($mysqli,"INSERT INTO assets SET asset_name = '$name', asset_tag = '$asset_tag', asset_description = '$description', asset_type = '$type', asset_make = '$make', asset_model = '$model', asset_serial = '$serial', asset_os = '$os', asset_uri = '$uri', asset_uri_2 = '$uri_2', asset_uri_client = '$uri_client', asset_anydesk_id = '$anydesk_id', asset_location_id = $location, asset_vendor_id = $vendor, asset_contact_id = $contact, asset_status = '$status', asset_purchase_reference = '$purchase_reference', asset_purchase_date = $purchase_date, asset_warranty_expire = $warranty_expire, asset_install_date = $install_date, asset_physical_location = '$physical_location', asset_notes = '$notes', asset_favorite = $favorite, asset_client_id = $client_id");
@@ -99,6 +106,16 @@ if (isset($_POST['edit_asset'])) {
     enforceClientAccess();
 
     $old_primary_vendor = intval(getFieldById('assets', $asset_id, 'asset_vendor_id'));
+
+    // MSP-TENANT-2 (r5): a CHANGED contact/vendor/location/network must belong to this client (unchanged legacy values may be saved back)
+    require_once dirname(__DIR__, 2) . '/includes/same_client.php';
+    $edit_net_res = mysqli_query($mysqli, "SELECT interface_network_id FROM asset_interfaces WHERE interface_asset_id = $asset_id AND interface_primary = 1 LIMIT 1");
+    $edit_net_row = $edit_net_res ? mysqli_fetch_assoc($edit_net_res) : null;
+    assertSameClientUnlessUnchanged('contact', $contact, intval(getFieldById('assets', $asset_id, 'asset_contact_id')), $client_id);
+    assertSameClientUnlessUnchanged('vendor', $vendor, $old_primary_vendor, $client_id);
+    assertSameClientUnlessUnchanged('location', $location, intval(getFieldById('assets', $asset_id, 'asset_location_id')), $client_id);
+    assertSameClientUnlessUnchanged('network', $network, intval($edit_net_row['interface_network_id'] ?? 0), $client_id);
+
     mysqli_query($mysqli,"UPDATE assets SET asset_name = '$name', asset_tag = '$asset_tag', asset_description = '$description', asset_type = '$type', asset_make = '$make', asset_model = '$model', asset_serial = '$serial', asset_os = '$os', asset_uri = '$uri', asset_uri_2 = '$uri_2', asset_uri_client = '$uri_client', asset_anydesk_id = '$anydesk_id', asset_location_id = $location, asset_vendor_id = $vendor, asset_contact_id = $contact, asset_status = '$status', asset_purchase_reference = '$purchase_reference', asset_purchase_date = $purchase_date, asset_warranty_expire = $warranty_expire, asset_install_date = $install_date, asset_physical_location = '$physical_location', asset_notes = '$notes', asset_favorite = $favorite WHERE asset_id = $asset_id");
     (new \RivetMSP\Links\VendorRoles($mysqli))->mirrorPrimary('asset', $asset_id, $old_primary_vendor);
 

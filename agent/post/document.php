@@ -19,6 +19,11 @@ if (isset($_POST['add_document'])) {
 
     enforceClientAccess();
 
+    // MSP-TENANT-2 (r5): the optional contact / asset links must belong to this client; checked BEFORE the INSERT
+    require_once dirname(__DIR__, 2) . '/includes/same_client.php';
+    assertSameClient('contact', $contact_id, $client_id);
+    assertSameClient('asset', $asset_id, $client_id);
+
     // Document add query
     mysqli_query($mysqli,"INSERT INTO documents SET document_name = '$name', document_description = '$description', document_content = '', document_content_raw = '$content_raw', document_folder_id = $folder, document_created_by = $session_user_id, document_client_id = $client_id");
 

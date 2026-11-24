@@ -21,6 +21,7 @@ function childBelongsToClient(mysqli $mysqli, string $kind, int $id, int $client
         'file'        => ['files',        'file_id',        'file_client_id'],      // MSP-TENANT-2 (r4): the document/asset/contact link handlers
         'software'    => ['software',     'software_id',    'software_client_id'],
         'service'     => ['services',     'service_id',     'service_client_id'],
+        'network'     => ['networks',     'network_id',     'network_client_id'],   // MSP-TENANT-2 (r5): asset primary-interface network
     ];
     if ($id <= 0) {
         return true;
@@ -59,6 +60,18 @@ function assertSameClient(string $kind, $id, int $client_id): void
         redirect();
         exit;
     }
+}
+
+/**
+ * MSP-TENANT-2 (r5): EDIT handler guard. A value that is unchanged from what is already stored passes (a legacy cross-client link must
+ * not make the whole record unsaveable); a changed value must belong to the record's client.
+ */
+function assertSameClientUnlessUnchanged(string $kind, int $id, int $stored_id, int $client_id): void
+{
+    if ($id === $stored_id) {
+        return;
+    }
+    assertSameClient($kind, $id, $client_id);
 }
 
 /**
