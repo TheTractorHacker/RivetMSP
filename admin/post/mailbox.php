@@ -194,7 +194,7 @@ if (isset($_POST['edit_mailbox'])) {
     }
     if (isset($_POST['sender_auth_authserv_ids_mb'])) {
         try {
-            \RivetMSP\Mail\MailSettings::normaliseAuthservIds((string) $_POST['sender_auth_authserv_ids_mb']);
+            \RivetMSP\Mail\MailSettings::normaliseAuthservIds((string) $_POST['sender_auth_authserv_ids_mb'], true);
         } catch (\InvalidArgumentException $e) {
             flash_alert('The trusted authserv-id list was not saved (nothing was changed): ' . htmlspecialchars($e->getMessage(), ENT_QUOTES, 'UTF-8'), 'error');
             redirect();
@@ -254,7 +254,7 @@ if (isset($_POST['edit_mailbox'])) {
 
     $sa_log = '';
     if ($sa_mode_new !== null) { $sa_log .= ' sender verification mode ' . ($sa_mode_old === '' ? 'default' : $sa_mode_old) . ' -> ' . ($sa_mode_new === '' ? 'default' : $sa_mode_new) . ';'; }
-    if (isset($_POST['sender_auth_authserv_ids_mb'])) { $sa_log .= ' authserv-ids=' . (trim((string) $_POST['sender_auth_authserv_ids_mb']) === '' ? 'default' : substr(\RivetMSP\Mail\MailSettings::normaliseAuthservIds((string) $_POST['sender_auth_authserv_ids_mb']), 0, 200)) . ';'; }
+    if (isset($_POST['sender_auth_authserv_ids_mb'])) { $sa_log .= ' authserv-ids=' . (trim((string) $_POST['sender_auth_authserv_ids_mb']) === '' ? 'default' : substr(\RivetMSP\Mail\MailSettings::normaliseAuthservIds((string) $_POST['sender_auth_authserv_ids_mb'], true), 0, 200)) . ';'; }
     logAction("Mailbox", "Edit", "$session_name edited mailbox $name ($email)" . ($sa_log !== '' ? ' -' . $sa_log : ''), 0, $mailbox_id);
 
     flash_alert("Mailbox <strong>$name</strong> updated");
