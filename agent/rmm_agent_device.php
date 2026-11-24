@@ -1,5 +1,8 @@
 <?php
 ob_start();   // the page may redirect to the asset page after the layout has been built (see below); nothing is sent until the script ends
+// RT1121-R5: declared before the layout include so a role without the module gets a real HTTP 403, not a 200 page after the header
+$page_required_module = 'module_rmm';
+
 require_once "includes/inc_all.php";
 enforceUserPermission('module_rmm');
 $rmm_launch_scripts = true;   // includes/footer.php links js/rmm_launch.js (a remote session opens in a tab opened inside the click)

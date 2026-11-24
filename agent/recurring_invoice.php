@@ -1,4 +1,7 @@
 <?php
+// RT1121-R5: declared before the layout include so a role without the module gets a real HTTP 403, not a 200 page after the header
+$page_required_module = 'module_sales';
+
 
 // If client_id is in URI then show client Side Bar and client header
 if (isset($_GET['client_id'])) {
