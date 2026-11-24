@@ -8,9 +8,17 @@ root="$(cd "$(dirname "$0")/../.." && pwd)"; cd "$root"
 jobs=4; if [[ "${1:-}" == "-j" ]]; then jobs="$2"; shift 2; fi
 pat="${1:-tests/*.php}"
 OUT="${OUT:-/tmp/suite_out}"; mkdir -p "$OUT"; export OUT
+# RT1121-R3: every PHP the runner starts, including the plain pass of a test without a "Run:" line, reaches only the private test server:
+# a runner-level ini points mysqli at it, and with no private socket nothing is run (no fall-back to the host MariaDB).
+sock="${RIVETMSP_PRIVATE_SOCKET:-/dev/shm/rt-sock/mysqld.sock}"
+if [[ ! -S "$sock" || "$(readlink -f "$sock")" == "/run/mysqld/mysqld.sock" ]]; then echo "no private test database socket ($sock); refusing to run" >&2; exit 2; fi
+suite_ini="$(mktemp -d /dev/shm/rt-suite-ini.XXXXXX)"; trap 'rm -rf "$suite_ini"' EXIT
+printf 'mysqli.default_socket=%s\npdo_mysql.default_socket=%s\n' "$sock" "$sock" > "$suite_ini/zz-rt.ini"
+export RIVETMSP_PRIVATE_SOCKET="$sock" PHP_INI_SCAN_DIR=":$suite_ini"
 run_one() {
     t="$1"; n="$(basename "$t")"
-    line="$(grep -m1 -E '^// Run: ' "$t" | sed -E 's#^// Run: ##; s#[[:space:]]{2,}\(.*$##')"
+    # the command is on the "// Run: ..." line, or on the next comment line when "Run:" ends one ("// ... Run:" then "//   SCRATCH_TABLES=... php ...")
+    line="$(awk '/^\/\/ Run: /{sub(/^\/\/ Run: /,""); print; exit} /^\/\/.*Run:[[:space:]]*$/{getline; sub(/^\/\/[[:space:]]*/,""); print; exit}' "$t" | sed -E 's#[[:space:]]{2,}\(.*$##')"
     if [[ -n "$line" ]]; then out="$(timeout 1800 bash -c "$line" 2>&1)"; rc=$?
     else
         out="$(timeout 1800 php "$t" 2>&1)"; rc=$?

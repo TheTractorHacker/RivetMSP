@@ -46,6 +46,20 @@ if (isset($_POST['edit_oidc_provider'])) {
     $oidc_client_id = sanitizeInput(trim($_POST['oidc_client_id'] ?? ''));
     $oidc_client_secret_raw = trim($_POST['oidc_client_secret'] ?? '');
 
+    // RT1121-R3 (MSP-DATA-2): the issuer is fetched server-side by the unauthenticated sign-in page, so a new or changed value must be a
+    // public https host (or a LAN one when this integration's switch is on), never a metadata / loopback / link-local address.
+    require_once dirname(__DIR__, 2) . '/includes/net_guards.php';
+    $oidc_prev = (string) (mysqli_fetch_row(mysqli_query($mysqli, "SELECT config_oidc_issuer FROM settings WHERE company_id = 1"))[0] ?? '');
+    $oidc_allow = rivetOutboundPostedToggle($mysqli, 'oidc');
+    if ($oidc_issuer !== '') {
+        $oidc_problem = rivetOutboundUrlProblem($mysqli, 'oidc', $oidc_issuer, $oidc_prev, true, $oidc_allow);
+        if ($oidc_problem !== null) {
+            flash_alert(nullable_htmlentities($oidc_problem), 'warning');
+            redirect();
+        }
+    }
+    rivetOutboundSavePostedToggle($mysqli, 'oidc');
+
     // Same "blank means keep current" rule as the Microsoft Entra secret above - the field is never
     // redisplayed, so a blank submit here is never "clear it".
     if ($oidc_client_secret_raw !== '') {

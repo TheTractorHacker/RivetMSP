@@ -15,7 +15,8 @@ $b = strpos($f, "    if (\$rivetit_db_version() == '2.6.140') {");
 $step = substr($f, $a, $b - $a);
 $rivetit_db_version = static function () use ($mysqli): string { return (string) $mysqli->query("SELECT config_current_database_version FROM settings WHERE company_id = 1")->fetch_row()[0]; };
 $run = function () use ($step, $mysqli, $rivetit_db_version) { eval($step); };
-$old = shell_exec('git -C ' . escapeshellarg(dirname(__DIR__)) . ' show 7992dd4ff:db.sql');
+require_once __DIR__ . '/lib/old_db_sql.php';
+$old = rivetOldDbSql('7992dd4ff');
 foreach (['domains', 'report_schedules'] as $t) {
     preg_match('/CREATE TABLE `' . $t . '` \(.*?\n\) ENGINE[^\n]*;/s', $old, $mm);
     $mysqli->query("DROP TABLE `$t`");

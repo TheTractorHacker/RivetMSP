@@ -4,6 +4,13 @@ This file documents all notable changes made to ITFlow.
 
 ## [Unreleased]
 
+### Security (red-team 2026-11-21, round 3, data)
+- **API:** the legacy `api/v1/<resource>/<verb>.php` scripts now refuse to run unless the front controller loaded them (403), and the Apache/nginx rules also match PATH_INFO forms (`clients/create.php/x`). They skipped the read-only-key gate.
+- **Outbound URLs:** the never-allowed list (cloud metadata, link-local, NAT64/Teredo/SIIT embeddings of them) now applies with the LAN switch off too; the client portal OIDC issuer is vetted when saved (new "Allow a private (LAN) address" switch) and re-vetted and pinned when fetched; the S3 virtual-host check follows the SDK's own rule (dotted buckets over http, upper-case buckets); the RMM dashboard link / Level organization id is checked by shape only.
+- **Mail requests:** converting a held mail request drops the sender's Cc watchers (the verdict is not stored with the request); same-client contact matching in replies and conversion compares the real address, not the collation-folded one.
+- **Uploads:** a refused image upload is reported to the user (the favicon accepts a PNG) and `uploads/` sends a sandbox CSP header on nginx too.
+- **Tests:** `tests/msp_mrr_18_21.php` was also edited in round 2 (legacy-head fixtures kept as v1, commit d82226238); `tests/lib/with_scratch_db.sh` never uses the host socket, has per-run ini/temp directories and cleans up on INT/TERM.
+
 ## [26.10.53] - 2026-11-15
 
 No database version change (DB stays 2.6.137). Update Database now also catches up pending RivetCore migrations (0048/0049) on every run.

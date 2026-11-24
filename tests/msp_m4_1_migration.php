@@ -14,7 +14,8 @@ $ok('fresh db.sql has both columns (datetime NULL)', $col('client_approval_reque
 $ok('LATEST_DATABASE_VERSION is 2.6.142', str_contains(file_get_contents($root . '/includes/database_version.php'), '"2.6.142"'));
 
 // the previous release's `changes` table
-$old = (string) shell_exec('git -C ' . escapeshellarg($root) . ' show 50b1cad78:db.sql');
+require_once __DIR__ . '/lib/old_db_sql.php';
+$old = rivetOldDbSql('50b1cad78');
 $ok('previous db.sql obtained', strlen($old) > 100000);
 preg_match('/CREATE TABLE `changes` \(.*?\n\) ENGINE[^\n]*;/s', $old, $mm);
 $m->query('DROP TABLE changes');

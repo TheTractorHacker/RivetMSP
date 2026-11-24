@@ -137,10 +137,24 @@ if (isset($_POST['save_rmm_integration'])) {
     // already stored and unchanged is not re-judged, so existing on-prem Tactical/Level installs keep working.
     $rmm_prev = $integration_id > 0 ? mysqli_fetch_assoc(mysqli_query($mysqli, "SELECT api_url, web_url FROM rmm_integrations WHERE id=$integration_id LIMIT 1")) : null;
     $rmm_allow = rivetOutboundPostedToggle($mysqli, 'rmm');
-    foreach ([[$raw_url, $rmm_prev['api_url'] ?? null], [rtrim(sanitizeInput($_POST['integration_web_url'] ?? ''), '/'), $rmm_prev['web_url'] ?? null]] as [$chk_url, $chk_prev]) {
-        $rmm_problem = $chk_url === '' ? null : rivetOutboundUrlProblem($mysqli, 'rmm', $chk_url, $chk_prev, true, $rmm_allow);
-        if ($rmm_problem !== null) {
-            flash_alert(nullable_htmlentities($rmm_problem), 'warning');
+    $rmm_problem = rivetOutboundUrlProblem($mysqli, 'rmm', $raw_url, $rmm_prev['api_url'] ?? null, true, $rmm_allow);
+    if ($rmm_problem !== null) {
+        flash_alert(nullable_htmlentities($rmm_problem), 'warning');
+        redirect();
+    }
+    // RT1121-R3: web_url is never fetched by the server (a browser "Connect" link for Tactical/Action1, the organization id for Level), so it is
+    // checked by shape only: no outbound host policy, but never a script/data URL or userinfo, and a Level id is a plain slug.
+    $web_raw = rtrim(sanitizeInput($_POST['integration_web_url'] ?? ''), '/');
+    if ($web_raw !== '') {
+        if ($type === 'level') {
+            $web_ok = (bool) preg_match('/^[A-Za-z0-9._-]{1,100}$/', $web_raw);
+        } else {
+            $wp = parse_url($web_raw);
+            $web_ok = filter_var($web_raw, FILTER_VALIDATE_URL) !== false && is_array($wp) && in_array(strtolower((string) ($wp['scheme'] ?? '')), ['http', 'https'], true)
+                && !empty($wp['host']) && !isset($wp['user']) && !isset($wp['pass']) && !preg_match('/[\x00-\x20\x7f\\<>"\']/', $web_raw);
+        }
+        if (!$web_ok) {
+            flash_alert($type === 'level' ? 'The Level organization ID may contain only letters, numbers, dots, dashes and underscores.' : 'The dashboard link must be a valid http(s) address.', 'warning');
             redirect();
         }
     }

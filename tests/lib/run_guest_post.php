@@ -9,8 +9,14 @@ $root = dirname(__DIR__, 2);
 if (getenv('RIVETMSP_TEST_DB') !== '1' || !preg_match('/scratch/i', (string) getenv('RIVETMSP_TEST_DB_NAME'))) { fwrite(STDERR, "scratch DB only\n"); exit(2); }
 $stub = $root . '/config.php';
 $made = !file_exists($stub);
+// RT1121-R3: guest_post.php requires ../config.php, which in a real checkout opens ITS database and replaces the scratch connection. Only the stub this
+// runner writes (it carries the marker) is acceptable; any other config.php means the handler would run against that install's data.
+if (!$made && !str_contains((string) file_get_contents($stub), 'RIVETMSP_RUN_GUEST_POST_STUB')) {
+    fwrite(STDERR, "refusing: $stub is a real config.php (the handler would use its database); run this test in a checkout without one\n");
+    exit(2);
+}
 if ($made) {
-    file_put_contents($stub, "<?php\n\$config_https_only = false; \$config_base_url = 'localhost'; \$config_enable_setup = 0; \$repo_branch = 'test';\n");
+    file_put_contents($stub, "<?php // RIVETMSP_RUN_GUEST_POST_STUB\n\$config_https_only = false; \$config_base_url = 'localhost'; \$config_enable_setup = 0; \$repo_branch = 'test';\n");
     register_shutdown_function(static function () use ($stub, $made) { if ($made) { @unlink($stub); } });
 }
 chdir($root . '/guest');

@@ -11,7 +11,7 @@ RedirectMatch 404 ^/composer\.json$
 # RT1121-R2: nginx refuses api/v1/<resource>/<verb>.php (deploy/templates/itflow-locations.conf: location ~ ^/api/v1/.+/.+\.php$). The legacy
 # per-verb scripts bypass the router's read-only-key gate, so Apache must refuse them too. (RedirectMatch is mod_alias: unlike the RewriteRules
 # it still applies inside api/v1/, whose own .htaccess starts a fresh rewrite set.)
-RedirectMatch 403 ^/api/v1/.+/.+\.php$
+RedirectMatch 403 ^/api/v1/.+/.+\.php(/|$)
 # RT1121-R2: no directory listings (per-ticket upload dirs have no index file; a listing would defeat the 128-bit upload names) and no
 # MultiViews content negotiation (GET /db would otherwise negotiate to db.sql past the extension rules above).
 Options -Indexes -MultiViews

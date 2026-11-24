@@ -36,6 +36,13 @@ function portalOidcEndpointValid(string $endpoint, string $issuer): bool
 
 function portalOidcHttp(string $url, ?array $post = null, ?string $bearer = null, ?array $basic = null): array
 {
+    // RT1121-R3: judge the destination again now (DNS may have changed since the issuer was saved) and pin the connection to the vetted
+    // addresses, so a rebinding record cannot steer this unauthenticated fetch at an internal or metadata address.
+    require_once __DIR__ . '/net_guards.php';
+    $oidc_target = rivetOutboundFetchTarget($GLOBALS['mysqli'] ?? null, 'oidc', $url);
+    if ($oidc_target === null) {
+        throw new RuntimeException('The identity provider address is not allowed.');
+    }
     $ch = curl_init($url);
     $headers = ['Accept: application/json'];
     if ($bearer !== null) {
@@ -56,6 +63,7 @@ function portalOidcHttp(string $url, ?array $post = null, ?string $bearer = null
         CURLOPT_SSL_VERIFYHOST => 2,
         CURLOPT_HTTPHEADER => $headers,
         CURLOPT_MAXREDIRS => 0,
+        CURLOPT_RESOLVE => [$oidc_target['host'] . ':' . $oidc_target['port'] . ':' . implode(',', array_map(static fn ($ip) => str_contains($ip, ':') ? '[' . $ip . ']' : $ip, $oidc_target['ips']))],
     ]);
     if ($post !== null) {
         curl_setopt($ch, CURLOPT_POST, true);

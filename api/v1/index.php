@@ -1,5 +1,8 @@
 <?php
 define('FROM_API', true);
+// RT1121-R3: only this front controller defines it. The legacy api/v1/<resource>/<verb>.php scripts (validate_api_key.php) refuse to run without it,
+// whatever the web server does with PATH_INFO URLs such as /api/v1/clients/update.php/x.
+define('API_VIA_ROUTER', true);
 
 // Module switch: while the RMM module is off (the default), device and technician endpoints are answered here, before config.php and any database work.
 require __DIR__ . '/rmm_gate.php';
