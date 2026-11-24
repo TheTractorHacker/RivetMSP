@@ -201,7 +201,7 @@ foreach (['document_details.php', 'files.php', 'asset_details.php'] as $pg) {
     $s = $f("agent/$pg");
     $ok("$pg declares its module before the header include (a refusal is a real 403)", (bool) preg_match('/\$page_required_module = \'module_support\';\s*(?:\/\/[^\n]*\n)?\s*(?:if \(isset\(\$_GET\[\'client_id\'\]\)\) \{\s*)?require_once "includes\/inc_(?:all_client)/', $s));
 }
-$ok('inc_all_client enforces $page_required_module straight after module_client', (bool) preg_match('/enforceUserPermission\(\'module_client\'\);.*?enforceUserPermission\(\$page_required_module\)/s', $f('agent/includes/inc_all_client.php')));
+$ok('inc_all_client enforces $page_required_module straight after module_client (r5: with the optional $page_required_level)', (bool) preg_match('/enforceUserPermission\(\'module_client\'\);.*?enforceUserPermission\(\$page_required_module(?:, [^;]*)?\);/s', $f('agent/includes/inc_all_client.php')));
 $cd = $f('agent/contact_details.php');
 $ok('contact_details link buttons are behind the owning module at WRITE level (r3: the handlers need level 2; the menus are built from permitted entries)', substr_count($cd, 'lookupUserPermission("module_credential") >= 2') >= 2 && substr_count($cd, 'lookupUserPermission("module_support") >= 2') >= 6 && str_contains($cd, '$cd_w_cred') && str_contains($cd, '$cd_w_support'));
 $ok('opportunity form: with no client only "None" stays enabled; the handler refuses a NEWLY chosen contact without a client (r3: an unchanged legacy contact is dropped instead of blocking the save)', !str_contains($f('agent/modals/opportunity/opportunity_add.php'), 'clientId === 0 ||') && str_contains($f('agent/post/opportunity.php'), 'Nothing was saved.'));
