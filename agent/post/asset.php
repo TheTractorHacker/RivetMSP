@@ -351,7 +351,7 @@ if (isset($_POST['bulk_assign_asset_location'])) {
 
             enforceClientAccess();
 
-            mysqli_query($mysqli,"UPDATE assets SET asset_location_id = $location_id WHERE asset_id = $asset_id");
+            mysqli_query($mysqli,"UPDATE assets SET asset_location_id = $location_id WHERE asset_id = $asset_id AND asset_client_id = $client_id");
             $asset_count++;
 
             logAction("Asset", "Edit", "$session_name assigned asset $asset_name to location $location_name", $client_id, $asset_id);
@@ -547,7 +547,7 @@ if (isset($_POST['bulk_assign_asset_contact'])) {
 
             enforceClientAccess($asset_client_id);
 
-            mysqli_query($mysqli,"UPDATE assets SET asset_contact_id = $contact_id WHERE asset_id = $asset_id");
+            mysqli_query($mysqli,"UPDATE assets SET asset_contact_id = $contact_id WHERE asset_id = $asset_id AND asset_client_id = $asset_client_id");
             $asset_count++;
 
             logAction("Asset", "Edit", "$session_name assigned asset $asset_name to contact $contact_name", $asset_client_id, $asset_id);
@@ -1404,7 +1404,7 @@ if (isset($_POST['add_asset_interface'])) {
 
     // RT1121-R6 (MSP-TENANT-2): the network and the interface it connects to must belong to this asset's client
     require_once dirname(__DIR__, 2) . '/includes/same_client.php';
-    if ($client_id <= 0) {
+    if (!$row) {   // R7: refuse only a missing asset; an unassigned (client 0) synced asset is handled by childBelongsToClient(..., 0)
         flash_alert('Asset not found; nothing was changed.', 'error');
         redirect();
     }
@@ -1486,7 +1486,7 @@ if (isset($_POST['add_asset_multiple_interfaces'])) {
 
     // RT1121-R6 (MSP-TENANT-2): the network must belong to this asset's client
     require_once dirname(__DIR__, 2) . '/includes/same_client.php';
-    if ($client_id <= 0) {
+    if (!$row) {   // R7: refuse only a missing asset; an unassigned (client 0) synced asset is handled by childBelongsToClient(..., 0)
         flash_alert('Asset not found; nothing was changed.', 'error');
         redirect();
     }
@@ -1546,7 +1546,7 @@ if (isset($_POST['edit_asset_interface'])) {
 
     // RT1121-R6 (MSP-TENANT-2): a changed network / connected interface must belong to this asset's client; an unchanged legacy value stays saveable
     require_once dirname(__DIR__, 2) . '/includes/same_client.php';
-    if ($client_id <= 0) {
+    if (!$row) {   // R7: refuse only a missing interface (client 0 assets stay editable)
         flash_alert('Interface not found; nothing was changed.', 'error');
         redirect();
     }
