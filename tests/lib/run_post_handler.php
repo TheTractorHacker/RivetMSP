@@ -6,6 +6,7 @@ if (PHP_SAPI !== 'cli') { exit; }
 $in = json_decode((string) ($argv[1] ?? ''), true);
 $root = dirname(__DIR__, 2);
 if (getenv('RIVETMSP_TEST_DB') !== '1' || !preg_match('/scratch/i', (string) getenv('RIVETMSP_TEST_DB_NAME'))) { fwrite(STDERR, "scratch DB only\n"); exit(2); }
+putenv('RIVETMSP_REDIS_HOST=127.0.0.1'); putenv('RIVETMSP_REDIS_PORT=1'); putenv('RIVETMSP_REDIS_ENV_FILE=/nonexistent');   // RT1121-R4 hermetic: never the host Redis (default 127.0.0.1:6380)
 $base = ($in['base'] ?? 'agent') === 'admin' ? 'admin' : 'agent';
 chdir($root . '/' . $base);
 $_SERVER['DOCUMENT_ROOT'] = $root; $_SERVER['REMOTE_ADDR'] = '127.0.0.1'; $_SERVER['SCRIPT_NAME'] = '/agent/post.php'; $_SERVER['REQUEST_METHOD'] = 'POST';

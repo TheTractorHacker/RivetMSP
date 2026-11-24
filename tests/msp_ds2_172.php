@@ -10,6 +10,8 @@ $root = dirname(__DIR__);
 $cfg = $root . '/config.php';
 // RT1121-R3: the child has its own environment, so it must carry the private-socket ini; without one it would fall back to the host socket
 if ((string) getenv('PHP_INI_SCAN_DIR') === '' || (string) getenv('RIVETMSP_PRIVATE_SOCKET') === '') { fwrite(STDERR, "run through tests/lib/with_scratch_db.sh with a private socket\n"); exit(2); }
+// RT1121-R4: no guest/portal runner may hold its config.php stub while this test writes the real-looking one
+require __DIR__ . '/lib/config_stub.php'; $stubLock = rivetConfigStubExclusive($root);
 if (file_exists($cfg)) { fwrite(STDERR, "refusing: $cfg already exists in this checkout\n"); exit(2); }
 mysqli_report(MYSQLI_REPORT_OFF);
 $run = function (array $over = []) use ($root) {

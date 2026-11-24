@@ -28,7 +28,21 @@ elif [[ "${RIVETMSP_ALLOW_HOST_DB:-}" == "1" ]]; then
 else
     echo "no private test database (socket $sock); start one or set RIVETMSP_ALLOW_HOST_DB=1" >&2; exit 2
 fi
+# RT1121-R4: hermetic Redis: a test must never read or write the host Redis (default 127.0.0.1:6380). A closed port makes every guard fail open, as in production
+# without Redis; scratch_app.php starts its own Redis and removes these overrides for its php -S child.
+export RIVETMSP_REDIS_HOST=127.0.0.1 RIVETMSP_REDIS_PORT=1 RIVETMSP_REDIS_ENV_FILE=/nonexistent
 export TZ=UTC
+# RT1121-R4: identity checks beyond the socket path. A test reaching the database over TCP (RIVETMSP_TEST_DB_HOST) would bypass the private socket
+# (the host MariaDB also listens on 127.0.0.1:3306), so only 'localhost' is accepted; and a server that reports the host's own name is refused.
+if [[ -n "${RIVETMSP_TEST_DB_HOST:-}" && "${RIVETMSP_TEST_DB_HOST}" != "localhost" && "${RIVETMSP_ALLOW_HOST_DB:-}" != "1" ]]; then
+    echo "refusing: RIVETMSP_TEST_DB_HOST=$RIVETMSP_TEST_DB_HOST (tests reach the database through the private socket only)" >&2; exit 2
+fi
+if [[ "${RIVETMSP_ALLOW_HOST_DB:-}" != "1" ]]; then
+    srv_host="$($M -N -e 'SELECT @@hostname' 2>/dev/null | head -1)"
+    if [[ -n "$srv_host" && "$srv_host" == "$(hostname 2>/dev/null)" ]]; then
+        echo "refusing: the database server reports this machine's hostname ($srv_host): that is the host MariaDB, not a private test server" >&2; exit 2
+    fi
+fi
 cleanup() {
     $M -e "DROP DATABASE IF EXISTS \`$db\`; DROP USER IF EXISTS '$usr'@'localhost';" 2>&1 | grep -v -i "requiretty\|\^~\|sudo:"
     [[ -n "$ini_dir" ]] && rm -rf "$ini_dir"
