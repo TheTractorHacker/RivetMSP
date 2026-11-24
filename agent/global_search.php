@@ -354,7 +354,7 @@ if (isset($_GET['query'])) {
                                     <td><?php echo $vendor_description; ?></td>
                                     <td><?php echo $vendor_phone; ?></td>
                                     <td data-gs-vendor-roles="1"><?php echo $vendor_roles_display; ?></td>
-                                    <td><a href="vendors.php?client_id=<?php echo $client_id; ?>"><?php echo $client_name; ?></a></td>
+                                    <td><?php if ($gs_deny_client === '') { ?><a href="vendors.php?client_id=<?php echo $client_id; ?>"><?php echo $client_name; ?></a><?php } else { echo '-'; /* RT1121-R5: no client names for a role without module_client */ } ?></td>
                                 </tr>
 
                             <?php } ?>
