@@ -64,7 +64,7 @@ for ($a = 1; $a <= 4; $a++) { for ($i = 0; $i < 5; $i++) { $login('owner2@scratc
 $ok("web: 4 addresses x 5 failures (20 of the ceiling's 40) do NOT lock the owner out from a new address (got $st, want 302)", $st === 302);
 for ($a = 5; $a <= 8; $a++) { for ($i = 0; $i < 5; $i++) { $login('owner2@scratch.test', "guess-$a-$i", "127.0.70.$a", [], "g$a"); } }
 $st = []; for ($i = 0; $i < 6; $i++) { $st[] = $login('owner2@scratch.test', $PW, '127.0.70.31', [], 'fresh1')[0]; }
-$ok('web: 8 addresses reach the account ceiling: a NEW address with the right password is refused (' . implode(',', $st) . ')', $st[0] === 429);
+$ok('web: 8 addresses reach the account ceiling: a NEW address with the right password is refused (' . implode(',', $st) . '; round 6: answered as a wrong password (401 after the floor), not a 429 that tells trusted from untrusted)', $st[0] === 401);
 $ok('web: and the repeated refusals wrote ONE Throttled row (once per window), not one per request', $logs('Login', 'Throttled') === 1);
 $ok('web: the owner was alerted once (Account Throttled)', $logs('Login', 'Account Throttled') === 1);
 [$st] = $login('owner2@scratch.test', $PW, '127.0.70.20', [], 'known2');
