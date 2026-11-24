@@ -59,8 +59,8 @@ $fresh(6); $a = $fileHead(); unset($a['v'], $a['fid'], $a['fprev']); file_put_co
 $ok('MONEY-1 stripping the floor from a v2 anchor (downgrade to v1) fails its signature', $chain()->verify()['status'] === 'broken');
 
 // ---- upgrade: a v1 head, trust on first use, no false alert ----
-$fresh(6); $add(2); $c = $chain(); $c->seal(); $c->record($c->verify());
-$db->query('DELETE FROM audit_events WHERE audit_id < ' . ($firstId() + 2));   // retention already ran before the upgrade: oldest survivor does not follow genesis
+$build(3, 3, 364);   // r2: the oldest survivor of a pre-upgrade prune is about as old as the retention horizon (that is what makes the cut plausible)
+$db->query('DELETE FROM audit_events WHERE audit_id < ' . ($firstId() + 1));   // retention already ran before the upgrade: oldest survivor does not follow genesis
 $writeV1();
 $ok('upgrade: a v1 anchor over an already-pruned chain still verifies (no false tamper alert)', $chain(365)->verify()['status'] === 'ok');
 $c = $chain(365); $c->record($c->verify());
@@ -122,14 +122,36 @@ $build(2, 6, 400);   // two rows really are past the horizon, so the prune path 
 $evil = function (int $d) use ($db) { $db->query('DELETE FROM audit_events WHERE audit_id < ' . ((int) $db->query('SELECT MIN(audit_id) FROM audit_events')->fetch_row()[0] + 3)); return ['audit_events' => 3]; };
 $res = $chain(365)->pruneWithFloor($evil, 365);
 $ok('prune: rows that are not older than the window never move the floor', str_contains($res['audit'], 'FLOOR NOT MOVED'));
-$r = $chain(365)->verify(); $ok('prune: ...and verify fails closed with the distinct cause floor_stale', $r['status'] === 'broken' && $r['cause'] === 'floor_stale');
+$r = $chain(365)->verify(); $ok('prune: ...and verify fails closed as a floor mismatch (r2: the signed marker planned a cut of 2 rows, the over-cut is not explained by it, so it is NOT labelled a failed prune)', $r['status'] === 'broken' && $r['cause'] === 'floor_mismatch');
 
 // the floor write failing after a real prune: fail closed (floor_stale), not silently ok
-$build(3, 5, 400);
+$build(3, 5, 400); $savedAnchor = file_get_contents($anchor);
 $brk = function (int $d) use ($db, $anchor) { $db->query('DELETE FROM audit_events WHERE audit_id < ' . ((int) $db->query('SELECT MIN(audit_id) FROM audit_events')->fetch_row()[0] + 3)); @unlink($anchor); mkdir($anchor); return ['audit_events' => 3]; };   // the anchor path is now a directory: it cannot be replaced
 $res = $chain(365)->pruneWithFloor($brk, 365);
 $ok('prune: a failed floor write is reported', str_contains($res['audit'], 'FLOOR NOT MOVED'));
 $ok('prune: ...and the pending marker stays', PlatformSettings::get($db, 'audit_chain_prune_pending', '') !== '');
+@rmdir($anchor); file_put_contents($anchor, $savedAnchor);   // the old (pre-prune) signed anchor is back: the floor write 'failed'
+$ok('r2 MONEY: a failed floor write after a correct prune is labelled floor_stale (signed marker matches the oldest survivor)', ($r = $chain(365)->verify()) && $r['status'] === 'broken' && $r['cause'] === 'floor_stale');
+// a DB-only attacker: truncate the head and write a marker of their own: not trusted (no key => no valid mac)
+$fresh(8); $db->query('DELETE FROM audit_events WHERE audit_id < ' . ($firstId() + 4));
+PlatformSettings::set($db, 'audit_chain_prune_pending', json_encode(['at' => gmdate('c'), 'bid' => 1, 'bh' => 'x', 'old' => 1, 'mac' => 'forged']));
+$r = $chain(365)->verify(); $ok('r2 MONEY: a forged prune marker does not turn a truncation into floor_stale (no Re-anchor hint)', $r['status'] === 'broken' && $r['cause'] === 'floor_mismatch' && !str_contains($r['reason'], 'floor write failed'));
+PlatformSettings::set($db, 'audit_chain_prune_pending', '1');
+$r = $chain(365)->verify(); $ok('r2 MONEY: ...nor does a bare non-empty flag', $r['status'] === 'broken' && $r['cause'] === 'floor_mismatch');
+// a retention prune over rows dated in two zones (non-contiguous created_at < cutoff): pruned by audit_id prefix, chain stays verifiable
+$reset();
+foreach ([['old', 'NOW() - INTERVAL 400 DAY'], ['young', 'NOW()'], ['old', 'NOW() - INTERVAL 400 DAY'], ['young', 'NOW()'], ['young', 'NOW()']] as [$k, $at]) { $db->query("INSERT INTO audit_events (event_type, action, summary, created_at) VALUES ('test', '$k', 'row', $at)"); }
+$c = $chain(365); $c->seal(); $c->record($c->verify());
+$svc = $deleter(365);
+$res = $chain(365)->pruneWithFloor($svc, 365);
+$v = $chain(365)->verify();
+$ok('r2 MONEY: a non-contiguous created_at cut is pruned by audit_id prefix and the chain still verifies (' . $res['audit'] . ')', $v['status'] === 'ok' && !str_contains($res['audit'], 'FLOOR NOT MOVED') && (int) $db->query('SELECT COUNT(*) FROM audit_events')->fetch_row()[0] === 4);
+// the TOFU upgrade does not adopt an implausible cut (rows minutes old at retention 365)
+$fresh(6); $add(2); $c = $chain(); $c->seal(); $c->record($c->verify());
+$db->query('DELETE FROM audit_events WHERE audit_id < ' . ($firstId() + 4));
+$writeV1();
+$c = $chain(365); $r = $c->verify(); $c->record($r);
+$ok('r2 MONEY: the first record() after the upgrade does not sign in a cut retention cannot explain, and verify warns', !isset($fileHead()['fid']) && ($r['warning'] ?? '') === 'unexplained_cut');
 $reset();
 
 $reset();

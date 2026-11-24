@@ -8,13 +8,13 @@ require __DIR__ . '/lib/audit_chain_m3.php';
 use RivetMSP\Audit\AuditChain;
 
 $ins = fn (string $at, string $who = 'x') => $db->query("INSERT INTO audit_events (event_type, action, summary, created_at) VALUES ('test', '$who', 'row', $at)");
-$alerts = fn () => (int) $db->query("SELECT COUNT(*) FROM recovery_alerts WHERE alert_key = 'audit_chain.sealed_late'")->fetch_row()[0];
+$alerts = fn () => (int) $db->query("SELECT COUNT(*) FROM recovery_alerts WHERE alert_key LIKE 'audit_chain.sealed_late%'")->fetch_row()[0];
 
 $fresh(3);
 $ins('NOW()'); $c = $chain(); $c->seal();
 $ok('a row sealed right after it was written is not reported', $c->lateSealedIds() === [] && $alerts() === 0);
 $ins('NOW() - INTERVAL 3 HOUR', 'forged'); $c = $chain(); $s = $c->seal();
-$ok('CHAIN-MSP-4: a row inserted by someone else and still unsealed hours later is sealed but reported', count($s) === 1 && count($c->lateSealedIds()) === 1);
+$ok('CHAIN-MSP-4: a row inserted by someone else and still unsealed hours later is sealed but reported', count($s) === 1 && in_array((int) $s[0]['audit_id'], $c->lateSealedIds(), true));   // r2: the row dated before it (its predecessor) is reported too
 $ok('...and an alert is raised', $alerts() === 1);
 $ok('...while the chain still verifies (the seal itself cannot tell)', $chain()->verify()['status'] === 'ok');
 $ins('NOW() - INTERVAL 5 MINUTE'); $c = $chain(); $c->seal();
