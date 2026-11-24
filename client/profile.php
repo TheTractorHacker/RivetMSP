@@ -7,6 +7,8 @@
 header("Content-Security-Policy: default-src 'self'");
 
 require_once 'includes/inc_all.php';
+require_once dirname(__DIR__) . '/includes/security_policy.php';
+$pw_min_len = max(1, (int) secSettingInt('password_min_length', $mysqli));   // the same configurable minimum the server enforces
 
 ?>
 
@@ -62,7 +64,7 @@ require_once 'includes/inc_all.php';
                             <label class="form-label" for="new_password">New password</label>
                             <div class="input-group">
                                 <span class="input-group-text"><i class="fa fa-fw fa-lock"></i></span>
-                                <input type="password" class="form-control" id="new_password" minlength="12" required data-toggle="password" name="new_password" placeholder="At least 12 characters" autocomplete="new-password">
+                                <input type="password" class="form-control" id="new_password" minlength="<?php echo $pw_min_len; ?>" required data-toggle="password" name="new_password" placeholder="At least <?php echo $pw_min_len; ?> characters" autocomplete="new-password">
                             </div>
                         </div>
                         <button type="submit" name="edit_profile" class="btn btn-primary"><i class="fas fa-check me-2"></i>Save password</button>

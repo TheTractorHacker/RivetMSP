@@ -198,7 +198,7 @@ ob_start();
         $contact.find('option').each(function () {
             var optClient = parseInt($(this).data('client-id'), 10) || 0;
             var optVal = parseInt($(this).val(), 10) || 0;
-            if (optClient === 0 || clientId === 0 || optClient === clientId) {
+            if (optClient === 0 || optClient === clientId) {   // no client chosen: only "None" stays enabled (a contact needs a client)
                 $(this).prop('disabled', false);
             } else if (optVal !== current) {
                 $(this).prop('disabled', true);

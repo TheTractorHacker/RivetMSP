@@ -1,6 +1,7 @@
 <?php
 
 // If client_id is in URI then show client Side Bar and client header
+$page_required_module = 'module_support';
 if (isset($_GET['client_id'])) {
     require_once "includes/inc_all_client.php";
     $client_query = "AND asset_client_id = $client_id";
@@ -587,30 +588,40 @@ if (isset($_GET['asset_id'])) {
                     <div class="dropdown dropleft">
                         <button type="button" class="btn btn-outline-primary" data-bs-toggle="dropdown" data-boundary="window"><i class="fas fa-link me-2"></i>Link</button>
                         <div class="dropdown-menu">
+<?php if (lookupUserPermission("module_support") >= 1) { ?>
                             <a class="dropdown-item text-dark ajax-modal" href="#"
                                 data-modal-url="modals/asset/asset_link_software.php?id=<?= $asset_id ?>">
                                 <i class="fa fa-fw fa-cube me-2"></i>License
                             </a>
+<?php } ?>
+<?php if (lookupUserPermission("module_credential") >= 1) { ?>
                             <div class="dropdown-divider"></div>
                             <a class="dropdown-item text-dark ajax-modal" href="#"
                                 data-modal-url="modals/asset/asset_link_credential.php?id=<?= $asset_id ?>">
                                 <i class="fa fa-fw fa-key me-2"></i>Credential
                             </a>
+<?php } ?>
+<?php if (lookupUserPermission("module_support") >= 1) { ?>
                             <div class="dropdown-divider"></div>
                             <a class="dropdown-item text-dark ajax-modal" href="#"
                                 data-modal-url="modals/asset/asset_link_service.php?id=<?= $asset_id ?>">
                                 <i class="fa fa-fw fa-stream me-2"></i>Service
                             </a>
+<?php } ?>
+<?php if (lookupUserPermission("module_support") >= 1) { ?>
                             <div class="dropdown-divider"></div>
                             <a class="dropdown-item text-dark ajax-modal" href="#"
                                 data-modal-url="modals/asset/asset_link_document.php?id=<?= $asset_id ?>">
                                 <i class="fa fa-fw fa-folder me-2"></i>Document
                             </a>
+<?php } ?>
+<?php if (lookupUserPermission("module_support") >= 1) { ?>
                             <div class="dropdown-divider"></div>
                             <a class="dropdown-item text-dark ajax-modal" href="#"
                                 data-modal-url="modals/asset/asset_link_file.php?id=<?= $asset_id ?>">
                                 <i class="fa fa-fw fa-paperclip me-2"></i>File
                             </a>
+<?php } ?>
                         </div>
                     </div>
                 </div>
@@ -1345,9 +1356,11 @@ if (isset($_GET['asset_id'])) {
                     <div class="card-header py-2">
                         <h3 class="card-title mt-2"><i class="fa fa-fw fa-cube me-2"></i>Licenses</h3>
                         <div class="card-tools">
+<?php if (lookupUserPermission("module_support") >= 1) { ?>
                             <button type="button" class="btn btn-primary ajax-modal" data-modal-url="modals/asset/asset_link_software.php?id=<?= $asset_id ?>">
                                 <i class="fas fa-link me-2"></i>Link Software
                             </button>
+<?php } ?>
                         </div>
                     </div>
                     <div class="card-body">
@@ -1431,9 +1444,11 @@ if (isset($_GET['asset_id'])) {
                     <div class="card-header py-2">
                         <h3 class="card-title mt-2"><i class="fa fa-fw fa-folder me-2"></i>Documents</h3>
                         <div class="card-tools">
+<?php if (lookupUserPermission("module_support") >= 1) { ?>
                             <button type="button" class="btn btn-primary ajax-modal" data-modal-url="modals/asset/asset_link_document.php?id=<?= $asset_id ?>">
                                 <i class="fas fa-link me-2"></i>Link Document
                             </button>
+<?php } ?>
                         </div>
                     </div>
                     <div class="card-body">
@@ -1512,9 +1527,11 @@ if (isset($_GET['asset_id'])) {
                                     }
                                 ?>
                             </div>
+<?php if (lookupUserPermission("module_support") >= 1) { ?>
                             <button type="button" class="btn btn-primary ajax-modal" data-modal-url="modals/asset/asset_link_file.php?id=<?= $asset_id ?>">
                                 <i class="fas fa-link me-2"></i>Link File
                             </button>
+<?php } ?>
                         </div>
                     </div>
                     <div class="card-body">
@@ -1753,9 +1770,11 @@ if (isset($_GET['asset_id'])) {
                     <div class="card-header py-2">
                         <h3 class="card-title mt-2"><i class="fa fa-fw fa-stream me-2"></i>Linked Services</h3>
                         <div class="card-tools">
+<?php if (lookupUserPermission("module_support") >= 1) { ?>
                             <button type="button" class="btn btn-primary ajax-modal" data-modal-url="modals/asset/asset_link_service.php?id=<?= $asset_id ?>">
                                 <i class="fas fa-link me-2"></i>Link Service
                             </button>
+<?php } ?>
                         </div>
                     </div>
                     <div class="card-body">

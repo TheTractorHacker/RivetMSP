@@ -321,35 +321,47 @@ if (isset($_GET['contact_id'])) {
                 <div class="dropdown dropleft">
                     <button type="button" class="btn btn-outline-primary" data-bs-toggle="dropdown" data-boundary="window"><i class="fas fa-link me-2"></i>Link</button>
                     <div class="dropdown-menu">
+<?php if (lookupUserPermission("module_support") >= 1) { ?>
                         <a class="dropdown-item text-dark ajax-modal" href="#"
                             data-modal-url="modals/contact/contact_link_asset.php?id=<?= $contact_id ?>">
                             <i class="fa fa-fw fa-desktop me-2"></i>Asset
                         </a>
+<?php } ?>
+<?php if (lookupUserPermission("module_support") >= 1) { ?>
                         <div class="dropdown-divider"></div>
                         <a class="dropdown-item text-dark ajax-modal" href="#"
                             data-modal-url="modals/contact/contact_link_software.php?id=<?= $contact_id ?>">
                             <i class="fa fa-fw fa-cube me-2"></i>License
                         </a>
+<?php } ?>
+<?php if (lookupUserPermission("module_credential") >= 1) { ?>
                         <div class="dropdown-divider"></div>
                         <a class="dropdown-item text-dark ajax-modal" href="#"
                             data-modal-url="modals/contact/contact_link_credential.php?id=<?= $contact_id ?>">
                             <i class="fa fa-fw fa-key me-2"></i>Credential
                         </a>
+<?php } ?>
+<?php if (lookupUserPermission("module_support") >= 1) { ?>
                         <div class="dropdown-divider"></div>
                         <a class="dropdown-item text-dark ajax-modal" href="#"
                             data-modal-url="modals/contact/contact_link_service.php?id=<?= $contact_id ?>">
                             <i class="fa fa-fw fa-stream me-2"></i>Service
                         </a>
+<?php } ?>
+<?php if (lookupUserPermission("module_support") >= 1) { ?>
                         <div class="dropdown-divider"></div>
                         <a class="dropdown-item text-dark ajax-modal" href="#"
                             data-modal-url="modals/contact/contact_link_document.php?id=<?= $contact_id ?>">
                             <i class="fa fa-fw fa-folder me-2"></i>Document
                         </a>
+<?php } ?>
+<?php if (lookupUserPermission("module_support") >= 1) { ?>
                         <div class="dropdown-divider"></div>
                         <a class="dropdown-item text-dark ajax-modal" href="#"
                             data-modal-url="modals/contact/contact_link_file.php?id=<?= $contact_id ?>">
                             <i class="fa fa-fw fa-paperclip me-2"></i>File
                         </a>
+<?php } ?>
                     </div>
                 </div>
             </div>
@@ -422,10 +434,12 @@ if (isset($_GET['contact_id'])) {
                 <div class="card-header py-2">
                     <h3 class="card-title mt-2"><i class="fa fa-fw fa-desktop me-2"></i>Related Assets</h3>
                     <div class="card-tools">
+<?php if (lookupUserPermission("module_support") >= 1) { ?>
                         <button type="button" class="btn btn-primary ajax-modal"
                             data-modal-url="modals/contact/contact_link_asset.php?id=<?= $contact_id ?>">
                             <i class="fas fa-link me-2"></i>Link Asset
                         </button>
+<?php } ?>
                     </div>
                 </div>
                 <div class="card-body">
@@ -595,9 +609,11 @@ if (isset($_GET['contact_id'])) {
                 <div class="card-header py-2">
                     <h3 class="card-title mt-2"><i class="fa fa-fw fa-key me-2"></i>Credentials</h3>
                     <div class="card-tools">
+<?php if (lookupUserPermission("module_credential") >= 1) { ?>
                         <button type="button" class="btn btn-primary ajax-modal" data-modal-url="modals/contact/contact_link_credential.php?id=<?= $contact_id ?>">
                             <i class="fas fa-link me-2"></i>Link Credential
                         </button>
+<?php } ?>
                     </div>
                 </div>
                 <div class="card-body">
@@ -735,9 +751,11 @@ if (isset($_GET['contact_id'])) {
                 <div class="card-header py-2">
                     <h3 class="card-title mt-2"><i class="fa fa-fw fa-cube me-2"></i>Related Licenses</h3>
                     <div class="card-tools">
+<?php if (lookupUserPermission("module_support") >= 1) { ?>
                         <button type="button" class="btn btn-primary ajax-modal" data-modal-url="modals/contact/contact_link_software.php?id=<?= $contact_id ?>">
                             <i class="fas fa-link me-2"></i>Link License
                         </button>
+<?php } ?>
                     </div>
                 </div>
                 <div class="card-body">
@@ -980,9 +998,11 @@ if (isset($_GET['contact_id'])) {
                 <div class="card-header py-2">
                     <h3 class="card-title mt-2"><i class="fa fa-fw fa-stream me-2"></i>Linked Services</h3>
                     <div class="card-tools">
+<?php if (lookupUserPermission("module_support") >= 1) { ?>
                         <button type="button" class="btn btn-primary ajax-modal" data-modal-url="modals/contact/contact_link_service.php?id=<?= $contact_id ?>">
                             <i class="fas fa-link me-2"></i>Link Service
                         </button>
+<?php } ?>
                     </div>
                 </div>
                 <div class="card-body">
@@ -1038,9 +1058,11 @@ if (isset($_GET['contact_id'])) {
                 <div class="card-header py-2">
                     <h3 class="card-title mt-2"><i class="fa fa-fw fa-folder me-2"></i>Linked Documents</h3>
                     <div class="card-tools">
+<?php if (lookupUserPermission("module_support") >= 1) { ?>
                         <button type="button" class="btn btn-primary ajax-modal" data-modal-url="modals/contact/contact_link_document.php?id=<?= $contact_id ?>">
                             <i class="fas fa-link me-2"></i>Link Document
                         </button>
+<?php } ?>
                     </div>
                 </div>
                 <div class="card-body">
@@ -1104,9 +1126,11 @@ if (isset($_GET['contact_id'])) {
                 <div class="card-header py-2">
                     <h3 class="card-title mt-2"><i class="fa fa-fw fa-folder me-2"></i>Linked Files</h3>
                     <div class="card-tools">
+<?php if (lookupUserPermission("module_support") >= 1) { ?>
                         <button type="button" class="btn btn-primary ajax-modal" data-modal-url="modals/contact/contact_link_file.php?id=<?= $contact_id ?>">
                             <i class="fas fa-link me-2"></i>Link File
                         </button>
+<?php } ?>
                     </div>
                 </div>
                 <div class="card-body">

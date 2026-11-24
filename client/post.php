@@ -708,6 +708,7 @@ if (isset($_POST['edit_contact'])) {
         if ($contact_login_changed && !empty($contact_login_changed['changed'])) {
             require_once dirname(__DIR__) . '/includes/security_sessions.php';
             $new_sv = secPortalSessionsRevoke($mysqli, $contact_user_id);
+            secPortalEntraUnbind($mysqli, $contact_user_id);   // MSP-AUTH-12: the Entra binding belonged to the old e-mail / method (same rule as agent/post/contact.php)
             if ($contact_user_id === (int) $session_user_id) {
                 $_SESSION['portal_sv'] = $new_sv;   // a contact editing their own record keeps this browser
             }

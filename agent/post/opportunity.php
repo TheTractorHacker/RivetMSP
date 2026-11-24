@@ -37,7 +37,9 @@ if (isset($_POST['add_opportunity'])) {
                 exit;
             }
         } else {
-            $contact_id = 0;
+            flash_alert("Pick a client before choosing a contact (the contact was not saved).", 'error');
+            redirect();
+            exit;
         }
     }
 
@@ -121,7 +123,9 @@ if (isset($_POST['edit_opportunity'])) {
                 exit;
             }
         } else {
-            $contact_id = 0;
+            flash_alert("Pick a client before choosing a contact (the contact was not saved).", 'error');
+            redirect();
+            exit;
         }
     }
 
