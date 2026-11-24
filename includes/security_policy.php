@@ -38,6 +38,12 @@ if (!function_exists('secSetting')) {
         ];
     }
 
+    /** Keys whose value can outgrow security_settings.setting_value (varchar(255)): stored in platform_settings (TEXT) instead. */
+    function secSettingWideKeys(): array
+    {
+        return ['portal_entra_allowed_tids'];
+    }
+
     /** All stored values merged over the defaults; cached for the request. @param bool $reload drop the cache first */
     function secSettingsAll(?mysqli $mysqli = null, bool $reload = false): array
     {
@@ -60,6 +66,18 @@ if (!function_exists('secSetting')) {
                 }
             } catch (\Throwable $e) {
                 // table not there yet (before the database update): defaults apply
+            }
+            // Round 4 (MSP-AUTH-12): values too long for security_settings.setting_value (varchar(255), 6 tenant GUIDs) live in platform_settings (TEXT).
+            // A row there wins over a legacy security_settings value; without one the legacy value still applies.
+            try {
+                $in  = "'" . implode("','", array_map('addslashes', secSettingWideKeys())) . "'";
+                $res = @mysqli_query($mysqli, "SELECT setting_key, setting_value FROM platform_settings WHERE setting_key IN ($in)");
+                while ($res && ($r = mysqli_fetch_assoc($res))) {
+                    if (array_key_exists($r['setting_key'], $cache)) {
+                        $cache[$r['setting_key']] = (string) $r['setting_value'];
+                    }
+                }
+            } catch (\Throwable $e) {
             }
         }
 
@@ -264,6 +282,22 @@ if (!function_exists('secSetting')) {
             return false;
         }
         $v    = secSettingNormalize($key, $value);
+        if (in_array($key, secSettingWideKeys(), true)) {
+            try {
+                $stmt = mysqli_prepare($mysqli, 'INSERT INTO platform_settings (setting_key, setting_value) VALUES (?, ?) ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)');
+                if (!$stmt) {
+                    return false;
+                }
+                mysqli_stmt_bind_param($stmt, 'ss', $key, $v);
+                $okay = mysqli_stmt_execute($stmt);
+                mysqli_stmt_close($stmt);
+            } catch (\Throwable $e) {
+                $okay = false;
+            }
+            secSettingsAll($mysqli, true);
+
+            return (bool) $okay;
+        }
         $stmt = mysqli_prepare($mysqli, 'INSERT INTO security_settings (setting_key, setting_value) VALUES (?, ?) ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)');
         if (!$stmt) {
             return false;

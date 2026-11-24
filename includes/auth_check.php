@@ -21,6 +21,7 @@ if (!isset($_SESSION['logged']) || !$_SESSION['logged']) {
         // an already-rotated value inside a short grace window is the browser's own parallel request, later it is a replay: all of the
         // account's remember-me tokens are revoked and the event is logged and audited. A cookie never stands in for the second factor of
         // an administrator or vault user (unless the setting allows it); the original issue time is kept, so use never extends the expiry.
+        require_once __DIR__ . '/redis_guards.php';
         $rm = secRememberMeClaim($mysqli, $_COOKIE['rememberme'], $rm_expire);
 
         if ($rm['uid'] > 0) {
@@ -47,6 +48,12 @@ if (!isset($_SESSION['logged']) || !$_SESSION['logged']) {
             logAction('Login', 'Remember-me Reuse', 'A remember-me cookie that was already used was presented again; all remember-me tokens and sessions of this account were revoked', 0, (int) $rm['reuse_uid']);
             secAudit('auth.remember_me_reuse', (int) $rm['reuse_uid'], 'user', (int) $rm['reuse_uid'], 'failure', 'A used remember-me cookie was replayed; the account\'s remember-me tokens and sessions were revoked', ['ip' => (string) ($_SERVER['REMOTE_ADDR'] ?? '')]);
             setcookie('rememberme', '', time() - 3600, '/', null, true, true);
+        } elseif ($rm['event'] === 'refused_grace' && rivetLogOnce('rememberme-refused:' . hash('sha256', $_COOKIE['rememberme']), 600)) {
+            // round 4: a rotated value presented from another client inside the grace window, or after a sign-out, is refused without revoking anything, but it leaves a trace (one row per value per 10 minutes)
+            $session_user_id = 0;
+            $session_ip = sanitizeInput(getIP());
+            $session_user_agent = sanitizeInput($_SERVER['HTTP_USER_AGENT'] ?? '');
+            logAction('Login', 'Remember-me Refused', 'A rotated or signed-out remember-me cookie was presented again and refused (nothing was revoked)');
         } elseif ($rm['event'] === 'none') {
             setcookie('rememberme', '', time() - 3600, '/', null, true, true);
         }

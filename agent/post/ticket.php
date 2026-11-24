@@ -4153,7 +4153,8 @@ if (isset($_POST['add_ticket_schedule'])) {
     $notes        = sanitizeInput($_POST['schedule_notes'] ?? '');
 
     // Multi-tech: collect selected tech IDs; fall back to unassigned (0) if none checked
-    $raw_tech_ids = isset($_POST['schedule_tech_ids']) ? array_map('intval', (array)$_POST['schedule_tech_ids']) : [];
+    // Round 4: only active staff (a portal login or an archived user is dropped, as in the assign handlers)
+    $raw_tech_ids = isset($_POST['schedule_tech_ids']) ? array_values(array_filter(array_map(static fn ($t) => staffUserIdOrZero($mysqli, intval($t)), (array)$_POST['schedule_tech_ids']))) : [];
     if (empty($raw_tech_ids)) $raw_tech_ids = [0];
 
     $client_id = intval(getFieldById('tickets', $ticket_id, 'ticket_client_id'));
@@ -4180,7 +4181,7 @@ if (isset($_POST['edit_ticket_schedule_entry'])) {
     $schedule_id  = intval($_POST['schedule_id']);
     $ticket_id    = intval($_POST['ticket_id']);
     $onsite       = intval($_POST['schedule_onsite']);
-    $tech_id      = intval($_POST['schedule_tech_id'] ?? 0);
+    $tech_id      = staffUserIdOrZero($mysqli, intval($_POST['schedule_tech_id'] ?? 0));   // round 4: staff only (0 = unassigned)
     $start        = sanitizeInput($_POST['schedule_start']);
     $end_raw      = sanitizeInput($_POST['schedule_end'] ?? '');
     $end_sql      = $end_raw ? "'$end_raw'" : 'NULL';
@@ -4243,7 +4244,7 @@ if (isset($_POST['add_ticket_tech'])) {
     enforceUserPermission('module_support', 2);
 
     $ticket_id = intval($_POST['ticket_id']);
-    $user_id   = intval($_POST['tech_user_id']);
+    $user_id   = staffUserIdOrZero($mysqli, intval($_POST['tech_user_id']));   // round 4: active staff only (a portal login must not become a ticket technician)
 
     $client_id = intval(getFieldById('tickets', $ticket_id, 'ticket_client_id'));
     if ($client_id) enforceClientAccess();

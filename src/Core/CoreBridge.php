@@ -94,7 +94,7 @@ final class CoreBridge
     {
         $event = match ($logType . '|' . $logAction) {
             'Login|Success' => 'auth.login_success',
-            'Login|Failed' => 'auth.login_failed',
+            'Login|Failed', 'API|Login Failed' => 'auth.login_failed',   // round 4: the mobile API sign-in keeps its own log type (it must not feed the web lockout) but is the same audit event
             'Login|Blocked' => 'auth.login_blocked',
             'Login|MFA Failed' => 'auth.mfa_failed',
             default => null,

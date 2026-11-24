@@ -285,10 +285,11 @@ if (!function_exists('secSessionLimits')) {
     define('SEC_REMEMBER_GRACE_SECONDS', 10);
     /**
      * Seconds during which the SAME client (address /64 + User-Agent) that rotated a cookie may present the old value again, ONCE: the rotated cookie never
-     * reached it (dropped connection). Round 3: five minutes (it was an hour) and single-use (a 'used:<time>:recover:<hash>' marker is written), so the old
-     * value cannot be turned into an unlimited supply of fresh long-lived tokens by a thief that shares the client's address and User-Agent.
+     * reached it (dropped connection). Round 4: back to an hour (five minutes turned an ordinary lost response plus a later return into a full "theft" revoke
+     * of every session of the account). The old value still cannot become an unlimited supply of tokens: a recovery REPLACES the chain's live token (exactly
+     * one stays live), is refused once the chain has been signed out (no live token left), and logout also deletes the chain's "used" markers.
      */
-    define('SEC_REMEMBER_RECOVER_SECONDS', 300);
+    define('SEC_REMEMBER_RECOVER_SECONDS', 3600);
 
     /** MSP-AUTH-9 (round 2): a short fingerprint of the calling client (address, IPv6 reduced to its /64, plus User-Agent), stored in the "used" marker. */
     function secRememberClientFingerprint(): string
@@ -302,6 +303,22 @@ if (!function_exists('secSessionLimits')) {
         }
 
         return substr(hash('sha256', $ip . '|' . (string) ($_SERVER['HTTP_USER_AGENT'] ?? '')), 0, 16);
+    }
+
+    /**
+     * Round 4: sign-out of one remember-me chain: deletes the live token row for $cookieRaw AND the chain's "used:" markers (same user, same original issue
+     * time), so an older rotated value can no longer be recovered into a fresh token after the user signed out.
+     */
+    function secRememberMeSignOut(mysqli $mysqli, string $cookieRaw): void
+    {
+        $esc = mysqli_real_escape_string($mysqli, hash('sha256', $cookieRaw));
+        $row = mysqli_fetch_assoc(mysqli_query($mysqli, "SELECT remember_token_user_id, remember_token_created_at FROM remember_tokens WHERE remember_token_token = '$esc' LIMIT 1"));
+        mysqli_query($mysqli, "DELETE FROM remember_tokens WHERE remember_token_token = '$esc'");
+        if ($row) {
+            $uid = (int) $row['remember_token_user_id'];
+            $cr  = mysqli_real_escape_string($mysqli, (string) $row['remember_token_created_at']);
+            mysqli_query($mysqli, "DELETE FROM remember_tokens WHERE remember_token_user_id = $uid AND remember_token_created_at = '$cr' AND remember_token_token LIKE 'used:%'");
+        }
     }
 
     /**
@@ -426,26 +443,47 @@ if (!function_exists('secSessionLimits')) {
             // the recovery request's own parallel request: a session, no second token
             return $eligible($uid) ? ['uid' => $uid, 'new_token' => null, 'event' => 'grace'] : ['uid' => 0, 'new_token' => null, 'event' => 'refused'];
         }
-        if (!$other_client && $recovered_at === null && $fps !== [] && $age >= 0 && $age <= SEC_REMEMBER_RECOVER_SECONDS && isset($fps[$fp])) {
+        if (!$other_client && $fps !== [] && $age >= 0 && $age <= SEC_REMEMBER_RECOVER_SECONDS && isset($fps[$fp])) {
             // the SAME client that rotated this value presents it again after the grace window: the rotated cookie never reached it (a dropped
             // connection, the very outage this feature exists for). Not theft: the account's tokens are kept and this client is given a fresh one.
             if (!$eligible($uid)) {
                 return ['uid' => 0, 'new_token' => null, 'event' => 'refused'];
             }
             $created  = mysqli_real_escape_string($mysqli, (string) $created_at);
-            // single use: the marker is written first; of parallel recoveries only the one with the lowest marker id mints a token
+            // Round 4: only a chain that is still signed in can be recovered: when no live (non "used:") token of this chain is left, the user signed out
+            // (or an administrator revoked it), and the old value must not bring the session back. Nothing is revoked: it is simply refused.
+            $live = mysqli_fetch_row(mysqli_query($mysqli, "SELECT COUNT(*) FROM remember_tokens WHERE remember_token_user_id = $uid AND remember_token_created_at = '$created' AND remember_token_token NOT LIKE 'used:%'"));
+            if ((int) ($live[0] ?? 0) < 1) {
+                return ['uid' => 0, 'new_token' => null, 'event' => 'refused_grace'];
+            }
+            // parallel recoveries: the marker is written first; of the markers written within the last grace window only the lowest id mints a token
             $rmark = mysqli_real_escape_string($mysqli, 'used:' . time() . ':recover:' . $hash);
             mysqli_query($mysqli, "INSERT INTO remember_tokens SET remember_token_token = '$rmark', remember_token_user_id = $uid, remember_token_created_at = '$created'");
             $rmark_id = (int) mysqli_insert_id($mysqli);
-            $first_mark = mysqli_fetch_row(mysqli_query($mysqli, "SELECT MIN(remember_token_id) FROM remember_tokens WHERE remember_token_token LIKE 'used:%:recover:$esc'"));
-            if ($rmark_id <= 0 || (int) ($first_mark[0] ?? 0) !== $rmark_id) {
+            $first_id = 0;
+            $mres = mysqli_query($mysqli, "SELECT remember_token_id, remember_token_token FROM remember_tokens WHERE remember_token_token LIKE 'used:%:recover:$esc' ORDER BY remember_token_id ASC");
+            while ($mres && ($mr = mysqli_fetch_row($mres))) {
+                $mp = explode(':', (string) $mr[1]);
+                if (time() - (int) ($mp[1] ?? 0) <= SEC_REMEMBER_GRACE_SECONDS) {
+                    $first_id = (int) $mr[0];
+                    break;
+                }
+            }
+            if ($rmark_id <= 0 || $first_id !== $rmark_id) {
                 return ['uid' => $uid, 'new_token' => null, 'event' => 'grace'];
             }
+            // exactly ONE live token per chain: the successor whose cookie never arrived is replaced, not added to (a second lost response, repeated
+            // recoveries or a thief that shares the address and User-Agent cannot accumulate tokens)
+            mysqli_query($mysqli, "DELETE FROM remember_tokens WHERE remember_token_user_id = $uid AND remember_token_created_at = '$created' AND remember_token_token NOT LIKE 'used:%'");
             $new_raw  = bin2hex(random_bytes(64));
             $new_hash = mysqli_real_escape_string($mysqli, hash('sha256', $new_raw));
             mysqli_query($mysqli, "INSERT INTO remember_tokens SET remember_token_token = '$new_hash', remember_token_user_id = $uid, remember_token_created_at = '$created'");
 
             return ['uid' => $uid, 'new_token' => $new_raw, 'event' => 'recovered'];
+        }
+        // Round 4: the same client presenting the value after the recovery window is NOT proof of theft (a long outage); another client is
+        if (!$other_client && $fps !== [] && isset($fps[$fp])) {
+            return ['uid' => 0, 'new_token' => null, 'event' => 'refused_grace'];
         }
         // a value that was already rotated, presented again by another client or too late: treat the cookie as stolen. The account's remember-me
         // tokens go, and so does every session it has (the thief may already hold one begun from this cookie).

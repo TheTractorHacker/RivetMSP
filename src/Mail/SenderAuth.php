@@ -112,9 +112,9 @@ final class SenderAuth
         if ($parsed === null) {
             // RT1121-R2: fail closed once the header is known to come from our provider. The authserv-id is the first token before the first
             // ';' and is never inside a comment, so it is read without the comment parser (which a hostile quoted value can defeat).
-            $first = trim((string) explode(';', (string) $list[0], 2)[0]);
-            $rawId = ($first !== '' && strpos($first, '=') === false && strpos($first, '(') === false && strpos($first, '"') === false)
-                ? strtolower((string) (preg_split('/\s+/', $first)[0] ?? '')) : '';
+            // Round 4: the id is the first token, read with one anchored pattern, so a comment right after it ("mx.google.com (trusted)") no longer makes the
+            // fallback give up; a first token that is a property ("a=b"), quoted or empty yields no id.
+            $rawId = preg_match('/^\s*([^\s;(="]+)(?=[\s(;]|$)/', (string) $list[0], $idm) === 1 ? strtolower($idm[1]) : '';
             if (self::idTrusted($rawId, $trusted)) {
                 return ['status' => 'unverified', 'detail' => 'unparseable Authentication-Results from a trusted server'];
             }
@@ -229,6 +229,7 @@ final class SenderAuth
         $out = '';
         $depth = 0;
         $inQuote = false;
+        $cQuote = false;
         $n = strlen($s);
         for ($i = 0; $i < $n; $i++) {
             $c = $s[$i];
@@ -237,7 +238,13 @@ final class SenderAuth
                 continue;
             }
             if ($c === '"' && $depth > 0) {
-                return null;   // RT1121-R2: a quoted string inside a comment (a provider echoing the envelope sender) is ambiguous: refuse
+                // Round 4: a quoted string INSIDE a comment (a provider echoing the envelope sender, google.com: domain of "a b"@x designates ...) is read as a quoted
+                // run: a ')' inside it does not close the comment, so what it hides stays hidden (never mis-read as another method). Unbalanced: refused below.
+                $cQuote = !$cQuote;
+                continue;
+            }
+            if ($cQuote && $depth > 0) {
+                continue;
             }
             if ($inQuote) {
                 if ($c === '"') {
@@ -266,8 +273,18 @@ final class SenderAuth
                 $out .= $c;
             }
         }
-        return ($depth !== 0 || $inQuote) ? null : $out;
+        return ($depth !== 0 || $inQuote || $cQuote) ? null : $out;
     }
+
+    /** Round 4: common two-label public suffixes (a built-in subset; the full list is not shipped). */
+    private const PUBLIC_SUFFIXES = [
+        'co.uk' => 1, 'org.uk' => 1, 'me.uk' => 1, 'ltd.uk' => 1, 'plc.uk' => 1, 'ac.uk' => 1, 'gov.uk' => 1, 'net.uk' => 1, 'sch.uk' => 1,
+        'com.au' => 1, 'net.au' => 1, 'org.au' => 1, 'edu.au' => 1, 'gov.au' => 1, 'co.nz' => 1, 'net.nz' => 1, 'org.nz' => 1,
+        'co.jp' => 1, 'ne.jp' => 1, 'or.jp' => 1, 'co.in' => 1, 'net.in' => 1, 'org.in' => 1, 'co.za' => 1, 'org.za' => 1,
+        'com.br' => 1, 'net.br' => 1, 'org.br' => 1, 'com.mx' => 1, 'com.ar' => 1, 'com.cn' => 1, 'net.cn' => 1, 'org.cn' => 1,
+        'com.tr' => 1, 'com.sg' => 1, 'com.hk' => 1, 'co.kr' => 1, 'or.kr' => 1, 'co.il' => 1, 'com.pl' => 1, 'co.id' => 1,
+        'github.io' => 1, 'herokuapp.com' => 1, 'appspot.com' => 1, 'blogspot.com' => 1, 'azurewebsites.net' => 1,
+    ];
 
     private static function idTrusted(string $id, array $trusted): bool
     {
@@ -294,6 +311,13 @@ final class SenderAuth
         if ($a === '' || $b === '') {
             return false;
         }
-        return $a === $b || str_ends_with($a, '.' . $b) || str_ends_with($b, '.' . $a);
+        if ($a === $b) {
+            return true;
+        }
+        // Round 4: a parent that is a PUBLIC SUFFIX (co.uk, com.au ...) is not an organisational domain: "co.uk" is not aligned with "victim.co.uk".
+        if (isset(self::PUBLIC_SUFFIXES[$a]) || isset(self::PUBLIC_SUFFIXES[$b])) {
+            return false;
+        }
+        return str_ends_with($a, '.' . $b) || str_ends_with($b, '.' . $a);
     }
 }

@@ -76,9 +76,9 @@ $ok('M8: the login lockout, the Blocked row, the Cross-site claim and the truste
 // malformed credentials: bounded rows and rate limit (IPv4 here; the key is the same function)
 $f0 = $logs('Login', 'Failed');
 $codes = [];
-for ($i = 0; $i < 40; $i++) { $codes[] = scratchHttp($app, 'POST', '/login.php', 'login=1&email[]=x&password[]=y', 'mal', '127.0.81.1', ['Content-Type: application/x-www-form-urlencoded'])[0]; }
+for ($i = 0; $i < 70; $i++) { $codes[] = scratchHttp($app, 'POST', '/login.php', 'login=1&email[]=x&password[]=y', 'mal', '127.0.81.1', ['Content-Type: application/x-www-form-urlencoded'])[0]; }
 $rows = $logs('Login', 'Failed') - $f0;
-$ok("M8: 40 malformed-credential posts from one address wrote $rows Failed row(s) (at most 3), and the limiter answers 429 after 30 (" . implode(',', array_count_values($codes) ? array_keys(array_count_values($codes)) : []) . ')', $rows <= 3 && in_array(429, $codes, true));
+$ok("M8: 70 malformed-credential posts from one address wrote $rows Failed row(s) (at most 3), and their own limiter (round 4: 60 per 5 minutes, separate from the sign-in budget) answers 429 (" . implode(',', array_count_values($codes) ? array_keys(array_count_values($codes)) : []) . ')', $rows <= 3 && in_array(429, $codes, true));
 
 // per-address limiter refusal: cycling e-mails writes ONE Throttled row per address key per window (MSP-AUTH-10 residual)
 // (the logs-table lockout would stop the flood after 15 failures first, so its 5-second scan claim is taken in advance: this isolates the Redis limiter)
@@ -162,7 +162,7 @@ $ok('logout: no server redirect carries csrf_token in the URL any more', !str_co
 $GLOBALS['installation_id'] = 'inst-one';
 require_once $root . '/src/Redis/RedisSettings.php';
 $pat = \RivetMSP\Redis\RedisSettings::clearable()['rate_limits']['patterns'] ?? [];
-$ok('Redis clear: the rate-limit patterns are install-scoped (clearing one install no longer wipes another sharing the database)', count($pat) === 4 && !in_array('rivetmsp:fail:*', $pat, true) && str_starts_with($pat[2], 'rivetmsp:fail:') && strlen($pat[2]) > strlen('rivetmsp:fail:*'));
+$ok('Redis clear: the rate-limit patterns are install-scoped (clearing one install no longer wipes another sharing the database)', count($pat) === 5 && !in_array('rivetmsp:fail:*', $pat, true) && str_starts_with($pat[3], 'rivetmsp:fail:') && strlen($pat[3]) > strlen('rivetmsp:fail:*') && $pat[1] === 'rivetmsp:rl:mcp:*');   // round 4: + the MCP tool limiter's own (unscopable) buckets
 $ok('rivetRateLimit keys carry the install scope (and the login limiter is no longer keyed on a bare address)', str_contains($f('includes/redis_guards.php'), 'rivetFailScope() . $bucket, $limit') && str_contains($f('api/v1/includes/api_ratelimit.php'), "rivetFailScope() . \$bucket"));
 $sp = $f('includes/security_policy.php');
 $ok('reauth: the vault step-up and account re-checks have their own Redis counter, so a stolen session cannot lock the owner\'s two-factor sign-in', str_contains($sp, "'reauth:' . \$userType . ':' . \$userId") && str_contains($sp, 'rivetRedisGuardsOn()'));

@@ -231,6 +231,9 @@ function rivetOutboundUrlProblem($db, string $integration, string $url, ?string 
         require_once __DIR__ . '/../vendor/autoload.php';
     }
     $allowPrivate = $allowPrivate ?? rivetOutboundAllowPrivate($db, $integration);
+    if (rivetOutboundHostHasTrailingDot($url)) {
+        return 'That address is not allowed: the host name must not end with a dot.';
+    }
     $target = (new \RivetCore\Webhooks\UrlPolicy($allowPrivate))->vet($url, !$httpsOnly);
     if ($target === null) {
         return $allowPrivate
@@ -243,11 +246,41 @@ function rivetOutboundUrlProblem($db, string $integration, string $url, ?string 
         return 'That address cannot be checked right now.';
     }
     foreach ($target['ips'] as $ip) {
+        if ($integration === 'oidc' && rivetOutboundIsLoopback($ip)) {
+            return 'That address is not allowed: an identity provider cannot be on this server itself (loopback).';
+        }
         if (rivetOutboundIpNeverAllowed($ip)) {
             return 'That address is not allowed (link-local, multicast, reserved and cloud metadata addresses can never be used).';
         }
     }
     return null;
+}
+
+/** Round 4: 127.0.0.0/8, ::1 and their IPv4-mapped forms (the OIDC issuer fetch is made by the sign-in page: it must never reach this server's own loopback services, LAN switch or not). */
+function rivetOutboundIsLoopback(string $ip): bool
+{
+    $bin = @inet_pton($ip);
+    if ($bin === false) {
+        return false;
+    }
+    if (strlen($bin) === 16) {
+        if ($bin === str_repeat("\0", 15) . "\x01") {
+            return true;
+        }
+        if (str_starts_with($bin, str_repeat("\0", 10) . "\xff\xff")) {
+            $bin = substr($bin, 12);
+        }
+    }
+
+    return strlen($bin) === 4 && $bin[0] === "\x7f";
+}
+
+/** Round 4: does the URL's host end in a dot ('idp.example.com.')? curl ignores a CURLOPT_RESOLVE pin for such a host (the pin is keyed without the dot), so it is refused. */
+function rivetOutboundHostHasTrailingDot(string $url): bool
+{
+    $h = parse_url(trim($url), PHP_URL_HOST);
+
+    return is_string($h) && str_ends_with(trim($h, '[]'), '.');
 }
 
 /**
@@ -269,12 +302,15 @@ function rivetOutboundFetchTarget($db, string $integration, string $url, ?bool $
         return null;
     }
     $allowPrivate = $allowPrivate ?? rivetOutboundAllowPrivate($db, $integration);
+    if (rivetOutboundHostHasTrailingDot($url)) {
+        return null;   // round 4: UrlPolicy strips the dot, so the CURLOPT_RESOLVE pin ('host:port') is not applied by curl to 'host.' and the name would be resolved unpinned
+    }
     $t = (new \RivetCore\Webhooks\UrlPolicy($allowPrivate))->vet(trim($url), false);
     if ($t === null) {
         return null;
     }
     foreach ($t['ips'] as $ip) {
-        if (rivetOutboundIpNeverAllowed($ip)) {
+        if (($integration === 'oidc' && rivetOutboundIsLoopback($ip)) || rivetOutboundIpNeverAllowed($ip)) {
             return null;
         }
     }

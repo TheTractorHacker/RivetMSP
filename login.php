@@ -62,7 +62,7 @@ if (rivetFailPeek('login-ip-locked:' . $login_ip_key)[0] > 0) {
     $failed_login_count = 15;
 } elseif (rivetFailClaim('login-ip-scan:' . $login_ip_key, 5) !== false) {
     // Round 3: counted per address KEY (IPv6: the /64), so rotating addresses inside one /64 cannot dodge the lockout (it used to count the exact address)
-    $failed_login_count = rivetLogCountByIpKey($mysqli, $session_ip, "log_type = 'Login' AND log_action IN ('Failed', 'MFA Failed') AND log_created_at > (NOW() - INTERVAL 10 MINUTE)");
+    $failed_login_count = rivetLogCountByIpKey($mysqli, $session_ip, "log_type = 'Login' AND log_action IN ('Failed', 'MFA Failed') AND log_created_at > (NOW() - INTERVAL 10 MINUTE)", 500, 15);
     if ($failed_login_count >= 15) {
         rivetFailAdd('login-ip-locked:' . $login_ip_key, 60);
     }
@@ -275,7 +275,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (isset($_POST['login']) || isset($_
             if ($malformed_credentials) {
                 // Round 3: bounded like every other refusal. The per-address (IPv6: /64) rate limit counts it, and at most 3 rows (and audit events) are written per
                 // address key per 5 minutes; with Redis down no row is written (a request that costs the caller nothing must not write to the database either).
-                $malformed_rl = rivetRateLimit('login:ip:' . $login_ip_key, 30, 300);
+                // Round 4: its own bucket (60 per 5 minutes): malformed posts no longer burn the per-address sign-in budget that real users share behind one NAT
+                $malformed_rl = ['allowed' => (rivetFailAdd('login-malformed-rl:' . $login_ip_key, 300) ?? 0) <= 60, 'retry_after' => 300];
                 if (!$malformed_rl['allowed']) {
                     header("HTTP/1.1 429 Too Many Requests");
                     header('Retry-After: ' . max(1, (int) $malformed_rl['retry_after']));
@@ -464,11 +465,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (isset($_POST['login']) || isset($_
                     password_verify((string) $password, $login_dummy_hash);
                 }
             }
-            rivetLoginFailFloor($login_t0);   // MSP-AUTH-7: a wrong password takes the same time whichever hash it was checked against (1.0 s floor, round 3)
-            header("HTTP/1.1 401 Unauthorized");
-
+            // Round 4: the activity-log row (and its audit event) is written BEFORE the floor, like on every other refusal, so the floor covers it and no refusal
+            // path is a few milliseconds faster than another.
             // Option B not possible here (we don't know user_id reliably)
             logAction("Login", "Failed", "Failed login attempt using $email");
+            rivetLoginFailFloor($login_t0);   // MSP-AUTH-7: a wrong password takes the same time whichever hash it was checked against (1.0 s floor, round 3)
+            header("HTTP/1.1 401 Unauthorized");
 
             $response = "
               <div class='alert alert-danger'>
@@ -477,7 +479,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (isset($_POST['login']) || isset($_
         } else {
 
             if ($is_login_step) {
-                rivetAuthFailRefund('web', $login_identity, $login_ip, !empty($login_res['contributed']));   // the password was right: this address's failures are forgotten
+                // Round 4: only an outcome that can actually sign in forgets this address's failures. A correct password whose contact is then refused (portal off, a
+                // sign-in method that is not local, no contact or client) used to reset the per-address counter as well, which confirmed the password by the counter.
+                $refund_ok = $agentRow !== null
+                    || ($clientRow !== null && $config_client_portal_enable == 1 && intval($clientRow['contact_client_id'] ?? 0) > 0
+                        && intval($clientRow['contact_id'] ?? 0) > 0 && (string) ($clientRow['user_auth_method'] ?? '') === 'local');
+                if ($refund_ok) {
+                    rivetLoginAddressRefund($login_ip);
+                    rivetAuthFailRefund('web', $login_identity, $login_ip, !empty($login_res['contributed']));   // the password was right: this address's failures are forgotten
+                }
             }
 
             $selectedRow  = null;
@@ -895,10 +905,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (isset($_POST['login']) || isset($_
                 } elseif ($selectedType === 2) {
 
                     if ($config_client_portal_enable != 1) {
+                        logAction("Client Login", "Failed", "Client portal disabled; login attempt using $email");
                         rivetLoginFailFinish($login_t0, $is_login_step ? $login_hashes_done : null, $login_hash_budget, $password ?? '', $login_dummy_hash);
                         header("HTTP/1.1 401 Unauthorized");
-
-                        logAction("Client Login", "Failed", "Client portal disabled; login attempt using $email");
 
                         $response = "
                           <div class='alert alert-danger'>
@@ -946,7 +955,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (isset($_POST['login']) || isset($_
                         } else {
 
                             // Round 3: this refusal follows a CORRECT password, so it is padded exactly like a wrong one (a faster answer would confirm the password)
-                            rivetLoginFailFinish($login_t0, $is_login_step ? $login_hashes_done : null, $login_hash_budget, $password ?? '', $login_dummy_hash);
                             // if we have a users.user_id, log it
                             $session_user_id = $user_id ?: 0;
                             logAction(
@@ -956,6 +964,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (isset($_POST['login']) || isset($_
                                 $client_id ?? 0,
                                 $user_id
                             );
+                            rivetLoginFailFinish($login_t0, $is_login_step ? $login_hashes_done : null, $login_hash_budget, $password ?? '', $login_dummy_hash);   // round 4: after the log row, so the floor covers it
 
                             header("HTTP/1.1 401 Unauthorized");
                             $response = "

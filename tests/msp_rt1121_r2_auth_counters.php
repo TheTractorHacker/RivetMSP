@@ -134,7 +134,7 @@ for ($i = 0; $i < 24; $i++) { scratchHttp($app, 'GET', '/api/v1/tickets', null, 
 $ok("legacy key: a VALID key from an address that presented it before and then failed 24 times is not refused (got $st, not 401/429)", $st !== 429 && $st !== 401);
 for ($i = 0; $i < 24; $i++) { scratchHttp($app, 'GET', '/api/v1/tickets', null, 'k4', '127.0.76.4', ['X-Api-Key: wrong-' . $i]); }
 [$st] = scratchHttp($app, 'GET', '/api/v1/tickets', null, 'k4', '127.0.76.4', ['X-Api-Key: ' . $validRaw]);
-$ok("legacy key (round 3): an address that never presented a valid key and failed 24 times is refused with 429 BEFORE the key is looked up, even with a valid key (got $st): guessing is bounded", $st === 429);
+$ok("legacy key (round 4): a LIVE key is never refused for its address's failure history, even when that address never presented a valid key before and failed 24 times (got $st): refusing before the lookup let a same-egress attacker lock the key holder out; wrong values are still 429 past 20", $st !== 429 && $st !== 401);
 $s = []; for ($i = 0; $i < 25; $i++) { $s[] = scratchHttp($app, 'GET', '/api/v1/tickets', null, 'k2', '127.0.76.2', ['X-Api-Key: ' . $expiredRaw])[0]; }
 $ok('legacy key (round 3): an expired key is answered like an unknown one and counted: 401 until the limit, then 429 (' . implode(',', array_unique($s)) . ')', array_values(array_unique($s)) === [401, 429]);
 [, , $bodyExpired] = scratchHttp($app, 'GET', '/api/v1/tickets', null, 'k5', '127.0.76.5', ['X-Api-Key: ' . $expiredRaw]);

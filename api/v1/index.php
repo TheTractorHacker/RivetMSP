@@ -223,7 +223,7 @@ if (!$api_user_id && $legacy_key_raw !== null) {
     // MSP-AUTH-15a / -15d: a failed legacy key is counted per address (Redis, 20 per 5 minutes, then 429) and logged as API / Failed; a key that
     // is not a plain string (api_key[]=x, a JSON array) is just a wrong key, not a TypeError (HTTP 500).
     // Round 2: the key is looked up FIRST. A valid key is never refused because its address has failed before (shared egress, NAT, an integration
-    // platform); an EXPIRED key is a plain 401 that is not counted as a guess; only an unknown key is counted, and the count is the atomic
+    // platform); only a value that is not a live key is counted, and the count is the atomic
     // increment itself (parallel guesses cannot overshoot 20). Rows in `logs` are bounded: the first failure and the one that reaches the limit,
     // per address and window (without Redis: one per address per minute through APCu, or 1 in 50).
     require_once $DOCUMENT_ROOT . '/includes/redis_guards.php';
@@ -233,15 +233,15 @@ if (!$api_user_id && $legacy_key_raw !== null) {
         header('Deprecation: true');   // keys in a URL or a request body end up in access logs and proxies: send X-Api-Key instead
     }
     // Round 3: an EXPIRED key is answered exactly like an unknown one (same 401, and it is counted), so the response cannot confirm that a leaked old value was
-    // once a key; the difference is in the server-side log row only. The 20-per-5-minutes limit now BOUNDS guessing: once an address is over it, the request is
-    // refused with 429 BEFORE the key is looked up, unless that address recently presented a valid key (shared egress, NAT and integration platforms keep working).
+    // once a key; the difference is in the server-side log row only.
     $legacy_key_row = null;
     $legacy_key_expired = false;
-    // The attempt is counted FIRST, by the atomic increment itself (parallel guesses cannot overshoot 20), and given back when the key turns out to be valid.
-    $legacy_good = rivetFailPeek('apikey:good:' . $legacy_ipk)[0] > 0;
-    $legacy_n = $legacy_good ? null : rivetFailAdd('apikey:ip:' . $legacy_ipk, 300);
-    $legacy_over = !$legacy_good && $legacy_n !== null && $legacy_n > 20;
-    if (!$legacy_over && is_string($legacy_key_raw) && $legacy_key_raw !== '') {
+    // Round 4: a LIVE key is never counted and never refused for its address's history (the 1-hour "good address" marker lapsed under continuous use and
+    // locked a working integration out with 429, and any valid key from an address lifted the bound for every other value from it). The key is looked up FIRST
+    // (one equality lookup on its SHA-256: keys are at least 32 random characters, enforced when one is created, so it is no guessing oracle); only a value
+    // that is NOT a live key is counted (the atomic increment is the count, 20 per 5 minutes, then 429 for further wrong values). There is deliberately no
+    // pre-lookup refusal: any such bound would be a way for a same-egress attacker to lock the real key holder out. Without Redis an APCu counter does the job.
+    if (is_string($legacy_key_raw) && $legacy_key_raw !== '') {
         $legacy_key = mysqli_real_escape_string($mysqli, hash('sha256', $legacy_key_raw));
         $legacy_sql = mysqli_query($mysqli, "SELECT *, (api_key_expire > NOW()) AS legacy_live FROM api_keys WHERE api_key_secret = '$legacy_key' LIMIT 1");
         $legacy_found = $legacy_sql ? mysqli_fetch_assoc($legacy_sql) : null;
@@ -253,22 +253,20 @@ if (!$api_user_id && $legacy_key_raw !== null) {
             }
         }
     }
-    if ($legacy_key_row) {
-        if (!$legacy_good) {
-            rivetFailGiveBack('apikey:ip:' . $legacy_ipk);
-            rivetFailAdd('apikey:good:' . $legacy_ipk, 3600);   // this address holds a valid key: wrong guesses from it later do not shut it out
+    if (!$legacy_key_row) {
+        $legacy_n = rivetFailAdd('apikey:ip:' . $legacy_ipk, 300);
+        if ($legacy_n === null && function_exists('apcu_add') && function_exists('apcu_enabled') && apcu_enabled()) {
+            $apk = 'rivet_apikey_ip:' . rivetFailScope() . $legacy_ipk;
+            @apcu_add($apk, 0, 300);
+            $legacy_n = (int) @apcu_inc($apk);
         }
-    } else {
-        if ($legacy_good) {
-            $legacy_n = rivetFailAdd('apikey:ip:' . $legacy_ipk, 300);   // counted (and logged) but never refused: a valid key was presented from here
-        }
-        // log rows are bounded: with Redis the first failure and the one that reaches the limit per address and window; without Redis (or APCu) one per address key per minute
+        // log rows are bounded: the first failure and the one that reaches the soft limit per address and window; without any counter one per address key per minute
         $legacy_log = $legacy_n === null ? rivetLogOnce('apikey:' . $legacy_ipk, 60) : ($legacy_n === 1 || $legacy_n === 20);
         if ($legacy_log) {
             $session_ip = $legacy_ip;
             logAction('API', 'Failed', ($legacy_key_expired ? 'Rejected EXPIRED API key presented from ' : 'Rejected API key presented from ') . $legacy_ip);
         }
-        if ($legacy_over) {
+        if ($legacy_n !== null && $legacy_n > 20) {
             header('Retry-After: 300');
             api_error(429, 'Too many failed attempts');
         }

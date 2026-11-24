@@ -21,8 +21,9 @@ if (isset($_GET['logout']) || isset($_POST['logout'])) {
     // includes/auth_check.php uses to silently re-establish a full session -
     // without this, logging out wouldn't actually end the session.
     if (!empty($_COOKIE['rememberme'])) {
-        $remember_hash = mysqli_real_escape_string($mysqli, hash('sha256', $_COOKIE['rememberme']));
-        mysqli_query($mysqli, "DELETE FROM remember_tokens WHERE remember_token_token = '$remember_hash'");
+        if (is_string($_COOKIE['rememberme'])) {
+            secRememberMeSignOut($mysqli, $_COOKIE['rememberme']);   // round 4: also the chain's "used" markers, so an older rotated value cannot bring the session back
+        }
         setcookie('rememberme', '', time() - 3600, '/', null, true, true);
         unset($_COOKIE['rememberme']);
     }

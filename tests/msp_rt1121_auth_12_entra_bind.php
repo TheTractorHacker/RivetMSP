@@ -1,7 +1,7 @@
 <?php
 // MSP-AUTH-12: a portal account that signs in with Microsoft is bound to ONE Entra identity (tid + object id) on first use; a different tenant/object
 // with the same userPrincipalName is refused; the Graph/token calls have timeouts; the multi-tenant authority warning exists.
-// Run: SCRATCH_TABLES="users settings security_settings contacts clients" bash tests/lib/with_scratch_db.sh php tests/msp_rt1121_auth_12_entra_bind.php
+// Run: SCRATCH_TABLES="users settings security_settings platform_settings contacts clients" bash tests/lib/with_scratch_db.sh php tests/msp_rt1121_auth_12_entra_bind.php
 $root = dirname(__DIR__);
 $fail = 0; $ok = function (string $n, bool $c) use (&$fail) { echo ($c ? 'ok   ' : 'FAIL ') . $n . "\n"; $fail += $c ? 0 : 1; };
 $src = file_get_contents($root . '/client/login_microsoft.php');
