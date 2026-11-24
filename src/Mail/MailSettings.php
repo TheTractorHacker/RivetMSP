@@ -52,7 +52,7 @@ final class MailSettings
             $res = $db->query('SELECT setting_key, setting_value FROM mail_intake_settings');
             if ($res) {
                 while ($row = $res->fetch_assoc()) {
-                    if (array_key_exists($row['setting_key'], self::DEFAULTS) || self::isMailboxModeKey((string) $row['setting_key'])) {
+                    if (array_key_exists($row['setting_key'], self::DEFAULTS) || self::isMailboxModeKey((string) $row['setting_key']) || self::isMailboxAuthservKey((string) $row['setting_key'])) {
                         $values[$row['setting_key']] = (string) $row['setting_value'];
                     }
                 }
