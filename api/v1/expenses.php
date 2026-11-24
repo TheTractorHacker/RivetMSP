@@ -68,7 +68,7 @@ if ($method === 'POST') {
 
         // MSP-DS-144: the extension comes from the sniffed type, never from the client's file name
         $ext      = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/gif' => 'gif', 'application/pdf' => 'pdf'][$mime];
-        $filename = time() . '_' . bin2hex(random_bytes(4)) . '.' . $ext;
+        $filename = bin2hex(random_bytes(16)) . '.' . $ext;
         $dest     = $_SERVER['DOCUMENT_ROOT'] . '/uploads/expenses/' . $filename;
         @mkdir(dirname($dest), 0755, true);
         if (!move_uploaded_file($_FILES['receipt']['tmp_name'], $dest)) {

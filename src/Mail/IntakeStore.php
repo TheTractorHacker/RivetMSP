@@ -176,9 +176,12 @@ final class IntakeStore
     }
 
     /** Messages from this sender that intake handled in the last $seconds (machine-generated mail and duplicates do not count). */
-    public function senderMessageCount(string $fromEmail, int $seconds = 3600): int
+    public function senderMessageCount(string $fromEmail, int $seconds = 3600, bool $unproven = false): int
     {
-        $stmt = $this->db->prepare("SELECT COUNT(*) FROM mail_log WHERE mail_log_from_email = ? AND mail_log_outcome NOT IN ('suppressed','ndr','duplicate') AND mail_log_created_at >= NOW() - INTERVAL ? SECOND");
+        // RT1121-R2: mail whose sender the provider did not verify is logged with an 'unproven: ' detail and counted in its own bucket,
+        // so a spoofer cannot burn the impersonated sender's allowance (verified mail never sees unproven rows, and the reverse).
+        $cmp = $unproven ? 'LIKE' : 'NOT LIKE';
+        $stmt = $this->db->prepare("SELECT COUNT(*) FROM mail_log WHERE mail_log_from_email = ? AND mail_log_outcome NOT IN ('suppressed','ndr','duplicate') AND COALESCE(mail_log_detail, '') $cmp 'unproven: %' AND mail_log_created_at >= NOW() - INTERVAL ? SECOND");
         $stmt->bind_param('si', $fromEmail, $seconds);
         $stmt->execute();
         $n = (int) ($stmt->get_result()->fetch_row()[0] ?? 0);

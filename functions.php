@@ -533,6 +533,10 @@ function mkdirMissing($dir) {
     if (!is_dir($dir)) {
         mkdir($dir);
     }
+    // RT1121-R2: an index file so a web server with directory listings on (Apache autoindex) cannot enumerate the upload names
+    if (is_dir($dir) && !is_file($dir . '/index.php')) {
+        @file_put_contents($dir . '/index.php', "<?php\nhttp_response_code(403);\n");
+    }
 }
 
 // Called during initial setup
@@ -4740,9 +4744,9 @@ function rivetMailSafeExcerpt($html, int $max = 3000): string {
 }
 
 // $sender_unverified (MSP-DATA-1): non-empty when the receiving provider's Authentication-Results did not vouch for the From address
-// (the text says what it reported). Such a message adds no Cc watchers (they would receive every public reply plus the guest link)
+// (the text says what it reported). $sender_unknown (RT1121-R2): the provider gave no usable verdict; Cc watchers are dropped too. Such a message adds no Cc watchers (they would receive every public reply plus the guest link)
 // and the ticket carries an internal note so staff see the sender is unproven.
-function addTicket($contact_id, $contact_name, $contact_email, $client_id, $date, $subject, $message, $attachments, $original_message_file, $ccs, $mailbox_id = null, $mail_message_id = null, $sender_unverified = '') {
+function addTicket($contact_id, $contact_name, $contact_email, $client_id, $date, $subject, $message, $attachments, $original_message_file, $ccs, $mailbox_id = null, $mail_message_id = null, $sender_unverified = '', $sender_unknown = '') {
     global $mysqli, $config_app_name, $config_ticket_prefix, $config_ticket_client_general_notifications, $config_ticket_new_ticket_notification_email, $config_base_url, $config_ticket_from_name, $config_ticket_from_email, $config_ticket_default_billable;
     $company = getCompanyNameAndPhone();
     $company_name = $company['name'];
@@ -4872,6 +4876,13 @@ function addTicket($contact_id, $contact_name, $contact_email, $client_id, $date
     if ($sender_unverified !== '') {
         $ccs = [];
         rivetAddUnverifiedSenderNote($mysqli, $id, (string) $sender_unverified);
+    } elseif ($sender_unknown !== '') {
+        // RT1121-R2: no trusted provider verdict either (e.g. standard IMAP with no authserv-id listed): Cc watchers are verified-only.
+        // The note appears only when a Cc was actually dropped, so staff know why and the admin knows to configure the authserv-id.
+        if ($ccs) {
+            rivetAddUnverifiedSenderNote($mysqli, $id, 'not verified: ' . (string) $sender_unknown);
+        }
+        $ccs = [];
     }
     foreach ($ccs as $cc) {
         if (filter_var($cc, FILTER_VALIDATE_EMAIL) && !preg_match($bad_pattern, $cc)) {
