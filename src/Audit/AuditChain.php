@@ -909,7 +909,7 @@ final class AuditChain
         if ($result['status'] === 'ok' && $result['head_id'] !== null) {
             $this->storeHead((int) $result['head_id'], (string) $result['head_hash'], (int) PlatformSettings::get($this->db, 'audit_chain_hmac_from', '0'));
         }
-        PlatformSettings::set($this->db, 'audit_chain_last_verify', json_encode(['at' => gmdate('Y-m-d H:i:s'), 'status' => $result['status'], 'checked' => $result['checked'], 'broken_at' => $result['broken_at'], 'reason' => $result['reason'], 'unsealed' => $result['unsealed'], 'cause' => (string) ($result['cause'] ?? '')]));
+        PlatformSettings::set($this->db, 'audit_chain_last_verify', json_encode(['at' => gmdate('Y-m-d H:i:s'), 'status' => $result['status'], 'checked' => $result['checked'], 'broken_at' => $result['broken_at'], 'reason' => $result['reason'], 'unsealed' => $result['unsealed'], 'cause' => (string) ($result['cause'] ?? ''), 'warning' => (string) ($result['warning_text'] ?? '')]));
     }
 
     /** The file first (it is the trusted copy), then the database mirror; false when the file could not be written. */
