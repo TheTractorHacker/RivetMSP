@@ -380,6 +380,7 @@ function credentialRestoreSafeCreateStatement(array $bodyLines): bool {
 function credentialRestoreExtractTable(array $lines, string $table): array {
     $create = [];
     $inserts = [];
+    $rejected = 0;   // RT1121-R5: INSERT statements for this table that were seen but not accepted (multi-line VALUES from mariadb-dump 11.x, or unsafe text)
     $inCreate = false;
 
     foreach ($lines as $line) {
@@ -400,12 +401,16 @@ function credentialRestoreExtractTable(array $lines, string $table): array {
         }
 
         $prefix = 'INSERT INTO `' . $table . '` ';
-        if (strncmp($line, $prefix, strlen($prefix)) === 0 && credentialRestoreSafeInsertTail(substr($line, strlen($prefix)))) {
-            $inserts[] = $line;
+        if (strncmp($line, $prefix, strlen($prefix)) === 0) {
+            if (credentialRestoreSafeInsertTail(substr($line, strlen($prefix)))) {
+                $inserts[] = $line;
+            } else {
+                $rejected++;
+            }
         }
     }
 
-    return [$create, $inserts];
+    return [$create, $inserts, $rejected];
 }
 
 /**
@@ -497,10 +502,17 @@ if (isset($_POST['upload_backup'])) {
     $prepared = [];
     foreach ($tables as $table => $staging) {
 
-        [$create, $inserts] = credentialRestoreExtractTable($lines, $table);
+        [$create, $inserts, $rejectedInserts] = credentialRestoreExtractTable($lines, $table);
 
         if (empty($create)) {
             flash_alert("Could not find a `$table` table in the uploaded db.sql", "error");
+            redirect();
+        }
+
+        // RT1121-R5: never report "loaded" for a table whose rows could not be read (a mariadb-dump 11.x file writes one tuple per line after a bare
+        // 'INSERT INTO `t` VALUES'; this reader accepts one-line statements only).
+        if ($rejectedInserts > 0) {
+            flash_alert("The uploaded db.sql has $rejectedInserts INSERT statement(s) for `$table` that could not be read (multi-line or unexpected SQL), so nothing was loaded. Use a backup made by the in-app backup, or a dump made with --skip-extended-insert / --extended-insert=false.", "error");
             redirect();
         }
 
@@ -515,7 +527,7 @@ if (isset($_POST['upload_backup'])) {
 
     // RT1121-R4: the *_new / *_old table names are fixed, so two uploads running at once destroyed each other's tables and could pair one admin's owner row with the
     // other's rows. One upload at a time: the load and the swap run under a named lock (released below, and by the server if this connection dies).
-    $restoreLock = mysqli_fetch_row(mysqli_query($mysqli, "SELECT GET_LOCK('rivet_credential_restore', 0)"));
+    $restoreLock = mysqli_fetch_row(mysqli_query($mysqli, "SELECT GET_LOCK(CONCAT('rivet_credential_restore:', LEFT(MD5(DATABASE()), 10)), 0)"));
     if (!$restoreLock || (int) $restoreLock[0] !== 1) {
         flash_alert("Another backup upload is being loaded right now. Wait a moment and upload again.", "error");
         redirect();
@@ -570,7 +582,7 @@ if (isset($_POST['upload_backup'])) {
         foreach ($oldNames as $old) {
             @mysqli_query($mysqli, "DROP TABLE IF EXISTS `$old`");
         }
-        @mysqli_query($mysqli, "DO RELEASE_LOCK('rivet_credential_restore')");
+        @mysqli_query($mysqli, "DO RELEASE_LOCK(CONCAT('rivet_credential_restore:', LEFT(MD5(DATABASE()), 10)))");
     } catch (\Throwable $e) {
         error_log('credential_restore: staging load failed: ' . $e->getMessage());
         try {
@@ -582,7 +594,7 @@ if (isset($_POST['upload_backup'])) {
             error_log('credential_restore: cleanup failed: ' . $e2->getMessage());
         }
         try {
-            @mysqli_query($mysqli, "DO RELEASE_LOCK('rivet_credential_restore')");
+            @mysqli_query($mysqli, "DO RELEASE_LOCK(CONCAT('rivet_credential_restore:', LEFT(MD5(DATABASE()), 10)))");
         } catch (\Throwable $e3) {
             // the server releases it when the connection closes
         }
