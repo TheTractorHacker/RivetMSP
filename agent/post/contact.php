@@ -32,6 +32,10 @@ if (isset($_POST['add_contact'])) {
 
     enforceClientAccess($client_id);
 
+    // RT1121-R6 (MSP-TENANT-2): the location must belong to this contact's client (before the user account is created)
+    require_once dirname(__DIR__, 2) . '/includes/same_client.php';
+    assertSameClient('location', $location_id, $client_id);
+
     // Create User Account
     $user_id = 0;
     if ($name && $email && $auth_method) {
@@ -119,13 +123,18 @@ if (isset($_POST['edit_contact'])) {
     $send_email = intval($_POST['send_email'] ?? 0);
 
     // Get Contact Info
-    $sql = mysqli_query($mysqli,"SELECT contact_photo, contact_user_id, contact_client_id FROM contacts WHERE contact_id = $contact_id");
+    $sql = mysqli_query($mysqli,"SELECT contact_photo, contact_user_id, contact_client_id, contact_location_id FROM contacts WHERE contact_id = $contact_id");
     $row = mysqli_fetch_assoc($sql);
     $existing_file_name = sanitizeInput($row['contact_photo']);
     $contact_user_id = intval($row['contact_user_id']);
     $client_id = intval($row['contact_client_id']);
+    $stored_location_id = intval($row['contact_location_id']);
 
     enforceClientAccess();
+
+    // RT1121-R6 (MSP-TENANT-2): a changed location must belong to the contact's client (an unchanged legacy value stays saveable); checked before any user row is written
+    require_once dirname(__DIR__, 2) . '/includes/same_client.php';
+    assertSameClientUnlessUnchanged('location', $location_id, $stored_location_id, $client_id);
 
     if (!file_exists("../uploads/clients/$client_id")) {
         mkdir("../uploads/clients/$client_id");
@@ -390,34 +399,44 @@ if (isset($_POST['bulk_assign_contact_location'])) {
     // Get Location name for logging and Notification
     $sql = mysqli_query($mysqli,"SELECT location_name, location_client_id FROM locations WHERE location_id = $location_id");
     $row = mysqli_fetch_assoc($sql);
+    if (!$row) {
+        flash_alert('Location not found; nothing was changed.', 'error');
+        redirect();
+    }
     $location_name = sanitizeInput($row['location_name']);
     $client_id = intval($row['location_client_id']);
+    $location_client_id = $client_id;
 
     enforceClientAccess();
 
     // Assign Location to Selected Contacts
-    if (isset($_POST['contact_ids'])) {
+    if (isset($_POST['contact_ids']) && is_array($_POST['contact_ids'])) {
 
-        // Get Selected Contacts Count
-        $contact_count = count($_POST['contact_ids']);
+        $contact_count = 0;
+        $skipped = 0;
 
         foreach($_POST['contact_ids'] as $contact_id) {
             $contact_id = intval($contact_id);
 
-            // Get Contact Details for Logging
-            $sql = mysqli_query($mysqli,"SELECT contact_name FROM contacts WHERE contact_id = $contact_id");
+            // RT1121-R6 (MSP-TENANT-2): each contact must belong to the location's client (and the user must have access to it); anything else is skipped untouched
+            $sql = mysqli_query($mysqli,"SELECT contact_name, contact_client_id FROM contacts WHERE contact_id = $contact_id");
             $row = mysqli_fetch_assoc($sql);
+            if (!$row || intval($row['contact_client_id']) !== $location_client_id) {
+                $skipped++;
+                continue;
+            }
             $contact_name = sanitizeInput($row['contact_name']);
 
-            mysqli_query($mysqli,"UPDATE contacts SET contact_location_id = $location_id WHERE contact_id = $contact_id");
+            mysqli_query($mysqli,"UPDATE contacts SET contact_location_id = $location_id WHERE contact_id = $contact_id AND contact_client_id = $location_client_id");
+            $contact_count++;
 
-            logAction("Contact", "Edit", "$session_name assigned $contaxt_name to location $location_name", $client_id, $contact_id);
+            logAction("Contact", "Edit", "$session_name assigned $contact_name to location $location_name", $client_id, $contact_id);
 
         } // End Assign Location Loop
 
         logAction("Contact", "Bulk Edit", "$session_name assigned $contact_count contacts to location $location_name", $client_id);
 
-        flash_alert("<b>$contact_count</b> contacts assigned to location <b>$location_name</b>");
+        flash_alert("<b>$contact_count</b> contacts assigned to location <b>$location_name</b>" . ($skipped ? " ($skipped skipped: not in this location's client)" : ''), $skipped ? 'warning' : 'success');
     }
 
     redirect();

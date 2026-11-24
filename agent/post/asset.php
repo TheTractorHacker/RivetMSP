@@ -311,16 +311,21 @@ if (isset($_POST['bulk_assign_asset_location'])) {
     // Get Location name and client id for logging and alert
     $sql = mysqli_query($mysqli,"SELECT location_name, location_client_id FROM locations WHERE location_id = $location_id");
     $row = mysqli_fetch_assoc($sql);
+    if (!$row) {
+        flash_alert('Location not found; nothing was changed.', 'error');
+        redirect();
+    }
     $location_name = sanitizeInput($row['location_name']);
     $client_id = intval($row['location_client_id']);
+    $location_client_id = $client_id;
 
     enforceClientAccess();
 
     // Assign Location to Selected Assets
-    if (isset($_POST['asset_ids'])) {
+    if (isset($_POST['asset_ids']) && is_array($_POST['asset_ids'])) {
 
-        // Get Selected Asset Count
-        $asset_count = count($_POST['asset_ids']);
+        $asset_count = 0;
+        $skipped = 0;
 
         foreach($_POST['asset_ids'] as $asset_id) {
             $asset_id = intval($asset_id);
@@ -328,20 +333,25 @@ if (isset($_POST['bulk_assign_asset_location'])) {
             // Get Asset Details for Logging
             $sql = mysqli_query($mysqli,"SELECT asset_name, asset_client_id FROM assets WHERE asset_id = $asset_id");
             $row = mysqli_fetch_assoc($sql);
+            if (!$row || intval($row['asset_client_id']) !== $location_client_id) {
+                $skipped++;   // RT1121-R6 (MSP-TENANT-2): an asset links only to a location of its own client
+                continue;
+            }
             $asset_name = sanitizeInput($row['asset_name']);
             $client_id = intval($row['asset_client_id']);
 
             enforceClientAccess();
 
             mysqli_query($mysqli,"UPDATE assets SET asset_location_id = $location_id WHERE asset_id = $asset_id");
+            $asset_count++;
 
             logAction("Asset", "Edit", "$session_name assigned asset $asset_name to location $location_name", $client_id, $asset_id);
 
         } // End Assign Location Loop
 
-        logAction("Asset", "Bulk Edit", "$session_name assigned $asset_count assets to location $location_name", $client_id);
+        logAction("Asset", "Bulk Edit", "$session_name assigned $asset_count assets to location $location_name", $location_client_id);
 
-        flash_alert("You assigned <strong>$asset_count</strong> assets to location <strong>$location_name</strong>");
+        flash_alert("You assigned <strong>$asset_count</strong> assets to location <strong>$location_name</strong>" . ($skipped ? " ($skipped skipped: not in this location's client)" : ''), $skipped ? 'warning' : 'success');
     }
 
     redirect();
@@ -489,16 +499,20 @@ if (isset($_POST['bulk_assign_asset_contact'])) {
     // Get Contact name and client id for logging and Notification
     $sql = mysqli_query($mysqli,"SELECT contact_name, contact_client_id FROM contacts WHERE contact_id = $contact_id");
     $row = mysqli_fetch_assoc($sql);
+    if (!$row) {
+        flash_alert('Contact not found; nothing was changed.', 'error');
+        redirect();
+    }
     $contact_name = sanitizeInput($row['contact_name']);
     $client_id = intval($row['contact_client_id']);
 
     enforceClientAccess();
 
     // Assign Contact to Selected Assets
-    if (isset($_POST['asset_ids'])) {
+    if (isset($_POST['asset_ids']) && is_array($_POST['asset_ids'])) {
 
-        // Get Selected Contacts Count
-        $asset_count = count($_POST['asset_ids']);
+        $asset_count = 0;
+        $skipped = 0;
 
         foreach($_POST['asset_ids'] as $asset_id) {
             $asset_id = intval($asset_id);
@@ -506,12 +520,17 @@ if (isset($_POST['bulk_assign_asset_contact'])) {
             // Get Asset Details for Logging
             $sql = mysqli_query($mysqli,"SELECT asset_name, asset_client_id FROM assets WHERE asset_id = $asset_id");
             $row = mysqli_fetch_assoc($sql);
+            if (!$row || intval($row['asset_client_id']) !== $client_id) {
+                $skipped++;   // RT1121-R6 (MSP-TENANT-2): an asset links only to a contact of its own client
+                continue;
+            }
             $asset_name = sanitizeInput($row['asset_name']);
             $asset_client_id = intval($row['asset_client_id']);
 
             enforceClientAccess($asset_client_id);
 
             mysqli_query($mysqli,"UPDATE assets SET asset_contact_id = $contact_id WHERE asset_id = $asset_id");
+            $asset_count++;
 
             logAction("Asset", "Edit", "$session_name assigned asset $asset_name to contact $contact_name", $client_id, $asset_id);
 
@@ -519,7 +538,7 @@ if (isset($_POST['bulk_assign_asset_contact'])) {
 
         logAction("Asset", "Bulk Edit", "$session_name assigned $asset_count assets to contact $contact_name", $client_id);
 
-        flash_alert("You assigned <strong>$asset_count</strong> assets to contact <strong>$contact_name</strong>");
+        flash_alert("You assigned <strong>$asset_count</strong> assets to contact <strong>$contact_name</strong>" . ($skipped ? " ($skipped skipped: not in this contact's client)" : ''), $skipped ? 'warning' : 'success');
     }
 
     redirect();
@@ -1365,6 +1384,17 @@ if (isset($_POST['add_asset_interface'])) {
 
     enforceClientAccess();
 
+    // RT1121-R6 (MSP-TENANT-2): the network and the interface it connects to must belong to this asset's client
+    require_once dirname(__DIR__, 2) . '/includes/same_client.php';
+    if ($client_id <= 0) {
+        flash_alert('Asset not found; nothing was changed.', 'error');
+        redirect();
+    }
+    assertSameClient('network', $network, $client_id);
+    if ($connected_to > 0) {
+        assertLinkSameClient('interface', $connected_to, $client_id);
+    }
+
     // 4) Insert new interface into asset_interfaces (using SET syntax)
     $sql_insert = "
         INSERT INTO asset_interfaces SET
@@ -1436,6 +1466,14 @@ if (isset($_POST['add_asset_multiple_interfaces'])) {
 
     enforceClientAccess();
 
+    // RT1121-R6 (MSP-TENANT-2): the network must belong to this asset's client
+    require_once dirname(__DIR__, 2) . '/includes/same_client.php';
+    if ($client_id <= 0) {
+        flash_alert('Asset not found; nothing was changed.', 'error');
+        redirect();
+    }
+    assertSameClient('network', $network, $client_id);
+
     for ($interface_number = $interface_start; $interface_number < $interface_start + $interfaces; $interface_number++) {
 
         // Format $interface_number as a 2-digit number
@@ -1475,7 +1513,7 @@ if (isset($_POST['edit_asset_interface'])) {
 
     // 1) Get Asset Name and Client ID for logging and alert message
     $sql = mysqli_query($mysqli, "
-        SELECT asset_name, asset_client_id, asset_id
+        SELECT asset_name, asset_client_id, asset_id, interface_network_id
         FROM asset_interfaces
         LEFT JOIN assets ON asset_id = interface_asset_id
         WHERE interface_id = $interface_id
@@ -1484,8 +1522,24 @@ if (isset($_POST['edit_asset_interface'])) {
     $asset_id  = intval($row['asset_id']);
     $asset_name= sanitizeInput($row['asset_name']);
     $client_id = intval($row['asset_client_id']);
+    $stored_network_id = intval($row['interface_network_id']);
 
     enforceClientAccess();
+
+    // RT1121-R6 (MSP-TENANT-2): a changed network / connected interface must belong to this asset's client; an unchanged legacy value stays saveable
+    require_once dirname(__DIR__, 2) . '/includes/same_client.php';
+    if ($client_id <= 0) {
+        flash_alert('Interface not found; nothing was changed.', 'error');
+        redirect();
+    }
+    assertSameClientUnlessUnchanged('network', $network, $stored_network_id, $client_id);
+    if ($connected_to > 0) {
+        $peer_res = mysqli_query($mysqli, "SELECT CASE WHEN interface_a_id = $interface_id THEN interface_b_id ELSE interface_a_id END AS peer FROM asset_interface_links WHERE interface_a_id = $interface_id OR interface_b_id = $interface_id LIMIT 1");
+        $peer_row = $peer_res ? mysqli_fetch_assoc($peer_res) : null;
+        if (!$peer_row || (int) $peer_row['peer'] !== $connected_to) {
+            assertLinkSameClient('interface', $connected_to, $client_id);
+        }
+    }
 
     // 2) Update the interface details in asset_interfaces
     $sql_update = "
@@ -1642,13 +1696,14 @@ if (isset($_POST['bulk_edit_asset_interface_network'])) {
 
     $network_id = intval($_POST['bulk_network']);
 
-    // Get Network Name for logging
-    $network_name = sanitizeInput(getFieldById('networks', $network_id, 'network_name'));
+    // RT1121-R6 (MSP-TENANT-2): the network's name is read only after it is known to belong to the interface's client, so another tenant's network name is never read or echoed
+    require_once dirname(__DIR__, 2) . '/includes/same_client.php';
+    $network_name = '';
 
-    if (isset($_POST['interface_ids'])) {
+    if (isset($_POST['interface_ids']) && is_array($_POST['interface_ids'])) {
 
-        // Get Count
-        $interface_count = count($_POST['interface_ids']);
+        $interface_count = 0;
+        $skipped = 0;
 
         foreach($_POST['interface_ids'] as $interface_id) {
             $interface_id = intval($interface_id);
@@ -1661,21 +1716,37 @@ if (isset($_POST['bulk_edit_asset_interface_network'])) {
                 WHERE interface_id = $interface_id
             ");
             $row = mysqli_fetch_assoc($sql);
+            if (!$row) {
+                $skipped++;
+                continue;
+            }
             $asset_id  = intval($row['asset_id']);
             $asset_name= sanitizeInput($row['asset_name']);
             $client_id = intval($row['asset_client_id']);
 
             enforceClientAccess();
 
+            if (!childBelongsToClient($mysqli, 'network', $network_id, $client_id)) {
+                $skipped++;
+                continue;
+            }
+            if ($network_name === '') {
+                $network_name = $network_id > 0 ? sanitizeInput(getFieldById('networks', $network_id, 'network_name')) : 'none';
+            }
+
             // Update inteface type
             mysqli_query($mysqli,"UPDATE asset_interfaces SET interface_network_id = $network_id WHERE interface_id = $interface_id");
+            $interface_count++;
 
             logAction("Asset Interface", "Edit", "$session_name set network to $network_name for asset $asset_name", $client_id, $asset_id);
         }
 
-        logAction("Asset Interface", "Bulk Edit", "$session_name set network to $network_name on $interface_count interfaces for asset $asset_name", $client_id);
-
-        flash_alert("Network set to <strong>$network_name</strong> on <strong>$interface_count</strong> interfaces.");
+        if ($interface_count > 0) {
+            logAction("Asset Interface", "Bulk Edit", "$session_name set network to $network_name on $interface_count interfaces for asset $asset_name", $client_id);
+            flash_alert("Network set to <strong>$network_name</strong> on <strong>$interface_count</strong> interfaces." . ($skipped ? " $skipped skipped (network belongs to another client)." : ''), $skipped ? 'warning' : 'success');
+        } else {
+            flash_alert('That network does not belong to the selected interfaces\' client; nothing was changed.', 'error');
+        }
     }
 
         redirect();

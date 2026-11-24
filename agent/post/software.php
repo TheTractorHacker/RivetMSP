@@ -18,6 +18,10 @@ if (isset($_POST['add_software_from_template'])) {
 
     enforceClientAccess();
 
+    // RT1121-R6 (MSP-TENANT-2): the vendor must belong to this client, checked before anything is written
+    require_once dirname(__DIR__, 2) . '/includes/same_client.php';
+    assertSameClient('vendor', intval($_POST['vendor'] ?? 0), $client_id);
+
     // GET Software Template Info
     $sql_software_templates = mysqli_query($mysqli,"SELECT * FROM software_templates WHERE software_template_id = $software_template_id");
     $row = mysqli_fetch_assoc($sql_software_templates);

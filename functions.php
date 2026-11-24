@@ -4587,12 +4587,27 @@ function staffMayWorkClient($mysqli, int $user_id, int $client_id): bool {
     return $row !== null && ((int) $row['n_all'] === 0 || (int) $row['n_this'] > 0);
 }
 
+/**
+ * RT1121-R6: SQL fragment for an assignee picker on the users table: hides technicians restricted to other clients (the same rule as
+ * staffMayWorkClient). $keep_user_id (the current assignee) always stays listed so a legacy assignment is still shown and keepable.
+ */
+function assigneePickerClientSql(int $client_id, int $keep_user_id = 0, string $alias = 'users'): string {
+    if ($client_id <= 0) {
+        return '';
+    }
+    $a = preg_replace('/[^a-z_]/i', '', $alias);
+    return "AND (NOT EXISTS (SELECT 1 FROM user_client_permissions ucp_all WHERE ucp_all.user_id = $a.user_id)
+        OR EXISTS (SELECT 1 FROM user_client_permissions ucp_this WHERE ucp_this.user_id = $a.user_id AND ucp_this.client_id = " . intval($client_id) . ")"
+        . ($keep_user_id > 0 ? " OR $a.user_id = " . intval($keep_user_id) : '') . ")";
+}
+
 function resolveTicketAssignee(int $explicit_assigned_to, int $client_id = 0): int {
     global $config_ticket_default_technician_id, $mysqli;
     if ($explicit_assigned_to > 0) {
         // An explicit id must be an active staff account; anything else (a portal login, an archived or unknown id) falls through to the default technician / unassigned.
+        // RT1121-R6: ...and one who may work this client (a technician restricted to other clients is neither assigned nor notified; $client_id 0 = unknown/none, not restricted here)
         $staff = staffUserIdOrZero($mysqli, $explicit_assigned_to);
-        if ($staff > 0) {
+        if ($staff > 0 && staffMayWorkClient($mysqli, $staff, $client_id)) {
             return $staff;
         }
     }
@@ -5054,15 +5069,13 @@ function rivetAddUnverifiedSenderNote($mysqli, $ticket_id, $detail, $kind = 'unv
     mysqli_query($mysqli, "INSERT INTO ticket_replies SET ticket_reply = '$note', ticket_reply_type = 'Internal', ticket_reply_by = 0, ticket_reply_ticket_id = " . intval($ticket_id));
 }
 
-// RT1121-R4: the sender-verification verdict of a held mail request, read from the mail log row written when it was queued ('unproven: ' prefix).
-// Returns 'unproven' (not verified, or the reason is unverified_sender), 'ok' (verified or verification was off) or 'unrecorded' (no log row left).
-function rivetMailRequestVerdict($mysqli, $mail_request_id, $reason = '') {
-    $r = mysqli_query($mysqli, "SELECT mail_log_detail FROM mail_log WHERE mail_log_mail_request_id = " . intval($mail_request_id) . " ORDER BY mail_log_id DESC LIMIT 1");
-    $row = $r ? mysqli_fetch_assoc($r) : null;
-    if (!$row) {
+// RT1121-R6: ONE classification used by the single-row helper and the batched one (they used to be two diverging copies).
+// $detail = newest mail_log_detail for the request (null = no log row left). 'unknown' = the provider gave no usable verdict ('unproven: [unknown]').
+function rivetMailVerdictClassify($detail, $reason = '') {
+    if ($detail === null) {
         return (string) $reason === 'unverified_sender' ? 'unproven' : 'unrecorded';
     }
-    $detail = (string) $row['mail_log_detail'];
+    $detail = (string) $detail;
     if (str_starts_with($detail, 'unproven: [unknown]')) {
         return 'unknown';   // RT1121-R5: no usable provider verdict (not a reported failure)
     }
@@ -5072,26 +5085,34 @@ function rivetMailRequestVerdict($mysqli, $mail_request_id, $reason = '') {
     return str_starts_with($detail, 'unproven: ') ? 'unproven' : 'ok';
 }
 
-// RT1121-R5: the same verdict for many requests in ONE query (list pages). $rows = list of ['mail_request_id' =>, 'mail_request_reason' =>]; returns id => 'unproven'|'ok'|'unrecorded'.
+// RT1121-R4: the sender-verification verdict of a held mail request, read from the mail log row written when it was queued ('unproven: ' prefix).
+// Returns 'unproven' (not verified, or the reason is unverified_sender), 'unknown' (no usable provider verdict), 'ok' (verified or verification was off) or 'unrecorded' (no log row left).
+function rivetMailRequestVerdict($mysqli, $mail_request_id, $reason = '') {
+    $r = mysqli_query($mysqli, "SELECT mail_log_detail FROM mail_log WHERE mail_log_mail_request_id = " . intval($mail_request_id) . " ORDER BY mail_log_id DESC LIMIT 1");
+    $row = $r ? mysqli_fetch_assoc($r) : null;
+    return rivetMailVerdictClassify($row ? (string) $row['mail_log_detail'] : null, $reason);
+}
+
+// RT1121-R5: the same verdict for many requests in ONE query (list pages). $rows = list of ['mail_request_id' =>, 'mail_request_reason' =>]; returns id => 'unproven'|'unknown'|'ok'|'unrecorded'.
 function rivetMailRequestVerdicts($mysqli, array $rows) {
     $out = [];
-    $ids = [];
+    $reasons = [];
     foreach ($rows as $r) {
         $id = intval($r['mail_request_id'] ?? 0);
         if ($id <= 0) { continue; }
-        if ((string) ($r['mail_request_reason'] ?? '') === 'unverified_sender') { $out[$id] = 'unproven'; continue; }
-        $ids[$id] = true;
+        $reasons[$id] = (string) ($r['mail_request_reason'] ?? '');
     }
-    if ($ids) {
-        $r = mysqli_query($mysqli, "SELECT mail_log_mail_request_id AS rid, mail_log_detail FROM mail_log WHERE mail_log_mail_request_id IN (" . implode(',', array_keys($ids)) . ") ORDER BY mail_log_id DESC");
+    $details = [];
+    if ($reasons) {
+        $r = mysqli_query($mysqli, "SELECT mail_log_mail_request_id AS rid, mail_log_detail FROM mail_log WHERE mail_log_mail_request_id IN (" . implode(',', array_keys($reasons)) . ") ORDER BY mail_log_id DESC");
         while ($r && ($row = mysqli_fetch_assoc($r))) {
             $rid = intval($row['rid']);
-            if (!isset($out[$rid])) {   // newest row per request wins (rows arrive newest first)
-                $out[$rid] = str_starts_with((string) $row['mail_log_detail'], 'unproven: ') ? 'unproven' : 'ok';
+            if (!array_key_exists($rid, $details)) {   // newest row per request wins (rows arrive newest first)
+                $details[$rid] = (string) $row['mail_log_detail'];
             }
         }
     }
-    foreach ($ids as $id => $_) { $out[$id] = $out[$id] ?? 'unrecorded'; }
+    foreach ($reasons as $id => $reason) { $out[$id] = rivetMailVerdictClassify($details[$id] ?? null, $reason); }
     return $out;
 }
 

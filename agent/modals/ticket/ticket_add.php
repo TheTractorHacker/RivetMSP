@@ -209,6 +209,7 @@ ob_start();
                                         WHERE user_type = 1
                                         AND user_status = 1
                                         AND user_archived_at IS NULL
+                                        " . assigneePickerClientSql($client_id, intval($session_user_id)) . "
                                         ORDER BY user_name ASC"
                                     );
                                     while ($row = mysqli_fetch_assoc($sql)) {

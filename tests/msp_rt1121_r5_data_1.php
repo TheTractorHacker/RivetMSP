@@ -39,9 +39,10 @@ $ok('agent queue shows the Not verified / reason badges too', str_contains($f('a
 
 // ---- mailbox edit: validate before write, and log the sender-auth change
 $mb = $f('admin/post/mailbox.php');
-$pv = strpos($mb, 'MailSettings::normaliseAuthservIds'); $pu = strpos($mb, 'mysqli_query($mysqli, "UPDATE mailboxes SET $set');
+$pe = strpos($mb, "isset(\$_POST['edit_mailbox'])");   // RT1121-R6: the validation lives in edit_mailbox (it was in add_mailbox, which persists none of these settings)
+$pv = strpos($mb, 'MailSettings::normaliseAuthservIds', $pe); $pu = strpos($mb, 'mysqli_query($mysqli, "UPDATE mailboxes SET $set');
 $ok('mailbox edit: the authserv-id list is validated BEFORE the UPDATE', $pv !== false && $pu !== false && $pv < $pu);
-$ok('mailbox edit: the sender-auth mode is validated before the UPDATE and the audit line records mode and ids', strpos($mb, 'The sender verification mode was not recognised') < $pu && str_contains($mb, 'sender verification mode=') && str_contains($mb, 'authserv-ids='));
+$ok('mailbox edit: the sender-auth mode is validated before the UPDATE and the audit line records mode and ids', strpos($mb, 'The sender verification mode was not recognised', $pe) < $pu && str_contains($mb, "' sender verification mode '") && str_contains($mb, 'authserv-ids='));
 $ms = '\RivetMSP\Mail\MailSettings';
 $bad = false; try { $ms::normaliseAuthservIds('good.example, bad_id!'); } catch (\InvalidArgumentException $e) { $bad = true; }
 $ok('normaliseAuthservIds: refuses an invalid id, normalises a good list', $bad && $ms::normaliseAuthservIds(' Mx.Example ;*.good.test') === 'mx.example,*.good.test');

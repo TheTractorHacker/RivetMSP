@@ -141,7 +141,7 @@ if ($action === 'assign_client') {
         exit;
     }
     // ...and moving it to ANOTHER client is refused while it still carries links that belong to the old client (contact, location, vendor, credentials,
-    // documents, files, software, services, linked contacts, interface networks): they would otherwise show up under the new client's records.
+    // documents, files, software, services, linked contacts, interface networks, cabling, relationships): they would otherwise show up under the new client's records.
     if ((int) $asset_row['asset_client_id'] > 0 && (int) $asset_row['asset_client_id'] !== $target_client_id) {
         $has_links = false;
         $own = mysqli_fetch_assoc(mysqli_query($mysqli, "SELECT asset_contact_id, asset_location_id, asset_vendor_id FROM assets WHERE asset_id = $asset_id"));
@@ -171,6 +171,9 @@ if ($action === 'assign_client') {
             "SELECT 1 FROM recurring_tickets WHERE recurring_ticket_asset_id = $asset_id LIMIT 1",
             "SELECT 1 FROM recurring_ticket_assets WHERE asset_id = $asset_id LIMIT 1",
             "SELECT 1 FROM credentials WHERE credential_asset_id = $asset_id LIMIT 1",
+            // RT1121-R6: interface-to-interface cabling (either end), and generic Relationships rows (src or dst), keep the old client's records attached
+            "SELECT 1 FROM asset_interface_links l JOIN asset_interfaces i ON i.interface_id IN (l.interface_a_id, l.interface_b_id) WHERE i.interface_asset_id = $asset_id LIMIT 1",
+            "SELECT 1 FROM entity_links WHERE (src_type = 'asset' AND src_id = $asset_id) OR (dst_type = 'asset' AND dst_id = $asset_id) LIMIT 1",
         ] as $link_sql) {
             if ($has_links) { break; }
             $q = mysqli_query($mysqli, $link_sql);

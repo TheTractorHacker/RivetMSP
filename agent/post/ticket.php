@@ -343,7 +343,7 @@ if (isset($_POST['edit_ticket'])) {
 
     // Round 5: a CHANGED assignee must be staff who may work this client (an unchanged one is left alone)
     if ($assigned_to > 0 && $assigned_to !== intval(getFieldById('tickets', $ticket_id, 'ticket_assigned_to')) && !staffMayWorkClient($mysqli, $assigned_to, $client_id)) {
-        flash_alert("Invalid agent!", 'error');
+        flash_alert("That technician is restricted to other clients; nothing was changed.", 'error');   // RT1121-R6: say why (was a bare 'Invalid agent!')
         redirect();
     }
 
@@ -1277,7 +1277,7 @@ if (isset($_POST['assign_ticket'])) {
     $ticket_status = intval($_POST['ticket_status']);
 
     // New > Open as assigned
-    if ($ticket_status == 1 && $assigned_to !== 0) {
+    if ($ticket_status == 1 && $assign_to !== 0) {   // RT1121-R6: was the undefined $assigned_to (always true, so even an unassign moved New to Open)
         $ticket_status = 2;
     }
 
@@ -1322,7 +1322,7 @@ if (isset($_POST['assign_ticket'])) {
 
     // Round 5: a technician restricted to other clients is not a valid assignee for this client's ticket (and is not e-mailed its subject)
     if ($assigned_to > 0 && !staffMayWorkClient($mysqli, $assigned_to, $client_id)) {
-        flash_alert("Invalid agent!", 'error');
+        flash_alert("That technician is restricted to other clients; nothing was changed.", 'error');   // RT1121-R6: say why (was a bare 'Invalid agent!')
         redirect();
     }
 
@@ -1508,8 +1508,12 @@ if (isset($_POST['bulk_assign_ticket'])) {
     // POST variables
     $assign_to = intval($_POST['assign_to']);
 
-    // Get a Ticket Count
-    $ticket_count = count($_POST['ticket_ids']);
+    // RT1121-R6: counts only the tickets that were actually assigned (restricted-client tickets are skipped, not reported as assigned)
+    $ticket_count = 0;
+    $skipped_count = 0;
+    $agent_name = '';
+    $agent_email = '';
+    $tickets_assigned_body = '';
 
     // Assign Tech to Selected Tickets
     if (!empty($_POST['ticket_ids'])) {
@@ -1532,10 +1536,11 @@ if (isset($_POST['bulk_assign_ticket'])) {
             }
 
             if ($assign_to > 0 && !staffMayWorkClient($mysqli, $assign_to, $client_id)) {
-                continue;   // round 5: a technician restricted to other clients is not assigned this client's ticket
+                $skipped_count++;   // round 5: a technician restricted to other clients is not assigned this client's ticket
+                continue;
             }
 
-            if ($ticket_status == 1 && $assigned_to !== 0) {
+            if ($ticket_status == 1 && $assign_to !== 0) {   // RT1121-R6: was the undefined $assigned_to (always true, so even an unassign moved New to Open)
                 $ticket_status = 2;
             }
 
@@ -1568,10 +1573,11 @@ if (isset($_POST['bulk_assign_ticket'])) {
             customAction('ticket_assign', $ticket_id);
 
             $tickets_assigned_body .= "$ticket_prefix$ticket_number - $ticket_subject<br>";
+            $ticket_count++;
         } // End For Each Ticket ID Loop
 
-        // Notification
-        if ($session_user_id != $assign_to && $assign_to != 0) {
+        // Notification (only when something was actually assigned)
+        if ($ticket_count > 0 && $session_user_id != $assign_to && $assign_to != 0) {
 
             // App Notification
             notifyUser($assign_to, 'Ticket', "$ticket_count Tickets have been assigned to you by $session_name", "tickets.php?status=Open&assigned=$assign_to", $client_id);
@@ -1605,7 +1611,11 @@ if (isset($_POST['bulk_assign_ticket'])) {
         }
     }
 
-    flash_alert("You assigned <b>$ticket_count</b> Tickets to <b>$agent_name</b>");
+    if ($ticket_count === 0) {
+        flash_alert($skipped_count > 0 ? 'That technician is restricted to other clients; no tickets were assigned.' : 'No tickets were assigned.', 'error');
+    } else {
+        flash_alert("You assigned <b>$ticket_count</b> Tickets to <b>$agent_name</b>" . ($skipped_count > 0 ? " ($skipped_count skipped: technician restricted to other clients)" : ''), $skipped_count > 0 ? 'warning' : 'success');
+    }
 
     redirect();
 
@@ -2255,6 +2265,7 @@ if (isset($_POST['bulk_add_asset_ticket'])) {
     enforceUserPermission('module_support', 2);
 
     $assigned_to = resolveTicketAssignee(intval($_POST['bulk_assigned_to']));
+    $assigned_to_requested = $assigned_to;   // RT1121-R6: re-checked against each asset's own client below
     $ticket_status = resolveTicketCreationStatus($assigned_to);
     $subject = sanitizeInput($_POST['bulk_subject']);
     $priority = sanitizeInput($_POST['bulk_priority']);
@@ -2307,6 +2318,10 @@ if (isset($_POST['bulk_add_asset_ticket'])) {
             }
 
             assertSameClient('project', $project_id, $client_id);
+
+            // RT1121-R6: a technician restricted to other clients is not assigned to this asset's client's ticket
+            $assigned_to = ($assigned_to_requested > 0 && staffMayWorkClient($mysqli, $assigned_to_requested, $client_id)) ? $assigned_to_requested : 0;
+            $ticket_status = resolveTicketCreationStatus($assigned_to);
 
             $subject_asset_prepended = "$asset_name - $subject";
 
@@ -4176,6 +4191,14 @@ if (isset($_POST['add_ticket_schedule'])) {
     $client_id = intval(getFieldById('tickets', $ticket_id, 'ticket_client_id'));
     if ($client_id) enforceClientAccess();
 
+    // RT1121-R6: appointments only for technicians who may work this ticket's client
+    foreach ($raw_tech_ids as $chk_tech_id) {
+        if ($chk_tech_id > 0 && !staffMayWorkClient($mysqli, $chk_tech_id, $client_id)) {
+            flash_alert('That technician is restricted to other clients; nothing was changed.', 'error');
+            redirect("ticket.php?ticket_id=$ticket_id");
+        }
+    }
+
     foreach ($raw_tech_ids as $tech_id) {
         mysqli_query($mysqli, "INSERT INTO ticket_schedules
             (schedule_ticket_id, schedule_start, schedule_end, schedule_onsite, schedule_tech_id, schedule_notes, schedule_created_by)
@@ -4205,6 +4228,11 @@ if (isset($_POST['edit_ticket_schedule_entry'])) {
 
     $client_id = intval(getFieldById('tickets', $ticket_id, 'ticket_client_id'));
     if ($client_id) enforceClientAccess();
+
+    if ($tech_id > 0 && !staffMayWorkClient($mysqli, $tech_id, $client_id)) {   // RT1121-R6
+        flash_alert('That technician is restricted to other clients; nothing was changed.', 'error');
+        redirect("ticket.php?ticket_id=$ticket_id");
+    }
 
     mysqli_query($mysqli, "UPDATE ticket_schedules SET
         schedule_start   = '$start',

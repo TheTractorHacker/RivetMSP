@@ -54,6 +54,8 @@ $f = file_get_contents(__DIR__ . '/../functions.php'); $i = strpos($f, 'function
 $src = substr($f, $i, strpos($f, "\n}\n", $i) - $i + 2);
 // r3: an explicit assignee must be active staff (staffUserIdOrZero), so that helper is part of the unit under test
 $j = strpos($f, 'function staffUserIdOrZero'); eval(substr($f, $j, strpos($f, "\n}\n", $j) - $j + 2));
+// RT1121-R6: an explicit assignee must also be allowed to work the client (staffMayWorkClient), so that helper is part of the unit under test too
+$j = strpos($f, 'function staffMayWorkClient'); eval(substr($f, $j, strpos($f, "\n}\n", $j) - $j + 2));
 $src = str_replace("__DIR__ . '/includes/dispatch_functions.php'", "'" . realpath(__DIR__ . '/../includes') . "/dispatch_functions.php'", $src);
 eval($src);
 $config_ticket_default_technician_id = 11;
