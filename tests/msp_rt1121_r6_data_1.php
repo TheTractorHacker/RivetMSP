@@ -14,8 +14,9 @@ $m->query("SET SESSION sql_mode=''"); $m->query('SET FOREIGN_KEY_CHECKS=0');
 $one = fn (string $s) => ($r = $m->query($s)) && ($x = $r->fetch_row()) ? $x[0] : null;
 
 // ---- harness: key ring, ports, output dir, schema failure, socket owner
-$ok('with_scratch_db.sh exports a throwaway RIVETMSP_KEYFILE (never /etc/rivetmsp)', getenv('RIVETMSP_KEYFILE') !== false && !str_starts_with((string) getenv('RIVETMSP_KEYFILE'), '/etc/rivetmsp') && !is_file((string) getenv('RIVETMSP_KEYFILE')));
-$ok('the scratch app config switches the key file lookup off', str_contains($f('tests/lib/scratch_app.php'), "\$config_keyfile='';"));
+$kf = (string) getenv('RIVETMSP_KEYFILE');
+$ok('with_scratch_db.sh gives the run its own generated key ring (in its temp dir, never /etc/rivetmsp)', $kf !== '' && !str_starts_with($kf, '/etc/rivetmsp') && is_file($kf) && str_starts_with($kf, (string) getenv('TMPDIR')));
+$ok('the scratch app config does not name the host key ring', !str_contains($f('tests/lib/scratch_app.php'), 'keys.json'));
 $ports = []; for ($i = 0; $i < 30; $i++) { $ports[] = scratchFreePort(); }
 $ok('scratchFreePort stays below the kernel ephemeral range (20000..31999)', min($ports) >= 20000 && max($ports) < 32000);
 putenv('SCRATCH_PORT_MIN=25000'); putenv('SCRATCH_PORT_MAX');
@@ -90,14 +91,14 @@ $rk = ['edit_rack' => 1, 'rack_id' => 1, 'name' => 'R1renamed', 'description' =>
 runPostHandler('rack.php', 1, $rk);
 $ok('edit_rack: rename with the unchanged legacy cross-client location saves', $one('SELECT rack_name FROM racks WHERE rack_id=1') === 'R1renamed');
 [$out, $alert] = runPostHandler('rack.php', 1, ['name' => 'R1other', 'location' => 3] + $rk);
-$ok('edit_rack: changing to another client\'s location is refused', $one('SELECT rack_name FROM racks WHERE rack_id=1') === 'R1renamed' && (int) $one('SELECT rack_location_id FROM racks WHERE rack_id=1') === 2 && str_contains($alert, 'belongs to another client'));
+$ok('edit_rack: changing to another client\'s location is refused', $one('SELECT rack_name FROM racks WHERE rack_id=1') === 'R1renamed' && (int) $one('SELECT rack_location_id FROM racks WHERE rack_id=1') === 2 && str_contains($alert, 'does not belong to this client'));
 runPostHandler('rack.php', 1, ['name' => 'R1own', 'location' => 1] + $rk);
 $ok('edit_rack: moving to the rack\'s own client\'s location works', (int) $one('SELECT rack_location_id FROM racks WHERE rack_id=1') === 1);
 $ru = ['edit_rack_unit' => 1, 'unit_id' => 1, 'rack_id' => 1, 'name' => 'dev-renamed', 'unit_start' => 1, 'unit_end' => 2, 'asset' => 2];
 runPostHandler('rack.php', 1, $ru);
 $ok('edit_rack_unit: rename with the unchanged legacy cross-client asset saves', $one('SELECT unit_device FROM rack_units WHERE unit_id=1') === 'dev-renamed');
 [$out, $alert] = runPostHandler('rack.php', 1, ['name' => 'dev-x', 'asset' => 3] + $ru);
-$ok('edit_rack_unit: changing to another foreign asset is refused', $one('SELECT unit_device FROM rack_units WHERE unit_id=1') === 'dev-renamed' && (int) $one('SELECT unit_asset_id FROM rack_units WHERE unit_id=1') === 2 && str_contains($alert, 'belongs to another client'));
+$ok('edit_rack_unit: changing to another foreign asset is refused', $one('SELECT unit_device FROM rack_units WHERE unit_id=1') === 'dev-renamed' && (int) $one('SELECT unit_asset_id FROM rack_units WHERE unit_id=1') === 2 && str_contains($alert, 'does not belong to this client'));
 $ok('the same-client refusal no longer says "ticket"', !str_contains($f('includes/same_client.php'), "this ticket's client"));
 
 // ---- mailbox edit: an invalid list/mode refuses the whole edit; a valid mode change is logged

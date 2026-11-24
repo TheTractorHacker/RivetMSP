@@ -56,7 +56,7 @@ function assertSameClient(string $kind, $id, int $client_id): void
     global $mysqli;
     $ids = is_array($id) ? $id : [$id];
     if (!childrenBelongToClient($mysqli, $kind, $ids, $client_id)) {
-        flash_alert("That $kind belongs to another client.", 'error');
+        flash_alert("That $kind does not belong to this client.", 'error');
         redirect();
         exit;
     }

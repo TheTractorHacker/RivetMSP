@@ -33,7 +33,7 @@ function scratchAppStart(bool $withRedis = true): array
     file_put_contents($dir . '/config.php', "<?php\n\$dbhost='localhost';\n\$dbusername='$u';\n\$dbpassword='$pw';\n\$database='$db';\n"
         . "\$mysqli = mysqli_connect('localhost','$u','$pw','$db') or die('Database Connection Failed');\n\$config_app_name='RivetMSP';\n"
         . "\$config_base_url='127.0.0.1:{$app['port']}';\n\$config_https_only=FALSE;\n\$repo_branch='master';\n\$installation_id='scratchinstallation000000000000001';\n"
-        . "\$config_settings_enc_key='" . bin2hex(random_bytes(16)) . "';\n\$config_keyfile='';\n\$config_enable_setup=1;\n");   // RT1121-R6: never the host key ring
+        . "\$config_settings_enc_key='" . bin2hex(random_bytes(16)) . "';\n\$config_enable_setup=1;\n");   // RT1121-R6: the key ring is the throwaway RIVETMSP_KEYFILE of with_scratch_db.sh (inherited by this php -S child), never the host key ring
     if ($withRedis) {
         $app['redis_port'] = scratchFreePort();
         $app['pids'][] = (int) shell_exec('redis-server --port ' . $app['redis_port'] . ' --bind 127.0.0.1 --save "" --appendonly no --daemonize no >/dev/null 2>&1 & echo $!');

@@ -105,7 +105,7 @@ $ok('reason unverified_sender is unproven even without a log row', $notes($t6, '
 $t7 = $conv($ins('unknown_sender', '', 'unproven: [unknown] no trusted authserv-id', 'c7@x.test'));
 $ok('unknown verdict: softer "Sender not verified" note, not "Unverified sender"', $notes($t7, '%Sender not verified%') === 1 && $notes($t7, '%Unverified sender%') === 0);
 $mq = file_get_contents($root . '/admin/mail_requests.php');
-$ok('the Requests queue shows a "Not verified" badge from the logged verdict', str_contains($mq, "verdict_detail") && str_contains($mq, "'unproven: '") && str_contains($mq, 'Not verified'));
+$ok('the Requests queue shows a "Not verified" badge from the logged verdict', str_contains($mq, 'rivetMailRequestVerdictBadge(') && str_contains($mq, 'rivetMailRequestVerdicts(') && str_contains(file_get_contents($root . '/functions.php'), "'unproven: '") && str_contains(file_get_contents($root . '/functions.php'), 'Not verified'));   // R6: one shared decision and badge in functions.php
 $help = file_get_contents($root . '/admin/mailbox.php');
 $ok('the mailbox help text matches the behaviour (replies get a softer note, once per day)', str_contains($help, 'once per ticket and sender per day'));
 exit($fail ? 1 : 0);

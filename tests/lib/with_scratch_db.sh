@@ -41,9 +41,13 @@ fi
 export RIVETMSP_REDIS_HOST=127.0.0.1 RIVETMSP_REDIS_PORT=1 RIVETMSP_REDIS_ENV_FILE=/nonexistent
 export TZ=UTC
 # RT1121-R6: hermetic key ring: a test must never load the host key ring (/etc/rivetmsp/keys.json, readable through the www-data group) and encrypt scratch
-# secrets under it. A key file path that does not exist makes KeyStore use the scratch config's own $config_settings_enc_key. Set the variable
-# yourself (to a throwaway key file) only when a test needs a key file; a path under /etc/rivetmsp is refused.
-export RIVETMSP_KEYFILE="${RIVETMSP_KEYFILE:-/nonexistent/rivetmsp-test-keys.json}"
+# secrets under it. Every run gets its own throwaway ring (fresh random keys, in the run's temp dir, removed on exit) that the test process, the
+# handler children and the scratch app's php -S all see through RIVETMSP_KEYFILE. Set the variable yourself only to another throwaway file; a path
+# under /etc/rivetmsp is refused. If the ring cannot be generated the path stays a non-existent file (the scratch config's own enc key is used).
+if [[ -z "${RIVETMSP_KEYFILE:-}" || "$RIVETMSP_KEYFILE" == /nonexistent/* ]]; then   # (run_suite.sh pre-sets a /nonexistent/ sentinel for its plain pass)
+    export RIVETMSP_KEYFILE="${tmp_dir:-/nonexistent}/rivetmsp-test-keys.json"
+    [[ -n "$tmp_dir" ]] && php -r 'require $argv[1] . "/vendor/autoload.php"; require $argv[1] . "/src/Crypto/KeyAdmin.php"; \RivetMSP\Crypto\KeyAdmin::generate($argv[2], true);' "$root" "$RIVETMSP_KEYFILE" >/dev/null 2>&1
+fi
 if [[ "$RIVETMSP_KEYFILE" == /etc/rivetmsp/* ]]; then echo "refusing: RIVETMSP_KEYFILE=$RIVETMSP_KEYFILE is the host key ring" >&2; exit 2; fi
 # RT1121-R4: identity checks beyond the socket path. A test reaching the database over TCP (RIVETMSP_TEST_DB_HOST) would bypass the private socket
 # (the host MariaDB also listens on 127.0.0.1:3306), so only 'localhost' is accepted; and a server that reports the host's own name is refused.
