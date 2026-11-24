@@ -168,9 +168,11 @@ function beginMoneyTransaction($mysqli): void
             // unknown: try READ COMMITTED
         }
     }
+    $GLOBALS['__money_tx_read_committed'] = false;
     if ($rc_ok) {
         try {
             @mysqli_query($mysqli, 'SET TRANSACTION ISOLATION LEVEL READ COMMITTED');   // applies to the next transaction only; a no-op failure inside a running one is harmless
+            $GLOBALS['__money_tx_read_committed'] = true;   // @@transaction_isolation does not show a one-shot SET TRANSACTION, so productStockMove() reads this
         } catch (\Throwable $e) {
             // keep the session default
         }
@@ -495,8 +497,7 @@ function productStockMove($mysqli, $product_id, float $delta, string $note): boo
             // product lock (two invoices both saw the last unit). R3: under READ COMMITTED (beginMoneyTransaction) a plain read already does that, and the product row lock
             // above has serialised every other writer of THIS product; the R2 "SUM ... FOR UPDATE" locked every row of the unindexed product_stock table (cross-product lock
             // waits, a deadlock with delete_invoice), so it is kept only as the fallback for a transaction that is not READ COMMITTED.
-            $iso = mysqli_query($mysqli, 'SELECT @@transaction_isolation');
-            $read_committed = $iso && strtoupper((string) (mysqli_fetch_row($iso)[0] ?? '')) === 'READ-COMMITTED';
+            $read_committed = !empty($GLOBALS['__money_tx_read_committed']);   // set by beginMoneyTransaction() for the transaction it opened
             $avail_res = mysqli_query($mysqli, "SELECT COALESCE(SUM(stock_qty), 0) FROM product_stock WHERE stock_product_id = $product_id" . ($read_committed ? '' : ' FOR UPDATE'));
             if (!$avail_res) {
                 return false;   // the read failed (lock timeout, snapshot conflict): never take stock on a guess

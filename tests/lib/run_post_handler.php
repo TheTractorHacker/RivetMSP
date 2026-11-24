@@ -15,6 +15,7 @@ $mysqli = new mysqli('localhost', (string) getenv('RIVETMSP_TEST_DB_USER'), (str
 $mysqli->query("SET SESSION sql_mode='" . $mysqli->real_escape_string((string) getenv('RIVETMSP_TEST_SQL_MODE')) . "'"); // RIVETMSP_TEST_SQL_MODE=STRICT_ALL_TABLES runs the handler as production does
 $GLOBALS['mysqli'] = $mysqli;
 $config_app_name = 'Test'; $config_base_url = 'localhost'; $config_timezone = 'UTC';
+$currency_format = numfmt_create('en_US', NumberFormatter::CURRENCY); $session_company_currency = 'USD';   // what load_company_settings.php provides (handlers that format money need them)
 require $root . '/functions.php';
 $uid = (int) $in['user_id'];
 $u = $mysqli->query("SELECT u.user_name, u.user_role_id, r.role_is_admin FROM users u JOIN user_roles r ON r.role_id = u.user_role_id WHERE u.user_id = $uid")->fetch_assoc();

@@ -31,5 +31,26 @@ $c = $wipe(365, null, 400);
 $ok('M3-17 cron: even a legitimate-looking old gap is not explained by the stored retention (MSP-MONEY-1)', $c->verify()['status'] === 'broken');
 $c = $wipe(0, null, 400);
 $rr = $c->verify(); $ok("M3-17 keep-forever (0) explains nothing", $rr["status"] === "broken"); if ($rr["status"] !== "broken") { var_dump($rr["status"], $rr["reason"]); }
+
+// R3: version 1 heads (an upgraded install, or one whose floor TOFU kept at v1) are still explained by the STORED retention through the default constructor
+// (new AuditChain($db, null, $anchor, null) -> effectiveRetentionDays()): the v2 cases above all say 'broken' whatever the setting is, so they no longer cover that read.
+$wipeV1 = function (int $storedDays, int $headAgeDays) use ($db, $reset, $add, $chain, $backdate, $anchor) {
+    $reset(); $db->query('DELETE FROM settings'); $db->query("INSERT INTO settings (company_id, config_current_database_version, config_audit_retention_days) VALUES (1, '0', $storedDays)");
+    unset($GLOBALS['config_audit_retention_days']);
+    $add(4); $c = $chain(); $c->seal(); $c->record($c->verify());
+    $m = new ReflectionMethod(AuditChain::class, 'headMac'); $m->setAccessible(true);   // strip the floor: what 26.11.x wrote
+    $a = json_decode((string) file_get_contents($anchor), true);
+    $v1 = ['id' => $a['id'], 'hash' => $a['hash'], 'at' => $a['at'], 'kid' => $a['kid'], 'from' => $a['from'], 'mode' => $a['mode']];
+    $v1['mac'] = $m->invoke($c, (int) $a['id'], (string) $a['hash'], (string) $a['at'], (string) $a['kid'], (int) $a['from'], (string) $a['mode']);
+    file_put_contents($anchor, json_encode($v1));
+    \RivetMSP\Platform\PlatformSettings::set($db, 'audit_chain_head', json_encode($v1));
+    $backdate($headAgeDays);
+    $db->query('DELETE FROM audit_events');
+    return new AuditChain($db, null, $anchor, null);
+};
+$ok('M3-17 v1 head, stored retention 1 (floored to 90): a wipe of a 40 day old head is NOT explained', $wipeV1(1, 40)->verify()['status'] === 'broken');
+$r = $wipeV1(365, 400)->verify();
+$ok('M3-17 v1 head, stored retention 365: a wipe of a head recorded 400 days ago IS explained by the stored retention (default constructor reads it)', $r['status'] !== 'broken');
+$ok('M3-17 v1 head, stored retention 0 (keep forever): nothing explains a wipe', $wipeV1(0, 400)->verify()['status'] === 'broken');
 $reset(); $db->query('DELETE FROM settings');
 exit($fail ? 1 : 0);
