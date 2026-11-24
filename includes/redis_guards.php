@@ -81,12 +81,15 @@ function rivetRateLimit(string $bucket, int $limit, int $windowSeconds): array
 // Failed-password counters (MSP-AUTH-2 / -5 / -8, red-team 2026-11-21): ONE scheme for the web sign-in and the mobile API sign-in.
 //
 // Two kinds of counter, never mixed:
-//   1. PASSWORD-GUESS counters (here, Redis). Per channel ('web' or 'api'), failures only, keyed on the normalised identifier hash:
-//        <channel>:aip:<hash>:<ip>  failures from ONE address against ONE account (small ceiling, e.g. 10 or 5 per 5 minutes)
-//        <channel>:acct:<hash>      failures against ONE account from anywhere (high ceiling: only a distributed guess reaches it)
-//      They are keyed on the identifier text, not on a users row, so an unknown address behaves exactly like a real account (no
-//      existence oracle), and an attacker cannot fill a bucket that belongs to another address, so one address cannot lock a real
-//      user out of their own sign-in. Because the channels have separate buckets, API junk never touches the web sign-in.
+//   1. PASSWORD-GUESS counters (here, Redis). Per channel ("web" or "api"), keyed on the RESOLVED account (or a folded hash of an unknown name):
+//        <channel>:aip:<key>:<ip>  attempts from ONE address (IPv6: its /64) against ONE account (small ceiling, 10 web / 5 API per 5 minutes)
+//        <channel>:acct:<key>      attempts against ONE account from anywhere (ceiling 40 per 10 minutes; one address adds at most half of its
+//                                  allowance, so it takes many addresses to reach it, and a trusted client is let past it on the web)
+//      <key> is the resolved users row ('u<id>'), so every spelling the database treats as that account (accents, case, display name,
+//      e-mail) shares ONE bucket; an unknown name gets a folded hash ('n<hash>') and behaves the same (no existence oracle). An attempt is
+//      RESERVED atomically before the password is checked (Lua) and given back when it was right. An attacker cannot fill a bucket that
+//      belongs to another address. Because the channels have separate buckets, API junk never touches the web sign-in. Keys carry an
+//      install scope, so installs sharing one Redis database do not share lockouts.
 //   2. The ACCOUNT SECOND-FACTOR counter (users.user_failed_login_count, database, atomic): the web MFA step, a code sent with the
 //      password, password re-authentication (secReauthPassword) and the API's code step. It is only ever incremented AFTER the
 //      password was proven (or from a signed-in session), so a caller who does not hold the password cannot lock anybody out of them.
@@ -109,6 +112,47 @@ function rivetFailClient(): ?\Predis\Client
     }
 }
 
+/**
+ * Round 2 (new defect: fail keys not install-scoped): the install a fail:/claim: key belongs to. Two installs that share one Redis database index (beta and prod on one host)
+ * no longer share lockouts or "once per window" claims for the same e-mail or address. Derived from installation_id (or the database name); empty
+ * when neither is known (a CLI context), which keeps one scope. Existing counters reset once on upgrade, which is harmless.
+ */
+function rivetFailScope(): string
+{
+    static $s = null;
+    if ($s === null) {
+        $id = (string) ($GLOBALS['installation_id'] ?? $GLOBALS['database'] ?? '');
+        $s = $id === '' ? '' : substr(hash('sha256', 'rivet-fail-scope|' . $id), 0, 8) . ':';
+    }
+
+    return $s;
+}
+
+function rivetFailKey(string $bucket): string
+{
+    return rivetRedisKeyPrefix() . 'fail:' . rivetFailScope() . $bucket;
+}
+
+/**
+ * The address a per-address counter is keyed on: the address itself for IPv4, the /64 for IPv6 (one host or one customer holds a whole /64, so
+ * it cannot be rotated to get fresh buckets).
+ */
+function rivetIpKey(string $ip): string
+{
+    if (strpos($ip, ':') === false) {
+        return $ip;
+    }
+    $bin = @inet_pton($ip);
+    if ($bin === false || strlen($bin) !== 16) {
+        return $ip;
+    }
+    if (str_starts_with($bin, "\0\0\0\0\0\0\0\0\0\0\xff\xff")) {   // IPv4-mapped (::ffff:a.b.c.d) is an IPv4 address
+        return implode('.', array_map('ord', str_split(substr($bin, 12))));
+    }
+
+    return bin2hex(substr($bin, 0, 8)) . '/64';
+}
+
 /** @return array{0:int,1:int} [failures counted, seconds until the window ends]; [0,0] when Redis is unavailable */
 function rivetFailPeek(string $bucket): array
 {
@@ -117,7 +161,7 @@ function rivetFailPeek(string $bucket): array
         return [0, 0];
     }
     try {
-        $key = rivetRedisKeyPrefix() . 'fail:' . $bucket;
+        $key = rivetFailKey($bucket);
         $n = (int) $c->get($key);
 
         return [$n, $n > 0 ? max(1, (int) $c->ttl($key)) : 0];
@@ -126,16 +170,20 @@ function rivetFailPeek(string $bucket): array
     }
 }
 
-/** Count one failure in a fixed window (counter and expiry set in one Lua call, like the rate limiter). Silent when Redis is down. */
-function rivetFailAdd(string $bucket, int $windowSeconds): void
+/**
+ * Count one failure in a fixed window (counter and expiry set in one Lua call, like the rate limiter).
+ * @return int|null the new count, null when Redis is down (the caller then decides from something else; it is never a silent "zero")
+ */
+function rivetFailAdd(string $bucket, int $windowSeconds): ?int
 {
     $c = rivetFailClient();
     if (!$c) {
-        return;
+        return null;
     }
     try {
-        $c->eval("local n = redis.call('incr', KEYS[1]) if n == 1 then redis.call('expire', KEYS[1], ARGV[1]) end return n", 1, rivetRedisKeyPrefix() . 'fail:' . $bucket, (string) max(1, $windowSeconds));
+        return (int) $c->eval("local n = redis.call('incr', KEYS[1]) if n == 1 then redis.call('expire', KEYS[1], ARGV[1]) end return n", 1, rivetFailKey($bucket), (string) max(1, $windowSeconds));
     } catch (\Throwable $e) {
+        return null;
     }
 }
 
@@ -144,64 +192,112 @@ function rivetFailClear(string $bucket): void
     $c = rivetFailClient();
     if ($c) {
         try {
-            $c->del([rivetRedisKeyPrefix() . 'fail:' . $bucket]);
+            $c->del([rivetFailKey($bucket)]);
         } catch (\Throwable $e) {
         }
     }
 }
 
-/** The two password-guess bucket names for one identifier (email or API username) on one channel from one address. */
-function rivetAuthFailBuckets(string $channel, string $identifier, string $ip): array
+/**
+ * The identity a password-guess bucket is keyed on (round 2): the RESOLVED account when the identifier is one ('u<user_id>', so every spelling the
+ * database treats as that account, accents, case, display name or e-mail, shares ONE bucket), otherwise a folded hash of the typed text ('n<hash>').
+ * The two kinds give the same response for the same number of failures, so the gate is no existence oracle.
+ */
+function rivetAuthIdentityKey(?int $userId, string $identifier): string
 {
-    $h = hash('sha256', strtolower(trim($identifier)));
-
-    return ['aip' => $channel . ':aip:' . $h . ':' . $ip, 'acct' => $channel . ':acct:' . $h];
-}
-
-/** Seconds to wait (0 = go ahead) before a password may be tried for this identifier. Looks only; it never counts. */
-function rivetAuthFailGate(string $channel, string $identifier, string $ip, int $perAddress = 10, int $perAccount = 40): int
-{
-    $b = rivetAuthFailBuckets($channel, $identifier, $ip);
-    [$n1, $t1] = rivetFailPeek($b['aip']);
-    [$n2, $t2] = rivetFailPeek($b['acct']);
-    $wait = 0;
-    if ($n1 >= $perAddress) {
-        $wait = max($wait, $t1);
+    if ($userId !== null && $userId > 0) {
+        return 'u' . $userId;
     }
-    if ($n2 >= $perAccount) {
-        $wait = max($wait, $t2);
+    $t = trim($identifier);
+    $t = function_exists('mb_strtolower') ? mb_strtolower($t, 'UTF-8') : strtolower($t);
+    if (class_exists('Normalizer')) {
+        $d = \Normalizer::normalize($t, \Normalizer::FORM_KD);
+        $t = is_string($d) ? (preg_replace('/\p{Mn}+/u', '', $d) ?? $t) : $t;
     }
 
-    return $wait;
+    return 'n' . hash('sha256', $t);
 }
 
-/** A wrong password (or an unknown identifier: the same call, so the two cannot be told apart). */
-function rivetAuthFailRecord(string $channel, string $identifier, string $ip): void
+/** The two password-guess bucket names for one identity (rivetAuthIdentityKey) on one channel from one address. */
+function rivetAuthFailBuckets(string $channel, string $identityKey, string $ip): array
 {
-    $b = rivetAuthFailBuckets($channel, $identifier, $ip);
-    rivetFailAdd($b['aip'], 300);
-    rivetFailAdd($b['acct'], 600);
-}
-
-/** A correct password: forget this address's failures (the account-wide counter is left to expire). */
-function rivetAuthFailClear(string $channel, string $identifier, string $ip): void
-{
-    rivetFailClear(rivetAuthFailBuckets($channel, $identifier, $ip)['aip']);
+    return ['aip' => $channel . ':aip:' . $identityKey . ':' . rivetIpKey($ip), 'acct' => $channel . ':acct:' . $identityKey];
 }
 
 /**
- * Sign-in throttle for the web form. 30 attempts per address every 5 minutes (counts every attempt, it is the attacker's own bucket),
- * then the failures-only gates above (10 per address+account, 40 per account). Open if Redis is down; the per-address lockout from
- * the logs table in login.php still applies. @return int 0 when allowed, otherwise seconds to wait
+ * Reserve ONE password attempt, atomically (one Lua script, so parallel guesses cannot overshoot a ceiling). Refused when this address has used its
+ * $perAddress attempts, or the account has had $perAccount attempts from anywhere (not checked when $skipAccount). An address adds to the account-wide count
+ * only for its first $accountShare attempts, so reaching the account ceiling takes ceil($perAccount / $accountShare) different addresses, not a handful.
+ * A correct password then calls rivetAuthFailRefund(); a wrong one needs nothing more. Open (allowed, nothing counted) when Redis is down.
+ * @return array{wait:int, by:string, contributed:bool} wait seconds (0 = allowed), by = 'addr' | 'acct' | '' , contributed = the account count went up
  */
-function rivetLoginThrottle(string $email, string $ip): int
+function rivetAuthFailReserve(string $channel, string $identityKey, string $ip, int $perAddress, int $perAccount, int $accountShare, bool $skipAccount = false): array
 {
-    $byIp = rivetRateLimit('login:ip:' . $ip, 30, 300);
-    if (!$byIp['allowed']) {
-        return max(1, (int) $byIp['retry_after']);
+    $open = ['wait' => 0, 'by' => '', 'contributed' => false];
+    $c = rivetFailClient();
+    if (!$c) {
+        return $open;
+    }
+    $b = rivetAuthFailBuckets($channel, $identityKey, $ip);
+    $lua = "local a = tonumber(redis.call('get', KEYS[1]) or '0') local c = tonumber(redis.call('get', KEYS[2]) or '0') "
+        . "local pa, pc, sh, skip = tonumber(ARGV[1]), tonumber(ARGV[2]), tonumber(ARGV[3]), tonumber(ARGV[6]) "
+        . "if a >= pa then return {1, redis.call('ttl', KEYS[1])} end "
+        . "if skip == 0 and c >= pc then return {2, redis.call('ttl', KEYS[2])} end "
+        . "a = redis.call('incr', KEYS[1]) if a == 1 then redis.call('expire', KEYS[1], ARGV[4]) end "
+        . "local k = 0 if skip == 0 and a <= sh then c = redis.call('incr', KEYS[2]) if c == 1 then redis.call('expire', KEYS[2], ARGV[5]) end k = 1 end "
+        . "return {0, 0, k}";
+    try {
+        $r = $c->eval($lua, 2, rivetFailKey($b['aip']), rivetFailKey($b['acct']), (string) $perAddress, (string) $perAccount, (string) $accountShare, '300', '600', $skipAccount ? '1' : '0');
+    } catch (\Throwable $e) {
+        return $open;
+    }
+    if (!is_array($r)) {
+        return $open;
+    }
+    if ((int) $r[0] !== 0) {
+        return ['wait' => max(1, (int) $r[1]), 'by' => (int) $r[0] === 1 ? 'addr' : 'acct', 'contributed' => false];
     }
 
-    return rivetAuthFailGate('web', $email, $ip, 10, 40);
+    return ['wait' => 0, 'by' => '', 'contributed' => !empty($r[2])];
+}
+
+/** A correct password: this address's attempts are forgotten and the account-wide count gives back the one this attempt added. */
+function rivetAuthFailRefund(string $channel, string $identityKey, string $ip, bool $contributed): void
+{
+    $b = rivetAuthFailBuckets($channel, $identityKey, $ip);
+    rivetFailClear($b['aip']);
+    if ($contributed) {
+        $c = rivetFailClient();
+        if ($c) {
+            try {
+                $c->eval("local n = tonumber(redis.call('get', KEYS[1]) or '0') if n > 0 then return redis.call('decr', KEYS[1]) end return 0", 1, rivetFailKey($b['acct']));
+            } catch (\Throwable $e) {
+            }
+        }
+    }
+}
+
+/**
+ * Sign-in throttle for the web form. 30 attempts per address (the /64 for IPv6) every 5 minutes (counts every attempt, it is the attacker's own
+ * bucket), then the atomic per-address and per-account reservation above (10 and 40). When only the ACCOUNT-wide ceiling refuses and $bypass()
+ * says this request comes from a trusted client (a valid remember-me cookie, an address with an earlier sign-in), the request is let through on the
+ * per-address limit alone, so a distributed attacker who fills the ceiling cannot keep the owner out. Open if Redis is down; the per-address
+ * lockout from the logs table in login.php still applies.
+ * @return array{wait:int, by:string, contributed:bool} wait = 0 when allowed
+ */
+function rivetLoginThrottle(string $identityKey, string $ip, ?callable $bypass = null): array
+{
+    $byIp = rivetRateLimit('login:ip:' . rivetIpKey($ip), 30, 300);
+    if (!$byIp['allowed']) {
+        return ['wait' => max(1, (int) $byIp['retry_after']), 'by' => 'ip', 'contributed' => false];
+    }
+    $r = rivetAuthFailReserve('web', $identityKey, $ip, 10, 40, 5);
+    if ($r['wait'] > 0 && $r['by'] === 'acct' && $bypass !== null && $bypass()) {
+        $r = rivetAuthFailReserve('web', $identityKey, $ip, 10, 40, 5, true);
+        $r['by'] = $r['wait'] > 0 ? $r['by'] : 'bypass';
+    }
+
+    return $r;
 }
 
 /** Constant-time floor for a FAILED sign-in (MSP-AUTH-7): sleeps until $seconds have passed since $startedAt (microtime(true)). */
@@ -224,7 +320,7 @@ function rivetFailClaim(string $key, int $windowSeconds): ?bool
         return null;
     }
     try {
-        return $c->set(rivetRedisKeyPrefix() . 'claim:' . $key, '1', 'EX', max(1, $windowSeconds), 'NX') !== null;
+        return $c->set(rivetRedisKeyPrefix() . 'claim:' . rivetFailScope() . $key, '1', 'EX', max(1, $windowSeconds), 'NX') !== null;
     } catch (\Throwable $e) {
         return null;
     }

@@ -15,21 +15,27 @@ if ($method === 'GET') {
     require_once $DOCUMENT_ROOT . '/includes/load_global_settings.php';
 
     // MSP-AUTH-15c: an anonymous call stores one short-lived row; a tighter per-address cap than the endpoint's 30/min (fails closed without Redis), and
-    // the CREATE TABLE IF NOT EXISTS and the purge DELETE run at most once an hour / a minute (Redis claim) instead of on every call.
-    if (!api_rate_limit('auth_challenge_ip:' . getIP(), 10, 60, true)) {
+    // the purge DELETE runs at most once a minute (Redis claim) instead of on every call.
+    if (!api_rate_limit('auth_challenge_ip:' . rivetIpKey((string) getIP()), 10, 60, true)) {
         header('Retry-After: 60');
         api_error(429, 'Rate limit exceeded');
     }
-    if (rivetFailClaim('api-passkey-challenges-table', 3600) !== false) {
+    // The table is not in db.sql (created lazily). Self-healing instead of a Redis claim: a claim key can outlive the table (another install on the same
+    // Redis took it, a restore, a failed CREATE) and then every call was an HTTP 500. The purge ignores a missing table; the INSERT creates it and retries once.
+    $passkeyChallengeCreate = static function () use ($mysqli): void {
         mysqli_query($mysqli, "CREATE TABLE IF NOT EXISTS api_passkey_challenges (
             challenge_token VARCHAR(64)  NOT NULL PRIMARY KEY,
             challenge_b64u  VARCHAR(100) NOT NULL,
             created_at      TIMESTAMP    DEFAULT CURRENT_TIMESTAMP
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
-    }
+    };
     if (rivetFailClaim('api-passkey-challenges-purge', 60) !== false) {
-        mysqli_query($mysqli, "DELETE FROM api_passkey_challenges
-                               WHERE created_at < DATE_SUB(NOW(), INTERVAL 5 MINUTE)");
+        try {
+            mysqli_query($mysqli, "DELETE FROM api_passkey_challenges
+                                   WHERE created_at < DATE_SUB(NOW(), INTERVAL 5 MINUTE)");
+        } catch (\Throwable $e) {
+            // table not created yet: the INSERT below creates it
+        }
     }
 
     $challenge       = random_bytes(32);
@@ -38,8 +44,17 @@ if ($method === 'GET') {
     $esc_token       = mysqli_real_escape_string($mysqli, $challenge_token);
     $esc_challenge   = mysqli_real_escape_string($mysqli, $challenge_b64u);
 
-    mysqli_query($mysqli, "INSERT INTO api_passkey_challenges
-                           (challenge_token, challenge_b64u) VALUES ('$esc_token', '$esc_challenge')");
+    $passkeyChallengeInsert = "INSERT INTO api_passkey_challenges
+                           (challenge_token, challenge_b64u) VALUES ('$esc_token', '$esc_challenge')";
+    try {
+        mysqli_query($mysqli, $passkeyChallengeInsert);
+    } catch (\Throwable $e) {
+        if ((int) $e->getCode() !== 1146 && stripos($e->getMessage(), "doesn't exist") === false) {
+            throw $e;
+        }
+        $passkeyChallengeCreate();
+        mysqli_query($mysqli, $passkeyChallengeInsert);
+    }
 
     api_response(200, [
         'challenge'        => $challenge_b64u,
@@ -84,11 +99,15 @@ if (isset($body['passkey_response'], $body['challenge_token'])) {
 
     $challenge_token = $body['challenge_token'];
     $esc_token = mysqli_real_escape_string($mysqli, $challenge_token);
-    $row = mysqli_fetch_assoc(mysqli_query($mysqli,
-        "SELECT challenge_b64u FROM api_passkey_challenges
-         WHERE challenge_token = '$esc_token'
-           AND created_at > DATE_SUB(NOW(), INTERVAL 5 MINUTE) LIMIT 1"
-    ));
+    try {
+        $row = mysqli_fetch_assoc(mysqli_query($mysqli,
+            "SELECT challenge_b64u FROM api_passkey_challenges
+             WHERE challenge_token = '$esc_token'
+               AND created_at > DATE_SUB(NOW(), INTERVAL 5 MINUTE) LIMIT 1"
+        ));
+    } catch (\Throwable $e) {
+        $row = null;   // the table does not exist yet (no challenge was ever requested): the same answer as an unknown challenge
+    }
     if (!$row) api_error(400, 'Challenge not found or expired — please try again');
     mysqli_query($mysqli, "DELETE FROM api_passkey_challenges WHERE challenge_token = '$esc_token'");
 
@@ -209,16 +228,6 @@ $api_t0 = microtime(true);   // MSP-AUTH-7: a failed sign-in takes a constant mi
 require_once $DOCUMENT_ROOT . '/includes/redis_guards.php';
 $api_ip = (string) getIP();
 
-// ── Password-guess limit (MSP-AUTH-2 / -5, red-team 2026-11-21) ───────────────
-// Counted per identifier TEXT and per address in Redis (rivetAuthFail*, "api" channel), BEFORE any account lookup and the same for known and
-// unknown identifiers, so a lockout cannot be used to find out which names are accounts. It no longer touches users.user_failed_login_count:
-// that counter guards the account's second factor and re-authentication (web MFA step, secReauthPassword), and it used to be incremented
-// here before the password was checked, so an unauthenticated caller could lock any MFA agent out of web sign-in. Five failures per
-// address per account per 5 minutes; 40 per account (from anywhere) per 10 minutes. This endpoint already fails closed without Redis.
-if (rivetAuthFailGate('api', $username, $api_ip, 5, 40) > 0) {
-    api_error(429, 'Too many failed attempts. Try again in 5 minutes.');
-}
-
 $esc_user = mysqli_real_escape_string($mysqli, $username);
 $sql      = mysqli_query($mysqli,
     "SELECT user_id, user_name, user_email, user_type, user_password,
@@ -234,6 +243,20 @@ $sql      = mysqli_query($mysqli,
 );
 $user = mysqli_fetch_assoc($sql);
 
+// ── Password-guess limit (MSP-AUTH-2 / -5, red-team 2026-11-21; round 2) ──────────────────────────────────────────────
+// The account is resolved FIRST and the attempt is reserved on the RESOLVED account (rivetAuthFail*, "api" channel), so every spelling the
+// database matches (accents, case, display name, e-mail) shares ONE bucket; an unknown identifier gets a folded-text bucket that behaves the same,
+// so a lockout cannot be used to find out which names are accounts. The reservation is atomic (parallel guesses cannot overshoot), made BEFORE the
+// password is checked and given back when it was right. It never touches users.user_failed_login_count: that counter guards the account's second
+// factor and re-authentication (web MFA step, secReauthPassword), and it used to be incremented here before the password was checked, so an
+// unauthenticated caller could lock any MFA agent out of web sign-in. Five per address (IPv6: /64) per account per 5 minutes; 40 per account
+// (from anywhere, one address adds at most 3) per 10 minutes. This endpoint already fails closed without Redis.
+$api_identity = rivetAuthIdentityKey($user ? (int) $user['user_id'] : null, $username);
+$api_res = rivetAuthFailReserve('api', $api_identity, $api_ip, 5, 40, 3);
+if ($api_res['wait'] > 0) {
+    api_error(429, 'Too many failed attempts. Try again in 5 minutes.');
+}
+
 // ── Password verification (constant-time to prevent user enumeration) ─────────
 // Always call password_verify — even for non-existent users — so timing is
 // indistinguishable between "wrong username" and "wrong password". This must run
@@ -248,11 +271,14 @@ $hash_to_check = $user ? $user['user_password'] : $dummy_hash;
 $password_ok = password_verify($password, $hash_to_check);
 
 if (!$user || !$password_ok) {
-    rivetAuthFailRecord('api', $username, $api_ip);
+    // the failure was already counted by the reservation; the row below feeds the per-address lockout of the web form and the activity log
+    // (bounded: at most 5 per address per account per 5 minutes get this far, and 30 a minute per address)
+    $session_ip = sanitizeInput($api_ip);
+    logAction('Login', 'Failed', 'Failed mobile API sign-in for ' . substr(preg_replace('/[^\x20-\x7e]/', '?', $username), 0, 80), 0, $user ? (int) $user['user_id'] : 0);
     rivetLoginFailFloor($api_t0);
     api_error(401, 'Invalid credentials');
 }
-rivetAuthFailClear('api', $username, $api_ip);
+rivetAuthFailRefund('api', $api_identity, $api_ip, $api_res['contributed']);
 
 // ── 2FA (TOTP) ───────────────────────────────────────────────────────────────
 // The failure counter is NOT reset by a correct password alone: with 2FA enabled the

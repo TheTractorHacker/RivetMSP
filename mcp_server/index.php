@@ -111,7 +111,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') {
 // because hosted MCP clients share egress addresses; fails open without Redis like every abuse guard here. The anonymous 200 + isError answer
 // for a missing token is left as it is: changing it to 401 would change how MCP clients start their OAuth flow.
 require_once $DOCUMENT_ROOT . '/includes/redis_guards.php';
-if (!rivetRateLimit('mcp:ip:' . (string) getIP(), 600, 60)['allowed']) {
+if (!rivetRateLimit('mcp:ip:' . rivetIpKey((string) getIP()), 600, 60)['allowed']) {
     http_response_code(429);
     header('Retry-After: 60');
     exit;

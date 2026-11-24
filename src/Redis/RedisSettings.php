@@ -27,7 +27,7 @@ final class RedisSettings
 
     /** Key patterns the admin page may clear, and nothing else. Pub/sub channels hold no keys. */
     public const CLEARABLE = [
-        'rate_limits' => ['label' => 'Rate-limit counters', 'patterns' => ['rivetmsp:rl:*', 'api_rl:*']],
+        'rate_limits' => ['label' => 'Rate-limit counters', 'patterns' => ['rivetmsp:rl:*', 'api_rl:*', 'rivetmsp:fail:*', 'rivetmsp:claim:*']],
         'locks' => ['label' => 'Job locks', 'patterns' => ['rivetmsp:lock:*']],
     ];
 

@@ -16,7 +16,7 @@ for ($i = 0; $i < 24; $i++) { $codes[] = scratchHttp($app, 'GET', '/api/v1/ticke
 $cc = array_count_values($codes);
 $ok('(a) 24 wrong keys from one address: 20 x 401 then 429 (' . json_encode($cc) . ')', ($cc[401] ?? 0) === 20 && ($cc[429] ?? 0) === 4);
 $logged = (int) $m->query("SELECT COUNT(*) FROM logs WHERE log_type = 'API' AND log_action = 'Failed'")->fetch_row()[0];
-$ok("(a) the wrong keys are logged as API / Failed ($logged rows, bounded by the limit)", $logged >= 20 && $logged <= 22);
+$ok("(a) the wrong keys are logged as API / Failed, ONCE per window and once more at the limit, not once per request ($logged rows)", $logged >= 1 && $logged <= 3);
 $ok('(a) another address is not affected', scratchHttp($app, 'GET', '/api/v1/tickets', null, 'k2', '127.0.20.2', ['X-Api-Key: wrong'])[0] === 401);
 $src = file_get_contents(__DIR__ . '/../admin/post/api_keys.php');
 $ok('(a) the add-key handler refuses a key shorter than 32 characters', str_contains($src, 'strlen($secret_raw) < 32'));
@@ -27,7 +27,7 @@ for ($i = 0; $i < 13; $i++) { $c[] = scratchHttp($app, 'GET', '/api/v1/auth', nu
 $cc = array_count_values($c);
 $ok('(c) 13 challenge requests from one address: the per-address cap (10/min) kicks in (' . json_encode($cc) . ')', ($cc[429] ?? 0) >= 1);
 $s = file_get_contents(__DIR__ . '/../api/v1/auth.php');
-$ok('(c) CREATE TABLE IF NOT EXISTS and the purge DELETE are rate-claimed, not run on every call', substr_count($s, 'rivetFailClaim(') >= 2);
+$ok('(c) the purge DELETE is rate-claimed, and a missing table heals itself (CREATE + retry), no Redis claim gates the CREATE', str_contains($s, "rivetFailClaim('api-passkey-challenges-purge'") && !str_contains($s, "rivetFailClaim('api-passkey-challenges-table'") && str_contains($s, '1146'));
 
 // (d) wrong-typed JSON fields
 $r1 = $jsonPost('/api/v1/auth', ['username' => ['x'], 'password' => 'p'], '127.0.22.1')[0];

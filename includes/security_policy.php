@@ -140,6 +140,16 @@ if (!function_exists('secSetting')) {
         if ((string) ($cur['user_oidc_subject'] ?? '') !== '') {
             return hash_equals((string) $cur['user_oidc_issuer'], $issuer) && hash_equals((string) $cur['user_oidc_subject'], $oid);
         }
+        // Round 2 (per-client trust on first use): once ANY portal contact of one of this account's clients is bound to an Entra directory, this account
+        // may bind only to the same directory. An attacker's own tenant therefore cannot claim a not-yet-used contact of a client whose staff already signed in.
+        $other = $mysqli->prepare("SELECT 1 FROM users u INNER JOIN contacts c ON c.contact_user_id = u.user_id
+            WHERE u.user_id <> ? AND u.user_type = 2 AND u.user_oidc_issuer LIKE 'entra:%' AND u.user_oidc_issuer <> ?
+              AND c.contact_client_id IN (SELECT contact_client_id FROM contacts WHERE contact_user_id = ?) LIMIT 1");
+        $other->bind_param('isi', $userId, $issuer, $userId);
+        $other->execute();
+        if ($other->get_result()->fetch_row()) {
+            return false;
+        }
         try {
             $up = $mysqli->prepare("UPDATE users SET user_oidc_issuer = ?, user_oidc_subject = ? WHERE user_id = ? AND user_type = 2 AND (user_oidc_subject IS NULL OR user_oidc_subject = '')");
             $up->bind_param('ssi', $issuer, $oid, $userId);
@@ -151,10 +161,13 @@ if (!function_exists('secSetting')) {
         }
     }
 
-    /** MSP-AUTH-12: forget a portal account's Entra binding (an administrator changed its e-mail or sign-in method). */
+    /**
+     * MSP-AUTH-12: forget a portal account's Entra binding (its e-mail or sign-in method changed). Only an 'entra:' binding is cleared: the link of an account
+     * that signs in with a generic OIDC provider (user_oidc_issuer = the provider URL) is a different thing and survives an e-mail typo fix.
+     */
     function secPortalEntraUnbind(mysqli $mysqli, int $userId): void
     {
-        mysqli_query($mysqli, "UPDATE users SET user_oidc_issuer = NULL, user_oidc_subject = NULL WHERE user_id = $userId AND user_type = 2");
+        mysqli_query($mysqli, "UPDATE users SET user_oidc_issuer = NULL, user_oidc_subject = NULL WHERE user_id = $userId AND user_type = 2 AND user_oidc_issuer LIKE 'entra:%'");
     }
 
     /**
@@ -507,6 +520,45 @@ if (!function_exists('secSetting')) {
     }
 
     /**
+     * Round 2 (vault step-up and other re-checks share the account's second-factor counter): when it locks, the owner is told once an hour (activity log and
+     * e-mail), because the signed-in session that spent the attempts may be a stolen one, and the same lock also pauses the owner's own two-factor
+     * sign-in for 5 minutes. Needs Redis for the once-an-hour claim; without it nothing is sent (never a mail per request).
+     */
+    function secNotifyReauthLocked(mysqli $mysqli, int $userId): void
+    {
+        try {
+            if (!function_exists('rivetFailClaim') && is_file(__DIR__ . '/redis_guards.php')) {
+                require_once __DIR__ . '/redis_guards.php';
+            }
+            if (!function_exists('rivetFailClaim') || rivetFailClaim('reauth-locked-alert:' . $userId, 3600) !== true) {
+                return;
+            }
+            global $config_smtp_host, $config_smtp_provider, $config_mail_from_email, $config_mail_from_name, $config_app_name, $session_user_id;
+            $u = mysqli_fetch_assoc(mysqli_query($mysqli, "SELECT user_name, user_email FROM users WHERE user_id = $userId LIMIT 1"));
+            if (!$u) {
+                return;
+            }
+            $session_user_id = $userId;
+            if (function_exists('logAction')) {
+                logAction('Login', 'Re-authentication Locked', "Too many wrong password re-checks for {$u['user_name']} (vault step-up or an account change): they are paused for 5 minutes", 0, $userId);
+            }
+            if ((!empty($config_smtp_host) || !empty($config_smtp_provider)) && function_exists('addToMailQueue') && filter_var((string) $u['user_email'], FILTER_VALIDATE_EMAIL)) {
+                $app = htmlspecialchars((string) ($config_app_name ?? 'RivetMSP'), ENT_QUOTES, 'UTF-8');
+                addToMailQueue([[
+                    'from'           => (string) $config_mail_from_email,
+                    'from_name'      => (string) $config_mail_from_name,
+                    'recipient'      => (string) $u['user_email'],
+                    'recipient_name' => (string) $u['user_name'],
+                    'subject'        => (string) ($config_app_name ?? 'RivetMSP') . ': several wrong password checks in your session',
+                    'body'           => 'Hi ' . htmlspecialchars((string) $u['user_name'], ENT_QUOTES, 'UTF-8') . ',<br><br>A signed-in session of your ' . $app . ' account entered a wrong password several times (to reveal vault credentials or change account security). Further checks, and your own two-factor sign-in, are paused for 5 minutes. If this was not you, sign out everywhere under Account > Security and change your password.<br><br>Thanks,<br>' . $app,
+                ]]);
+            }
+        } catch (\Throwable $e) {
+            // a notification must never break the re-check itself
+        }
+    }
+
+    /**
      * The same check, telling a wrong password ('wrong') from an account that is out of attempts ('locked'); 'ok' when the password is right.
      * The counter is the account second-factor counter (secSecondFactorReserve), which only a signed-in session or someone holding the password can
      * spend (MSP-AUTH-2: the mobile API sign-in no longer touches it before its password check).
@@ -523,6 +575,7 @@ if (!function_exists('secSetting')) {
               AND (user_failed_login_count < 5 OR user_failed_login_at IS NULL OR user_failed_login_at <= UTC_TIMESTAMP() - INTERVAL 300 SECOND)");
         if (mysqli_affected_rows($mysqli) < 1) {
             secAudit('auth.reauth_locked', $userId, 'user', $userId, 'failure', 'Password re-check refused: too many attempts');
+            secNotifyReauthLocked($mysqli, $userId);
 
             return 'locked';
         }
