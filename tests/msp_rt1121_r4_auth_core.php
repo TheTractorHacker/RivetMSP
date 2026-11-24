@@ -5,7 +5,7 @@
 //   legacy X-Api-Key: a live key is never refused for its address's failure history
 //   mobile API sign-in failures reach the audit chain again; the per-address limiter is given back on success; a correct password refused later keeps the counter
 //   OIDC trailing-dot host / loopback issuer; SenderAuth (comment first token, quote in comment, public suffix); IPv6 lockout counting past 500 noise rows
-// Run: SCRATCH_TABLES="$(cat tests/lib/rt1121_auth_tables.txt) api_keys modules platform_settings audit_events audit_chain_head" bash tests/lib/with_scratch_db.sh php tests/msp_rt1121_r4_auth_core.php
+// Run: SCRATCH_TABLES="$(cat tests/lib/rt1121_auth_tables.txt) api_keys modules audit_events audit_chain_head" bash tests/lib/with_scratch_db.sh php tests/msp_rt1121_r4_auth_core.php
 require_once __DIR__ . '/lib/scratch_app.php';
 $fail = 0; $ok = function (string $n, bool $c) use (&$fail) { echo ($c ? 'ok   ' : 'FAIL ') . $n . "\n"; $fail += $c ? 0 : 1; };
 $root = dirname(__DIR__);
@@ -130,6 +130,6 @@ $r2 = secRememberMeClaim($m, 'c-so', 30);
 $ok("remember-me: after sign-out the pre-rotation cookie can not bring the session back ({$r2['event']})", $r2['uid'] === 0 && $r2['new_token'] === null && (int) $m->query("SELECT COUNT(*) FROM remember_tokens WHERE remember_token_user_id = $staff AND remember_token_token NOT LIKE 'used:%'")->fetch_row()[0] === 0);
 $tk = $f('agent/post/ticket.php') . $f('agent/post/task.php') . $f('agent/post/project.php');
 $ok('staff pickers: add_ticket_tech, schedule techs, the specific approver and the project manager go through staffUserIdOrZero', substr_count($tk, 'staffUserIdOrZero') >= 6);
-$ok('harness: the portal runners use the marked, locked config.php stub', str_contains($f('tests/lib/run_portal_gate.php'), 'runnerConfigStub(') && str_contains($f('tests/lib/run_portal_request.php'), 'runnerConfigStub(') && str_contains($f('tests/lib/scratch_app.php'), 'RIVETMSP_REDIS_PORT=1'));
+$ok('harness: the portal runners use the marked, locked config.php stub', str_contains($f('tests/lib/run_portal_gate.php'), 'rivetConfigStub') && str_contains($f('tests/lib/run_portal_request.php'), 'rivetConfigStub') && str_contains($f('tests/lib/scratch_app.php'), '-u RIVETMSP_REDIS_PORT'));
 echo $fail ? "\n$fail FAILED\n" : "\nALL PASSED\n";
 exit($fail ? 1 : 0);
