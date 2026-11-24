@@ -531,7 +531,7 @@ if (isset($_POST['import_kb_article_pdf'])) {
         redirect();
     }
 
-    $pdf_ref_name = checkFileUpload($pdf_file, ['pdf']);
+    $pdf_ref_name = checkImageUpload($pdf_file, ['pdf']);   // round 5: content check, not just the extension
 
     if (!is_string($pdf_ref_name) || !preg_match('/^[a-zA-Z0-9_-]+\.pdf$/', $pdf_ref_name)) {
         flash_alert("Only PDF files can be imported", 'error');

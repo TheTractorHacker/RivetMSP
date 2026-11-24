@@ -873,7 +873,7 @@ if (isset($_POST['guest_quote_upload_file'])) {
                     'size' => $_FILES['file']['size'][$i]
                 ];
 
-                if ($file_reference_name = checkFileUpload($single_file, array('pdf'))) {
+                if ($file_reference_name = checkImageUpload($single_file, ['pdf'], false)) {   // round 5: finfo + %PDF- content check, not just the extension
 
                     $file_tmp_path = $_FILES['file']['tmp_name'][$i];
 

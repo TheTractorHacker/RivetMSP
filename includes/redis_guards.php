@@ -470,9 +470,9 @@ function rivetFailClaim(string $key, int $windowSeconds): ?bool
  * Round 3: rows of `logs` that match $where AND come from the same ADDRESS KEY as $ip (rivetIpKey: the address for IPv4, the /64 for IPv6), so a
  * client that rotates addresses inside one /64 cannot dodge a per-address rule that is meant to be per /64. $where is trusted SQL written by the
  * caller (no user text). IPv4 is one exact-match COUNT; IPv6 reads the (few) matching rows' addresses and compares their /64 in PHP.
- * @param int $cap rows read per page for IPv6 (up to 20 pages); $stopAt stop counting at this many matches (0 = count all)
+ * @param int $cap rows read per page for IPv6 (up to $maxPages <= 20 pages); $stopAt stop counting at this many matches (0 = count all)
  */
-function rivetLogCountByIpKey(mysqli $mysqli, string $ip, string $where, int $cap = 500, int $stopAt = 0): int
+function rivetLogCountByIpKey(mysqli $mysqli, string $ip, string $where, int $cap = 500, int $stopAt = 0, int $maxPages = 20): int
 {
     if (!str_ends_with(rivetIpKey($ip), '/64')) {
         $e = mysqli_real_escape_string($mysqli, $ip);
@@ -485,7 +485,7 @@ function rivetLogCountByIpKey(mysqli $mysqli, string $ip, string $where, int $ca
     // Round 4: scanned in pages of $cap rows (newest first), up to 20 pages, and stopped early once $stopAt matches are found, so IPv6 noise from other /64s
     // (500 rows of someone else's failures) can no longer push this /64's own rows out of the window and keep it below a threshold.
     $before = 0;
-    for ($page = 0; $page < 20; $page++) {
+    for ($page = 0; $page < max(1, min(20, $maxPages)); $page++) {
         $lt = $before > 0 ? " AND log_id < $before" : '';
         $r = mysqli_query($mysqli, "SELECT log_id, log_ip FROM logs WHERE $where AND log_ip LIKE '%:%'$lt ORDER BY log_id DESC LIMIT " . max(1, $cap));
         $rows = 0;
