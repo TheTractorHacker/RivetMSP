@@ -76,7 +76,9 @@ $t0 = microtime(true); $login('pat@acme.test', 'x-wrong-password', '127.0.6.3');
 $ok(sprintf('AUTH-7: every failed sign-in takes at least 0.38 s (unknown %.2f, agent %.2f, portal %.2f)', $d_unknown, $d_agent, $d_portal), min($d_unknown, $d_agent, $d_portal) >= 0.38);
 [$st] = $login('pat@acme.test', 'Portal-Pass-Correct-1', '127.0.6.4');
 $h = (string) $m->query("SELECT user_password FROM users WHERE user_id = 40")->fetch_row()[0];
-$ok("AUTH-7: a successful portal sign-in (got $st) rehashes the bcrypt hash to Argon2id", $st === 302 && str_starts_with($h, '$argon2id$'));
+// round 2: portal hashes are NOT rehashed at sign-in any more (a portal session pins the stored hash, so a rehash signed the contact's other sessions out);
+// the timing difference is closed by the fixed hash budget and the 0.75 s floor on every failed sign-in
+$ok("AUTH-7: a successful portal sign-in (got $st) leaves the bcrypt hash alone (no surprise sign-out of the contact's other sessions)", $st === 302 && str_starts_with($h, '$2y$'));
 
 // --- MSP-AUTH-10: one Blocked row per address per window, not one per request ---
 for ($i = 0; $i < 16; $i++) { $m->query("INSERT INTO logs SET log_type='Login', log_action='Failed', log_description='x', log_ip='127.0.7.1', log_user_agent='t', log_created_at=UTC_TIMESTAMP()"); }   // the app's MySQL session zone is UTC (settings.config_timezone); }

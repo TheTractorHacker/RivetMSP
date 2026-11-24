@@ -34,8 +34,11 @@ if (!isset($_SESSION['logged']) || !$_SESSION['logged']) {
             }
         } elseif ($rm['event'] === 'reuse') {
             $session_user_id = (int) $rm['reuse_uid'];   // logAction() attributes the row to the account whose cookie was replayed
-            logAction('Login', 'Remember-me Reuse', 'A remember-me cookie that was already used was presented again; all remember-me tokens of this account were revoked', 0, (int) $rm['reuse_uid']);
-            secAudit('auth.remember_me_reuse', (int) $rm['reuse_uid'], 'user', (int) $rm['reuse_uid'], 'failure', 'A used remember-me cookie was replayed; the account\'s remember-me tokens were revoked', ['ip' => (string) ($_SERVER['REMOTE_ADDR'] ?? '')]);
+            // this file runs before the address and User-Agent are set for the request: set them, so the always-on activity log shows WHO replayed the cookie
+            $session_ip = sanitizeInput(getIP());
+            $session_user_agent = sanitizeInput($_SERVER['HTTP_USER_AGENT'] ?? '');
+            logAction('Login', 'Remember-me Reuse', 'A remember-me cookie that was already used was presented again; all remember-me tokens and sessions of this account were revoked', 0, (int) $rm['reuse_uid']);
+            secAudit('auth.remember_me_reuse', (int) $rm['reuse_uid'], 'user', (int) $rm['reuse_uid'], 'failure', 'A used remember-me cookie was replayed; the account\'s remember-me tokens and sessions were revoked', ['ip' => (string) ($_SERVER['REMOTE_ADDR'] ?? '')]);
             setcookie('rememberme', '', time() - 3600, '/', null, true, true);
         } elseif ($rm['event'] === 'none') {
             setcookie('rememberme', '', time() - 3600, '/', null, true, true);
