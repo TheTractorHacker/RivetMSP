@@ -85,8 +85,9 @@ $ok(!$bad, 'sibling folder-option modals escape folder_name', implode(',', $bad)
 
 // RT1121-R4: the MSP harness exports RIVETMSP_TEST_DB*; accept either prefix, and say so when the DB part cannot run
 $tp = getenv('RIVETMSP_TEST_DB') === '1' ? 'RIVETMSP' : 'RIVETIT';
-if (getenv($tp . '_TEST_DB') !== '1' || !preg_match('/scratch/i', (string) getenv($tp . '_TEST_DB_NAME'))) { echo "\nSKIP: IT-WEB-2 directory mapper checks need a scratch DB (run through tests/lib/with_scratch_db.sh)\n"; }
-if (getenv($tp . '_TEST_DB') === '1' && preg_match('/scratch/i', (string) getenv($tp . '_TEST_DB_NAME'))) {
+if (!class_exists('ITFlow\\Integrations\\Microsoft\\MicrosoftDirectoryMapper')) { echo "\nSKIP: IT-WEB-2 directory mappers exist only in the RivetIT edition\n"; }
+elseif (getenv($tp . '_TEST_DB') !== '1' || !preg_match('/scratch/i', (string) getenv($tp . '_TEST_DB_NAME'))) { echo "\nSKIP: IT-WEB-2 directory mapper checks need a scratch DB (run through tests/lib/with_scratch_db.sh)\n"; }
+if (class_exists('ITFlow\\Integrations\\Microsoft\\MicrosoftDirectoryMapper') && getenv($tp . '_TEST_DB') === '1' && preg_match('/scratch/i', (string) getenv($tp . '_TEST_DB_NAME'))) {
     echo "\n== IT-WEB-2 directory mappers store tags-stripped names (scratch DB)\n";
     function encryptSetting(string $p): string { return $p; }
     function logApp($a = null, $b = null, $c = null) {}

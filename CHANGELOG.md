@@ -4,6 +4,15 @@ This file documents all notable changes made to ITFlow.
 
 ## [Unreleased]
 
+### Security (red-team 2026-11-21, round 4, data)
+- **Mail:** a reply whose provider verdict is "unknown" (Standard IMAP without a trusted authserv-id) is still filed, but now gets a softer "Sender not verified" internal note (at most once per ticket and sender per day); converting a held request is judged by the verdict recorded in the mail log (no more "was not verified" on verified senders, Cc-less spoofs are marked too, the Requests queue has a "Not verified" badge); the trusted authserv-id list can be set per mailbox (Edit mailbox) and then replaces the global list for that mailbox.
+- **Recovery alerts:** the de-dupe stamp is kept in UTC, so web, cron, API, MCP and CLI sessions in different time zones no longer re-send the same alert.
+- **S3:** the virtual-host check mirrors the AWS SDK exactly (over http every dot-separated label must be 3-63 characters, otherwise path-style), so `my.backups` on a MinIO endpoint is no longer refused.
+- **RMM:** a Level organization id can be saved from the form (the field is text for Level); an unchanged stored dashboard link is not re-judged on rename or key rotation; `assign_client` only moves assets synced from that integration and refuses to move one to another client while it still has the old client's contact, location, credentials, documents and other links.
+- **Fixed:** editing a trip whose driver has since been archived keeps the driver; a refused TinyMCE image paste no longer turns the next success message into a warning.
+- **Apache:** documented that the root `.htaccess` needs `AllowOverride` to include `Options` (otherwise every request is HTTP 500); see docs/UPDATING.md.
+- **Tests:** guest/portal runners share one flock-coordinated `config.php` stub (parallel runs no longer refuse each other); every runner and `with_scratch_db.sh`/`run_suite.sh` is hermetic about the host Redis; a skipped test exits 77 and `run_suite.sh` reports it (red unless `ALLOW_SKIP=1`); the TCP/host-name guards for the private DB.
+
 ### Security (red-team 2026-11-21, round 3, data)
 - **API:** the legacy `api/v1/<resource>/<verb>.php` scripts now refuse to run unless the front controller loaded them (403), and the Apache/nginx rules also match PATH_INFO forms (`clients/create.php/x`). They skipped the read-only-key gate.
 - **Outbound URLs:** the never-allowed list (cloud metadata, link-local, NAT64/Teredo/SIIT embeddings of them) now applies with the LAN switch off too; the client portal OIDC issuer is vetted when saved (new "Allow a private (LAN) address" switch) and re-vetted and pinned when fetched; the S3 virtual-host check follows the SDK's own rule (dotted buckets over http, upper-case buckets); the RMM dashboard link / Level organization id is checked by shape only.
