@@ -1,6 +1,6 @@
 <?php
 // Round 5, AUTH lane, the rest. Each assertion fails on rt1121-r4 (f946a188a) and passes after the fixes.
-// Run: SCRATCH_TABLES="$(cat tests/lib/rt1121_auth_tables.txt) api_keys modules audit_events audit_chain_head user_client_permissions" bash tests/lib/with_scratch_db.sh php tests/msp_rt1121_r5_auth_misc.php
+// Run: SCRATCH_TABLES="$(cat tests/lib/rt1121_auth_tables.txt) api_keys modules audit_events audit_chain_head user_client_permissions payment_providers client_payment_provider client_saved_payment_methods" bash tests/lib/with_scratch_db.sh php tests/msp_rt1121_r5_auth_misc.php
 require_once __DIR__ . '/lib/scratch_app.php';
 $fail = 0; $ok = function (string $n, bool $c) use (&$fail) { echo ($c ? 'ok   ' : 'FAIL ') . $n . "\n"; $fail += $c ? 0 : 1; };
 $root = dirname(__DIR__);

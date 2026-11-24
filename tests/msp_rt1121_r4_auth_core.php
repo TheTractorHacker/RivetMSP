@@ -32,7 +32,7 @@ for ($i = 0; $i < 30; $i++) {   // 30 different /64s of ONE /48, the same accoun
     $by[] = $r['wait'] > 0 ? $r['by'] : '';
 }
 $allowed = count(array_filter($by, fn ($x) => $x === ''));
-$ok("HIGH: rotating 30 /64s inside one /48 is refused after 20 attempts ($allowed allowed), by 'addr' not 'acct'", $allowed === 20 && $by[20] === 'addr' && !in_array('acct', $by, true));
+$ok("HIGH: rotating 30 /64s inside one /48 is refused after 20 attempts ($allowed allowed), by 'agg' (round 5; was 'addr') not 'acct'", $allowed === 20 && $by[20] === 'agg' && !in_array('acct', $by, true));
 $ok('HIGH: another /48, an IPv4 address and another account are not affected', rivetAuthFailReserve('web', 'u7', '2001:db8:beef:1::1', 10, 40, 5)['wait'] === 0 && rivetAuthFailReserve('web', 'u7', '203.0.113.9', 10, 40, 5)['wait'] === 0 && rivetAuthFailReserve('web', 'u8', '2001:db8:abcd:1::1', 10, 40, 5)['wait'] === 0);
 $ok('HIGH: the trusted-client bypass (skipAccount) is not refused by the attacker /48 count', rivetAuthFailReserve('web', 'u7', '2001:db8:abcd:99::1', 10, 40, 5, true)['wait'] === 0);
 $v4 = 0; for ($i = 0; $i < 12; $i++) { $v4 += rivetAuthFailReserve('web', 'u9', '198.51.100.7', 10, 40, 5)['wait'] > 0 ? 1 : 0; }
@@ -130,6 +130,6 @@ $r2 = secRememberMeClaim($m, 'c-so', 30);
 $ok("remember-me: after sign-out the pre-rotation cookie can not bring the session back ({$r2['event']})", $r2['uid'] === 0 && $r2['new_token'] === null && (int) $m->query("SELECT COUNT(*) FROM remember_tokens WHERE remember_token_user_id = $staff AND remember_token_token NOT LIKE 'used:%'")->fetch_row()[0] === 0);
 $tk = $f('agent/post/ticket.php') . $f('agent/post/task.php') . $f('agent/post/project.php');
 $ok('staff pickers: add_ticket_tech, schedule techs, the specific approver and the project manager go through staffUserIdOrZero', substr_count($tk, 'staffUserIdOrZero') >= 6);
-$ok('harness: the portal runners use the marked, locked config.php stub', str_contains($f('tests/lib/run_portal_gate.php'), 'rivetConfigStub') && str_contains($f('tests/lib/run_portal_request.php'), 'rivetConfigStub') && str_contains($f('tests/lib/scratch_app.php'), '-u RIVETMSP_REDIS_PORT'));
+$ok('harness: the portal runners use the marked, locked config.php stub', str_contains($f('tests/lib/run_portal_gate.php'), 'rivetConfigStub') && str_contains($f('tests/lib/run_portal_request.php'), 'rivetConfigStub') && str_contains($f('tests/lib/scratch_app.php'), 'env RIVETMSP_REDIS_HOST=127.0.0.1 RIVETMSP_REDIS_PORT=') && !str_contains($f('tests/lib/scratch_app.php'), 'env -u RIVETMSP_REDIS'));   // round 5: the child is pinned (its scratch Redis or the closed port 1), never unset (R4 review #48)
 echo $fail ? "\n$fail FAILED\n" : "\nALL PASSED\n";
 exit($fail ? 1 : 0);
