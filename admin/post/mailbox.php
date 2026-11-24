@@ -217,6 +217,21 @@ if (isset($_POST['edit_mailbox'])) {
         }
     }
 
+    // RT1121-R4: per-mailbox trusted authserv-id list ('' = use the global list)
+    if (isset($_POST['sender_auth_authserv_ids_mb'])) {
+        try {
+            if (trim((string) $_POST['sender_auth_authserv_ids_mb']) === '') {
+                mysqli_query($mysqli, "DELETE FROM mail_intake_settings WHERE setting_key = 'sender_auth_authserv_ids_mb_$mailbox_id'");
+                \RivetMSP\Mail\MailSettings::flush();
+            } else {
+                \RivetMSP\Mail\MailSettings::set($mysqli, 'sender_auth_authserv_ids_mb_' . $mailbox_id, (string) $_POST['sender_auth_authserv_ids_mb']);
+            }
+        } catch (\InvalidArgumentException $e) {
+            flash_alert('The trusted authserv-id list was not saved: ' . htmlspecialchars($e->getMessage(), ENT_QUOTES, 'UTF-8'), 'error');
+            redirect();
+        }
+    }
+
     logAction("Mailbox", "Edit", "$session_name edited mailbox $name ($email)", 0, $mailbox_id);
 
     flash_alert("Mailbox <strong>$name</strong> updated");

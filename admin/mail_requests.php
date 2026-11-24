@@ -3,7 +3,8 @@
 require_once "includes/inc_all_admin.php";
 
 $sql = mysqli_query($mysqli, "SELECT mr.*, m.mailbox_name, m.mailbox_email,
-        (SELECT COUNT(*) FROM mail_request_attachments WHERE mail_request_attachment_mail_request_id = mr.mail_request_id) AS attachment_count
+        (SELECT COUNT(*) FROM mail_request_attachments WHERE mail_request_attachment_mail_request_id = mr.mail_request_id) AS attachment_count,
+        (SELECT ml.mail_log_detail FROM mail_log ml WHERE ml.mail_log_mail_request_id = mr.mail_request_id ORDER BY ml.mail_log_id DESC LIMIT 1) AS verdict_detail
     FROM mail_requests mr
     LEFT JOIN mailboxes m ON m.mailbox_id = mr.mail_request_mailbox_id
     WHERE mr.mail_request_archived_at IS NULL
@@ -49,6 +50,7 @@ $sql = mysqli_query($mysqli, "SELECT mr.*, m.mailbox_name, m.mailbox_email,
                         <?php if (($row['mail_request_reason'] ?? '') === 'rate_limited') { ?><span class="badge text-bg-danger ms-1" title="The sender exceeded the hourly message cap">Rate limited</span>
                         <?php } elseif (($row['mail_request_reason'] ?? '') === 'unverified_sender') { ?><span class="badge text-bg-danger ms-1" title="The mail provider did not verify (SPF/DKIM/DMARC) that this message came from the address it claims. Held instead of being filed under a client or ticket.">Unverified sender</span>
                         <?php } elseif (($row['mail_request_reason'] ?? '') === 'sender_mismatch') { ?><span class="badge text-bg-warning ms-1" title="Reply to a ticket by someone who is not its contact">Not the ticket contact</span><?php } ?>
+                        <?php if (($row['mail_request_reason'] ?? '') !== 'unverified_sender' && str_starts_with((string) ($row['verdict_detail'] ?? ''), 'unproven: ')) { ?><span class="badge text-bg-danger ms-1" title="The mail provider did not verify that this message came from the address it claims (failed, or no usable verdict). Confirm by another channel before acting on it.">Not verified</span><?php } ?>
                     </td>
                     <td><?= $mr_mailbox_name ?: '<span class="text-muted">Unknown</span>' ?></td>
                     <td><?= $mr_received_at ?></td>

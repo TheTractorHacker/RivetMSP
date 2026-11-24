@@ -59,7 +59,13 @@ final class SenderAuth
                 $stmt->close();
             }
         }
-        $ids = (string) (MailSettings::all($db)['sender_auth_authserv_ids'] ?? '');
+        // RT1121-R4: a mailbox's own list (sender_auth_authserv_ids_mb_<id>) replaces the global list for that mailbox, so ids trusted for one mailbox
+        // are not trusted on all of them. A mailbox without its own list uses the global one, as before.
+        $all = MailSettings::all($db);
+        $ids = (string) ($all['sender_auth_authserv_ids_mb_' . $mailboxId] ?? '');
+        if (trim($ids) === '') {
+            $ids = (string) ($all['sender_auth_authserv_ids'] ?? '');
+        }
         $r = self::assess((array) ($norm['headers'] ?? []), $type, $ids, $fromEmail);
         $r['mode'] = $mode;
         return $r;

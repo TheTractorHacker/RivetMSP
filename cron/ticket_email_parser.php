@@ -337,8 +337,9 @@ function processInboundMessage(
     }
 
     // Runs addReply() for a ticket number and records the outcome for the mail log. Returns whether the message was handled.
-    $reply_to = function (int $ticket_number, string $detail) use (&$mail_log_outcome, &$mail_log_detail, &$mail_log_ticket_id, &$mail_log_mail_request_id, $from_email, $date, $subject, $reply_body, $attachments, $mailbox_id, $from_name, $ccs, $original_message_file, $mail_message_id, $mysqli, $auth_flag, $mark): bool {
-        $meta = $auth_flag !== '' ? ['sender_unverified' => $auth_flag] : [];
+    $reply_to = function (int $ticket_number, string $detail) use (&$mail_log_outcome, &$mail_log_detail, &$mail_log_ticket_id, &$mail_log_mail_request_id, $from_email, $date, $subject, $reply_body, $attachments, $mailbox_id, $from_name, $ccs, $original_message_file, $mail_message_id, $mysqli, $auth_flag, $auth_unknown, $mark): bool {
+        // RT1121-R4: a status-'unknown' reply (no usable provider verdict) gets a softer note too; the mailbox help text promised a mark
+        $meta = $auth_flag !== '' ? ['sender_unverified' => $auth_flag] : ($auth_unknown !== '' ? ['sender_unknown' => $auth_unknown] : []);
         $handled = addReply($from_email, $date, $subject, $ticket_number, $reply_body, $attachments, $mailbox_id, $from_name, $ccs, $original_message_file, $mail_message_id, $meta);
         if (!$handled) {
             return false;
