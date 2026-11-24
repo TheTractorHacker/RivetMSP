@@ -513,6 +513,14 @@ if (isset($_POST['upload_backup'])) {
         $prepared[$table] = [$staging, $createSql, $inserts];
     }
 
+    // RT1121-R4: the *_new / *_old table names are fixed, so two uploads running at once destroyed each other's tables and could pair one admin's owner row with the
+    // other's rows. One upload at a time: the load and the swap run under a named lock (released below, and by the server if this connection dies).
+    $restoreLock = mysqli_fetch_row(mysqli_query($mysqli, "SELECT GET_LOCK('rivet_credential_restore', 0)"));
+    if (!$restoreLock || (int) $restoreLock[0] !== 1) {
+        flash_alert("Another backup upload is being loaded right now. Wait a moment and upload again.", "error");
+        redirect();
+    }
+
     $newNames = [];
     // MSP-DATA-7: with mysqli exceptions on, a rejected statement used to end in an uncaught exception (HTTP 500 with the server's
     // text); answer with one generic message and keep the details out of the page.
@@ -562,6 +570,7 @@ if (isset($_POST['upload_backup'])) {
         foreach ($oldNames as $old) {
             @mysqli_query($mysqli, "DROP TABLE IF EXISTS `$old`");
         }
+        @mysqli_query($mysqli, "DO RELEASE_LOCK('rivet_credential_restore')");
     } catch (\Throwable $e) {
         error_log('credential_restore: staging load failed: ' . $e->getMessage());
         try {
@@ -571,6 +580,11 @@ if (isset($_POST['upload_backup'])) {
             // The swap is one atomic RENAME, so a failure leaves the previously staged backup and its owner row exactly as they were.
         } catch (\Throwable $e2) {
             error_log('credential_restore: cleanup failed: ' . $e2->getMessage());
+        }
+        try {
+            @mysqli_query($mysqli, "DO RELEASE_LOCK('rivet_credential_restore')");
+        } catch (\Throwable $e3) {
+            // the server releases it when the connection closes
         }
         flash_alert("The uploaded backup could not be loaded into the staging area, so it was refused", "error");
         redirect();

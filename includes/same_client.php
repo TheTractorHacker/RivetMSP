@@ -18,6 +18,9 @@ function childBelongsToClient(mysqli $mysqli, string $kind, int $id, int $client
         'credential'  => ['credentials',  'credential_id',  'credential_client_id'],
         'domain'      => ['domains',      'domain_id',      'domain_client_id'],
         'certificate' => ['certificates', 'certificate_id', 'certificate_client_id'],
+        'file'        => ['files',        'file_id',        'file_client_id'],      // MSP-TENANT-2 (r4): the document/asset/contact link handlers
+        'software'    => ['software',     'software_id',    'software_client_id'],
+        'service'     => ['services',     'service_id',     'service_client_id'],
     ];
     if ($id <= 0) {
         return true;
@@ -56,4 +59,44 @@ function assertSameClient(string $kind, $id, int $client_id): void
         redirect();
         exit;
     }
+}
+
+/**
+ * MSP-TENANT-2 (r4): LINK handler guard. Call right after enforceClientAccess() and BEFORE any name lookup. The record being linked
+ * must exist and belong to the same client as the record it is linked to. The refusal is generic: it never echoes a name.
+ */
+function assertLinkSameClient(string $kind, int $id, int $client_id): void
+{
+    global $mysqli;
+    if ($id <= 0 || !childBelongsToClient($mysqli, $kind, $id, $client_id)) {
+        flash_alert('That record does not belong to this client; nothing was changed.', 'error');
+        redirect();
+        exit;
+    }
+}
+
+/**
+ * Display name of a linked record for UNLINK handlers (flash/audit text). Unlink must keep working for legacy cross-client link rows,
+ * so it does not require a same-client record, but the name of a record in another client is never read or echoed: "#<id>" instead.
+ */
+function linkChildLabel(mysqli $mysqli, string $kind, int $id, int $client_id): string
+{
+    static $nameCol = [
+        'contact' => 'contact_name', 'asset' => 'asset_name', 'vendor' => 'vendor_name', 'file' => 'file_name',
+        'software' => 'software_name', 'service' => 'service_name', 'credential' => 'credential_name',
+    ];
+    static $tables = [
+        'contact' => ['contacts', 'contact_id', 'contact_client_id'], 'asset' => ['assets', 'asset_id', 'asset_client_id'],
+        'vendor' => ['vendors', 'vendor_id', 'vendor_client_id'], 'file' => ['files', 'file_id', 'file_client_id'],
+        'software' => ['software', 'software_id', 'software_client_id'], 'service' => ['services', 'service_id', 'service_client_id'],
+        'credential' => ['credentials', 'credential_id', 'credential_client_id'],
+    ];
+    if ($id <= 0 || !isset($tables[$kind])) {
+        return '#' . max(0, $id);
+    }
+    [$t, $idc, $cc] = $tables[$kind];
+    $nc = $nameCol[$kind];
+    $res = mysqli_query($mysqli, "SELECT $nc AS n FROM $t WHERE $idc = $id AND $cc = " . (int) $client_id . " LIMIT 1");
+    $row = $res ? mysqli_fetch_assoc($res) : null;
+    return $row ? (string) $row['n'] : '#' . $id;
 }

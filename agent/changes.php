@@ -1,5 +1,8 @@
 <?php
 
+// MSP-TENANT-1 (r4): declared before the layout include so a role without the module gets a real HTTP 403, not a 200 page after the header
+$page_required_module = 'module_support';
+
 // Default Column Sortby Filter
 $sort = "changes.created_at";
 $order = "DESC";

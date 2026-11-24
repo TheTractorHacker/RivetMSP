@@ -231,15 +231,15 @@ ob_start();
                             <option value="0">- Select Asset -</option>
                             <?php
 
-                            $sql_assets = mysqli_query($mysqli, "SELECT asset_id, asset_name, location_name  FROM assets LEFT JOIN locations on asset_location_id = location_id WHERE asset_client_id = $client_id AND asset_archived_at IS NULL " . moduleDenySql('module_support') . " ORDER BY asset_name ASC");
+                            $sql_assets = mysqli_query($mysqli, "SELECT asset_id, asset_name, asset_archived_at, location_name  FROM assets LEFT JOIN locations on asset_location_id = location_id WHERE asset_client_id = $client_id AND (asset_archived_at IS NULL OR asset_id = $credential_asset_id) " . moduleDenySql('module_support') . " ORDER BY asset_name ASC");
                             while ($row = mysqli_fetch_assoc($sql_assets)) {
                                 $asset_id_select = intval($row['asset_id']);
                                 $asset_name_select = nullable_htmlentities($row['asset_name']);
                                 $asset_location_select = nullable_htmlentities($row['location_name']);
 
-                                $asset_select_display_string = $asset_name_select;
+                                $asset_select_display_string = $asset_name_select . (!empty($row['asset_archived_at']) ? ' (archived)' : '');   // RT1121-R4: the linked asset is always listed, so choosing '- Select Asset -' can always mean detach
                                 if (!empty($asset_location_select)) {
-                                    $asset_select_display_string = "$asset_name_select ($asset_location_select)";
+                                    $asset_select_display_string = "$asset_select_display_string ($asset_location_select)";
                                 }
 
                                 ?>

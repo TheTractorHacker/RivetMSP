@@ -295,6 +295,51 @@ if (isset($_POST['export_products_csv'])) {
     exit;
 }
 
+if (isset($_POST['remove_product_stock'])) {
+
+    validateCSRFToken($_POST['csrf_token']);
+
+    enforceUserPermission('module_sales', 2);
+
+    // RT1121-R4: the only way to LOWER stock by hand (a mistyped count, shrinkage, a write-off). Same serialisation as an invoice line: the product row
+    // is locked and the move is refused when it would take stock below zero (productStockMove).
+    $product_id = intval($_POST['product_id']);
+    $qty = intval($_POST['qty']);
+    $note = trim((string) ($_POST['note'] ?? ''));
+
+    if ($qty < 1 || $qty > 1000000) {
+        flash_alert('Enter a whole number of units between 1 and 1,000,000 to remove; nothing was changed.', 'error');
+        redirect();
+    }
+    if ($note === '') {
+        flash_alert('Say why the stock is being removed; nothing was changed.', 'error');
+        redirect();
+    }
+    $product_row = mysqli_fetch_assoc(mysqli_query($mysqli, "SELECT product_name FROM products WHERE product_id = $product_id"));
+    if (!$product_row) {
+        flash_alert('Product not found; nothing was changed.', 'error');
+        redirect();
+    }
+    $product_name = sanitizeInput($product_row['product_name']);
+
+    require_once dirname(__DIR__, 2) . '/includes/billing_guards.php';
+    beginMoneyTransaction($mysqli);
+    $moved = productStockMove($mysqli, $product_id, -$qty, 'Stock removed: ' . mb_substr($note, 0, 400));
+    if (!$moved) {
+        mysqli_rollback($mysqli);
+        flash_alert("Not enough stock of <strong>$product_name</strong> to remove $qty units; nothing was changed.", 'error');
+        redirect();
+    }
+    mysqli_commit($mysqli);
+
+    logAction("Product", "Stock", "$session_name removed $qty units from stock for product $product_name: " . sanitizeInput(mb_substr($note, 0, 200)), 0, $product_id);
+
+    flash_alert("Removed $qty units from <strong>$product_name</strong> stock");
+
+    redirect();
+
+}
+
 if (isset($_POST['add_product_stock'])) {
 
     validateCSRFToken($_POST['csrf_token']);

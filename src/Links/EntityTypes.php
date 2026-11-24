@@ -38,7 +38,7 @@ final class EntityTypes
             'software' => ['label' => 'Software', 'icon' => 'fa-cube', 'table' => 'software', 'pk' => 'software_id', 'name' => 'software_name', 'client' => 'software_client_id', 'archived' => 'software_archived_at',
                 'modules' => ['module_support'], 'page' => 'software.php?client_id={c}&q={name}'],
             'vendor' => ['label' => 'Vendor', 'icon' => 'fa-building', 'table' => 'vendors', 'pk' => 'vendor_id', 'name' => 'vendor_name', 'client' => 'vendor_client_id', 'archived' => 'vendor_archived_at',
-                'modules' => ['module_client', 'module_support', 'module_financial'], 'page' => 'vendors.php?client_id={c}&q={name}'],
+                'modules' => ['module_support'], 'page' => 'vendors.php?client_id={c}&q={name}'],
             'document' => ['label' => 'Document', 'icon' => 'fa-file-alt', 'table' => 'documents', 'pk' => 'document_id', 'name' => 'document_name', 'client' => 'document_client_id', 'archived' => 'document_archived_at',
                 'modules' => ['module_support'], 'page' => 'document_details.php?client_id={c}&document_id={id}'],
             'kb_article' => ['label' => 'KB article', 'icon' => 'fa-book', 'table' => 'kb_articles', 'pk' => 'kb_article_id', 'name' => 'kb_article_title', 'client' => 'kb_article_client_id', 'archived' => 'kb_article_archived_at',

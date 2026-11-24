@@ -602,6 +602,10 @@ if (isset($_POST['link_asset_to_file'])) {
 
     enforceClientAccess();
 
+    // MSP-TENANT-2 (r4): the linked record must be in this record's client; checked before any name is read
+    require_once dirname(__DIR__, 2) . '/includes/same_client.php';
+    assertLinkSameClient('asset', $asset_id, $client_id);
+
     // Get Asset Name for Logging
     $asset_name = sanitizeInput(getFieldById('assets', $asset_id, 'asset_name'));
 
@@ -633,8 +637,10 @@ if (isset($_GET['unlink_asset_from_file'])) {
 
     enforceClientAccess();
 
+    require_once dirname(__DIR__, 2) . '/includes/same_client.php';
+
     // Get Asset Name for Logging
-    $asset_name = sanitizeInput(getFieldById('assets', $asset_id, 'asset_name'));
+    $asset_name = sanitizeInput(linkChildLabel($mysqli, 'asset', $asset_id, $client_id));
 
     mysqli_query($mysqli,"DELETE FROM asset_files WHERE asset_id = $asset_id AND file_id = $file_id");
 
