@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
-# Usage: tests/lib/run_suite.sh [-j N] [pattern]   (default: all tests/msp_*.php and tests/it_*.php, 4 parallel)
+# Usage: tests/lib/run_suite.sh [-j N] [pattern]   (default: all tests/msp_*.php, tests/it_*.php and tests/security_*.php, 4 parallel)
 # Runs each PHP test as its own "// Run:" line says (SCRATCH_TABLES + with_scratch_db.sh); a test without one runs plain and, if it
 # exits 2 (needs a scratch DB), again through with_scratch_db.sh with the full schema. Uses the private test DB only.
-# Prints "rc test" per test and a summary; exit 1 when anything failed or skipped (rc 77; ALLOW_SKIP=1 tolerates skips). Per-test output of failures is kept in $OUT (default /tmp/suite_out).
+# Prints "rc test" per test and a summary; exit 1 when anything failed or skipped (rc 77; ALLOW_SKIP=1 tolerates skips). Per-test output of failures is kept in $OUT (default /dev/shm/suite_out_<uid>).
 set -u
 root="$(cd "$(dirname "$0")/../.." && pwd)"; cd "$root"
 jobs=4; if [[ "${1:-}" == "-j" ]]; then jobs="$2"; shift 2; fi
 pat="${1:-tests/*.php}"
-OUT="${OUT:-/tmp/suite_out}"; mkdir -p "$OUT"; export OUT
+# RT1121-R5: the default output dir is on the RAM disk (the root disk can be full) and is emptied of old logs at the start of every run
+OUT="${OUT:-/dev/shm/suite_out_$(id -u)}"; mkdir -p "$OUT"; rm -f "$OUT"/*.log "$OUT"/summary.txt; export OUT
 # RT1121-R3: every PHP the runner starts, including the plain pass of a test without a "Run:" line, reaches only the private test server:
 # a runner-level ini points mysqli at it, and with no private socket nothing is run (no fall-back to the host MariaDB).
 sock="${RIVETMSP_PRIVATE_SOCKET:-/dev/shm/rt-sock/mysqld.sock}"
@@ -31,7 +32,7 @@ run_one() {
     echo "$rc $n"
 }
 export -f run_one
-ls $pat | grep -E 'tests/(msp|it)_.*\.php$' | xargs -P "$jobs" -I{} bash -c 'run_one {}' | sort -k2 | tee "$OUT/summary.txt"
+ls $pat | grep -E 'tests/(msp|it|security)_.*\.php$' | xargs -P "$jobs" -I{} bash -c 'run_one {}' | sort -k2 | tee "$OUT/summary.txt"
 # RT1121-R4: rc 77 = the test skipped itself (e.g. git history missing): reported separately and NOT green unless ALLOW_SKIP=1 is set
 skip=$(grep -c '^77 ' "$OUT/summary.txt"); fail=$(grep -vc '^\(0\|77\) ' "$OUT/summary.txt"); total=$(wc -l < "$OUT/summary.txt")
 echo "SUITE: $total tests, $fail failed, $skip skipped"; [[ $fail -eq 0 && ( $skip -eq 0 || "${ALLOW_SKIP:-}" == "1" ) ]]

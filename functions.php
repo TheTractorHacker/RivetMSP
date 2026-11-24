@@ -5024,7 +5024,7 @@ function addTicket($contact_id, $contact_name, $contact_email, $client_id, $date
 function rivetAddUnverifiedSenderNote($mysqli, $ticket_id, $detail, $kind = 'unverified') {
     $d = htmlspecialchars(mb_substr((string) $detail, 0, 120), ENT_QUOTES, 'UTF-8');
     if ($kind === 'unknown') {
-        $text = '<b>Sender not verified.</b> This reply could not be checked by the mail provider (' . $d . '), so it may not come from the address it claims. Confirm by another channel before acting on account, payment or access requests in it.';
+        $text = '<b>Sender not verified.</b> This message could not be checked by the mail provider (' . $d . '), so it may not come from the address it claims. Confirm by another channel before acting on account, payment or access requests in it.';
     } elseif ($kind === 'unrecorded') {
         $text = '<b>Sender verification was not recorded.</b> This message was held for review and the result of the provider\'s check was not kept. Confirm account, payment or access requests in it by another channel; it was not given Cc watchers.';
     } elseif ($kind === 'cc_dropped') {
@@ -5039,15 +5039,19 @@ function rivetAddUnverifiedSenderNote($mysqli, $ticket_id, $detail, $kind = 'unv
 // RT1121-R4: the sender-verification verdict of a held mail request, read from the mail log row written when it was queued ('unproven: ' prefix).
 // Returns 'unproven' (not verified, or the reason is unverified_sender), 'ok' (verified or verification was off) or 'unrecorded' (no log row left).
 function rivetMailRequestVerdict($mysqli, $mail_request_id, $reason = '') {
-    if ((string) $reason === 'unverified_sender') {
-        return 'unproven';
-    }
     $r = mysqli_query($mysqli, "SELECT mail_log_detail FROM mail_log WHERE mail_log_mail_request_id = " . intval($mail_request_id) . " ORDER BY mail_log_id DESC LIMIT 1");
     $row = $r ? mysqli_fetch_assoc($r) : null;
     if (!$row) {
-        return 'unrecorded';
+        return (string) $reason === 'unverified_sender' ? 'unproven' : 'unrecorded';
     }
-    return str_starts_with((string) $row['mail_log_detail'], 'unproven: ') ? 'unproven' : 'ok';
+    $detail = (string) $row['mail_log_detail'];
+    if (str_starts_with($detail, 'unproven: [unknown]')) {
+        return 'unknown';   // RT1121-R5: no usable provider verdict (not a reported failure)
+    }
+    if ((string) $reason === 'unverified_sender') {
+        return 'unproven';
+    }
+    return str_starts_with($detail, 'unproven: ') ? 'unproven' : 'ok';
 }
 
 // $mail_message_id is the inbound Message-ID; $meta['outcome'] reports what happened ('reply_added', 'ticket_closed',
@@ -5436,6 +5440,8 @@ function convertMailRequestToTicket(int $mail_request_id, int $client_id): ?int 
     if ($ticket_id) {
         if ($verdict === 'unproven') {
             rivetAddUnverifiedSenderNote($mysqli, $ticket_id, 'held for review: the mail provider did not verify the sender');
+        } elseif ($verdict === 'unknown') {
+            rivetAddUnverifiedSenderNote($mysqli, $ticket_id, 'held for review: no usable verdict from the mail provider', 'unknown');
         } elseif ($verdict === 'unrecorded') {
             rivetAddUnverifiedSenderNote($mysqli, $ticket_id, '', 'unrecorded');
         } elseif ($had_ccs) {

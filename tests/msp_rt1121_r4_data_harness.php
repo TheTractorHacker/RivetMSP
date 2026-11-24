@@ -60,7 +60,7 @@ foreach (['with_scratch_db.sh', 'run_suite.sh'] as $f) {
     $ok("$f exports the hermetic Redis environment", str_contains($s, 'export RIVETMSP_REDIS_HOST=127.0.0.1 RIVETMSP_REDIS_PORT=1 RIVETMSP_REDIS_ENV_FILE=/nonexistent'));
 }
 $sa = file_get_contents($root . '/tests/lib/scratch_app.php');
-$ok('scratch_app.php: its own php -S child runs without the hermetic overrides (it has its own Redis)', str_contains($sa, 'env -u RIVETMSP_REDIS_HOST -u RIVETMSP_REDIS_PORT -u RIVETMSP_REDIS_ENV_FILE'));
+$ok('scratch_app.php: its php -S child gets an explicit Redis environment (own port or closed port 1, no host env file), never the overrides unset (RT1121-R5)', str_contains($sa, 'env RIVETMSP_REDIS_HOST=127.0.0.1 RIVETMSP_REDIS_PORT=') && str_contains($sa, "(\$app['redis_port'] ?: 1)") && str_contains($sa, 'RIVETMSP_REDIS_ENV_FILE=/nonexistent') && !str_contains($sa, 'env -u RIVETMSP_REDIS'));
 $ds = file_get_contents($root . '/tests/msp_ds2_172.php');
 $ok('msp_ds2_172 (writes its own config.php) takes the exclusive stub lock', str_contains($ds, 'rivetConfigStubExclusive($root)'));
 

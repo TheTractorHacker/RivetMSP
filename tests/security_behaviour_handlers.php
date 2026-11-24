@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 // Behavioural proof (scratch DB, real handler files run in a child process as a client-restricted technician) for MSP-INJ-5, 6, 7, 8.
-//   RIVETMSP_TEST_DB=1 RIVETMSP_TEST_DB_NAME=rivetmsp_scratch_x RIVETMSP_TEST_DB_USER=... RIVETMSP_TEST_DB_PASS=... php tests/security_behaviour_handlers.php   (DB loaded from db.sql)
+// Run: bash tests/lib/with_scratch_db.sh php tests/security_behaviour_handlers.php   (the fixture uses two different accounts: edit_transfer refuses account_from = account_to)
 // Deletes roles/users/clients/projects/tickets/expenses/transfers/worksheets in that scratch database.
 if (PHP_SAPI !== 'cli') { http_response_code(404); exit; }
 if (getenv('RIVETMSP_TEST_DB') !== '1' || !preg_match('/scratch/i', (string) getenv('RIVETMSP_TEST_DB_NAME'))) { fwrite(STDERR, "Refusing: scratch DB only\n"); exit(2); }
@@ -48,10 +48,10 @@ $run('project.php', 3, ['link_ticket_to_project' => 1, 'project_id' => 11, 'tick
 $ok('INJ-6: link_ticket_to_project links their own ticket but refuses another client\'s ticket', (int) $one("SELECT ticket_project_id FROM tickets WHERE ticket_id=101") === 11 && (int) $one("SELECT ticket_project_id FROM tickets WHERE ticket_id=202") === 0);
 
 // INJ-5
-$run('transfer.php', 3, ['edit_transfer' => 1, 'transfer_id' => 501, 'expense_id' => 302, 'revenue_id' => 401, 'date' => '2000-01-01', 'amount' => '0.01', 'account_from' => 1, 'account_to' => 1, 'transfer_method' => 'm', 'notes' => 'n']);
+$run('transfer.php', 3, ['edit_transfer' => 1, 'transfer_id' => 501, 'expense_id' => 302, 'revenue_id' => 401, 'date' => '2000-01-01', 'amount' => '0.01', 'account_from' => 1, 'account_to' => 2, 'transfer_method' => 'm', 'notes' => 'n']);
 $ok('INJ-5: a POSTed expense_id no longer rewrites another client\'s expense', (float) $one("SELECT expense_amount FROM expenses WHERE expense_id=302") === 500.0);
 $ok('INJ-5: the transfer\'s own expense is the one updated', (float) $one("SELECT expense_amount FROM expenses WHERE expense_id=301") === 0.01);
-$run('transfer.php', 3, ['edit_transfer' => 1, 'transfer_id' => 99999, 'expense_id' => 302, 'revenue_id' => 401, 'date' => '2000-01-01', 'amount' => '0.02', 'account_from' => 1, 'account_to' => 1, 'transfer_method' => 'm', 'notes' => 'n']);
+$run('transfer.php', 3, ['edit_transfer' => 1, 'transfer_id' => 99999, 'expense_id' => 302, 'revenue_id' => 401, 'date' => '2000-01-01', 'amount' => '0.02', 'account_from' => 1, 'account_to' => 2, 'transfer_method' => 'm', 'notes' => 'n']);
 $ok('INJ-5: a nonexistent transfer id changes nothing', (float) $one("SELECT expense_amount FROM expenses WHERE expense_id=302") === 500.0);
 
 // INJ-7

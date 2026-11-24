@@ -20,7 +20,7 @@ foreach (['http://168.63.129.16/', 'http://169.254.169.254/', 'http://100.100.10
 foreach (['http://[64:ff9b:1::a9fe:a9fe]/', 'http://[::ffff:0:a9fe:a9fe]/', 'http://[2001:0:4136:e378:8000:63bf:5601:5601]/', 'http://[64:ff9b::a9fe:a9fe]/', 'http://[2002:a9fe:a9fe::1]/'] as $u) {
     $ok("switch on: $u (metadata embedded in an IPv6 form) refused", $P($u, true) !== null);
 }
-$ok('rivetOutboundIpNeverAllowed unwraps Teredo (obfuscated 169.254.169.254) and SIIT', rivetOutboundIpNeverAllowed('2001:0:4136:e378:8000:63bf:5601:5601') && rivetOutboundIpNeverAllowed('::ffff:0:a9fe:a9fe') && rivetOutboundIpNeverAllowed('64:ff9b:1::a9fe:a9fe'));
+$ok('rivetOutboundIpNeverAllowed unwraps Teredo (obfuscated 169.254.169.254) and SIIT', rivetOutboundIpNeverAllowed('2001:0:4136:e378:8000:63bf:5601:5601') && rivetOutboundIpNeverAllowed('::ffff:0:a9fe:a9fe') && rivetOutboundIpNeverAllowed('64:ff9b:1::a9fe:a9fe'));   // judged by the embedded IPv4 (RT1121-R5: no longer listed outright)
 foreach (['http://10.0.0.5:9000/', 'http://192.168.1.10/', 'http://127.0.0.1:9000/', 'http://[::1]:9000/'] as $u) { $ok("switch on: LAN $u still works", $P($u, true) === null); }
 $ok('switch off: a public address is fine', $P('http://8.8.8.8/', false) === null && $P('http://[2606:4700::1111]/', false) === null);
 $ok('rivetOutboundFetchTarget refuses loopback/metadata, pins a public literal', rivetOutboundFetchTarget($m, 'oidc', 'https://127.0.0.1/') === null && rivetOutboundFetchTarget($m, 'oidc', 'https://169.254.169.254/x') === null

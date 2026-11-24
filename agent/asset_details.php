@@ -110,7 +110,8 @@ if (isset($_GET['asset_id'])) {
             LEFT JOIN users ON ticket_assigned_to = user_id
             LEFT JOIN ticket_statuses ON ticket_status_id = ticket_status
             LEFT JOIN ticket_assets ON tickets.ticket_id = ticket_assets.ticket_id
-            WHERE ticket_asset_id = $asset_id OR ticket_assets.asset_id = $asset_id
+            WHERE (ticket_asset_id = $asset_id OR ticket_assets.asset_id = $asset_id)
+              AND ticket_client_id = (SELECT asset_client_id FROM assets WHERE asset_id = $asset_id)   /* RT1121-R5: another client's ticket never lists under this asset */
             GROUP BY tickets.ticket_id
             ORDER BY ticket_number DESC
         ");
@@ -119,7 +120,8 @@ if (isset($_GET['asset_id'])) {
         // Related Recurring Tickets Query
         $sql_related_recurring_tickets = mysqli_query($mysqli, "SELECT recurring_tickets.* FROM recurring_tickets
             LEFT JOIN recurring_ticket_assets ON recurring_tickets.recurring_ticket_id = recurring_ticket_assets.recurring_ticket_id
-            WHERE recurring_ticket_asset_id = $asset_id OR recurring_ticket_assets.asset_id = $asset_id
+            WHERE (recurring_ticket_asset_id = $asset_id OR recurring_ticket_assets.asset_id = $asset_id)
+              AND recurring_ticket_client_id = (SELECT asset_client_id FROM assets WHERE asset_id = $asset_id)
             GROUP BY recurring_tickets.recurring_ticket_id
             ORDER BY recurring_ticket_next_run DESC"
         );

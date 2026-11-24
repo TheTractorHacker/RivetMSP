@@ -119,7 +119,7 @@ function rivetOutboundIpNeverAllowed(string $ip): bool
     }
     $never = ['0.0.0.0/8', '169.254.0.0/16', '224.0.0.0/4', '240.0.0.0/4', '100.100.100.200/32', '192.0.0.192/32', '168.63.129.16/32',
         '::/128', 'fe80::/10', 'ff00::/8', 'fd00:ec2::254/128', 'fd20:ce::254/128',
-        '64:ff9b:1::/48', '2001::/32', '::ffff:0:0:0/96'];   // RFC 8215 local NAT64, Teredo and SIIT carry arbitrary IPv4 and are never legitimate integration targets
+        '2001::/32', '::ffff:0:0:0/96'];   // Teredo and SIIT carry arbitrary IPv4 and are never legitimate integration targets. RT1121-R5: RFC 8215 local-use NAT64 (64:ff9b:1::/48) is NOT listed outright: it is judged by the IPv4 it carries, like 64:ff9b::/96, so an IPv6-only host behind such a DNS64 can still reach public IPv4-only services
     $candidates = [$ip];
     $bin = @inet_pton($ip);
     if ($bin !== false && strlen($bin) === 16) {
@@ -135,7 +135,10 @@ function rivetOutboundIpNeverAllowed(string $ip): bool
         }
         if (str_starts_with($bin, "\x00\x64\xff\x9b\x00\x01")) {
             $candidates[] = (string) inet_ntop(substr($bin, 12));                      // RFC 8215 local-use NAT64 (low 4 bytes)
-            $candidates[] = (string) inet_ntop(substr($bin, 6, 2) . substr($bin, 9, 2)); // RFC 6052 /48 layout
+            $l48 = substr($bin, 6, 2) . substr($bin, 9, 2);                            // RFC 6052 /48 layout (an all-zero one is just the /96 form: not a candidate, it would read as 0.0.0.0)
+            if ($l48 !== "\0\0\0\0") {
+                $candidates[] = (string) inet_ntop($l48);
+            }
         }
         if (str_starts_with($bin, "\x20\x01\x00\x00")) {
             $candidates[] = (string) inet_ntop(~substr($bin, 12));                     // Teredo: obfuscated (bit-inverted) client IPv4
@@ -267,7 +270,9 @@ function rivetOutboundIsLoopback(string $ip): bool
         if ($bin === str_repeat("\0", 15) . "\x01") {
             return true;
         }
-        if (str_starts_with($bin, str_repeat("\0", 10) . "\xff\xff")) {
+        // RT1121-R5: the embedded IPv4 of ::ffff:a.b.c.d, the deprecated ::a.b.c.d, NAT64 64:ff9b::/96 and RFC 8215 64:ff9b:1::/48 is judged too
+        if (str_starts_with($bin, str_repeat("\0", 10) . "\xff\xff") || str_starts_with($bin, str_repeat("\0", 12))
+            || str_starts_with($bin, "\x00\x64\xff\x9b" . str_repeat("\0", 8)) || str_starts_with($bin, "\x00\x64\xff\x9b\x00\x01")) {
             $bin = substr($bin, 12);
         }
     }

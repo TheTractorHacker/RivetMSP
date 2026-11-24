@@ -11,10 +11,11 @@ foreach (['api/v1/docs.php', 'admin/compliance_report.php', 'agent/client_compli
 $ok('api/v1/docs.php: nosniff', str_contains(file_get_contents("$root/api/v1/docs.php"), "header('X-Content-Type-Options: nosniff')"));
 // real render: headers as PHP would send them
 // CLI cannot report headers_list(), so serve the real page with PHP's built-in server and read the response headers
-$port = random_int(30000, 39000); $doc = sys_get_temp_dir() . '/rt1121_h6_' . bin2hex(random_bytes(3)); mkdir($doc);
+require_once __DIR__ . '/lib/scratch_app.php';
+$port = scratchFreePort(); $doc = sys_get_temp_dir() . '/rt1121_h6_' . bin2hex(random_bytes(3)); mkdir($doc);
 file_put_contents("$doc/r.php", "<?php define('FROM_API', 1); require " . var_export($root . '/api/v1/docs.php', true) . ';');
 $proc = proc_open([PHP_BINARY, '-S', "127.0.0.1:$port", '-t', $doc], [1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']], $pipes);
-usleep(600000);
+for ($i = 0; $i < 100 && !@fsockopen('127.0.0.1', $port); $i++) { usleep(100000); }   // RT1121-R5: wait until the server is up (was a fixed 600 ms)
 $ch = curl_init("http://127.0.0.1:$port/r.php"); curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_HEADER => true, CURLOPT_TIMEOUT => 10]);
 $resp = (string) curl_exec($ch); curl_close($ch);
 proc_terminate($proc); proc_close($proc); @unlink("$doc/r.php"); @rmdir($doc);

@@ -157,8 +157,20 @@ if ($action === 'assign_client') {
             $q = mysqli_query($mysqli, "SELECT 1 FROM asset_interfaces WHERE interface_asset_id = $asset_id AND interface_network_id IS NOT NULL AND interface_network_id > 0 LIMIT 1");
             $has_links = $q && mysqli_num_rows($q) > 0;
         }
+        // RT1121-R5: tickets and recurring tickets that point at the asset (single column or join table) belong to the old client as well.
+        foreach ([
+            "SELECT 1 FROM tickets WHERE ticket_asset_id = $asset_id LIMIT 1",
+            "SELECT 1 FROM ticket_assets WHERE asset_id = $asset_id LIMIT 1",
+            "SELECT 1 FROM recurring_tickets WHERE recurring_ticket_asset_id = $asset_id LIMIT 1",
+            "SELECT 1 FROM recurring_ticket_assets WHERE asset_id = $asset_id LIMIT 1",
+            "SELECT 1 FROM credentials WHERE credential_asset_id = $asset_id LIMIT 1",
+        ] as $link_sql) {
+            if ($has_links) { break; }
+            $q = mysqli_query($mysqli, $link_sql);
+            $has_links = !$q || mysqli_num_rows($q) > 0;   // a failed probe refuses the move (fail closed)
+        }
         if ($has_links) {
-            echo json_encode(['success' => false, 'error' => 'This asset still has a contact, location, network, credential, document or other link from its current client. Remove those links first, then move it.']);
+            echo json_encode(['success' => false, 'error' => 'This asset still has a contact, location, network, credential, ticket, document or other link from its current client. Remove those links first, then move it.']);
             exit;
         }
     }

@@ -130,6 +130,6 @@ $r2 = secRememberMeClaim($m, 'c-so', 30);
 $ok("remember-me: after sign-out the pre-rotation cookie can not bring the session back ({$r2['event']})", $r2['uid'] === 0 && $r2['new_token'] === null && (int) $m->query("SELECT COUNT(*) FROM remember_tokens WHERE remember_token_user_id = $staff AND remember_token_token NOT LIKE 'used:%'")->fetch_row()[0] === 0);
 $tk = $f('agent/post/ticket.php') . $f('agent/post/task.php') . $f('agent/post/project.php');
 $ok('staff pickers: add_ticket_tech, schedule techs, the specific approver and the project manager go through staffUserIdOrZero', substr_count($tk, 'staffUserIdOrZero') >= 6);
-$ok('harness: the portal runners use the marked, locked config.php stub', str_contains($f('tests/lib/run_portal_gate.php'), 'rivetConfigStub') && str_contains($f('tests/lib/run_portal_request.php'), 'rivetConfigStub') && str_contains($f('tests/lib/scratch_app.php'), '-u RIVETMSP_REDIS_PORT'));
+$ok('harness: the portal runners use the marked, locked config.php stub', str_contains($f('tests/lib/run_portal_gate.php'), 'rivetConfigStub') && str_contains($f('tests/lib/run_portal_request.php'), 'rivetConfigStub') && str_contains($f('tests/lib/scratch_app.php'), 'RIVETMSP_REDIS_PORT='));
 echo $fail ? "\n$fail FAILED\n" : "\nALL PASSED\n";
 exit($fail ? 1 : 0);

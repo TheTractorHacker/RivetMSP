@@ -51,6 +51,10 @@ function rivetConfigStubExclusive(string $root)
 {
     $main = fopen(rivetConfigStubLockPath($root, 'lock'), 'c');
     if (!$main || !flock($main, LOCK_EX)) { fwrite(STDERR, "cannot take the config stub lock\n"); exit(2); }
+    // RT1121-R5: no runner can hold the shared lock now, so a config.php carrying the stub marker is provably stale (the last runner out lost its
+    // non-blocking exclusive try to us between dropping its shared lock and winning the exclusive one): remove it. A real config.php is never touched.
+    $stub = rtrim($root, '/') . '/config.php';
+    if (is_file($stub) && str_contains((string) @file_get_contents($stub), RIVET_CONFIG_STUB_MARK)) { @unlink($stub); }
 
     return $main;   // keep the handle alive in the caller
 }

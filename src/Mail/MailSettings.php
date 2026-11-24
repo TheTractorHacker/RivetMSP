@@ -87,6 +87,18 @@ final class MailSettings
     }
 
     /** Validate and store; returns the stored value. Throws \InvalidArgumentException for an unknown key or bad number. */
+    /** RT1121-R5: validate-only form of the authserv-id list check (callers validate before they write anything else). @throws \InvalidArgumentException */
+    public static function normaliseAuthservIds(string $value): string
+    {
+        $ids = preg_split('/[\s,;]+/', strtolower(trim($value)), -1, PREG_SPLIT_NO_EMPTY) ?: [];
+        foreach ($ids as $id) {
+            if (!preg_match('/^(\*\.)?[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$/', $id)) {
+                throw new \InvalidArgumentException("Invalid authserv-id: $id");
+            }
+        }
+        return implode(',', $ids);
+    }
+
     public static function set(\mysqli $db, string $key, string $value): string
     {
         if (!array_key_exists($key, self::DEFAULTS) && !self::isMailboxModeKey($key) && !self::isMailboxAuthservKey($key)) {
@@ -99,13 +111,7 @@ final class MailSettings
                 throw new \InvalidArgumentException('Sender verification must be off, warn or enforce');
             }
         } elseif ($key === 'sender_auth_authserv_ids' || self::isMailboxAuthservKey($key)) {
-            $ids = preg_split('/[\s,;]+/', strtolower($value), -1, PREG_SPLIT_NO_EMPTY) ?: [];
-            foreach ($ids as $id) {
-                if (!preg_match('/^(\*\.)?[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$/', $id)) {
-                    throw new \InvalidArgumentException("Invalid authserv-id: $id");
-                }
-            }
-            $value = implode(',', $ids);
+            $value = self::normaliseAuthservIds($value);
         } elseif (isset(self::NUMERIC[$key])) {
             if (!preg_match('/^\d+$/', $value)) {
                 throw new \InvalidArgumentException("$key must be a whole number");
