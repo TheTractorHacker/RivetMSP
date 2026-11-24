@@ -62,7 +62,7 @@ if (rivetFailPeek('login-ip-locked:' . $login_ip_key)[0] > 0) {
     $failed_login_count = 15;
 } elseif (rivetFailClaim('login-ip-scan:' . $login_ip_key, 5) !== false) {
     // Round 3: counted per address KEY (IPv6: the /64), so rotating addresses inside one /64 cannot dodge the lockout (it used to count the exact address)
-    $failed_login_count = rivetLogCountByIpKey($mysqli, $session_ip, "log_type = 'Login' AND log_action IN ('Failed', 'MFA Failed') AND log_created_at > (NOW() - INTERVAL 10 MINUTE)");
+    $failed_login_count = rivetLogCountByIpKey($mysqli, $session_ip, "log_type = 'Login' AND log_action IN ('Failed', 'MFA Failed') AND log_created_at > (NOW() - INTERVAL 10 MINUTE)", 500, 15);
     if ($failed_login_count >= 15) {
         rivetFailAdd('login-ip-locked:' . $login_ip_key, 60);
     }
