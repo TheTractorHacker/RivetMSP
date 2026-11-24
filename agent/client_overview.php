@@ -6,27 +6,7 @@ require_once "includes/inc_all_client.php";
 // that owns the rows, so a role holding only module_client sees the contacts / locations and none of the other modules' data.
 $ov_sup  = moduleDenySql('module_support');
 $ov_cred = moduleDenySql('module_credential');
-// MSP-TENANT-1 (r2): the activity feed is an ALLOW-list. Every log_type that logAction() writes maps to the module that owns the record it describes; a type is
-// shown only when the viewer holds that module (all of its modules, for a type that spans two), and a type that is not mapped here is hidden by default, so a new
-// log type can never leak support / credential / finance text to a module_client-only role. Types are matched case-insensitively (the column collation is).
-$ov_log_map = [
-    'module_client'     => ['Client', 'Contact', 'Client Login'],
-    'module_support'    => ['Ticket', 'Ticket Reply', 'Ticket View', 'Recurring Ticket', 'Recurring_Ticket', 'Asset', 'Asset Interface', 'Document', 'Document Version', 'File', 'Folder',
-                            'Network', 'Network Drive', 'Domain', 'Certificate', 'Software', 'Project', 'Task', 'Service', 'Vendor', 'Vendor Contact', 'Location', 'Rack', 'Printer',
-                            'Structured Documentation', 'Structured Doc', 'Mail Request', 'Worksheet', 'Outtake', 'Calendar Event', 'Calendar', 'RMM', 'Endpoint Agent', 'Support', 'Email', 'Mail', 'Mailbox', 'Tag', 'Category', 'Automation',
-                            'Compliance', 'Client Portal', 'Integration', 'Onboarding Template', 'Ticket Template', 'Project Template', 'Pax8'],
-    'module_credential' => ['Credential', 'Crednetial'],
-    'module_kb'         => ['Knowledge Base'],
-    'module_sales'      => ['Invoice', 'Quote', 'Recurring Invoice', 'Contract', 'Opportunity', 'Product'],
-    'module_financial'  => ['Payment', 'Payments', 'Expense', 'Recurring Expense', 'Revenue', 'Trip', 'Credit', 'Account Transfer'],
-];
-$ov_shown_log_types = [];
-foreach ($ov_log_map as $ov_mod => $ov_types) {
-    if (lookupUserPermission($ov_mod) >= 1) { $ov_shown_log_types = array_merge($ov_shown_log_types, $ov_types); }
-}
-// A share names a document or a credential: it needs both modules
-if (lookupUserPermission('module_support') >= 1 && lookupUserPermission('module_credential') >= 1) { array_push($ov_shown_log_types, 'Share', 'Sharing'); }
-$ov_log_sql = !empty($session_is_admin) ? '' : " AND log_type IN ('" . implode("','", array_map(fn($t) => mysqli_real_escape_string($mysqli, $t), $ov_shown_log_types)) . "')";
+$ov_log_sql = clientActivityLogFilterSql();   // MSP-TENANT-1 (r2): allow-list of log types by module (functions.php)
 $ov_shared_sql = ($ov_sup !== '' ? " AND item_type NOT IN ('Document','File')" : '') . ($ov_cred !== '' ? " AND item_type != 'Credential'" : '');
 
 // ── Queries ───────────────────────────────────────────────────────────────────

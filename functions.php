@@ -4015,6 +4015,41 @@ function moduleDenySql($module) {
     return lookupUserPermission($module) >= 1 ? '' : ' AND 1 = 0';
 }
 
+// MSP-TENANT-1 (r2): the client overview's activity feed is an ALLOW-list. Every log_type that logAction() writes maps to the module that owns the record it
+// describes; a type is shown only when the viewer holds that module (both modules, for a type that spans two), and a type that is not mapped here is hidden by
+// default, so a new log type can never leak support / credential / finance text to a module_client-only role. An administrator sees everything. The returned
+// fragment is " AND log_type IN (...)" (or '' for an administrator); types match case-insensitively (the column collation).
+function clientActivityLogFilterSql() {
+    global $mysqli, $session_is_admin;
+
+    if (!empty($session_is_admin)) {
+        return '';
+    }
+    $map = [
+        'module_client'     => ['Client', 'Contact', 'Client Login'],
+        'module_support'    => ['Ticket', 'Ticket Reply', 'Ticket View', 'Recurring Ticket', 'Recurring_Ticket', 'Asset', 'Asset Interface', 'Document', 'Document Version', 'File', 'Folder',
+                                'Network', 'Network Drive', 'Domain', 'Certificate', 'Software', 'Project', 'Task', 'Service', 'Vendor', 'Vendor Contact', 'Location', 'Rack', 'Printer',
+                                'Structured Documentation', 'Structured Doc', 'Mail Request', 'Worksheet', 'Outtake', 'Calendar Event', 'Calendar', 'RMM', 'Endpoint Agent', 'Support', 'Email', 'Mail', 'Mailbox', 'Tag', 'Category', 'Automation',
+                                'Compliance', 'Client Portal', 'Integration', 'Onboarding Template', 'Ticket Template', 'Project Template', 'Pax8'],
+        'module_credential' => ['Credential', 'Crednetial'],
+        'module_kb'         => ['Knowledge Base'],
+        'module_sales'      => ['Invoice', 'Quote', 'Recurring Invoice', 'Contract', 'Opportunity', 'Product'],
+        'module_financial'  => ['Payment', 'Payments', 'Expense', 'Recurring Expense', 'Revenue', 'Trip', 'Credit', 'Account Transfer'],
+    ];
+    $shown = [];
+    foreach ($map as $module => $types) {
+        if (lookupUserPermission($module) >= 1) {
+            $shown = array_merge($shown, $types);
+        }
+    }
+    // a share names a document or a credential: it needs both modules
+    if (lookupUserPermission('module_support') >= 1 && lookupUserPermission('module_credential') >= 1) {
+        array_push($shown, 'Share', 'Sharing');
+    }
+
+    return " AND log_type IN ('" . implode("','", array_map(fn($t) => mysqli_real_escape_string($mysqli, $t), $shown)) . "')";
+}
+
 // Single source of truth for "what does resolving a ticket actually mean" - a
 // "Resolved" (4) selection is treated as an immediate alias for "Closed" (5)
 // almost everywhere in this app. Several call sites independently duplicated

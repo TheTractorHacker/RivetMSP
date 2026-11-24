@@ -22,6 +22,12 @@ $session_user_id = $uid; $session_name = $u['user_name']; $session_user_role = (
 $session_user_agent = 'test'; $session_ip = '127.0.0.1'; $session_company_name = 'T'; $session_user_type = 1; $session_email = 'x@x.test';
 $_SESSION = ['csrf_token' => 'tok', 'logged' => true, 'user_id' => $uid];
 $_POST['csrf_token'] = 'tok'; $_GET['csrf_token'] = 'tok';
+// RT_TEST_VAULT=1: an unlocked credential vault for this fake session (a throwaway master key), so credential handlers can be run
+if (getenv('RT_TEST_VAULT') === '1') {
+    $vk = str_repeat('k', 16); $vi = str_repeat('i', 16);
+    $_SESSION['user_encryption_session_ciphertext'] = openssl_encrypt(str_repeat('m', 16), 'aes-128-cbc', $vk, 0, $vi);
+    $_SESSION['user_encryption_session_iv'] = $vi; $_COOKIE['user_encryption_session_key'] = $vk;
+}
 $client_access_array = [];
 $r = $mysqli->query("SELECT client_id FROM user_client_permissions WHERE user_id = $uid"); while ($r && ($x = $r->fetch_row())) { $client_access_array[] = $x[0]; }
 $client_access_string = implode(',', $client_access_array);
