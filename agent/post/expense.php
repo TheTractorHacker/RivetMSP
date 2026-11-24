@@ -20,7 +20,7 @@ if (isset($_POST['add_expense'])) {
     if ($expense_is_refund) {
         $refund_binding = expenseRefundBinding($mysqli, intval($_POST['refund_of'] ?? 0), $expense_amount_value);
         if (isset($refund_binding['error'])) {
-            flash_alert($refund_binding['error'] . (intval($_POST['refund_of'] ?? 0) ? '' : ' (use the Refund action on the expense)'), 'error');
+            flash_alert($refund_binding['error'], 'error');   // generic for unknown and out-of-scope ids alike
             redirect();
         }
         $refund_orig = $refund_binding['original'];

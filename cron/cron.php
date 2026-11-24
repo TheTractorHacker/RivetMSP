@@ -1106,7 +1106,7 @@ while ($row = mysqli_fetch_assoc($sql_recurring_payments)) {
                 // MSP-MONEY-6: the card payment threshold (Admin > Payment Providers) is enforced here as it is on the portal and guest pay pages. Skipped
                 // BEFORE the claim and before any Stripe call; the history row makes the skip (and the billing notification) happen once per invoice and day
                 // although this block runs on every cron tick of the due date.
-                if (!cardPaymentAllowedForInvoice($mysqli, $invoice_amount)) {
+                if (!cardPaymentAllowedForInvoice($mysqli, $invoice_amount, intval($saved_payment['payment_provider_id'] ?? 0))) {
                     if (invoiceHistoryOnce($mysqli, $invoice_id, 'Autopay skipped', 'Autopay skipped: the invoice is at or above the card payment limit. Date', date('Y-m-d'))) {
                         appNotify("Autopay Skipped", "Invoice $invoice_prefix$invoice_number is at or above the card payment limit, so its automatic card payment was not attempted. Collect it another way.", "/agent/invoice.php?invoice_id=$invoice_id", $client_id, $invoice_id);
                         logAction("Invoice", "Payment", "Auto Payment for invoice $invoice_prefix$invoice_number skipped: invoice amount is at or above the card payment limit", $client_id, $invoice_id);

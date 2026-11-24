@@ -417,9 +417,12 @@ function stripeUnrecordedIntentIsOurs($metadata, $pi_currency, ?array $invoice, 
  * MSP-DS-102: the active payment provider's card threshold (Admin > Payment Providers: invoices at or above it are not paid by card), enforced where the card
  * is charged, not only where the Pay button is shown. 0 means no limit. Same comparison as the button in guest_view_invoice.php / client/unpaid_invoices.php.
  */
-function cardPaymentAllowedForInvoice($mysqli, $invoice_amount): bool
+function cardPaymentAllowedForInvoice($mysqli, $invoice_amount, ?int $provider_id = null): bool
 {
-    $row = mysqli_fetch_assoc(mysqli_query($mysqli, "SELECT payment_provider_threshold FROM payment_providers WHERE payment_provider_active = 1 LIMIT 1")) ?: [];
+    // R2 MONEY-6: the threshold of the provider that is actually charging (the saved card's provider in autopay and the portal), not "whichever active provider the database
+    // returns first". Without an id (the guest pages) it is the active Stripe provider, then the lowest active id: deterministic, never arbitrary.
+    $where = $provider_id !== null && $provider_id > 0 ? 'payment_provider_id = ' . intval($provider_id) . ' AND payment_provider_active = 1' : 'payment_provider_active = 1';
+    $row = mysqli_fetch_assoc(mysqli_query($mysqli, "SELECT payment_provider_threshold FROM payment_providers WHERE $where ORDER BY (payment_provider_name = 'Stripe') DESC, payment_provider_id ASC LIMIT 1")) ?: [];
     $threshold = floatval($row['payment_provider_threshold'] ?? 0);
     return $threshold == 0 || $threshold > floatval($invoice_amount);
 }
@@ -451,6 +454,26 @@ function productStockMove($mysqli, $product_id, float $delta, string $note): boo
     return mysqli_affected_rows($mysqli) === 1;
 }
 
+/** Non-redirecting twin of enforceClientAccess(): may the signed-in user work with this client? (admins, users without client restrictions, or a permitted client) */
+function userMayAccessClient(int $client_id): bool
+{
+    global $mysqli, $session_user_id, $session_is_admin;
+    if (!empty($session_is_admin)) {
+        return true;
+    }
+    $uid = intval($session_user_id ?? 0);
+    if ($client_id <= 0 || $uid <= 0) {
+        return false;
+    }
+    $any = mysqli_query($mysqli, "SELECT client_id FROM user_client_permissions WHERE user_id = $uid LIMIT 1");
+    if ($any && mysqli_num_rows($any) === 0) {
+        return true;
+    }
+    $hit = mysqli_query($mysqli, "SELECT client_id FROM user_client_permissions WHERE user_id = $uid AND client_id = $client_id LIMIT 1");
+
+    return (bool) ($hit && mysqli_num_rows($hit) > 0);
+}
+
 /**
  * R2 MONEY-8: a refund is bound to the expense it refunds. Returns ['error' => string] or ['original' => row, 'remaining' => float, 'marker' => string]. The original must
  * exist and be a positive expense (a refund cannot be refunded); the refund may not exceed the original minus the refunds already booked against it. Earlier refunds are
@@ -462,8 +485,9 @@ function expenseRefundBinding($mysqli, int $original_id, float $refund_amount): 
 {
     $res = mysqli_query($mysqli, 'SELECT * FROM expenses WHERE expense_id = ' . intval($original_id) . ' LIMIT 1');
     $orig = $res ? mysqli_fetch_assoc($res) : null;
-    if (!$orig) {
-        return ['error' => 'The expense being refunded does not exist'];
+    // The access check comes BEFORE any detail (amount, remaining, positivity) is returned, and an unknown id and one the user may not see give the SAME generic error.
+    if (!$orig || (intval($orig['expense_client_id']) > 0 && !userMayAccessClient(intval($orig['expense_client_id'])))) {
+        return ['error' => 'Expense not found'];
     }
     if (moneyToCents($orig['expense_amount']) <= 0) {
         return ['error' => 'Only a normal (positive) expense can be refunded'];
