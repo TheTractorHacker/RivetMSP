@@ -297,9 +297,10 @@ final class McpWriteActions
         if ($clientId <= 0) {
             return true;
         }
-        $r = McpAccess::rows($db, 'SELECT (SELECT COUNT(*) FROM user_client_permissions WHERE user_id = ?) AS n_all, (SELECT COUNT(*) FROM user_client_permissions WHERE user_id = ? AND client_id = ?) AS n_this', 'iii', [$userId, $userId, $clientId]);
+        $r = McpAccess::rows($db, 'SELECT (SELECT COUNT(*) FROM user_client_permissions WHERE user_id = ?) AS n_all, (SELECT COUNT(*) FROM user_client_permissions WHERE user_id = ? AND client_id = ?) AS n_this, COALESCE((SELECT ur.role_is_admin FROM users u JOIN user_roles ur ON ur.role_id = u.user_role_id WHERE u.user_id = ?), 0) AS is_admin', 'iiii', [$userId, $userId, $clientId, $userId]);
 
-        return $r !== [] && ((int) $r[0]['n_all'] === 0 || (int) $r[0]['n_this'] > 0);
+        // R7: the same rule as staffMayWorkClient(): an Administrator role may work any client whatever client-access rows exist
+        return $r !== [] && ((int) $r[0]['is_admin'] === 1 || (int) $r[0]['n_all'] === 0 || (int) $r[0]['n_this'] > 0);
     }
 
     private static function activeAgentName(\mysqli $db, int $userId): ?string
