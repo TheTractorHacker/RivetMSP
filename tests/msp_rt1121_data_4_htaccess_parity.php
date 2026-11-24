@@ -61,6 +61,8 @@ $corpus = [
     // RT1121-R2: legacy per-verb API scripts (nginx 403s them; Apache used to execute them, bypassing the read-only-key gate)
     '/api/v1/clients/create.php', '/api/v1/contacts/update.php', '/api/v1/tickets/delete.php', '/api/v1/assets/read.php', '/api/v1/credentials/create.php', '/api/v1/a/b/c.php',
     '/api/v1/tickets.php', '/api/v1/clients', '/api/v1/clients/5', '/api/v1/docs.php',
+    // RT1121-R3: PATH_INFO forms of the legacy scripts
+    '/api/v1/clients/create.php/x', '/api/v1/clients/archive.php/', '/api/v1/x/y.php/z', '/api/v1/assets/update.php/..%2f',
 ];
 $must = [];   // paths nginx refuses that Apache must refuse too
 $known = [    // deliberate differences: nginx has a nested/^~ rule that Apache expresses elsewhere
@@ -78,14 +80,29 @@ foreach ($corpus as $u) {
 // the .well-known and openapi exceptions and the mcp rewrite are explicit in the rules
 $ok('.htaccess keeps the api/v1/openapi.yaml exception', str_contains($ht, 'api/v1/openapi\.yaml'));
 $ok('.htaccess mcp rewrite rules come BEFORE the source-tree refusal (so [END] lets the internal hop through)', strpos($ht, 'RewriteRule ^mcp$') < strpos($ht, 'RewriteRule ^(tests|vendor|src'));
-exit($fail ? 1 : 0);
-
 // RT1121-R2: no directory listings, no MultiViews negotiation; the api/v1 sub-config refuses the legacy scripts itself too.
 $ok('.htaccess disables directory listings and MultiViews', (bool) preg_match('/^Options\s+.*-Indexes/m', $ht) && (bool) preg_match('/^Options\s+.*-MultiViews/m', $ht));
 $ok('uploads/.htaccess disables directory listings', (bool) preg_match('/^Options\s+.*-Indexes/m', (string) file_get_contents($root . '/uploads/.htaccess')));
 $apiHt = (string) file_get_contents($root . '/api/v1/.htaccess');
-$ok('api/v1/.htaccess refuses <resource>/<verb>.php before the front controller', (bool) preg_match('#^RewriteRule \^\.\+/\.\+\\\.php\$ - \[F\]#m', $apiHt) && strpos($apiHt, '[F]') < strpos($apiHt, 'index.php [QSA,L]'));
-// the in-directory rule, evaluated against the per-directory path
-foreach (['clients/create.php' => true, 'tickets/delete.php' => true, 'tickets.php' => false, 'clients/5' => false, 'index.php' => false] as $rel => $deny) {
-    $ok("api/v1/.htaccess rule on $rel: " . ($deny ? 'refused' : 'passed'), (preg_match('#^.+/.+\.php$#', $rel) === 1) === $deny);
+$apiRule = preg_match('/^RewriteRule\s+(\S+)\s+-\s+\[F\]\s*$/m', $apiHt, $am) ? '#' . $am[1] . '#' : '#never#';
+$ok('api/v1/.htaccess refuses <resource>/<verb>.php (PATH_INFO forms too) before the front controller', $apiRule !== '#never#' && str_contains($am[1], '(/|$)') && strpos($apiHt, '[F]') < strpos($apiHt, 'index.php [QSA,L]'));
+// the in-directory rule, evaluated against the per-directory path (the real rule text, not a copy)
+foreach (['clients/create.php' => true, 'tickets/delete.php' => true, 'clients/create.php/x' => true, 'clients/archive.php/' => true, 'x/y.php/z' => true,
+          'tickets.php' => false, 'clients/5' => false, 'index.php' => false, 'tickets.php/x' => false] as $rel => $deny) {
+    $ok("api/v1/.htaccess rule on $rel: " . ($deny ? 'refused' : 'passed'), (preg_match($apiRule, $rel) === 1) === $deny);
 }
+// RT1121-R3 (M1): refused in code too, independent of the web server. Only the router defines API_VIA_ROUTER; every legacy script gets in through validate_api_key.php.
+$vk = (string) file_get_contents($root . '/api/v1/validate_api_key.php');
+$ok('api/v1/index.php defines API_VIA_ROUTER, nothing else does', str_contains((string) file_get_contents($root . '/api/v1/index.php'), "define('API_VIA_ROUTER', true)")
+    && trim((string) shell_exec('grep -rl "define(.API_VIA_ROUTER" ' . escapeshellarg($root . '/api') . ' ' . escapeshellarg($root . '/includes') . ' | wc -l')) === '1');
+$ok('validate_api_key.php refuses with 403 before any include unless API_VIA_ROUTER', preg_match("/^if \(!defined\('API_VIA_ROUTER'\)\) \{\s+http_response_code\(403\);/m", $vk) === 1 && strpos($vk, 'API_VIA_ROUTER') < strpos($vk, 'require_once'));
+$bad = [];
+foreach (glob($root . '/api/v1/*/*.php') as $f) {
+    $c = (string) file_get_contents($f);
+    if (!str_contains($c, 'validate_api_key') && !str_contains($c, "defined('FROM_API')") && !str_contains($c, 'API_VIA_ROUTER') && basename($f) !== 'readme.php') { $bad[] = basename($f); }
+}
+$ok('every legacy sub-directory script is guarded (validate_api_key / FROM_API / API_VIA_ROUTER): ' . implode(',', $bad), $bad === []);
+// runtime: running a legacy script as its own request (what Apache does for create.php/x) answers 403 and never reaches the key check
+$out = (string) shell_exec('cd ' . escapeshellarg($root . '/api/v1/clients') . ' && php -r ' . escapeshellarg('$_SERVER["REQUEST_METHOD"]="POST"; include "create.php";') . ' 2>&1');
+$ok('a legacy script run standalone answers Forbidden', str_contains($out, '"error":"Forbidden"'));
+exit($fail ? 1 : 0);
