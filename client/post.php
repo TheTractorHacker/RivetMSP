@@ -898,10 +898,11 @@ if (isset($_GET['add_payment_by_provider'])) {
 
         // Update Invoice Status
         $stripe_final_status = stripePaymentFinalStatus($mysqli, $invoice_id, $pi_id);
+        $payment_needs_review = stripePaymentNeedsReview();   // R5: money on an invoice that is no longer payable is recorded and billing was told: no receipt, 'Invoice Paid' notice or event
         mysqli_query($mysqli, "INSERT INTO history SET history_status = '$stripe_final_status', history_description = 'Online Payment added (agent)', history_invoice_id = $invoice_id");
 
         // Email receipt
-        if (!empty($config_smtp_host)) {
+        if (!empty($config_smtp_host) && !$payment_needs_review) {
             $subject = "Payment Received - Invoice $invoice_prefix$invoice_number";
             $body = "Hello $contact_name,<br><br>We have received online payment for the amount of " . numfmt_format_currency($currency_format, $invoice_amount, $invoice_currency_code) . " for invoice <a href='https://$config_base_url/guest/guest_view_invoice.php?invoice_id=$invoice_id&url_key=$invoice_url_key'>$invoice_prefix$invoice_number</a>. Please keep this email as a receipt for your records.<br><br>Amount Paid: " . numfmt_format_currency($currency_format, $invoice_amount, $invoice_currency_code) . "<br><br>Thank you for your business!<br><br><br>--<br>$company_name - Billing Department<br>$config_invoice_from_email<br>$company_phone";
 
@@ -953,9 +954,9 @@ if (isset($_GET['add_payment_by_provider'])) {
         }
 
         // Notify/log
-        appNotify("Invoice Paid", "Invoice $invoice_prefix$invoice_number automatically paid", "/agent/invoice.php?invoice_id=$invoice_id", $client_id);
+        if (!$payment_needs_review) { appNotify("Invoice Paid", "Invoice $invoice_prefix$invoice_number automatically paid", "/agent/invoice.php?invoice_id=$invoice_id", $client_id); }
         logAction("Invoice", "Payment", "$session_name initiated Stripe payment amount of " . numfmt_format_currency($currency_format, $invoice_amount, $invoice_currency_code) . " added to invoice $invoice_prefix$invoice_number - $pi_id $extended_log_desc", $client_id, $invoice_id);
-        customAction('invoice_pay', $invoice_id);
+        if (!$payment_needs_review) { customAction('invoice_pay', $invoice_id); }
 
         flash_alert("The amount " . numfmt_format_currency($currency_format, $invoice_amount, $invoice_currency_code) . " paid Invoice $invoice_prefix$invoice_number");
 

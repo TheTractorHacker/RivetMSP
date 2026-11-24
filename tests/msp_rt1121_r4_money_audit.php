@@ -42,6 +42,7 @@ foreach (['delete', 'blank'] as $how) {
     $good = $chain()->trustedUtcEra();
     $db->query('DELETE FROM recovery_alerts');
     if ($how === 'delete') { $db->query("DELETE FROM platform_settings WHERE setting_key = 'audit_utc_era_from'"); } else { $set('audit_utc_era_from', ''); }
+    touch($eraFile, time() - 3600);   // R5: a mirror that is empty next to a file written in the last two minutes is healed silently (see the r5 audit test); an old file still alerts
     $before = $alerts('audit_chain.era_invalid%');
     $db->query("INSERT INTO audit_events (event_type, action, summary, created_at) VALUES ('payment_provider.edit','forged','row', UTC_TIMESTAMP() - INTERVAL 3 DAY), ('payment_provider.edit','forged2','row', UTC_TIMESTAMP() + INTERVAL 5 HOUR)");
     $c = $chain(); $c->seal();

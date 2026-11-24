@@ -557,10 +557,13 @@ function userMayAccessClient(int $client_id): bool
  */
 const EXPENSE_REFUND_MARKER_PATTERN = '/\s*\[\s*r[eé]fund\s+of\s+expense\s*#\s*\d+\s*\]/iu';
 
-/** Remove every refund marker from a description (posted text is never trusted to carry one: a marker for another expense would count against it). */
+/**
+ * Remove every refund marker from a description (posted text is never trusted to carry one: a marker for another expense would count against it).
+ * R5: repeated until NOTHING changes (no pass cap: each pass strictly shortens the text, so it ends), so a marker nested at any depth cannot reassemble.
+ */
 function expenseStripRefundMarkers(string $description): string
 {
-    for ($i = 0; $i < 20; $i++) {
+    while (true) {
         $next = preg_replace(EXPENSE_REFUND_MARKER_PATTERN, '', $description);
         if ($next === null || $next === $description) {
             break;
@@ -569,6 +572,17 @@ function expenseStripRefundMarkers(string $description): string
     }
 
     return trim($description);
+}
+
+/**
+ * R5: does the (already stripped) text still hold something that looks like the start of a refund marker ('[' then 'refund', any case, accents, spaces)?
+ * Posts that do are refused rather than guessed at: a look-alike is never legitimate text and the exact marker is what counts against an expense's cap.
+ */
+function expenseHasRefundMarkerLookalike(string $description): bool
+{
+    $r = preg_match('/\[[\s\x{00A0}\x{200B}-\x{200D}\x{FEFF}]*r\p{L}?\p{M}*\s*fund/iu', $description);
+
+    return $r === 1 || $r === false; // an invalid-UTF-8 text (false) fails closed
 }
 
 /** R4: the longest description a posted expense may carry (the column is TEXT, 65,535 bytes: the marker is appended to the posted text and must never be cut off). */
@@ -619,6 +633,51 @@ function expenseCascadeToRefunds($mysqli, int $original_id, array $cols): int
     mysqli_query($mysqli, 'UPDATE expenses SET ' . implode(', ', $set) . " WHERE expense_amount < 0 AND expense_description LIKE BINARY '%" . mysqli_real_escape_string($mysqli, str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $marker)) . "'");
 
     return max(0, (int) mysqli_affected_rows($mysqli));
+}
+
+/**
+ * R5: set account/vendor/category/client of ONE normal expense and move its refunds with it, in one short transaction: the original is locked first (the same order a
+ * refund edit uses: original, then refund), the cascade runs only when refunds are booked, and a lock timeout or deadlock rolls back whole (original and refunds never
+ * end up out of step). Returns 'ok', 'skipped' (a refund, or the row is gone) or 'busy' (lock conflict: nothing changed for this row).
+ *
+ * @param array<string,int> $cols
+ */
+function expenseUpdateAttributes($mysqli, int $expense_id, array $cols): string
+{
+    $allowed = ['expense_account_id', 'expense_vendor_id', 'expense_category_id', 'expense_client_id'];
+    $set = [];
+    foreach ($cols as $c => $v) {
+        if (in_array($c, $allowed, true)) {
+            $set[] = $c . ' = ' . intval($v);
+        }
+    }
+    if ($set === []) {
+        return 'skipped';
+    }
+    try {
+        beginMoneyTransaction($mysqli);
+        $r = mysqli_query($mysqli, 'SELECT expense_amount FROM expenses WHERE expense_id = ' . intval($expense_id) . ' FOR UPDATE');
+        $row = $r ? mysqli_fetch_assoc($r) : null;
+        if (!$row || moneyToCents($row['expense_amount']) < 0) {
+            mysqli_rollback($mysqli);
+
+            return 'skipped';
+        }
+        mysqli_query($mysqli, 'UPDATE expenses SET ' . implode(', ', $set) . ' WHERE expense_id = ' . intval($expense_id));
+        if (expenseRefundedSoFar($mysqli, intval($expense_id)) > 0) {
+            expenseCascadeToRefunds($mysqli, intval($expense_id), $cols);
+        }
+        mysqli_commit($mysqli);
+
+        return 'ok';
+    } catch (mysqli_sql_exception $e) {
+        if (!in_array((int) $e->getCode(), [1205, 1213], true)) {
+            throw $e;
+        }
+        try { mysqli_rollback($mysqli); } catch (Throwable $ignored) { }
+
+        return 'busy';
+    }
 }
 
 /**

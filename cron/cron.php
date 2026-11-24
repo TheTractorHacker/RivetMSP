@@ -1207,6 +1207,7 @@ while ($row = mysqli_fetch_assoc($sql_recurring_payments)) {
                     // Update Invoice Status: from the total and the payments as they were under the lock when the payment was recorded (never a stale read)
                     $autopay_state = stripePaymentLockedState();   // R3: the status was written under the invoice lock by insertStripePaymentOnce(); read it, never write it again
                     $autopay_status = stripePaymentFinalStatus($mysqli, $invoice_id, $pi_id);
+                    $autopay_needs_review = stripePaymentNeedsReview();   // R5: no receipt / 'Invoice Paid' notice / event for money that landed on an invoice that stopped being payable
                     mysqli_query($mysqli, "INSERT INTO history SET history_status = '$autopay_status', history_description = 'Online Payment added (autopay)', history_invoice_id = $invoice_id");
 
                     // EXPENSE: Stripe gateway fee as an expense (if configured)
@@ -1216,7 +1217,7 @@ while ($row = mysqli_fetch_assoc($sql_recurring_payments)) {
                     }
 
                     // RECEIPT EMAIL
-                    if ((!empty($config_smtp_host) || !empty($config_smtp_provider))) {
+                    if ((!empty($config_smtp_host) || !empty($config_smtp_provider)) && !$autopay_needs_review) {
                         $subject = "Payment Received - Invoice $invoice_prefix$invoice_number";
                         $body = "Hello $contact_name<br><br>We have received online payment for the amount of " . numfmt_format_currency($currency_format, $invoice_amount, $recurring_payment_currency_code) . " for invoice <a href='https://$config_base_url/guest/guest_view_invoice.php?invoice_id=$invoice_id&url_key=$invoice_url_key'>$invoice_prefix$invoice_number</a>. Please keep this email as a receipt for your records.<br><br>Amount Paid: " . numfmt_format_currency($currency_format, $invoice_amount, $recurring_payment_currency_code) . "<br><br>Thank you for your business!<br><br><br>--<br>$company_name - Billing Department<br>$config_invoice_from_email<br>$company_phone";
 
@@ -1250,9 +1251,9 @@ while ($row = mysqli_fetch_assoc($sql_recurring_payments)) {
 
                     // LOGGING
                     $extended_log_desc = !$pi_livemode ? '(DEV MODE)' : '';
-                    appNotify("Invoice Paid", "Invoice $invoice_prefix$invoice_number automatically paid", "/agent/invoice.php?invoice_id=$invoice_id", $client_id);
+                    if (!$autopay_needs_review) { appNotify("Invoice Paid", "Invoice $invoice_prefix$invoice_number automatically paid", "/agent/invoice.php?invoice_id=$invoice_id", $client_id); }
                     logAction("Invoice", "Payment", "Auto Stripe payment amount of " . numfmt_format_currency($currency_format, $invoice_amount, $recurring_payment_currency_code) . " added to invoice $invoice_prefix$invoice_number - $pi_id $extended_log_desc", $client_id, $invoice_id);
-                    customAction('invoice_pay', $invoice_id);
+                    if (!$autopay_needs_review) { customAction('invoice_pay', $invoice_id); }
 
                 } elseif ($payment_intent->status == 'processing') {
                     // MSP-DS-32: bank debit accepted, settles in days: the attempt is 'pending' (nothing charges again), the webhook records it
