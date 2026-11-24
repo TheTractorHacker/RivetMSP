@@ -130,7 +130,10 @@ $set('audit_chain_seal_enabled', '0');
 $m = new ReflectionMethod(\RivetMSP\Audit\ChainedAudit::class, 'chainFor'); $m->setAccessible(true);
 $ok('with a signed anchor the switch no longer turns sealing off', $m->invoke(null, $db) !== null);
 @unlink($anchor); \RivetMSP\Audit\ChainedAudit::reset();
-$ok('...without any anchor the switch still applies', $m->invoke(null, $db) === null);
+// R6: with a key and audit rows on record the switch no longer applies either while the anchor is missing (restore, host move); with no rows at all it still does
+$ok('...with no anchor but a key and audit rows the switch does not stop sealing (R6)', $m->invoke(null, $db) !== null);
+$db->query('DELETE FROM audit_events'); \RivetMSP\Audit\ChainedAudit::reset();
+$ok('...without any anchor and without audit rows the switch still applies', $m->invoke(null, $db) === null);
 $ns = file_get_contents(dirname(__DIR__) . '/src/Platform/Nightly.php');
 $ok('Nightly raises an alert when the switch is off under a signed anchor, and the cut warning has its own event', str_contains($ns, "'audit_chain.seal_switch_off'") && str_contains($ns, "'audit.chain_warning'") && !preg_match("/unexplained_cut'[^;]*'audit\\.chain_broken'/", $ns));
 

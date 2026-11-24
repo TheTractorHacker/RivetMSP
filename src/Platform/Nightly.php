@@ -26,11 +26,9 @@ final class Nightly
         try {
             $chain = new AuditChain($db);
             $switchOn = PlatformSettings::bool($db, 'audit_chain_seal_enabled');
-            $signedAnchor = $chain->hasSignedAnchor();
             // R5: while the anchor is missing (after restore.sh, a host move, or an upgrade before the one-time step) the switch is the only thing that decides, so a
             // database writer could still switch the off-database copy off silently: with a key and audit rows on record it is reported and the sink copy keeps running
-            $r = $db->query('SELECT 1 FROM audit_events LIMIT 1');
-            $inUse = $signedAnchor || (AuditChain::deriveKey() !== null && $r && $r->fetch_row() !== null);
+            $inUse = $chain->inUse();
             if (!$switchOn && $inUse) {
                 // R4: the switch is an unsigned database row: with a signed anchor in place it no longer stops sealing, and switching it off is reported
                 RecoveryAlerts::raise($db, 'audit_chain.seal_switch_off', 'Audit trail sealing was switched off in the database',

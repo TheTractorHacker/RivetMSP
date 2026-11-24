@@ -32,7 +32,10 @@ if (isset($_POST['reanchor_audit_chain']) || $audit_anchor_legacy) {
     }
     $audit_new_chain = isset($_POST['confirm_new_chain']) && (string) $_POST['confirm_new_chain'] === '1';   // M4-6: explicit "start a new chain from here"
     $re = (new \RivetMSP\Audit\AuditChain($mysqli))->reanchor($audit_anchor_legacy, $audit_new_chain);
-    logAction('Settings', 'Edit', "$session_name " . ($audit_anchor_legacy ? 'ran the one-time audit trail anchor setup' : 're-anchored the audit trail hash chain') . " (previous: " . $re['previous'] . '; new head ' . ($re['head_id'] !== null ? '#' . $re['head_id'] : 'none') . ', ' . $re['checked'] . ' entries' . ($re['upgraded'] ? ', plain chain upgraded to keyed' : '') . (!empty($re['new_chain']) ? ', NEW CHAIN STARTED from the existing unsealed entries (confirmed by the administrator; nothing before this point is vouched for)' : '') . ')' . ($re['ok'] ? '' : ': refused, ' . $re['reason']));
+    if (!empty($re['sink_rows'])) {
+        \RivetMSP\Audit\AuditSink::write($mysqli, $re['sink_rows'], dirname(__DIR__, 2));   // R6: the rows Re-anchor sealed reach the off-database copy too
+    }
+    logAction('Settings', 'Edit', "$session_name " . ($audit_anchor_legacy ? 'ran the one-time audit trail anchor setup' : 're-anchored the audit trail hash chain') . " (previous: " . $re['previous'] . '; new head ' . ($re['head_id'] !== null ? '#' . $re['head_id'] : 'none') . ', ' . $re['checked'] . ' entries' . ($re['upgraded'] ? ', plain chain upgraded to keyed' : '') . (!empty($re['accepted_unsealed']) ? ', accepted ' . count($re['accepted_unsealed']) . ' unsealed entr' . (count($re['accepted_unsealed']) === 1 ? 'y' : 'ies') . ' below the head (#' . implode(', #', array_slice($re['accepted_unsealed'], 0, 20)) . (count($re['accepted_unsealed']) > 20 ? ' ...' : '') . ')' : '') . (!empty($re['new_chain']) ? ', NEW CHAIN STARTED from the existing unsealed entries (confirmed by the administrator; nothing before this point is vouched for)' : '') . ')' . ($re['ok'] ? '' : ': refused, ' . $re['reason']));
     if ($re['ok']) {
         \RivetMSP\Recovery\RecoveryAlerts::clear($mysqli, 'audit_chain.broken');
         \RivetMSP\Recovery\RecoveryAlerts::clear($mysqli, 'audit_chain.key');

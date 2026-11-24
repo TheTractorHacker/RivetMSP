@@ -46,7 +46,7 @@ final class ChainedAudit
         }
         try {
             $this->core->log($eventType, $actorUserId, $entityType, $entityId, $action, $summary, $metadata);
-            if ($chain !== null) {
+            if ($chain !== null && $locked) {   // R6: never seal without the chain lock: an unlocked seal can run ahead of a slower writer's row and leave it unsealed below the head; the cron seals it
                 try {
                     AuditSink::write($this->db, $chain->sealForSink(), dirname(__DIR__, 2));
                 } catch (\Throwable $e) {
@@ -67,7 +67,8 @@ final class ChainedAudit
         }
         // R4: the switch is a plain database row, so on its own it would let a database writer stop sealing (and the sink copy) with one UPDATE. Once a signed
         // anchor file exists (the install uses the chain) it no longer turns sealing off; Nightly raises an alert that it is off.
-        self::$chainOn ??= PlatformSettings::bool($db, 'audit_chain_seal_enabled') || (new AuditChain($db))->hasSignedAnchor();
+        // R6: and likewise while the anchor is missing (after a restore or a host move) on an install that has a key and audit rows: the switch alone must not stop the copy.
+        self::$chainOn ??= PlatformSettings::bool($db, 'audit_chain_seal_enabled') || (new AuditChain($db))->inUse();
 
         return self::$chainOn ? new AuditChain($db) : null;
     }
