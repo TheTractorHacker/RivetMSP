@@ -125,7 +125,7 @@ ksort($v);
 $ok('rivetMailRequestVerdicts: unproven / ok / unproven by reason / unrecorded', $v === [1 => 'unproven', 2 => 'ok', 3 => 'unproven', 4 => 'unrecorded']);
 $ok('verdicts agree with the single-row helper', rivetMailRequestVerdict($m, 1, '') === 'unproven' && rivetMailRequestVerdict($m, 2, '') === 'ok' && rivetMailRequestVerdict($m, 4, '') === 'unrecorded');
 $q = $f('agent/mail_requests.php');
-$ok('agent mail queue shows the verdict badge from one batched query', str_contains($q, 'mail_log_mail_request_id IN (') && str_contains($q, 'Not verified'));
+$ok('agent mail queue shows the verdict badge from one batched query', str_contains($q, 'rivetMailRequestVerdicts(') && str_contains($f('functions.php'), 'mail_log_mail_request_id IN (') && str_contains($f('functions.php'), 'Not verified'));   // R6: one shared helper
 $ok('agent mail-request view modal shows the verdict', str_contains($f('agent/modals/mail_request/mail_request_view.php'), 'rivetMailRequestVerdict(') );
 $fn = $f('functions.php');
 $ok('cc_dropped note no longer claims the verdict is not kept', !str_contains($fn, 'verification result is not kept with a held request'));

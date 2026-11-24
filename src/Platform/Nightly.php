@@ -92,7 +92,10 @@ final class Nightly
                 'audit.chain_broken', ['status' => 'broken', 'audit_id' => $res['broken_at']], '/admin/audit_trail.php');
         } elseif ($res['status'] === 'unsealed_below_head') {
             // R5 MONEY-9: sealed rows verify, but unsealed rows sit below the head (forged or gap rows seal() never reaches)
-            RecoveryAlerts::raise($db, 'audit_chain.unsealed_below_head', 'Audit entries the chain does not cover', (string) $res['reason'], 'audit.chain_broken', ['status' => 'unsealed_below_head'], '/admin/audit_trail.php');
+            // R6: the dedupe row lives in the database the forger controls (a planted recovery_alerts row with a near-future send time would keep a fixed key silent), so the
+            // key carries a random part (one alert per nightly run while the condition lasts) and the detection is also written to error_log, the off-database copy
+            error_log('AUDIT CHAIN: unsealed entries below the chain head: ' . (string) $res['reason']);
+            RecoveryAlerts::raise($db, 'audit_chain.unsealed_below_head.' . bin2hex(random_bytes(4)), 'Audit entries the chain does not cover', (string) $res['reason'], 'audit.chain_broken', ['status' => 'unsealed_below_head'], '/admin/audit_trail.php');
             RecoveryAlerts::clear($db, 'audit_chain.broken');
             RecoveryAlerts::clear($db, 'audit_chain.key');
         } elseif (in_array($res['status'], ['key_changed', 'key_unavailable'], true)) {
@@ -102,7 +105,7 @@ final class Nightly
             RecoveryAlerts::clear($db, 'audit_chain.key');
         }
         if ($res['status'] !== 'unsealed_below_head') {
-            RecoveryAlerts::clear($db, 'audit_chain.unsealed_below_head');
+            @mysqli_query($db, "DELETE FROM recovery_alerts WHERE alert_key LIKE 'audit\\_chain.unsealed\\_below\\_head%'");   // the fixed key of earlier releases and every random-suffix one
         }
         // R4: its own event (audit.chain_warning): audit.chain_broken is the tamper event that webhooks and rules page on-call for
         // R3: an oldest entry that retention does not explain was only visible on the audit page; raise it once (cleared when the warning goes away)

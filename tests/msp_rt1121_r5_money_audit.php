@@ -41,10 +41,10 @@ foreach ([['negative id', -7], ['id gap', 'gap']] as [$label, $id]) {
     } else {
         $ok("[$label] never sealed by seal(), yet reported: status unsealed_below_head, late_unsealed=1", $v['status'] === 'unsealed_below_head' && $v['late_unsealed'] === 1 && str_contains($v['reason'], '#-7'));
         $r = \RivetMSP\Platform\Nightly::verifyAuditChain($db);
-        $ok("[$label] Nightly raises a recovery alert", $r['status'] === 'unsealed_below_head' && $alerts('audit_chain.unsealed_below_head') === 1);
+        $ok("[$label] Nightly raises a recovery alert", $r['status'] === 'unsealed_below_head' && $alerts('audit_chain.unsealed_below_head%') === 1);
         $db->query('DELETE FROM audit_events WHERE audit_id < 1');
         \RivetMSP\Platform\Nightly::verifyAuditChain($db);
-        $ok("[$label] removing the row clears the alert", $alerts('audit_chain.unsealed_below_head') === 0 && $chain()->verify()['status'] === 'ok');
+        $ok("[$label] removing the row clears the alert", $alerts('audit_chain.unsealed_below_head%') === 0 && $chain()->verify()['status'] === 'ok');
     }
 }
 $reset(); $db->query("INSERT INTO audit_events (audit_id, event_type, action, summary) VALUES (-3,'t','x','forged')");

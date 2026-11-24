@@ -48,7 +48,7 @@ ob_start();
             <?= nullable_htmlentities($row['mail_request_from_name']) ?>
             &lt;<?= nullable_htmlentities($row['mail_request_from_email']) ?>&gt;
             <?php $mr_verdict = rivetMailRequestVerdict($mysqli, $mail_request_id, $row['mail_request_reason'] ?? ''); /* RT1121-R5 */ ?>
-            <?php if ($mr_verdict === 'unproven') { ?><span class="badge text-bg-danger ms-1" title="The mail provider did not verify that this message came from the address it claims. Confirm by another channel before acting on it.">Not verified</span><?php } elseif ($mr_verdict === 'unknown') { ?><span class="badge text-bg-danger ms-1" title="The mail provider returned no usable verification result for this message. Confirm by another channel before acting on it.">Not verified (no usable verdict)</span><?php } elseif ($mr_verdict === 'unrecorded') { ?><span class="badge text-bg-secondary ms-1">Verification not recorded</span><?php } ?>
+            <?= rivetMailRequestVerdictBadge($mr_verdict) ?>
         </div>
         <div class="col-6">
             <small class="text-muted d-block">Received</small>

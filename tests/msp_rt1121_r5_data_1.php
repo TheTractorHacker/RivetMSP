@@ -33,9 +33,9 @@ $ok('asset_details: related tickets and recurring tickets are filtered to the as
 // ---- mail request queues: one IN() pass, no correlated subquery on mail_log
 foreach (['admin/mail_requests.php', 'agent/mail_requests.php'] as $q) {
     $s = $f($q);
-    $ok("$q: verdicts fetched with one IN() query", str_contains($s, 'mail_log_mail_request_id IN ($mr_ids)') && !str_contains($s, 'FROM mail_log ml WHERE'));
+    $ok("$q: verdicts fetched with one batched helper call (R6: rivetMailRequestVerdicts, one IN() query in functions.php)", str_contains($s, 'rivetMailRequestVerdicts($mysqli, $mr_rows)') && !str_contains($s, 'FROM mail_log ml WHERE') && str_contains($f('functions.php'), 'mail_log_mail_request_id IN ('));
 }
-$ok('agent queue shows the Not verified / reason badges too', str_contains($f('agent/mail_requests.php'), 'Not verified') && str_contains($f('agent/mail_requests.php'), 'Unverified sender'));
+$ok('agent queue shows the verdict (R6: shared badge helper, "Not verified" text lives in functions.php) / reason badges too', str_contains($f('agent/mail_requests.php'), 'rivetMailRequestVerdictBadge(') && str_contains($f('functions.php'), 'Not verified') && str_contains($f('agent/mail_requests.php'), 'Unverified sender'));
 
 // ---- mailbox edit: validate before write, and log the sender-auth change
 $mb = $f('admin/post/mailbox.php');

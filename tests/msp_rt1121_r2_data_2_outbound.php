@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/lib/scratch_app.php';   // RT1121-R6: scratchFreePort() (below the ephemeral range, per checkout and process)
 // RT1121-R2 DATA lane (MSP-DATA-2 residuals): never-list gaps with the LAN switch on, S3 virtual-hosted bucket host, redirects not followed
 // (S3, UniFi, Level), Comet guard + no reflected body, AI provider error text. Offline: IP literals and unresolvable names only.
 // Run: SCRATCH_TABLES="platform_settings settings" bash tests/lib/with_scratch_db.sh php tests/msp_rt1121_r2_data_2_outbound.php
@@ -36,7 +37,7 @@ $helper = substr($bk, strpos($bk, 'function backup_s3_client'), 1200);
 eval('namespace {' . str_replace("require_once dirname(__DIR__, 2) . '/vendor/autoload.php';", '', substr($helper, 0, strpos($helper, "\n}\n") + 2)) . '}');
 $c = backup_s3_client(['endpoint' => 'http://8.8.8.8:9000', 'region' => 'us-east-1', 'access_key' => 'a', 'secret_key' => 'b', 'path_style' => true]);
 // runtime: a vetted-looking endpoint answering 302 must not be followed by the S3 client
-$port0 = random_int(30000, 39000); $doc0 = sys_get_temp_dir() . '/r2d2s3_' . bin2hex(random_bytes(3)); mkdir($doc0);
+$port0 = scratchFreePort(); $doc0 = sys_get_temp_dir() . '/r2d2s3_' . bin2hex(random_bytes(3)); mkdir($doc0);
 file_put_contents("$doc0/r.php", '<?php if (str_starts_with($_SERVER["REQUEST_URI"], "/internal")) { file_put_contents(' . var_export($doc0 . '/hit', true) . ', "1"); echo "x"; exit; } header("Location: http://127.0.0.1:' . $port0 . '/internal", true, 302);');
 $proc0 = proc_open([PHP_BINARY, '-S', "127.0.0.1:$port0", '-t', $doc0, "$doc0/r.php"], [1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']], $pipes0);
 usleep(700000);
@@ -52,7 +53,7 @@ foreach (['includes/class_unifi.php' => 2, 'includes/class_level_rmm.php' => 1] 
     $ok("$f: no request follows redirects", substr_count($s, 'CURLOPT_FOLLOWLOCATION => false') >= $n && !str_contains($s, 'CURLOPT_FOLLOWLOCATION => true') && !str_contains($s, 'CURLOPT_MAXREDIRS'));
 }
 // runtime proof with a local server: a 302 is NOT followed by the cURL options the clients use
-$port = random_int(40000, 49000); $doc = sys_get_temp_dir() . '/r2d2_' . bin2hex(random_bytes(3)); mkdir($doc);
+$port = scratchFreePort(); $doc = sys_get_temp_dir() . '/r2d2_' . bin2hex(random_bytes(3)); mkdir($doc);
 file_put_contents("$doc/r.php", '<?php if (($_SERVER["REQUEST_URI"] ?? "") === "/hop") { header("Location: http://127.0.0.1:' . $port . '/internal", true, 302); exit; } echo "INTERNAL-ONLY-MARKER";');
 $proc = proc_open([PHP_BINARY, '-S', "127.0.0.1:$port", '-t', $doc, "$doc/r.php"], [1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']], $pipes);
 usleep(700000);
