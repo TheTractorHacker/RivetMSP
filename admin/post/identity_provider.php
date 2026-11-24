@@ -88,7 +88,7 @@ if (isset($_POST['edit_oidc_provider'])) {
     $oidc_prev = (string) (mysqli_fetch_row(mysqli_query($mysqli, "SELECT config_oidc_issuer FROM settings WHERE company_id = 1"))[0] ?? '');
     $oidc_allow = rivetOutboundPostedToggle($mysqli, 'oidc');
     if ($oidc_issuer !== '') {
-        $oidc_problem = rivetOutboundUrlProblem($mysqli, 'oidc', $oidc_issuer, $oidc_prev, true, $oidc_allow);
+        $oidc_problem = rivetOutboundUrlProblem($mysqli, 'oidc', $oidc_issuer, '', true, $oidc_allow)   /* round 4: no grandfathering for oidc, the fetch-time check never grandfathers either (a stored LAN issuer must show its hint now, not break sign-in later) */;
         if ($oidc_problem !== null) {
             flash_alert(nullable_htmlentities($oidc_problem), 'warning');
             redirect();

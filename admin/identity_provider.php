@@ -134,7 +134,7 @@ require_once "includes/inc_all_admin.php";
                     <input type="hidden" name="outbound_allow_private_present" value="1">
                     <input class="form-check-input" type="checkbox" role="switch" name="outbound_allow_private" value="1" id="oap_oidc" <?= rivetOutboundAllowPrivate($mysqli, 'oidc') ? 'checked' : '' ?>>
                     <label class="form-check-label" for="oap_oidc">Allow a private (LAN) address for this provider</label>
-                    <small class="form-text text-muted d-block">Off by default: the issuer must be a public host. Turn on only for an identity provider on your own network. Link-local and cloud metadata addresses are never allowed.</small>
+                    <small class="form-text text-muted d-block">Off by default: the issuer must be a public host. Turn on only for an identity provider on your own network. Link-local, cloud metadata and this server's own (loopback) addresses are never allowed.</small>
                 </div>
             </div>
             <div class="form-group">

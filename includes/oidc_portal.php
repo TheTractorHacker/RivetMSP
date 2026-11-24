@@ -15,7 +15,7 @@ function portalOidcIssuerValid(string $issuer): bool
     $parts = parse_url($issuer);
     return is_array($parts)
         && ($parts['scheme'] ?? '') === 'https'
-        && !empty($parts['host'])
+        && !empty($parts['host']) && !str_ends_with((string) $parts['host'], '.')   // round 4: a trailing-dot host escapes the DNS pin
         && !isset($parts['user']) && !isset($parts['pass'])
         && !isset($parts['query']) && !isset($parts['fragment']);
 }
@@ -63,6 +63,8 @@ function portalOidcHttp(string $url, ?array $post = null, ?string $bearer = null
         CURLOPT_SSL_VERIFYHOST => 2,
         CURLOPT_HTTPHEADER => $headers,
         CURLOPT_MAXREDIRS => 0,
+        CURLOPT_PROTOCOLS => CURLPROTO_HTTPS,
+        CURLOPT_REDIR_PROTOCOLS => CURLPROTO_HTTPS,
         CURLOPT_RESOLVE => [$oidc_target['host'] . ':' . $oidc_target['port'] . ':' . implode(',', array_map(static fn ($ip) => str_contains($ip, ':') ? '[' . $ip . ']' : $ip, $oidc_target['ips']))],
     ]);
     if ($post !== null) {
