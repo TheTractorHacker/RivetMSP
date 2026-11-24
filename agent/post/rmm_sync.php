@@ -148,9 +148,16 @@ if ($action === 'assign_client') {
         if ($own && ((int) $own['asset_contact_id'] > 0 || (int) $own['asset_location_id'] > 0 || (int) $own['asset_vendor_id'] > 0)) {
             $has_links = true;
         }
-        foreach (['asset_credentials', 'asset_documents', 'asset_files', 'contact_assets', 'asset_vendors', 'software_assets', 'service_assets'] as $link_table) {
+        foreach (['asset_credentials', 'asset_documents', 'asset_files', 'contact_assets', 'asset_vendors', 'software_assets', 'service_assets',
+                  'ticket_assets', 'recurring_ticket_assets', 'software_key_asset_assignments'] as $link_table) {
             if ($has_links) { break; }
             $q = mysqli_query($mysqli, "SELECT 1 FROM `$link_table` WHERE asset_id = $asset_id LIMIT 1");
+            $has_links = $q && mysqli_num_rows($q) > 0;
+        }
+        // RT1121-R5: single-column references to the asset from client-bound records (the credential 'linked asset', a rack unit, the ticket's main asset)
+        foreach ([['credentials', 'credential_asset_id'], ['rack_units', 'unit_asset_id'], ['tickets', 'ticket_asset_id'], ['recurring_tickets', 'recurring_ticket_asset_id']] as [$ref_table, $ref_col]) {
+            if ($has_links) { break; }
+            $q = mysqli_query($mysqli, "SELECT 1 FROM `$ref_table` WHERE `$ref_col` = $asset_id LIMIT 1");
             $has_links = $q && mysqli_num_rows($q) > 0;
         }
         if (!$has_links) {
