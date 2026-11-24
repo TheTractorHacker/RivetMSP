@@ -90,6 +90,21 @@ require_once $root . '/includes/same_client.php';
 $ok('same-client refusal no longer says "ticket\'s client"', !str_contains($f('includes/same_client.php'), "this ticket's client.\""));
 $ok("'interface' belongs to its asset's client", childBelongsToClient($m, 'interface', 1, 1) && !childBelongsToClient($m, 'interface', 2, 1) && childBelongsToClient($m, 'interface', 2, 2));
 
+// ---- 6b. edit_rack / edit_rack_unit / edit_recurring_ticket: an unchanged legacy cross-client link stays saveable, a changed one is refused
+$m->query("INSERT INTO racks (rack_id,rack_name,rack_client_id,rack_location_id) VALUES (1,'RackA',1,2)");
+$m->query("INSERT INTO rack_units (unit_id,unit_rack_id,unit_device,unit_asset_id) VALUES (1,1,'dev',2)");
+$rackBase = ['edit_rack' => 1, 'rack_id' => 1, 'name' => 'RackRenamed', 'description' => '', 'type' => '', 'make' => '', 'depth' => '', 'units' => 42, 'physical_location' => '', 'notes' => ''];
+[$out, $alert] = runPostHandler('rack.php', 2, ['location' => 2] + $rackBase);
+$ok('edit_rack keeping an unchanged legacy foreign location still saves', $one("SELECT rack_name FROM racks WHERE rack_id=1") === 'RackRenamed');
+$m->query("UPDATE racks SET rack_location_id = 1 WHERE rack_id=1");
+[$out, $alert] = runPostHandler('rack.php', 2, ['location' => 2, 'name' => 'RackNo'] + $rackBase);
+$ok('edit_rack changing to a foreign location is refused', $refused($alert, $out) && $one("SELECT rack_name FROM racks WHERE rack_id=1") === 'RackRenamed');
+[$out, $alert] = runPostHandler('rack.php', 2, ['edit_rack_unit' => 1, 'unit_id' => 1, 'rack_id' => 1, 'name' => 'devRenamed', 'unit_start' => 1, 'unit_end' => 2, 'asset' => 2]);
+$ok('edit_rack_unit keeping an unchanged legacy foreign asset still saves', $one("SELECT unit_device FROM rack_units WHERE unit_id=1") === 'devRenamed');
+$m->query("UPDATE rack_units SET unit_asset_id = 1 WHERE unit_id=1");
+[$out, $alert] = runPostHandler('rack.php', 2, ['edit_rack_unit' => 1, 'unit_id' => 1, 'rack_id' => 1, 'name' => 'devNo', 'unit_start' => 1, 'unit_end' => 2, 'asset' => 2]);
+$ok('edit_rack_unit changing to a foreign asset is refused', $refused($alert, $out) && $one("SELECT unit_device FROM rack_units WHERE unit_id=1") === 'devRenamed');
+
 // ---- 7. rmm assign_client keeps refusing while cabling / relationships remain
 $rs = $f('agent/post/rmm_sync.php');
 $ok('rmm assign_client probes interface cabling and entity_links', str_contains($rs, 'FROM asset_interface_links l JOIN asset_interfaces i') && str_contains($rs, "FROM entity_links WHERE (src_type = 'asset'"));

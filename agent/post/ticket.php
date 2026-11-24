@@ -343,7 +343,7 @@ if (isset($_POST['edit_ticket'])) {
 
     // Round 5: a CHANGED assignee must be staff who may work this client (an unchanged one is left alone)
     if ($assigned_to > 0 && $assigned_to !== intval(getFieldById('tickets', $ticket_id, 'ticket_assigned_to')) && !staffMayWorkClient($mysqli, $assigned_to, $client_id)) {
-        flash_alert("Invalid agent!", 'error');
+        flash_alert("That technician is restricted to other clients; nothing was changed.", 'error');   // RT1121-R6: say why (was a bare 'Invalid agent!')
         redirect();
     }
 
@@ -1322,7 +1322,7 @@ if (isset($_POST['assign_ticket'])) {
 
     // Round 5: a technician restricted to other clients is not a valid assignee for this client's ticket (and is not e-mailed its subject)
     if ($assigned_to > 0 && !staffMayWorkClient($mysqli, $assigned_to, $client_id)) {
-        flash_alert("Invalid agent!", 'error');
+        flash_alert("That technician is restricted to other clients; nothing was changed.", 'error');   // RT1121-R6: say why (was a bare 'Invalid agent!')
         redirect();
     }
 

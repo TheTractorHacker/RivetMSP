@@ -70,7 +70,11 @@ if (isset($_POST['edit_recurring_ticket'])) {
     require_once dirname(__DIR__, 2) . '/includes/same_client.php';
     assertSameClientUnlessUnchanged('contact', $contact_id, intval(getFieldById('recurring_tickets', $recurring_ticket_id, 'recurring_ticket_contact_id')), $client_id);
     assertSameClientUnlessUnchanged('asset', $asset_id, intval(getFieldById('recurring_tickets', $recurring_ticket_id, 'recurring_ticket_asset_id')), $client_id);
-    assertSameClient('asset', $_POST['additional_assets'] ?? [], $client_id);
+    // RT1121-R6: additional assets already attached (legacy) stay saveable; only newly added ones must belong to the client
+    $stored_extra = [];
+    $se = mysqli_query($mysqli, "SELECT asset_id FROM recurring_ticket_assets WHERE recurring_ticket_id = $recurring_ticket_id");
+    while ($se && ($sr = mysqli_fetch_row($se))) { $stored_extra[] = (int) $sr[0]; }
+    assertSameClient('asset', array_values(array_diff(array_map('intval', (array) ($_POST['additional_assets'] ?? [])), $stored_extra)), $client_id);
     // RT1121-R6: a changed technician must be allowed to work this client (an unchanged legacy assignee stays saveable)
     if ($assigned_to > 0 && $assigned_to !== intval(getFieldById('recurring_tickets', $recurring_ticket_id, 'recurring_ticket_assigned_to')) && !staffMayWorkClient($mysqli, $assigned_to, $client_id)) {
         flash_alert('That technician is restricted to other clients; nothing was changed.', 'error');
