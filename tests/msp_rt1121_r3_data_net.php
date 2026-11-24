@@ -56,7 +56,7 @@ $ok('...web_url: a Level id is a slug, a dashboard link is an http(s) URL withou
 $src = file_get_contents($root . '/functions.php');
 $flash = [];
 function flash_alert_probe($m, $t) { global $flash; $flash[] = [$t, $m]; }
-foreach (['checkFileUpload', 'checkImageUpload', 'flash_alert'] as $fn) { preg_match('/\nfunction ' . $fn . '\(.*?\n\}\n/s', $src, $mm); eval($mm[0]); }
+foreach (['checkFileUpload', 'checkImageUpload', 'rivetUploadRefusedThisRequest', 'flash_alert'] as $fn) { preg_match('/\nfunction ' . $fn . '\(.*?\n\}\n/s', $src, $mm); eval($mm[0]); }
 $d = sys_get_temp_dir() . '/rt1121r3_' . bin2hex(random_bytes(3)); mkdir($d);
 $png = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==');
 $gif = base64_decode('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7');
