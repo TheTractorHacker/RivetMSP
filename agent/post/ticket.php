@@ -21,7 +21,13 @@ if (isset($_POST['add_ticket'])) {
     enforceUserPermission('module_support', 2);
 
     $client_id = intval($_POST['client_id']);
-    $assigned_to = resolveTicketAssignee(intval($_POST['assigned_to']), $client_id);
+    // R7: an explicitly chosen technician who is restricted to other clients is refused with a reason, not silently swapped for the default technician
+    $explicit_assignee = intval($_POST['assigned_to']);
+    if ($explicit_assignee > 0 && staffUserIdOrZero($mysqli, $explicit_assignee) > 0 && !staffMayWorkClient($mysqli, $explicit_assignee, $client_id)) {
+        flash_alert('That technician is restricted to other clients; nothing was changed.', 'error');
+        redirect();
+    }
+    $assigned_to = resolveTicketAssignee($explicit_assignee, $client_id);
     $ticket_status = resolveTicketCreationStatus($assigned_to);
     $contact_id = intval($_POST['contact_id']);
     $category_id = resolveTicketCategory(intval($_POST['category_id']));
@@ -2361,6 +2367,7 @@ if (isset($_POST['bulk_add_asset_ticket'])) {
 
             // RT1121-R6: a technician restricted to other clients is not assigned to this asset's client's ticket
             $assigned_to = ($assigned_to_requested > 0 && staffMayWorkClient($mysqli, $assigned_to_requested, $client_id)) ? $assigned_to_requested : 0;
+            if ($assigned_to_requested > 0 && $assigned_to === 0) { $bulk_left_unassigned = ($bulk_left_unassigned ?? 0) + 1; }   // R7: reported in the flash
             $ticket_status = resolveTicketCreationStatus($assigned_to);
 
             $subject_asset_prepended = "$asset_name - $subject";
@@ -2422,7 +2429,7 @@ if (isset($_POST['bulk_add_asset_ticket'])) {
 
         logAction("Ticket", "Bulk Create", "$session_name created $asset_count tickets for $asset_count");
 
-        flash_alert("You created <b>$asset_count</b> tickets for the selected assets");
+        flash_alert("You created <b>$asset_count</b> tickets for the selected assets" . (!empty($bulk_left_unassigned) ? " ($bulk_left_unassigned left unassigned: the chosen technician is restricted to other clients)" : ''), !empty($bulk_left_unassigned) ? 'warning' : 'success');
 
     }
 

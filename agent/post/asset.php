@@ -308,9 +308,16 @@ if (isset($_POST['bulk_assign_asset_location'])) {
 
     $location_id = intval($_POST['bulk_location_id']);
 
+    // R7: the modal's blank choice (0) is an explicit CLEAR of the location; each asset's own client is access-checked below
+    $bulk_clear = ($location_id === 0);
+
     // Get Location name and client id for logging and alert
-    $sql = mysqli_query($mysqli,"SELECT location_name, location_client_id FROM locations WHERE location_id = $location_id");
-    $row = mysqli_fetch_assoc($sql);
+    if ($bulk_clear) {
+        $row = ['location_name' => '(none)', 'location_client_id' => 0];
+    } else {
+        $sql = mysqli_query($mysqli,"SELECT location_name, location_client_id FROM locations WHERE location_id = $location_id");
+        $row = mysqli_fetch_assoc($sql);
+    }
     if (!$row) {
         flash_alert('Location not found; nothing was changed.', 'error');
         redirect();
@@ -319,7 +326,9 @@ if (isset($_POST['bulk_assign_asset_location'])) {
     $client_id = intval($row['location_client_id']);
     $location_client_id = $client_id;
 
-    enforceClientAccess();
+    if (!$bulk_clear) {
+        enforceClientAccess();
+    }
 
     // Assign Location to Selected Assets
     if (isset($_POST['asset_ids']) && is_array($_POST['asset_ids'])) {
@@ -333,7 +342,7 @@ if (isset($_POST['bulk_assign_asset_location'])) {
             // Get Asset Details for Logging
             $sql = mysqli_query($mysqli,"SELECT asset_name, asset_client_id FROM assets WHERE asset_id = $asset_id");
             $row = mysqli_fetch_assoc($sql);
-            if (!$row || intval($row['asset_client_id']) !== $location_client_id) {
+            if (!$row || (!$bulk_clear && intval($row['asset_client_id']) !== $location_client_id)) {
                 $skipped++;   // RT1121-R6 (MSP-TENANT-2): an asset links only to a location of its own client
                 continue;
             }
@@ -349,7 +358,7 @@ if (isset($_POST['bulk_assign_asset_location'])) {
 
         } // End Assign Location Loop
 
-        logAction("Asset", "Bulk Edit", "$session_name assigned $asset_count assets to location $location_name", $location_client_id);
+        logAction("Asset", "Bulk Edit", "$session_name assigned $asset_count assets to location $location_name", $bulk_clear ? 0 : $location_client_id);
 
         flash_alert("You assigned <strong>$asset_count</strong> assets to location <strong>$location_name</strong>" . ($skipped ? " ($skipped skipped: not in this location's client)" : ''), $skipped ? 'warning' : 'success');
     }
@@ -496,9 +505,16 @@ if (isset($_POST['bulk_assign_asset_contact'])) {
 
     $contact_id = intval($_POST['bulk_contact_id']);
 
+    // R7: the modal's blank choice (0) is an explicit CLEAR of the contact; each asset's own client is access-checked below
+    $bulk_clear = ($contact_id === 0);
+
     // Get Contact name and client id for logging and Notification
-    $sql = mysqli_query($mysqli,"SELECT contact_name, contact_client_id FROM contacts WHERE contact_id = $contact_id");
-    $row = mysqli_fetch_assoc($sql);
+    if ($bulk_clear) {
+        $row = ['contact_name' => '(none)', 'contact_client_id' => 0];
+    } else {
+        $sql = mysqli_query($mysqli,"SELECT contact_name, contact_client_id FROM contacts WHERE contact_id = $contact_id");
+        $row = mysqli_fetch_assoc($sql);
+    }
     if (!$row) {
         flash_alert('Contact not found; nothing was changed.', 'error');
         redirect();
@@ -506,7 +522,9 @@ if (isset($_POST['bulk_assign_asset_contact'])) {
     $contact_name = sanitizeInput($row['contact_name']);
     $client_id = intval($row['contact_client_id']);
 
-    enforceClientAccess();
+    if (!$bulk_clear) {
+        enforceClientAccess();
+    }
 
     // Assign Contact to Selected Assets
     if (isset($_POST['asset_ids']) && is_array($_POST['asset_ids'])) {
@@ -520,7 +538,7 @@ if (isset($_POST['bulk_assign_asset_contact'])) {
             // Get Asset Details for Logging
             $sql = mysqli_query($mysqli,"SELECT asset_name, asset_client_id FROM assets WHERE asset_id = $asset_id");
             $row = mysqli_fetch_assoc($sql);
-            if (!$row || intval($row['asset_client_id']) !== $client_id) {
+            if (!$row || (!$bulk_clear && intval($row['asset_client_id']) !== $client_id)) {
                 $skipped++;   // RT1121-R6 (MSP-TENANT-2): an asset links only to a contact of its own client
                 continue;
             }
@@ -532,7 +550,7 @@ if (isset($_POST['bulk_assign_asset_contact'])) {
             mysqli_query($mysqli,"UPDATE assets SET asset_contact_id = $contact_id WHERE asset_id = $asset_id");
             $asset_count++;
 
-            logAction("Asset", "Edit", "$session_name assigned asset $asset_name to contact $contact_name", $client_id, $asset_id);
+            logAction("Asset", "Edit", "$session_name assigned asset $asset_name to contact $contact_name", $asset_client_id, $asset_id);
 
         } // End Assign Contact Loop
 
@@ -1704,6 +1722,8 @@ if (isset($_POST['bulk_edit_asset_interface_network'])) {
 
         $interface_count = 0;
         $skipped = 0;
+        $log_client_id = 0;       // R7: the summary row is filed under the last interface that was actually UPDATED, not a skipped one
+        $log_asset_name = '';
 
         foreach($_POST['interface_ids'] as $interface_id) {
             $interface_id = intval($interface_id);
@@ -1737,12 +1757,14 @@ if (isset($_POST['bulk_edit_asset_interface_network'])) {
             // Update inteface type
             mysqli_query($mysqli,"UPDATE asset_interfaces SET interface_network_id = $network_id WHERE interface_id = $interface_id");
             $interface_count++;
+            $log_client_id = $client_id;
+            $log_asset_name = $asset_name;
 
             logAction("Asset Interface", "Edit", "$session_name set network to $network_name for asset $asset_name", $client_id, $asset_id);
         }
 
         if ($interface_count > 0) {
-            logAction("Asset Interface", "Bulk Edit", "$session_name set network to $network_name on $interface_count interfaces for asset $asset_name", $client_id);
+            logAction("Asset Interface", "Bulk Edit", "$session_name set network to $network_name on $interface_count interfaces for asset $log_asset_name", $log_client_id);
             flash_alert("Network set to <strong>$network_name</strong> on <strong>$interface_count</strong> interfaces." . ($skipped ? " $skipped skipped (network belongs to another client)." : ''), $skipped ? 'warning' : 'success');
         } else {
             flash_alert('That network does not belong to the selected interfaces\' client; nothing was changed.', 'error');

@@ -396,9 +396,16 @@ if (isset($_POST['bulk_assign_contact_location'])) {
 
     $location_id = intval($_POST['bulk_location_id']);
 
+    // R7: the modal's blank choice (0) is an explicit CLEAR of the location; each contact's own client is access-checked below
+    $bulk_clear = ($location_id === 0);
+
     // Get Location name for logging and Notification
-    $sql = mysqli_query($mysqli,"SELECT location_name, location_client_id FROM locations WHERE location_id = $location_id");
-    $row = mysqli_fetch_assoc($sql);
+    if ($bulk_clear) {
+        $row = ['location_name' => '(none)', 'location_client_id' => 0];
+    } else {
+        $sql = mysqli_query($mysqli,"SELECT location_name, location_client_id FROM locations WHERE location_id = $location_id");
+        $row = mysqli_fetch_assoc($sql);
+    }
     if (!$row) {
         flash_alert('Location not found; nothing was changed.', 'error');
         redirect();
@@ -407,7 +414,9 @@ if (isset($_POST['bulk_assign_contact_location'])) {
     $client_id = intval($row['location_client_id']);
     $location_client_id = $client_id;
 
-    enforceClientAccess();
+    if (!$bulk_clear) {
+        enforceClientAccess();
+    }
 
     // Assign Location to Selected Contacts
     if (isset($_POST['contact_ids']) && is_array($_POST['contact_ids'])) {
@@ -421,20 +430,24 @@ if (isset($_POST['bulk_assign_contact_location'])) {
             // RT1121-R6 (MSP-TENANT-2): each contact must belong to the location's client (and the user must have access to it); anything else is skipped untouched
             $sql = mysqli_query($mysqli,"SELECT contact_name, contact_client_id FROM contacts WHERE contact_id = $contact_id");
             $row = mysqli_fetch_assoc($sql);
-            if (!$row || intval($row['contact_client_id']) !== $location_client_id) {
+            if (!$row || (!$bulk_clear && intval($row['contact_client_id']) !== $location_client_id)) {
                 $skipped++;
                 continue;
             }
             $contact_name = sanitizeInput($row['contact_name']);
+            $contact_client_id = intval($row['contact_client_id']);
+            if ($bulk_clear) {
+                enforceClientAccess($contact_client_id);   // R7: clearing is checked against each contact's own client
+            }
 
-            mysqli_query($mysqli,"UPDATE contacts SET contact_location_id = $location_id WHERE contact_id = $contact_id AND contact_client_id = $location_client_id");
+            mysqli_query($mysqli,"UPDATE contacts SET contact_location_id = $location_id WHERE contact_id = $contact_id AND contact_client_id = $contact_client_id");
             $contact_count++;
 
-            logAction("Contact", "Edit", "$session_name assigned $contact_name to location $location_name", $client_id, $contact_id);
+            logAction("Contact", "Edit", "$session_name assigned $contact_name to location $location_name", $contact_client_id, $contact_id);
 
         } // End Assign Location Loop
 
-        logAction("Contact", "Bulk Edit", "$session_name assigned $contact_count contacts to location $location_name", $client_id);
+        logAction("Contact", "Bulk Edit", "$session_name assigned $contact_count contacts to location $location_name", $bulk_clear ? 0 : $client_id);
 
         flash_alert("<b>$contact_count</b> contacts assigned to location <b>$location_name</b>" . ($skipped ? " ($skipped skipped: not in this location's client)" : ''), $skipped ? 'warning' : 'success');
     }
