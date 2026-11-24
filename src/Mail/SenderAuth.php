@@ -210,7 +210,13 @@ final class SenderAuth
         $methods = [];
         foreach ($segments as $seg) {
             $seg = trim($seg);
-            if ($seg === '' || !preg_match('/^([a-z][a-z0-9-]*)(?:\/\d+)?\s*=\s*([a-z]+)\b(.*)$/is', $seg, $mm)) {
+            if ($seg === '') {
+                continue;
+            }
+            if (!preg_match('/^([a-z][a-z0-9-]*)(?:\/\d+)?\s*=\s*([a-z]+)\b(.*)$/is', $seg, $mm)) {
+                if (strpos($seg, '=') !== false) {
+                    return null;   // round 7: a result segment that does not start with method=result but carries properties (an orphaned smtp.mailfrom= left by an early ')') is a smuggling shape, not noise
+                }
                 continue;
             }
             $props = [];
@@ -228,35 +234,57 @@ final class SenderAuth
         return ['id' => $id, 'methods' => $methods];
     }
 
-    /** Removes RFC 5322 comments (nested) and quoted strings; null when they do not balance (a malformed or hostile header). */
+    /**
+     * Removes RFC 5322 comments (nested) and quoted strings; null when they do not balance (a malformed or hostile header).
+     * Round 7: a quoted string INSIDE a comment (a provider echoing the envelope sender, google.com: "domain of "a b"@x designates ...") is judged PER COMMENT and by SHAPE
+     * instead of counting runs per header: at most one run per comment, and its closing quote must be followed by '@<host>' and whitespace or ')' (the echoed local-part)
+     * or the run must be the whole comment (rspamd-style (key "k1")-less form: ("text")). Every injection through a provider that un-escapes the quoted-pair needs a
+     * quote that closes early, and an early close is followed by text of the attacker's choosing, not '@host'. A backslash inside a comment, and ANY quoted string at depth
+     * 0 once a comment has carried a quoted run (the depth-0 "absorb the provider's closing quote" variant), are refused. Everything refused here reads as 'unverified'.
+     */
     private static function stripCommentsAndQuotes(string $s): ?string
     {
         $out = '';
         $depth = 0;
         $inQuote = false;
         $cQuote = false;
-        $quotedRuns = 0;
+        $commentRuns = 0;       // quoted runs seen inside comments, whole header
+        $echoRuns = 0;          // runs of the '"local"@host' echo shape: ONE per header (a second needs an early close plus a new comment, the injection)
+        $runsInComment = 0;     // ... in the comment (depth 1) that is open now
+        $onlyQuote = true;      // the open depth-1 comment holds nothing but whitespace before its first run
         $n = strlen($s);
         for ($i = 0; $i < $n; $i++) {
             $c = $s[$i];
-            if ($c === '\\' && ($depth > 0 || $inQuote)) {
+            if ($c === '\\' && $depth > 0) {
+                return null;
+            }
+            if ($c === '\\' && $inQuote) {
                 $i++;
                 continue;
             }
             if ($c === '"' && $depth > 0) {
-                // Round 4: a quoted string INSIDE a comment (a provider echoing the envelope sender, google.com: domain of "a b"@x designates ...) is read as a quoted
-                // run: a ')' inside it does not close the comment, so what it hides stays hidden (never mis-read as another method). Unbalanced: refused below.
-                // Round 6: a provider that UN-ESCAPES the quoted-pair lets the envelope local-part carry a quote of its own and close the run (and the comment) early, so text
-                // the attacker chose is parsed at depth 0. A genuine header has at most ONE quoted run (the echoed local-part); every injection needs a second run or leaves
-                // one unterminated (the provider's own closing quote), so more than one closed run is refused (and an unbalanced one is refused below). This replaces the
-                // round-5 "must be followed by @" rule, which also discarded genuine verdicts whose comment merely quoted some other words.
-                if ($cQuote && ++$quotedRuns > 1) {
+                if (!$cQuote) {
+                    if (++$runsInComment > 1) {
+                        return null;
+                    }
+                    $cQuote = true;
+                    continue;
+                }
+                // closing quote of a run inside a comment: judge what follows
+                $cQuote = false;
+                $commentRuns++;
+                $rest = substr($s, $i + 1, 300);
+                $isEcho = preg_match('/^@[A-Za-z0-9][A-Za-z0-9.-]*[A-Za-z0-9](?:[\s)]|$)/', $rest) === 1;
+                $isWhole = $onlyQuote && preg_match('/^\s*\)/', $rest) === 1;
+                if ((!$isEcho && !$isWhole) || ($isEcho && ++$echoRuns > 1)) {
                     return null;
                 }
-                $cQuote = !$cQuote;
                 continue;
             }
             if ($cQuote && $depth > 0) {
+                if (preg_match('/[\x00-\x1f\x7f]/', $c)) {
+                    return null;
+                }
                 continue;
             }
             if ($inQuote) {
@@ -266,13 +294,29 @@ final class SenderAuth
                 continue;
             }
             if ($c === '"' && $depth === 0) {
+                if ($commentRuns > 0) {
+                    // a quoted local-part in a property value (smtp.mailfrom="a b"@x.com) is the one genuine shape: it follows '=' and is followed by '@host' and then the end,
+                    // a ';' or the next property. Anything else (text such as "designates ...") is the absorbed-closing-quote variant of the comment injection.
+                    $close = strpos($s, '"', $i + 1);
+                    $tail = $close === false ? '' : substr($s, $close + 1, 300);
+                    if ($i === 0 || $s[$i - 1] !== '=' || $close === false || strpos(substr($s, $i + 1, $close - $i - 1), '\\') !== false
+                        || preg_match('/^@[A-Za-z0-9][A-Za-z0-9.-]*[A-Za-z0-9](?:\s*$|;|\s+[a-z][a-z0-9-]*\.[a-z][a-z0-9_-]*\s*=|\s*\()/i', $tail) !== 1) {
+                        return null;
+                    }
+                }
                 $inQuote = true;
                 $out .= ' ';
                 continue;
             }
             if ($c === '(') {
                 $depth++;
-                $out .= $depth === 1 ? ' ' : '';
+                if ($depth === 1) {
+                    $runsInComment = 0;
+                    $onlyQuote = true;
+                    $out .= ' ';
+                } else {
+                    $onlyQuote = false;
+                }
                 continue;
             }
             if ($c === ')') {
@@ -281,6 +325,9 @@ final class SenderAuth
                 }
                 $depth--;
                 continue;
+            }
+            if ($depth > 0 && !ctype_space($c)) {
+                $onlyQuote = false;   // text in the comment before (or after) its run
             }
             if ($depth === 0) {
                 $out .= $c;
@@ -299,7 +346,7 @@ final class SenderAuth
         'github.io' => 1, 'herokuapp.com' => 1, 'appspot.com' => 1, 'blogspot.com' => 1, 'azurewebsites.net' => 1,
         'pages.dev' => 1, 'workers.dev' => 1, 'onmicrosoft.com' => 1, 'vercel.app' => 1, 'netlify.app' => 1, 'web.app' => 1, 'firebaseapp.com' => 1,
         'cloudfront.net' => 1, 'amazonaws.com' => 1, 'azureedge.net' => 1, 'cloudapp.net' => 1, 'trafficmanager.net' => 1, 'sharepoint.com' => 1,
-        'azurestaticapps.net' => 1, 'myshopify.com' => 1, 'r2.dev' => 1, 'duckdns.org' => 1, 'co.com' => 1, 'k12.ca.us' => 1, 'k12.ny.us' => 1, 'k12.tx.us' => 1, 'k12.fl.us' => 1, 'us.com' => 1, 'eu.org' => 1, 'ngrok.io' => 1, 'ngrok-free.app' => 1, 'cloudflare.net' => 1, 'wixsite.com' => 1, 'weebly.com' => 1, 'squarespace.com' => 1, 'webflow.io' => 1, 'bubbleapps.io' => 1, 'pythonanywhere.com' => 1, 'selfhost.eu' => 1, 'dyndns.org' => 1, 'no-ip.org' => 1, 'ddns.net' => 1, 'hopto.org' => 1, 'zapto.org' => 1, 'cloudapp.azure.com' => 1, 'azurewebsites.windows.net' => 1, 'blob.core.windows.net' => 1, 's3.amazonaws.com' => 1, 'run.app' => 1, 'cloudfunctions.net' => 1, 'netlify.com' => 1, 'googleusercontent.com' => 1, 'gitlab.io' => 1, 'fly.dev' => 1, 'onrender.com' => 1, 'repl.co' => 1, 'glitch.me' => 1, 'surge.sh' => 1,
+        'azurestaticapps.net' => 1, 'myshopify.com' => 1, 'r2.dev' => 1, 'duckdns.org' => 1, 'co.com' => 1, 'k12.ca.us' => 1, 'k12.ny.us' => 1, 'k12.tx.us' => 1, 'k12.fl.us' => 1, 'us.com' => 1, 'eu.org' => 1, 'ngrok.io' => 1, 'ngrok-free.app' => 1, 'cloudflare.net' => 1, 'wixsite.com' => 1, 'webflow.io' => 1, 'bubbleapps.io' => 1, 'pythonanywhere.com' => 1, 'selfhost.eu' => 1, 'dyndns.org' => 1, 'no-ip.org' => 1, 'ddns.net' => 1, 'hopto.org' => 1, 'zapto.org' => 1, 'cloudapp.azure.com' => 1, 'blob.core.windows.net' => 1, 's3.amazonaws.com' => 1, 'run.app' => 1, 'cloudfunctions.net' => 1, 'googleusercontent.com' => 1, 'gitlab.io' => 1, 'fly.dev' => 1, 'onrender.com' => 1, 'repl.co' => 1, 'glitch.me' => 1, 'surge.sh' => 1,
     ];
 
     /** Round 6: organisational domains that look like a second-level registry to the pattern in isPublicSuffix() but are not public suffixes. */

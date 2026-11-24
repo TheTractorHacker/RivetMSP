@@ -48,7 +48,7 @@ require_once "includes/inc_set_timezone.php";
 
 $session_ip = sanitizeInput(getIP());
 // Round 5: ONE refusal body for every 'wrong password' outcome (indentation differences used to tell a correct password for a portal-off / SSO account apart by length)
-$login_refusal_html = "\n              <div class='alert alert-danger'>\n                Incorrect username or password.\n              </div>";
+$login_refusal_html = "\n              <div class='alert alert-danger'>\n                Incorrect username or password. If you are sure your password is right, wait a few minutes and try again.\n              </div>";
 $session_user_agent = sanitizeInput($_SERVER['HTTP_USER_AGENT'] ?? '');
 
 // IMPORTANT (Option B support): ensure this exists in this scope so logAction() can use it
@@ -307,39 +307,38 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (isset($_POST['login']) || isset($_
                 $login_owner_email = $login_owner_email !== '' ? $login_owner_email : (string) $rid[1];   // the stored spelling, not the typed one
             }
             $login_identity = rivetAuthIdentityKey($login_ids[0] ?? null, $email, $mysqli);
-            $login_bypass = static function () use ($mysqli, $login_ids, $login_ip, $login_ip_key, $config_login_remember_me_expire): bool {
+            // Round 7: the answer is a trust LEVEL. 2 = a valid remember-me cookie, or the Redis marker of a complete sign-in from THIS address (IPv6: this /64): skips the
+            // per-identity /48 cap, the account ceiling and the /48 bucket. 1 = the marker of a complete sign-in from elsewhere in the same /48: skips ONLY the identity-independent
+            // /48 bucket (any stranger in a shared /48 has it). The logs-table fallback is gone: it scanned the unindexed `logs` table on demand, could not tell a Success row from
+            // before a password change, and re-derived trust that rivetTrustClearForUser() had just ended. A client with no marker simply waits out a trip.
+            $login_bypass = static function () use ($mysqli, $login_ids, $login_ip, $config_login_remember_me_expire): int {
                 if ($login_ids === []) {
-                    return false;   // round 6: an unknown e-mail is never trusted and costs nothing (no cookie lookup, no logs scan)
+                    return 0;   // an unknown e-mail is never trusted and costs nothing
                 }
-                // Round 6: cheapest first. A valid remember-me cookie, then the Redis marker a complete sign-in left (per identity and /48), and only then the
-                // logs-table fallback for accounts that signed in before the marker existed, at most once per 5 minutes per account and /64 (the answer is
-                // remembered as a marker when it is positive), so a refused request no longer scans `logs`.
                 if (!empty($_COOKIE['rememberme']) && is_string($_COOKIE['rememberme'])
                     && secRememberMeValidFor($mysqli, $login_ids, $_COOKIE['rememberme'], max(1, (int) $config_login_remember_me_expire))) {
-                    return true;
+                    return 2;
                 }
+                $lvl = 0;
                 foreach ($login_ids as $tid) {
                     if (rivetTrustHas('web', 'u' . $tid, $login_ip)) {
-                        return true;
+                        return 2;
+                    }
+                    if (rivetTrustHas('web', 'u' . $tid, $login_ip, true)) {
+                        $lvl = 1;
                     }
                 }
-                if (rivetFailClaim('login-trust-scan:u' . $login_ids[0] . ':' . $login_ip_key, 300) !== true) {
-                    return false;
-                }
-                $ids = implode(',', array_map('intval', $login_ids));
-                $seen = rivetLogCountByIpKey($mysqli, $login_ip, "log_type IN ('Login', 'Client Login') AND log_action = 'Success' AND log_user_id IN ($ids) AND log_created_at > (NOW() - INTERVAL 30 DAY)", 200, 1) > 0;   // only "> 0" matters, stop at the first match
-                if ($seen) {
-                    rivetTrustSet('web', 'u' . $login_ids[0], $login_ip);
-                }
 
-                return $seen;
+                return $lvl;
             };
             $login_res  = rivetLoginThrottle($login_identity, $login_ip, $login_bypass);
             $login_wait = $login_res['wait'];
             // Round 6: a refusal by the /48 or the account ceiling is decided by whether THIS client is trusted for that account, so a 429 for some e-mails and a normal
-            // answer for others (from the same address) told an attacker which accounts the address had signed in to. Those two refusals now take the same 1.0 s floor and
-            // return the same 401 body as a wrong password; the per-address refusals ('ip', 'addr') do not depend on the account and keep the 429.
-            $login_uniform = $login_wait > 0 && in_array($login_res['by'], ['agg', 'acct'], true);
+            // answer for others (from the same address) told an attacker which accounts the address had signed in to. Those refusals return the same 401 body as a wrong
+            // password. Round 7: (a) they answer AT ONCE: the 1.0 s floor parked a PHP worker per refused request (one /48 could hold them all), and only a real password check
+            // needs the floor; (b) while the /48 is over its bucket the per-address refusal ('addr') is uniform too, because a trusted request reaches it and an untrusted one is
+            // refused as 'agg'; only 'ip' (the identity-independent per-address limiter) keeps the 429.
+            $login_uniform = $login_wait > 0 && (in_array($login_res['by'], ['agg', 'acct'], true) || ($login_res['by'] === 'addr' && !empty($login_res['over48'])));
             if ($login_wait > 0 && !$login_uniform) {
                 header("HTTP/1.1 429 Too Many Requests");
                 header("Retry-After: $login_wait");
@@ -358,8 +357,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (isset($_POST['login']) || isset($_
                 if ($throttle_claim === true && ($login_res['by'] === 'ip' || (rivetFailAdd('login-throttled-n:' . $throttle_key, 300) ?? 99) <= 5)) {
                     logAction("Login", "Throttled", "Too many sign-in attempts for $email");
                 }
-                // MSP-AUTH-8 (round 2): the account-wide ceiling tripped (a spread-out guess): tell the account owner, once an hour
-                if ($login_res['by'] === 'acct' && str_starts_with($login_identity, 'u') && rivetFailClaim('login-acct-alert:' . $login_identity, 3600) === true) {
+                // Round 7: ONE admin-visible event per /48 trip (the Throttled rows above are capped at 5 per window and name the sprayed e-mail, not the network)
+                if (!empty($login_res['over48']) && rivetLogOnce('login-ip48-trip:' . rivetIpAggregateKey($login_ip), 300)) {
+                    $session_user_id = 0;
+                    logAction("Login", "Network Throttled", "Sign-in from unrecognised devices on " . rivetIpAggregateKey($login_ip) . " is paused for a few minutes: more than 100 failed or refused attempts from that network");
+                }
+                // MSP-AUTH-8 (round 2): the account-wide ceiling tripped (a spread-out guess): tell the account owner, once an hour. Round 7: also when the /48 bucket refused a request
+                // for a KNOWN account (a legitimate user on a new device is told why their correct password does not work).
+                if (in_array($login_res['by'], ['acct', 'agg'], true) && str_starts_with($login_identity, 'u') && rivetFailClaim(($login_res['by'] === 'acct' ? 'login-acct-alert:' : 'login-agg-alert:') . $login_identity, 3600) === true
+                    && ($login_res['by'] === 'acct' || (rivetFailAdd('login-agg-alert-n:' . rivetIpAggregateKey($login_ip), 3600) ?? 99) <= 10)) {   // an 'agg' alert: at most 10 owners per hour per network (a sprayer must not turn this into a mail cannon)
                     $session_user_id = (int) substr($login_identity, 1);   // round 3: the row belongs to the owner's activity view (it was stored with user id 0)
                     logAction("Login", "Account Throttled", "Sign-in for $email is refused from addresses without a trusted sign-in: too many failed attempts from many addresses", 0, (int) substr($login_identity, 1));
                     $session_user_id = 0;
@@ -375,7 +381,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (isset($_POST['login']) || isset($_
                     }
                 }
                 if ($login_uniform) {
-                    rivetLoginFailFloor($login_t0);
+                    // Round 7: no sleep, see above
                     header("HTTP/1.1 401 Unauthorized");
                     $response = $login_refusal_html;
                 } else {

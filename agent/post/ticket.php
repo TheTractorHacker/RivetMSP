@@ -2943,6 +2943,18 @@ if (isset($_POST['change_client_ticket'])) {
     // MSP-DS-136: nothing of the old client stays on the ticket (watchers, guest link, contract, asset/location/vendor/project)
     if ($current_client_id !== $client_id) {
         ticketDetachFromOldClient($mysqli, $ticket_id);
+        // RT1121-R7: a technician who may not work the NEW client (restricted to other clients) must not stay assigned to, or attached to, a ticket now in it
+        $moved = mysqli_fetch_assoc(mysqli_query($mysqli, "SELECT ticket_assigned_to FROM tickets WHERE ticket_id = $ticket_id"));
+        $moved_assignee = intval($moved['ticket_assigned_to'] ?? 0);
+        if ($moved_assignee > 0 && !staffMayWorkClient($mysqli, $moved_assignee, $client_id)) {
+            mysqli_query($mysqli, "UPDATE tickets SET ticket_assigned_to = 0 WHERE ticket_id = $ticket_id LIMIT 1");
+        }
+        $techs_res = mysqli_query($mysqli, "SELECT tech_id, tech_user_id FROM ticket_techs WHERE tech_ticket_id = $ticket_id");
+        while ($techs_res && ($trow = mysqli_fetch_row($techs_res))) {
+            if (!staffMayWorkClient($mysqli, intval($trow[1]), $client_id)) {
+                mysqli_query($mysqli, "DELETE FROM ticket_techs WHERE tech_id = " . intval($trow[0]) . " AND tech_ticket_id = $ticket_id");
+            }
+        }
     } elseif ($current_contact_id !== $contact_id) {
         // same client, different contact: the previous contact's emailed guest link must stop working (review RR10, same as edit_ticket)
         ticketRotateGuestKey($mysqli, $ticket_id);

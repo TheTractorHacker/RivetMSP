@@ -869,6 +869,7 @@ if (isset($_POST['bulk_add_client_ticket'])) {
     enforceUserPermission('module_support', 2);
 
     $assigned_to = resolveTicketAssignee(intval($_POST['bulk_assigned_to']));
+    $assigned_to_requested = $assigned_to;   // RT1121-R7: re-checked against each client below (as bulk_add_asset_ticket does)
     $ticket_status = resolveTicketCreationStatus($assigned_to);
     $subject = sanitizeInput($_POST['bulk_subject']);
     $priority = sanitizeInput($_POST['bulk_priority']);
@@ -910,6 +911,11 @@ if (isset($_POST['bulk_add_client_ticket'])) {
             $client_id = intval($client_id);
 
             enforceClientAccess($client_id);
+
+            assertSameClient('project', $project_id, $client_id);
+            // RT1121-R7: a technician restricted to other clients is not assigned to this client's ticket
+            $assigned_to = ($assigned_to_requested > 0 && staffMayWorkClient($mysqli, $assigned_to_requested, $client_id)) ? $assigned_to_requested : 0;
+            $ticket_status = resolveTicketCreationStatus($assigned_to);
 
             $sql = mysqli_query($mysqli, "SELECT * FROM clients WHERE client_id = $client_id");
             $row = mysqli_fetch_assoc($sql);
