@@ -78,6 +78,12 @@ if (isset($_POST['add_software'])) {
 
     enforceClientAccess();
 
+    // MSP-TENANT-2 (r5): vendor, licensed assets and licensed contacts must all belong to this client, checked BEFORE the INSERT
+    require_once dirname(__DIR__, 2) . '/includes/same_client.php';
+    assertSameClient('vendor', $vendor, $client_id);
+    assertSameClient('asset', $_POST['assets'] ?? [], $client_id);
+    assertSameClient('contact', $_POST['contacts'] ?? [], $client_id);
+
     mysqli_query($mysqli,"INSERT INTO software SET software_name = '$name', software_version = '$version', software_description = '$description', software_type = '$type', software_key = '$key', software_license_type = '$license_type', software_seats = $seats, software_purchase_reference = '$purchase_reference', software_purchase = $purchase, software_expire = $expire, software_notes = '$notes', software_vendor_id = $vendor, software_client_id = $client_id");
 
     $software_id = mysqli_insert_id($mysqli);
@@ -147,6 +153,22 @@ if (isset($_POST['edit_software'])) {
     enforceClientAccess();
 
     $old_primary_vendor = intval(getFieldById('software', $software_id, 'software_vendor_id'));
+
+    // MSP-TENANT-2 (r5): same-client check before any write. Links that are already stored (legacy rows) may be saved back unchanged;
+    // anything new must belong to this client.
+    require_once dirname(__DIR__, 2) . '/includes/same_client.php';
+    $sw_existing_assets = [];
+    $sw_existing_contacts = [];
+    $sw_res = mysqli_query($mysqli, "SELECT asset_id FROM software_assets WHERE software_id = $software_id");
+    while ($sw_res && ($sw_row = mysqli_fetch_assoc($sw_res))) { $sw_existing_assets[] = (int) $sw_row['asset_id']; }
+    $sw_res = mysqli_query($mysqli, "SELECT contact_id FROM software_contacts WHERE software_id = $software_id");
+    while ($sw_res && ($sw_row = mysqli_fetch_assoc($sw_res))) { $sw_existing_contacts[] = (int) $sw_row['contact_id']; }
+    if ($vendor !== $old_primary_vendor) {
+        assertSameClient('vendor', $vendor, $client_id);
+    }
+    assertSameClient('asset', array_diff(array_map('intval', (array) ($_POST['assets'] ?? [])), $sw_existing_assets), $client_id);
+    assertSameClient('contact', array_diff(array_map('intval', (array) ($_POST['contacts'] ?? [])), $sw_existing_contacts), $client_id);
+
     mysqli_query($mysqli,"UPDATE software SET software_name = '$name', software_version = '$version', software_description = '$description', software_type = '$type', software_key = '$key', software_license_type = '$license_type', software_seats = $seats, software_purchase_reference = '$purchase_reference', software_purchase = $purchase, software_expire = $expire, software_notes = '$notes', software_vendor_id = $vendor WHERE software_id = $software_id");
     (new \RivetMSP\Links\VendorRoles($mysqli))->mirrorPrimary('software', $software_id, $old_primary_vendor);
 

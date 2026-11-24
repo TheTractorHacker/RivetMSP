@@ -354,7 +354,7 @@ if (isset($_GET['query'])) {
                                     <td><?php echo $vendor_description; ?></td>
                                     <td><?php echo $vendor_phone; ?></td>
                                     <td data-gs-vendor-roles="1"><?php echo $vendor_roles_display; ?></td>
-                                    <td><a href="vendors.php?client_id=<?php echo $client_id; ?>"><?php echo $client_name; ?></a></td>
+                                    <td><?php if ($gs_deny_client === '') { ?><a href="vendors.php?client_id=<?php echo $client_id; ?>"><?php echo $client_name; ?></a><?php } else { echo '-'; /* RT1121-R5: no client names for a role without module_client */ } ?></td>
                                 </tr>
 
                             <?php } ?>
@@ -902,7 +902,8 @@ if (isset($_GET['query'])) {
                                 $asset_contact_id = intval($row['asset_contact_id']);
                                 $device_icon = getAssetIcon($asset_type);
 
-                                $contact_name = nullable_htmlentities($row['contact_name']);
+                                // RT1121-R5: a role without module_client never sees a contact's name (its link would 403 anyway)
+                                $contact_name = $gs_deny_client === '' ? nullable_htmlentities($row['contact_name']) : '';
                                 $contact_id = nullable_htmlentities($row['contact_id']);
                                 if (empty($contact_name)) {
                                     $contact_name_display = "-";

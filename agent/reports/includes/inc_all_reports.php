@@ -6,6 +6,10 @@ require_once $_SERVER['DOCUMENT_ROOT'] . '/includes/check_login.php';
 require_once $_SERVER['DOCUMENT_ROOT'] . '/includes/page_title.php';
 // Reporting Perms
 enforceUserPermission('module_reporting');
+// RT1121-R5: a report that also needs a data module (support/financial/sales/credential) declares it BEFORE this include, so the refusal is a real 403 before any output
+if (!empty($page_required_module)) {
+    enforceUserPermission($page_required_module, !empty($page_required_level) ? (int) $page_required_level : 1);
+}
 
 // CSV export mode: when ?export=csv is requested we still run the full auth +
 // reporting-permission bootstrap and resolve the date filter, but suppress the

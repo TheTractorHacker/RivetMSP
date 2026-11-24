@@ -18,6 +18,10 @@ if(isset($_POST['add_location'])){
 
     enforceClientAccess();
 
+    // MSP-TENANT-2 (r5): linked records must belong to this client, checked BEFORE the write
+    require_once dirname(__DIR__, 2) . '/includes/same_client.php';
+    assertSameClient('contact', $contact, $client_id);
+
     if(!file_exists("../uploads/clients/$client_id")) {
         mkdir("../uploads/clients/$client_id");
     }
@@ -81,6 +85,10 @@ if(isset($_POST['edit_location'])){
     $client_id = intval($row['location_client_id']);
 
     enforceClientAccess();
+
+    // MSP-TENANT-2 (r5): linked records must belong to this client, checked BEFORE the write
+    require_once dirname(__DIR__, 2) . '/includes/same_client.php';
+    assertSameClientUnlessUnchanged('contact', $contact, intval(getFieldById('locations', $location_id, 'location_contact_id')), $client_id);
 
     if(!file_exists("../uploads/clients/$client_id")) {
         mkdir("../uploads/clients/$client_id");

@@ -25,6 +25,7 @@ if (isset($_POST['add_credential'])) {
         $asset_id = 0;
     }
     assertSameClient('asset', [$asset_id], $client_id);
+    assertSameClient('contact', $contact_id, $client_id);   // MSP-TENANT-2 (r5)
 
     mysqli_query($mysqli,"INSERT INTO credentials SET credential_name = '$name', credential_description = '$description', credential_uri = '$uri', credential_uri_2 = '$uri_2', credential_username = '$username', credential_password = '$password', credential_otp_secret = '$otp_secret', credential_note = '$note', credential_favorite = $favorite, credential_rotation_due_at = $rotation_due_at, credential_folder_id = $folder_id, credential_contact_id = $contact_id, credential_asset_id = $asset_id, credential_client_id = $client_id");
 
@@ -71,6 +72,10 @@ if (isset($_POST['edit_credential'])) {
         $asset_id = $stored_asset_id;
     } else {
         assertSameClient('asset', [$asset_id], $client_id);
+    }
+    // MSP-TENANT-2 (r5): a changed contact must belong to this client (an unchanged legacy link may be saved back)
+    if ($contact_id !== intval(getFieldById('credentials', $credential_id, 'credential_contact_id'))) {
+        assertSameClient('contact', $contact_id, $client_id);
     }
 
     // Snapshot old values before update (for history tracking)

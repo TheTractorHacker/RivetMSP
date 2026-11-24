@@ -1,4 +1,7 @@
 <?php
+// RT1121-R5: declared before the report layout include so a role without the module gets a real HTTP 403
+$page_required_module = 'module_sales';
+
 
 require_once "includes/inc_all_reports.php";
 

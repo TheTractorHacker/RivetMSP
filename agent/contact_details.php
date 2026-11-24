@@ -1,4 +1,7 @@
 <?php
+// RT1121-R5: declared before the layout include so a role without the module gets a real HTTP 403, not a 200 page after the header
+$page_required_module = 'module_client';
+
 
 // If client_id is in URI then show client Side Bar and client header
 if (isset($_GET['client_id'])) {
@@ -879,11 +882,13 @@ if (isset($_GET['contact_id'])) {
                 <div class="card-header py-2">
                     <h3 class="card-title mt-2"><i class="fa fa-fw fa-life-ring me-2"></i>Related Tickets</h3>
                     <div class="card-tools">
+                        <?php if (lookupUserPermission('module_support') >= 2) { /* RT1121-R5: the modal is module_support write */ ?>
                         <button type="button" class="btn btn-primary ajax-modal"
                             data-modal-url="modals/ticket/ticket_add.php?<?= $client_url ?>&contact_id=<?= $contact_id ?>"
                             data-modal-size="lg">
                             <i class="fas fa-plus me-2"></i>New Ticket
                         </button>
+                        <?php } ?>
                     </div>
                 </div>
                 <div class="card-body">

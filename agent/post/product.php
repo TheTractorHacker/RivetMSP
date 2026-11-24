@@ -305,7 +305,7 @@ if (isset($_POST['remove_product_stock'])) {
     // is locked and the move is refused when it would take stock below zero (productStockMove).
     $product_id = intval($_POST['product_id']);
     $qty = intval($_POST['qty']);
-    $note = trim((string) ($_POST['note'] ?? ''));
+    $note = trim(strip_tags((string) ($_POST['note'] ?? '')));   // RT1121-R5: same markup stripping as the add path
 
     if ($qty < 1 || $qty > 1000000) {
         flash_alert('Enter a whole number of units between 1 and 1,000,000 to remove; nothing was changed.', 'error');

@@ -133,13 +133,15 @@ if (isset($_POST['edit_contact'])) {
 
     // Update Existing User
     if ($contact_user_id > 0) {
+        // RT1121-R5: compare the UNESCAPED address with the stored one ($email is SQL-escaped, so an apostrophe made every edit look like an e-mail change)
+        $email_cmp = ($email !== '') ? $email_raw : '';
         $contact_before = mysqli_fetch_assoc(mysqli_query($mysqli, "SELECT user_email, user_auth_method FROM users WHERE user_id = $contact_user_id LIMIT 1"));
         mysqli_query($mysqli, "UPDATE users SET user_name = '$name', user_email = '$email', user_auth_method = '$auth_method' WHERE user_id = $contact_user_id");
         // MSP-DS-145: a changed sign-in email, login method or password ends the contact's open portal sessions
-        if (!$contact_before || strcasecmp((string) $contact_before['user_email'], (string) $email) !== 0 || (string) $contact_before['user_auth_method'] !== (string) $auth_method || !empty($_POST['contact_password'])) {
+        if (!$contact_before || strcasecmp((string) $contact_before['user_email'], $email_cmp) !== 0 || (string) $contact_before['user_auth_method'] !== (string) $auth_method || !empty($_POST['contact_password'])) {
             secPortalSessionsRevoke($mysqli, $contact_user_id);
-            if (!$contact_before || strcasecmp((string) $contact_before['user_email'], (string) $email) !== 0 || (string) $contact_before['user_auth_method'] !== (string) $auth_method) {
-                secPortalEntraUnbind($mysqli, $contact_user_id, (string) $auth_method, !$contact_before || strcasecmp((string) $contact_before['user_email'], (string) $email) !== 0);   // MSP-AUTH-12: a new e-mail or sign-in method starts a new Entra binding
+            if (!$contact_before || strcasecmp((string) $contact_before['user_email'], $email_cmp) !== 0 || (string) $contact_before['user_auth_method'] !== (string) $auth_method) {
+                secPortalEntraUnbind($mysqli, $contact_user_id, (string) $auth_method, !$contact_before || strcasecmp((string) $contact_before['user_email'], $email_cmp) !== 0);   // MSP-AUTH-12: a new e-mail or sign-in method starts a new Entra binding
             }
         }
 
@@ -1079,6 +1081,11 @@ if (isset($_GET['unlink_asset_from_contact'])) {
     $contact_name = sanitizeInput(linkChildLabel($mysqli, 'contact', $contact_id, $client_id));
 
     mysqli_query($mysqli,"UPDATE assets SET asset_contact_id = 0 WHERE asset_id = $asset_id AND asset_contact_id = $contact_id");
+    // MSP-TENANT-2 (r5): nothing matched (wrong pair of ids) => no audit entry, no success message
+    if (mysqli_affected_rows($mysqli) < 1) {
+        flash_alert('No such link; nothing was changed.', 'error');
+        redirect();
+    }
 
     logAction("Asset", "Unlink", "$session_name unlinked contact $contact_name from asset $asset_name", $client_id, $asset_id);
 
@@ -1157,6 +1164,11 @@ if (isset($_GET['unlink_software_from_contact'])) {
     $contact_name = sanitizeInput(linkChildLabel($mysqli, 'contact', $contact_id, $client_id));
 
     mysqli_query($mysqli,"DELETE FROM software_contacts WHERE contact_id = $contact_id AND software_id = $software_id");
+    // MSP-TENANT-2 (r5): nothing matched (wrong pair of ids) => no audit entry, no success message
+    if (mysqli_affected_rows($mysqli) < 1) {
+        flash_alert('No such link; nothing was changed.', 'error');
+        redirect();
+    }
 
     logAction("software", "Unlink", "$session_name removed software license $software_name from contact $contact_name", $client_id, $software_id);
 
@@ -1235,6 +1247,11 @@ if (isset($_GET['unlink_credential_from_contact'])) {
     $contact_name = sanitizeInput(linkChildLabel($mysqli, 'contact', $contact_id, $client_id));
 
     mysqli_query($mysqli,"UPDATE credentials SET credential_contact_id = 0 WHERE credential_id = $credential_id AND credential_contact_id = $contact_id");
+    // MSP-TENANT-2 (r5): nothing matched (wrong pair of ids) => no audit entry, no success message
+    if (mysqli_affected_rows($mysqli) < 1) {
+        flash_alert('No such link; nothing was changed.', 'error');
+        redirect();
+    }
 
     logAction("Credential", "Unlink", "$session_name unlinked contact $contact_name from credential $credential_name", $client_id, $credential_id);
 
@@ -1313,6 +1330,11 @@ if (isset($_GET['unlink_service_from_contact'])) {
     $contact_name = sanitizeInput(linkChildLabel($mysqli, 'contact', $contact_id, $client_id));
 
     mysqli_query($mysqli,"DELETE FROM service_contacts WHERE contact_id = $contact_id AND service_id = $service_id");
+    // MSP-TENANT-2 (r5): nothing matched (wrong pair of ids) => no audit entry, no success message
+    if (mysqli_affected_rows($mysqli) < 1) {
+        flash_alert('No such link; nothing was changed.', 'error');
+        redirect();
+    }
 
     logAction("service", "Unlink", "$session_name unlinked contact $contact_name from service $service_name", $client_id, $service_id);
 
@@ -1392,6 +1414,11 @@ if (isset($_GET['unlink_contact_from_file'])) {
     $contact_name = sanitizeInput(linkChildLabel($mysqli, 'contact', $contact_id, $client_id));
 
     mysqli_query($mysqli,"DELETE FROM contact_files WHERE contact_id = $contact_id AND file_id = $file_id");
+    // MSP-TENANT-2 (r5): nothing matched (wrong pair of ids) => no audit entry, no success message
+    if (mysqli_affected_rows($mysqli) < 1) {
+        flash_alert('No such link; nothing was changed.', 'error');
+        redirect();
+    }
 
     logAction("File", "Unlink", "$session_name unlinked contact $contact_name from file $file_name", $client_id, $file_id);
 

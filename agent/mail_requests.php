@@ -46,7 +46,12 @@ $sql = mysqli_query($mysqli, "SELECT mr.*, m.mailbox_name, m.mailbox_email,
                     </tr>
                 </thead>
                 <tbody>
-                <?php while ($row = mysqli_fetch_assoc($sql)) {
+                <?php
+                // RT1121-R5: show the sender-verification verdict to the staff who decide whether to convert (one query for the whole page)
+                $mr_rows = [];
+                while ($mr_row = mysqli_fetch_assoc($sql)) { $mr_rows[] = $mr_row; }
+                $mr_verdicts = rivetMailRequestVerdicts($mysqli, $mr_rows);
+                foreach ($mr_rows as $row) {
                     $mr_id           = intval($row['mail_request_id']);
                     $mr_from_email   = nullable_htmlentities($row['mail_request_from_email']);
                     $mr_from_name    = nullable_htmlentities($row['mail_request_from_name']);
@@ -58,6 +63,7 @@ $sql = mysqli_query($mysqli, "SELECT mr.*, m.mailbox_name, m.mailbox_email,
                 <tr>
                     <td>
                         <?= $mr_from_name ? "$mr_from_name " : '' ?><span class="text-muted">&lt;<?= $mr_from_email ?>&gt;</span>
+                        <?php if (($mr_verdicts[$mr_id] ?? '') === 'unproven') { ?><span class="badge text-bg-danger ms-1" title="The mail provider did not verify that this message came from the address it claims (failed, or no usable verdict). Confirm by another channel before acting on it.">Not verified</span><?php } elseif (($mr_verdicts[$mr_id] ?? '') === 'unrecorded') { ?><span class="badge text-bg-secondary ms-1" title="No verification result was kept for this request.">Verification not recorded</span><?php } ?>
                     </td>
                     <td><?= $mr_subject !== '' ? $mr_subject : '<span class="text-muted">No Subject</span>' ?></td>
                     <td><?= $mr_mailbox_name ?: '<span class="text-muted">Unknown</span>' ?></td>
