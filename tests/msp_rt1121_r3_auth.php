@@ -70,7 +70,7 @@ $cnt6 = rivetLogCountByIpKey($m, '2001:db8:cd:1:abcd::7', "log_type = 'Login' AN
 $ok("M8: failures spread over 16 addresses of ONE /64 count as one address key ($cnt6, want 16), another /64's row does not", $cnt6 === 16 && rivetLogCountByIpKey($m, '2001:db8:cd:3::1', "log_type = 'Login' AND log_action = 'Failed'") === 0);
 $ok('M8: IPv4 stays an exact match', rivetLogCountByIpKey($m, '203.0.113.50', "log_type = 'Login'") === 0);
 $lg = $f('login.php');
-$ok('M8: the login lockout, the Blocked row, the Cross-site claim and the trusted address are all per address KEY', str_contains($lg, "rivetLogCountByIpKey(\$mysqli, \$session_ip, \"log_type = 'Login' AND log_action IN ('Failed', 'MFA Failed')")
+$ok('M8: the login lockout, the Blocked row, the Cross-site claim and the trusted address are all per address KEY', str_contains($lg, "rivetLogCountByIpKey(\$mysqli, \$session_ip, \"log_type IN ('Login', 'Client Login') AND log_action IN ('Failed', 'MFA Failed')")
     && str_contains($lg, "rivetFailClaim('login-blocked:' . \$login_ip_key") && str_contains($lg, "rivetFailClaim('login-csrf:' . \$login_ip_key") && str_contains($lg, "rivetLogCountByIpKey(\$mysqli, \$login_ip, \"log_type IN ('Login', 'Client Login')"));
 
 // malformed credentials: bounded rows and rate limit (IPv4 here; the key is the same function)

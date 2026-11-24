@@ -62,9 +62,9 @@ $login_ip_key = rivetIpKey($session_ip);
 $failed_login_count = 0;
 if (rivetFailPeek('login-ip-locked:' . $login_ip_key)[0] > 0) {
     $failed_login_count = 15;
-} elseif (rivetFailClaim('login-ip-scan:' . $login_ip_key, 5) !== false) {
+} elseif (rivetFailClaim(($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' ? 'login-ip-scan:' . $login_ip_key : 'login-ip-scan-get:' . $login_ip_key, 5) !== false) {   // round 6: a GET (any /64 can send one) has its own claim, so it can never use up the sign-in POST's full scan slot
     // Round 3: counted per address KEY (IPv6: the /64), so rotating addresses inside one /64 cannot dodge the lockout (it used to count the exact address)
-    $failed_login_count = rivetLogCountByIpKey($mysqli, $session_ip, "log_type = 'Login' AND log_action IN ('Failed', 'MFA Failed') AND log_created_at > (NOW() - INTERVAL 10 MINUTE)", 500, 15, ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' ? 20 : 1);   // round 5: a plain GET (any /64 can send one) reads ONE page; the guess POSTs read up to 20
+    $failed_login_count = rivetLogCountByIpKey($mysqli, $session_ip, "log_type IN ('Login', 'Client Login') AND log_action IN ('Failed', 'MFA Failed') AND log_created_at > (NOW() - INTERVAL 10 MINUTE)", 500, 15, ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' ? 20 : 1);   // round 5: a plain GET (any /64 can send one) reads ONE page; the guess POSTs read up to 20
     if ($failed_login_count >= 15) {
         rivetFailAdd('login-ip-locked:' . $login_ip_key, 60);
     }
@@ -307,21 +307,44 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (isset($_POST['login']) || isset($_
                 $login_owner_email = $login_owner_email !== '' ? $login_owner_email : (string) $rid[1];   // the stored spelling, not the typed one
             }
             $login_identity = rivetAuthIdentityKey($login_ids[0] ?? null, $email, $mysqli);
-            $login_bypass = static function () use ($mysqli, $login_ids, $login_ip, $config_login_remember_me_expire): bool {
-                $remember_ok = !empty($_COOKIE['rememberme']) && is_string($_COOKIE['rememberme']) && $login_ids !== []
-                    && secRememberMeValidFor($mysqli, $login_ids, $_COOKIE['rememberme'], max(1, (int) $config_login_remember_me_expire));
-                // Round 3: the SAME query runs for an unknown e-mail (user id 0) so a known and an unknown account cost the same, and the address is matched
-                // per address KEY (IPv6: the /64), so an owner whose privacy address rotated inside the same /64 is still recognised.
-                $ids = implode(',', array_map('intval', $login_ids === [] ? [0] : $login_ids));
-                $seen = rivetLogCountByIpKey($mysqli, $login_ip, "log_type IN ('Login', 'Client Login') AND log_action = 'Success' AND log_user_id IN ($ids) AND log_created_at > (NOW() - INTERVAL 30 DAY)", 200, 1) > 0;   // round 5: only "> 0" matters, stop at the first match
+            $login_bypass = static function () use ($mysqli, $login_ids, $login_ip, $login_ip_key, $config_login_remember_me_expire): bool {
+                if ($login_ids === []) {
+                    return false;   // round 6: an unknown e-mail is never trusted and costs nothing (no cookie lookup, no logs scan)
+                }
+                // Round 6: cheapest first. A valid remember-me cookie, then the Redis marker a complete sign-in left (per identity and /48), and only then the
+                // logs-table fallback for accounts that signed in before the marker existed, at most once per 5 minutes per account and /64 (the answer is
+                // remembered as a marker when it is positive), so a refused request no longer scans `logs`.
+                if (!empty($_COOKIE['rememberme']) && is_string($_COOKIE['rememberme'])
+                    && secRememberMeValidFor($mysqli, $login_ids, $_COOKIE['rememberme'], max(1, (int) $config_login_remember_me_expire))) {
+                    return true;
+                }
+                foreach ($login_ids as $tid) {
+                    if (rivetTrustHas('web', 'u' . $tid, $login_ip)) {
+                        return true;
+                    }
+                }
+                if (rivetFailClaim('login-trust-scan:u' . $login_ids[0] . ':' . $login_ip_key, 300) !== true) {
+                    return false;
+                }
+                $ids = implode(',', array_map('intval', $login_ids));
+                $seen = rivetLogCountByIpKey($mysqli, $login_ip, "log_type IN ('Login', 'Client Login') AND log_action = 'Success' AND log_user_id IN ($ids) AND log_created_at > (NOW() - INTERVAL 30 DAY)", 200, 1) > 0;   // only "> 0" matters, stop at the first match
+                if ($seen) {
+                    rivetTrustSet('web', 'u' . $login_ids[0], $login_ip);
+                }
 
-                return $login_ids !== [] && ($remember_ok || $seen);
+                return $seen;
             };
             $login_res  = rivetLoginThrottle($login_identity, $login_ip, $login_bypass);
             $login_wait = $login_res['wait'];
-            if ($login_wait > 0) {
+            // Round 6: a refusal by the /48 or the account ceiling is decided by whether THIS client is trusted for that account, so a 429 for some e-mails and a normal
+            // answer for others (from the same address) told an attacker which accounts the address had signed in to. Those two refusals now take the same 1.0 s floor and
+            // return the same 401 body as a wrong password; the per-address refusals ('ip', 'addr') do not depend on the account and keep the 429.
+            $login_uniform = $login_wait > 0 && in_array($login_res['by'], ['agg', 'acct'], true);
+            if ($login_wait > 0 && !$login_uniform) {
                 header("HTTP/1.1 429 Too Many Requests");
                 header("Retry-After: $login_wait");
+            }
+            if ($login_wait > 0) {
                 // MSP-AUTH-10 (round 2): ONE "Throttled" row per address per account per 5 minutes, not one per request. No Redis = no row (a refused
                 // request is free for the attacker, so it must not write to the database either).
                 // Round 3: when the per-ADDRESS limiter refuses (by 'ip') the attacker picks the identity, so the claim is on the address key alone; a refusal by
@@ -351,10 +374,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (isset($_POST['login']) || isset($_
                         ]]);
                     }
                 }
-                $response = "
+                if ($login_uniform) {
+                    rivetLoginFailFloor($login_t0);
+                    header("HTTP/1.1 401 Unauthorized");
+                    $response = $login_refusal_html;
+                } else {
+                    $response = "
                   <div class='alert alert-danger'>
                     Too many sign-in attempts. Please wait a few minutes and try again.
                   </div>";
+                }
             }
         }
     }
@@ -686,6 +715,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (isset($_POST['login']) || isset($_
                         // Option B: set session_user_id BEFORE logAction()
                         $session_user_id = $user_id;
                         logAction("Login", "Success", "$user_name successfully logged in $extended_log", 0, $user_id);
+                        rivetTrustSet('web', 'u' . (int) $user_id, (string) getIP());   // round 6: a COMPLETE sign-in (password, second factor, policy) marks this client trusted for the account (30 days, per /48)
 
                         $_SESSION['user_id']    = $user_id;
                         $_SESSION['csrf_token'] = randomString(32);
@@ -940,6 +970,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (isset($_POST['login']) || isset($_
                             // Option B: set session_user_id BEFORE logAction()
                             $session_user_id = $user_id;
                             logAction("Client Login", "Success", "Client contact $user_email successfully logged in locally", $client_id, $user_id);
+                            rivetTrustSet('web', 'u' . (int) $user_id, (string) getIP());
 
                             // Clear any pending sessions (avoid stale dual-role/MFA state)
                             unset($_SESSION['pending_dual_login']);

@@ -47,7 +47,7 @@ $ok('a second lost response (the recovery token never used) is recovered again, 
 // ---- #62: the replaced token is recognised; recoveries are capped ----
 $age(120);
 $disp = secRememberMeClaim($m, (string) $rec['new_token'], 30);
-$ok('#62: a token a recovery replaced is refused and traceable (refused_grace), not silently unknown', $disp['uid'] === 0 && $disp['event'] === 'refused_grace');
+$ok('#62 (round 6): a token a recovery replaced is REUSE of the lineage: revoked and attributed to the account, not silently unknown', $disp['uid'] === 0 && $disp['event'] === 'reuse' && ($disp['reuse_uid'] ?? 0) === 1 && $live() === 0);
 $reset(); $as('203.0.113.5', $UA); $put('e0'); secRememberMeClaim($m, 'e0', 30);
 $ev = [];
 for ($i = 0; $i < 5; $i++) { $age(120); $ev[] = secRememberMeClaim($m, 'e0', 30)['event']; }

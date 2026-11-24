@@ -352,14 +352,15 @@ function rivetAuthFailRefund(string $channel, string $identityKey, string $ip, b
 
 /**
  * Round 5: identity-INDEPENDENT failure bucket per IPv6 /48 (one /48 holds 65 536 /64s; the per-/64 limiters and the logs lockout let a /48 spray unlimited accounts
- * with 20 guesses each). Counts attempts (including refused ones, like login-ip), is given back on a success, and is a no-op for IPv4 (the per-address bucket is the same
- * key). Returns [count, wait seconds]; [0, 0] for IPv4 or when Redis is down.
+ * with 20 guesses each). Counts attempts, is given back on a success, and (web) is a no-op for IPv4 (login-ip already bounds an IPv4 address at 30 per 5 minutes).
+ * Round 6: on the API channel the bucket also covers an IPv4 address (the only other bound there is the request limiter, 30 per minute, which allowed 150 guesses
+ * over many identities per 5 minutes). Returns [count, wait seconds]; [0, 0] when Redis is down.
  * @return array{0:int,1:int}
  */
 function rivetIp48Add(string $channel, string $ip): array
 {
     $agg = rivetIpAggregateKey($ip);
-    if (!str_ends_with($agg, '/48')) {
+    if (!str_ends_with($agg, '/48') && $channel !== 'api') {
         return [0, 0];
     }
     $n = rivetFailAdd($channel . '-ip48:' . $agg, 300);
@@ -370,8 +371,66 @@ function rivetIp48Add(string $channel, string $ip): array
 function rivetIp48Refund(string $channel, string $ip): void
 {
     $agg = rivetIpAggregateKey($ip);
-    if (str_ends_with($agg, '/48')) {
+    if (str_ends_with($agg, '/48') || $channel === 'api') {
         rivetFailGiveBack($channel . '-ip48:' . $agg);
+    }
+}
+
+/**
+ * Round 6: "this client has signed in to this account before" as a Redis marker (30 days) under its OWN prefix ('rivetmsp:trust:'), so the admin's "Clear
+ * rate-limit counters" (which wipes 'rivetmsp:fail:*' and 'rivetmsp:claim:*') no longer removes every owner's trust. Keyed on the identity and the address
+ * AGGREGATE (the /48 for IPv6, the address for IPv4: a phone moving between the /64s of one carrier /48 stays trusted). Set ONLY after a complete sign-in
+ * (password, second factor and policy), never by a password alone; cleared for an account by rivetTrustClearForUser() on a password change.
+ */
+function rivetTrustKey(string $channel, string $identityKey, string $ip): string
+{
+    return rivetRedisKeyPrefix() . 'trust:' . rivetFailScope() . $channel . ':' . $identityKey . ':' . rivetIpAggregateKey($ip);
+}
+
+function rivetTrustSet(string $channel, string $identityKey, string $ip): void
+{
+    $c = rivetFailClient();
+    if ($c) {
+        try {
+            $c->set(rivetTrustKey($channel, $identityKey, $ip), '1', 'EX', 30 * 86400);
+        } catch (\Throwable $e) {
+        }
+    }
+}
+
+function rivetTrustHas(string $channel, string $identityKey, string $ip): bool
+{
+    $c = rivetFailClient();
+    if (!$c) {
+        return false;
+    }
+    try {
+        return (int) $c->exists(rivetTrustKey($channel, $identityKey, $ip)) > 0;
+    } catch (\Throwable $e) {
+        return false;
+    }
+}
+
+/** Forget every trust marker of one account (web and API, every address): a password change, an account disable or a second-factor reset must not leave trusted addresses behind. */
+function rivetTrustClearForUser(int $userId): void
+{
+    $c = rivetFailClient();
+    if (!$c || $userId <= 0) {
+        return;
+    }
+    try {
+        $pattern = rivetRedisKeyPrefix() . 'trust:' . rivetFailScope() . '*:u' . $userId . ':*';
+        $cursor = '0';
+        $guard = 0;
+        do {
+            $res = $c->scan($cursor, ['MATCH' => $pattern, 'COUNT' => 500]);
+            $cursor = (string) ($res[0] ?? '0');
+            $keys = $res[1] ?? [];
+            if ($keys) {
+                $c->del($keys);
+            }
+        } while ($cursor !== '0' && ++$guard < 200);
+    } catch (\Throwable $e) {
     }
 }
 
@@ -401,6 +460,9 @@ function rivetLoginThrottle(string $identityKey, string $ip, ?callable $bypass =
     [$n48, $w48] = rivetIp48Add('login', $ip);
     $over48 = $n48 > 100 && !$isTrusted();
     if ($over48) {
+        // Round 6: a request this bucket refuses itself never reached a password check, so it is not counted (the window is fixed, so this only keeps the number honest)
+        rivetIp48Refund('login', $ip);
+
         return ['wait' => $w48, 'by' => 'agg', 'contributed' => false, 'agg_added' => false];
     }
     $r = rivetAuthFailReserve('web', $identityKey, $ip, 10, 40, 5);
@@ -522,11 +584,31 @@ function rivetLogOnce(string $key, int $windowSeconds): bool
     // Round 4: 256 shards PER PURPOSE (the text before the first colon) AND per install, so a flood of one kind of event, or another install on this host, no longer
     // suppresses every other kind of log row; still bounded (256 x the number of purposes marker files, never one per key).
     $purpose = preg_replace('/[^a-z0-9-]/', '', strtolower(explode(':', $key, 2)[0])) ?: 'x';
-    $file = rtrim(sys_get_temp_dir(), '/') . '/rivet_logonce_' . substr(hash('sha256', rivetFailScope()), 0, 8) . '_' . substr($purpose, 0, 24) . '_' . substr(hash('sha256', $key), 0, 2);
+    // Round 6: the marker files live in a private (0700) directory of this install under the system temp directory, not loose in /tmp where any local user could
+    // pre-create or touch them; when the directory cannot be made, the failure is logged once and the answer stays "no row" (a refusal must not write to the database).
+    $dir = rtrim(sys_get_temp_dir(), '/') . '/rivet_logonce_' . substr(hash('sha256', rivetFailScope() . '|' . (string) ($GLOBALS['database'] ?? '')), 0, 12);
+    if (!is_dir($dir)) {
+        @mkdir($dir, 0700);
+    }
+    if (!is_dir($dir) || is_link($dir) || (function_exists('posix_geteuid') && @fileowner($dir) !== posix_geteuid())) {
+        static $warned = false;
+        if (!$warned) {
+            $warned = true;
+            error_log('rivetLogOnce: no private marker directory available (' . $dir . '); rate-limited failure rows are suppressed while Redis and APCu are down');
+        }
+
+        return false;
+    }
+    $file = $dir . '/' . substr($purpose, 0, 24) . '_' . substr(hash('sha256', $key), 0, 2);
     $mt = @filemtime($file);
     if ($mt !== false && time() - $mt < $windowSeconds) {
         return false;
     }
+    if (!@touch($file)) {
+        error_log('rivetLogOnce: cannot write ' . $file);
 
-    return @touch($file);
+        return false;
+    }
+
+    return true;
 }

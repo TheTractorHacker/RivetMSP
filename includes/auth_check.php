@@ -30,6 +30,9 @@ if (!isset($_SESSION['logged']) || !$_SESSION['logged']) {
             $_SESSION['csrf_token'] = randomString(32);
             session_regenerate_id(true);
             secSessionStart($mysqli, $rm['uid']);
+            if (!empty($rm['new_hash']) && !empty($_SESSION['sec_row'])) {
+                secRememberMeNoteSession($mysqli, (int) $rm['uid'], (string) ($rm['created'] ?? ''), (string) $rm['new_hash'], (int) $_SESSION['sec_row']);   // round 6: lets a later recovery of an older value see that this response arrived
+            }
             if ($rm['new_token'] !== null) {
                 setcookie('rememberme', $rm['new_token'], time() + 86400 * $rm_expire, '/', null, true, true);
             }
@@ -50,10 +53,16 @@ if (!isset($_SESSION['logged']) || !$_SESSION['logged']) {
             setcookie('rememberme', '', time() - 3600, '/', null, true, true);
         } elseif ($rm['event'] === 'refused_grace' && rivetLogOnce('rememberme-refused:' . hash('sha256', $_COOKIE['rememberme']), 600)) {
             // round 4: a rotated value presented from another client inside the grace window, or after a sign-out, is refused without revoking anything, but it leaves a trace (one row per value per 10 minutes)
-            $session_user_id = 0;
+            $session_user_id = (int) ($rm['hint_uid'] ?? 0);   // round 6: attributed to the account the value belonged to (when known), so the owner's activity view shows it
             $session_ip = sanitizeInput(getIP());
             $session_user_agent = sanitizeInput($_SERVER['HTTP_USER_AGENT'] ?? '');
-            logAction('Login', 'Remember-me Refused', 'A rotated, replaced or signed-out remember-me cookie was presented again and refused (nothing was revoked)');
+            logAction('Login', 'Remember-me Refused', 'A rotated, replaced or signed-out remember-me cookie was presented again and refused (nothing was revoked)', 0, (int) ($rm['hint_uid'] ?? 0));
+            $session_user_id = 0;
+            if (!empty($rm['clear'])) {
+                setcookie('rememberme', '', time() - 3600, '/', null, true, true);   // round 6: a value that can never be exchanged again is removed from the browser (no more claim queries or rows)
+            }
+        } elseif ($rm['event'] === 'refused_grace' && !empty($rm['clear'])) {
+            setcookie('rememberme', '', time() - 3600, '/', null, true, true);
         } elseif ($rm['event'] === 'none') {
             setcookie('rememberme', '', time() - 3600, '/', null, true, true);
         }
