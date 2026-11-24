@@ -1079,6 +1079,11 @@ if (isset($_GET['unlink_asset_from_contact'])) {
     $contact_name = sanitizeInput(linkChildLabel($mysqli, 'contact', $contact_id, $client_id));
 
     mysqli_query($mysqli,"UPDATE assets SET asset_contact_id = 0 WHERE asset_id = $asset_id AND asset_contact_id = $contact_id");
+    // MSP-TENANT-2 (r5): nothing matched (wrong pair of ids) => no audit entry, no success message
+    if (mysqli_affected_rows($mysqli) < 1) {
+        flash_alert('No such link; nothing was changed.', 'error');
+        redirect();
+    }
 
     logAction("Asset", "Unlink", "$session_name unlinked contact $contact_name from asset $asset_name", $client_id, $asset_id);
 
@@ -1157,6 +1162,11 @@ if (isset($_GET['unlink_software_from_contact'])) {
     $contact_name = sanitizeInput(linkChildLabel($mysqli, 'contact', $contact_id, $client_id));
 
     mysqli_query($mysqli,"DELETE FROM software_contacts WHERE contact_id = $contact_id AND software_id = $software_id");
+    // MSP-TENANT-2 (r5): nothing matched (wrong pair of ids) => no audit entry, no success message
+    if (mysqli_affected_rows($mysqli) < 1) {
+        flash_alert('No such link; nothing was changed.', 'error');
+        redirect();
+    }
 
     logAction("software", "Unlink", "$session_name removed software license $software_name from contact $contact_name", $client_id, $software_id);
 
@@ -1235,6 +1245,11 @@ if (isset($_GET['unlink_credential_from_contact'])) {
     $contact_name = sanitizeInput(linkChildLabel($mysqli, 'contact', $contact_id, $client_id));
 
     mysqli_query($mysqli,"UPDATE credentials SET credential_contact_id = 0 WHERE credential_id = $credential_id AND credential_contact_id = $contact_id");
+    // MSP-TENANT-2 (r5): nothing matched (wrong pair of ids) => no audit entry, no success message
+    if (mysqli_affected_rows($mysqli) < 1) {
+        flash_alert('No such link; nothing was changed.', 'error');
+        redirect();
+    }
 
     logAction("Credential", "Unlink", "$session_name unlinked contact $contact_name from credential $credential_name", $client_id, $credential_id);
 
@@ -1313,6 +1328,11 @@ if (isset($_GET['unlink_service_from_contact'])) {
     $contact_name = sanitizeInput(linkChildLabel($mysqli, 'contact', $contact_id, $client_id));
 
     mysqli_query($mysqli,"DELETE FROM service_contacts WHERE contact_id = $contact_id AND service_id = $service_id");
+    // MSP-TENANT-2 (r5): nothing matched (wrong pair of ids) => no audit entry, no success message
+    if (mysqli_affected_rows($mysqli) < 1) {
+        flash_alert('No such link; nothing was changed.', 'error');
+        redirect();
+    }
 
     logAction("service", "Unlink", "$session_name unlinked contact $contact_name from service $service_name", $client_id, $service_id);
 
@@ -1392,6 +1412,11 @@ if (isset($_GET['unlink_contact_from_file'])) {
     $contact_name = sanitizeInput(linkChildLabel($mysqli, 'contact', $contact_id, $client_id));
 
     mysqli_query($mysqli,"DELETE FROM contact_files WHERE contact_id = $contact_id AND file_id = $file_id");
+    // MSP-TENANT-2 (r5): nothing matched (wrong pair of ids) => no audit entry, no success message
+    if (mysqli_affected_rows($mysqli) < 1) {
+        flash_alert('No such link; nothing was changed.', 'error');
+        redirect();
+    }
 
     logAction("File", "Unlink", "$session_name unlinked contact $contact_name from file $file_name", $client_id, $file_id);
 

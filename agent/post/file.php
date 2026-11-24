@@ -648,6 +648,11 @@ if (isset($_GET['unlink_asset_from_file'])) {
     $asset_name = sanitizeInput(linkChildLabel($mysqli, 'asset', $asset_id, $client_id));
 
     mysqli_query($mysqli,"DELETE FROM asset_files WHERE asset_id = $asset_id AND file_id = $file_id");
+    // MSP-TENANT-2 (r5): nothing matched (wrong pair of ids) => no audit entry, no success message
+    if (mysqli_affected_rows($mysqli) < 1) {
+        flash_alert('No such link; nothing was changed.', 'error');
+        redirect();
+    }
 
     logAction("File", "Link", "$session_name unlinked asset $asset_name from file $file_name", $client_id, $file_id);
 
