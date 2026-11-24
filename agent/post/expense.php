@@ -111,12 +111,24 @@ if (isset($_POST['edit_expense'])) {
 
     // R3 M3: everything below runs under the row locks of ONE transaction: this row first, then (for a refund) the original it refunds, so refunds of the same
     // expense and an edit of the original are serialised (no two refunds both passing the cap; the original cannot be lowered below its booked refunds).
+    // R5: ONE lock order everywhere: the original first, then the refund (an edit of the original locks it and then cascades to its refunds). The marker is read without
+    // a lock to find the original, and re-checked once the row is locked.
+    $pre_lock = mysqli_fetch_assoc(mysqli_query($mysqli, 'SELECT expense_amount, expense_description FROM expenses WHERE expense_id = ' . $expense_id));
+    $pre_refund_of = ($pre_lock && moneyToCents($pre_lock['expense_amount']) < 0) ? expenseRefundMarkerId((string) $pre_lock['expense_description']) : 0;
     beginMoneyTransaction($mysqli);
+    if ($pre_refund_of > 0) {
+        mysqli_query($mysqli, 'SELECT expense_id FROM expenses WHERE expense_id = ' . $pre_refund_of . ' FOR UPDATE');
+    }
     $lock_res = mysqli_query($mysqli, 'SELECT expense_amount, expense_description, expense_account_id, expense_vendor_id, expense_category_id, expense_client_id FROM expenses WHERE expense_id = ' . $expense_id . ' FOR UPDATE');
     $stored_row = $lock_res ? mysqli_fetch_assoc($lock_res) : null;
     if (!$stored_row) {
         mysqli_rollback($mysqli);
         flash_alert("Expense not found", 'error');
+        redirect();
+    }
+    if ((moneyToCents($stored_row['expense_amount']) < 0 ? expenseRefundMarkerId((string) $stored_row['expense_description']) : 0) !== $pre_refund_of) {
+        mysqli_rollback($mysqli);
+        flash_alert("The expense was changed by someone else while you were editing it; please open it again", 'error');
         redirect();
     }
     if (moneyToCents($stored_row['expense_amount']) < 0) {
@@ -125,7 +137,7 @@ if (isset($_POST['edit_expense'])) {
         $refund_binding = $refund_of > 0 ? expenseRefundBinding($mysqli, $refund_of, $expense_amount_value, $expense_id, true) : ['error' => 'Expense not found'];
         if (isset($refund_binding['original'])) {
             $refund_marker = $refund_binding['marker'];
-        } elseif ($refund_of > 0 && ($refund_binding['error'] ?? '') !== 'Expense not found') {
+        } elseif ($refund_of > 0 && !in_array($refund_binding['error'] ?? '', ['Expense not found', 'Only a normal (positive) expense can be refunded'], true)) {   // R5: a refund booked before R4 against a transfer row is edited like an unbound legacy one (lowered or kept, marker kept)
             mysqli_rollback($mysqli);
             flash_alert($refund_binding['error'], 'error');
             redirect();
@@ -251,6 +263,7 @@ if (isset($_POST['bulk_edit_expense_category'])) {
         // Get Selected Count
         $count = count($_POST['expense_ids']);
         $skipped_refunds = 0;
+        $busy_rows = 0;
 
         foreach($_POST['expense_ids'] as $expense_id) {
             $expense_id = intval($expense_id);
@@ -272,8 +285,10 @@ if (isset($_POST['bulk_edit_expense_category'])) {
                 continue;
             }
 
-            mysqli_query($mysqli,"UPDATE expenses SET expense_category_id = $category_id WHERE expense_id = $expense_id");
-            expenseCascadeToRefunds($mysqli, $expense_id, ['expense_category_id' => $category_id]);
+            if (expenseUpdateAttributes($mysqli, $expense_id, ['expense_category_id' => $category_id]) !== 'ok') {
+                $busy_rows++;   // R5: busy (lock conflict) or gone: this row was not changed
+                continue;
+            }
 
             logAction("Expense", "Edit", "$session_name assigned expense $expense_description to category $category_name", $client_id, $expense_id);
 
@@ -281,7 +296,7 @@ if (isset($_POST['bulk_edit_expense_category'])) {
 
         logAction("Expense", "Bulk Edit", "$session_name assigned $count expenses to category $category_name");
 
-        flash_alert("You assigned expense category <strong>$category_name</strong> to <strong>" . ($count - $skipped_refunds) . "</strong> expense(s)" . ($skipped_refunds ? "; <strong>$skipped_refunds</strong> refund(s) skipped (a refund keeps the category of the expense it refunds)" : ''));
+        flash_alert("You assigned expense category <strong>$category_name</strong> to <strong>" . ($count - $skipped_refunds - $busy_rows) . "</strong> expense(s)" . ($busy_rows ? "; <strong>$busy_rows</strong> not changed (busy or gone, try again)" : '') . ($skipped_refunds ? "; <strong>$skipped_refunds</strong> refund(s) skipped (a refund keeps the category of the expense it refunds)" : ''));
     }
 
     redirect();
@@ -305,6 +320,7 @@ if (isset($_POST['bulk_edit_expense_account'])) {
         // Get Selected Contacts Count
         $count = count($_POST['expense_ids']);
         $skipped_refunds = 0;
+        $busy_rows = 0;
 
         foreach($_POST['expense_ids'] as $expense_id) {
             $expense_id = intval($expense_id);
@@ -326,8 +342,10 @@ if (isset($_POST['bulk_edit_expense_account'])) {
                 continue;
             }
 
-            mysqli_query($mysqli,"UPDATE expenses SET expense_account_id = $account_id WHERE expense_id = $expense_id");
-            expenseCascadeToRefunds($mysqli, $expense_id, ['expense_account_id' => $account_id]);
+            if (expenseUpdateAttributes($mysqli, $expense_id, ['expense_account_id' => $account_id]) !== 'ok') {
+                $busy_rows++;   // R5: busy (lock conflict) or gone: this row was not changed
+                continue;
+            }
 
             logAction("Expense", "Edit", "$session_name assigned expense $expense_description to account $account_name", $client_id, $expense_id);
 
@@ -335,7 +353,7 @@ if (isset($_POST['bulk_edit_expense_account'])) {
 
         logAction("Expense", "Bulk Edit", "$session_name assigned $count expense(s) to account $account_name");
 
-        flash_alert("You assigned account <strong>$account_name</strong> to <strong>" . ($count - $skipped_refunds) . "</strong> expense(s)" . ($skipped_refunds ? "; <strong>$skipped_refunds</strong> refund(s) skipped (a refund keeps the account of the expense it refunds)" : ''));
+        flash_alert("You assigned account <strong>$account_name</strong> to <strong>" . ($count - $skipped_refunds - $busy_rows) . "</strong> expense(s)" . ($busy_rows ? "; <strong>$busy_rows</strong> not changed (busy or gone, try again)" : '') . ($skipped_refunds ? "; <strong>$skipped_refunds</strong> refund(s) skipped (a refund keeps the account of the expense it refunds)" : ''));
     }
 
     redirect();
@@ -363,6 +381,7 @@ if (isset($_POST['bulk_edit_expense_client'])) {
         $count = count($_POST['expense_ids']);
         $expense_count = 0;
         $skipped_refunds = 0;
+        $busy_rows = 0;
 
         foreach($_POST['expense_ids'] as $expense_id) {
             $expense_id = intval($expense_id);
@@ -383,15 +402,17 @@ if (isset($_POST['bulk_edit_expense_client'])) {
                 continue;
             }
 
-            mysqli_query($mysqli,"UPDATE expenses SET expense_client_id = $client_id WHERE expense_id = $expense_id");
-            expenseCascadeToRefunds($mysqli, $expense_id, ['expense_client_id' => $client_id]);
+            if (expenseUpdateAttributes($mysqli, $expense_id, ['expense_client_id' => $client_id]) !== 'ok') {
+                $busy_rows++;   // R5: busy (lock conflict) or gone: this row was not changed
+                continue;
+            }
             $expense_count++;
 
             logAction("Expense", "Edit", "$session_name assigned expense $expense_description to client $client_name", $client_id, $expense_id);
 
         } // End Assign Loop
 
-       flash_alert("You assigned Client <b>$client_name</b> to <b>$expense_count</b> expenses" . ($skipped_refunds ? "; <b>$skipped_refunds</b> refund(s) skipped (a refund keeps the client of the expense it refunds)" : ''));
+       flash_alert("You assigned Client <b>$client_name</b> to <b>$expense_count</b> expenses" . ($busy_rows ? "; <b>$busy_rows</b> not changed (busy or gone, try again)" : '') . ($skipped_refunds ? "; <b>$skipped_refunds</b> refund(s) skipped (a refund keeps the client of the expense it refunds)" : ''));
     }
 
     redirect();
@@ -411,8 +432,19 @@ if (isset($_POST['bulk_delete_expenses'])) {
         $deleted = 0;
         $kept = 0;
 
+        // R5: refunds first, then the rest, whatever order the form posted them in (an original selected together with its refunds is deleted with them)
+        $bulk_ids = array_values(array_unique(array_map('intval', (array) $_POST['expense_ids'])));
+        $bulk_neg = [];
+        if ($bulk_ids !== []) {
+            $nr = mysqli_query($mysqli, 'SELECT expense_id FROM expenses WHERE expense_amount < 0 AND expense_id IN (' . implode(',', $bulk_ids) . ')');
+            while ($nr && ($nrow = mysqli_fetch_row($nr))) {
+                $bulk_neg[(int) $nrow[0]] = true;
+            }
+        }
+        usort($bulk_ids, fn ($a, $b) => (isset($bulk_neg[$b]) <=> isset($bulk_neg[$a])));
+
         // Cycle through array and delete each expense
-        foreach ($_POST['expense_ids'] as $expense_id) {
+        foreach ($bulk_ids as $expense_id) {
 
             $expense_id = intval($expense_id);
 

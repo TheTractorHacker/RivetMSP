@@ -12,15 +12,21 @@ if ($expense_amount_value === null) {
     redirect();
 }
 $amount = $expense_is_refund ? -$expense_amount_value : $expense_amount_value;
-$account = intval($_POST['account']);
-$vendor = intval($_POST['vendor']);
-$client_id = intval($_POST['client_id']);
-$category = intval($_POST['category']);
+$account = intval($_POST['account'] ?? 0);
+$vendor = intval($_POST['vendor'] ?? 0);
+$client_id = intval($_POST['client_id'] ?? 0);
+$category = intval($_POST['category'] ?? 0);
 // R3 M3: a refund marker is only ever written by the server; one typed or pasted into a description would count against another expense
 $description = expenseStripRefundMarkers(sanitizeInput($_POST['description']));
+// R5: after the (unbounded) strip nothing that still looks like a refund marker may remain
+if (expenseHasRefundMarkerLookalike($description)) {
+    flash_alert("The description may not contain text that looks like a refund marker", 'error');
+    redirect();
+}
 $reference = sanitizeInput($_POST['reference']);
 // R4: the refund marker is appended to this text and must fit in the TEXT column whole (a cut-off marker frees the refund's share of the original's cap in a relaxed sql_mode)
-if (strlen($description) > EXPENSE_DESCRIPTION_MAX_BYTES) {
+// R5: measured on the text as stored (not the SQL-escaped copy, which is longer whenever there are quotes or backslashes)
+if (strlen(stripslashes($description)) > EXPENSE_DESCRIPTION_MAX_BYTES) {
     flash_alert("The description is too long (more than " . EXPENSE_DESCRIPTION_MAX_BYTES . " bytes)", 'error');
     redirect();
 }

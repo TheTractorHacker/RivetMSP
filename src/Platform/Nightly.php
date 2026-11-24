@@ -26,15 +26,20 @@ final class Nightly
         try {
             $chain = new AuditChain($db);
             $switchOn = PlatformSettings::bool($db, 'audit_chain_seal_enabled');
-            if (!$switchOn && $chain->hasSignedAnchor()) {
+            $signedAnchor = $chain->hasSignedAnchor();
+            // R5: while the anchor is missing (after restore.sh, a host move, or an upgrade before the one-time step) the switch is the only thing that decides, so a
+            // database writer could still switch the off-database copy off silently: with a key and audit rows on record it is reported and the sink copy keeps running
+            $r = $db->query('SELECT 1 FROM audit_events LIMIT 1');
+            $inUse = $signedAnchor || (AuditChain::deriveKey() !== null && $r && $r->fetch_row() !== null);
+            if (!$switchOn && $inUse) {
                 // R4: the switch is an unsigned database row: with a signed anchor in place it no longer stops sealing, and switching it off is reported
                 RecoveryAlerts::raise($db, 'audit_chain.seal_switch_off', 'Audit trail sealing was switched off in the database',
-                    'The setting audit_chain_seal_enabled is off although the audit chain is in use (a signed anchor file exists). Entries are still sealed. Somebody with database access changed it: check who can write to the database.',
+                    'The setting audit_chain_seal_enabled is off although the audit chain is in use (a signed anchor file exists, or this install has a key and audit entries). The audit copy keeps running. Somebody with database access changed it: check who can write to the database.',
                     'audit.chain_late_seal', ['cause' => 'seal_switch_off'], '/admin/audit_trail.php');
             } elseif ($switchOn) {
                 RecoveryAlerts::clear($db, 'audit_chain.seal_switch_off');
             }
-            if ($switchOn || $chain->hasSignedAnchor()) {
+            if ($switchOn || $inUse) {
                 $locked = $chain->lock(5);
                 try {
                     $sealed = $chain->sealForSink(5000);
@@ -85,11 +90,19 @@ final class Nightly
         } elseif ($res['status'] === 'broken') {
             RecoveryAlerts::raise($db, 'audit_chain.broken', 'Audit trail tampering suspected', $res['reason'] . ' Review Administration > Audit trail and restore from a backup if the change was not yours.',
                 'audit.chain_broken', ['status' => 'broken', 'audit_id' => $res['broken_at']], '/admin/audit_trail.php');
+        } elseif ($res['status'] === 'unsealed_below_head') {
+            // R5 MONEY-9: sealed rows verify, but unsealed rows sit below the head (forged or gap rows seal() never reaches)
+            RecoveryAlerts::raise($db, 'audit_chain.unsealed_below_head', 'Audit entries the chain does not cover', (string) $res['reason'], 'audit.chain_broken', ['status' => 'unsealed_below_head'], '/admin/audit_trail.php');
+            RecoveryAlerts::clear($db, 'audit_chain.broken');
+            RecoveryAlerts::clear($db, 'audit_chain.key');
         } elseif (in_array($res['status'], ['key_changed', 'key_unavailable'], true)) {
             RecoveryAlerts::raise($db, 'audit_chain.key', 'Audit trail chain cannot be verified', $res['reason'], 'audit.chain_broken', ['status' => $res['status']], '/admin/audit_trail.php');
         } else {
             RecoveryAlerts::clear($db, 'audit_chain.broken');
             RecoveryAlerts::clear($db, 'audit_chain.key');
+        }
+        if ($res['status'] !== 'unsealed_below_head') {
+            RecoveryAlerts::clear($db, 'audit_chain.unsealed_below_head');
         }
         // R4: its own event (audit.chain_warning): audit.chain_broken is the tamper event that webhooks and rules page on-call for
         // R3: an oldest entry that retention does not explain was only visible on the audit page; raise it once (cleared when the warning goes away)
