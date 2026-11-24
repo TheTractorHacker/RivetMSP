@@ -187,11 +187,14 @@ function rivetS3VirtualHostProblem($db, string $endpoint, string $bucket, bool $
     $p = parse_url($endpoint);
     $host = is_array($p) ? strtolower((string) ($p['host'] ?? '')) : '';
     $https = strtolower((string) ($p['scheme'] ?? 'https')) === 'https';
-    // Mirror the SDK (isVirtualHostableS3Bucket): the bucket exactly as typed (upper case is always path-style), 3-63 DNS-compatible
-    // characters, not an IP literal, and over https no dots. Over http the SDK virtual-hosts dotted names too.
-    $dns = strlen($bucket) >= 3 && strlen($bucket) <= 63 && preg_match('/^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$/', $bucket)
-        && !str_contains($bucket, '..') && !str_contains($bucket, '.-') && !str_contains($bucket, '-.')
-        && !preg_match('/^\d+\.\d+\.\d+\.\d+$/', $bucket) && !($https && str_contains($bucket, '.'));
+    // Mirror the SDK (RulesetStandardLibrary::isVirtualHostableS3Bucket) exactly: the bucket as typed (upper case is always path-style), 3-63
+    // characters, not an IPv4 literal; over https a single DNS label (no dots); over http dotted names are virtual-hosted only when EVERY
+    // dot-separated label is itself 3-63 characters and a valid host label (RT1121-R4: 'my.backups', 'co.backups', 'a.b' are path-style).
+    $label_ok = static fn (string $l): bool => strlen($l) >= 3 && strlen($l) <= 63 && strtolower($l) === $l && preg_match('/^(?!-)[a-zA-Z\d-]{1,63}(?<!-)$/', $l) === 1;
+    $dns = strlen($bucket) >= 3 && strlen($bucket) <= 63 && strtolower($bucket) === $bucket && !preg_match('/^(?:[0-9]{1,3}\.){3}[0-9]{1,3}$/', $bucket);
+    if ($dns) {
+        $dns = $https ? $label_ok($bucket) : !in_array(false, array_map($label_ok, explode('.', $bucket)), true);
+    }
     if ($host === '' || filter_var(trim($host, '[]'), FILTER_VALIDATE_IP) || !$dns) {
         return null;   // an IP-literal endpoint or a bucket name the SDK does not virtual-host is addressed path-style
     }

@@ -2798,13 +2798,16 @@ function checkFileUpload($file, $allowed_extensions)
 // MSP-DATA-5: checkFileUpload() validates the extension and size only, so a JSON/HTML/script body named shot.png was accepted. Image-only
 // endpoints use this instead: the bytes must actually be an image (or a PDF where the endpoint allows one) of the type the extension
 // claims. Same return value as checkFileUpload(): the stored name, or false.
-function checkImageUpload($file, $allowed_extensions)
+function checkImageUpload($file, $allowed_extensions, bool $flash = true)
 {
     $tmp = $file['tmp_name'] ?? '';
-    // RT1121-R3: a refusal is reported to the person who uploaded (flash), never silently dropped while the page says "saved"
-    $refuse = function (string $why) use ($tmp) {
-        if (is_string($tmp) && $tmp !== '' && function_exists('flash_alert')) {
+    // RT1121-R3: a refusal is reported to the person who uploaded (flash), never silently dropped while the page says "saved".
+    // RT1121-R4: a JSON endpoint (TinyMCE paste) passes $flash = false: it answers with its own error and must not leave a flash behind that
+    // the next, unrelated page would show.
+    $refuse = function (string $why) use ($tmp, $flash) {
+        if ($flash && is_string($tmp) && $tmp !== '' && function_exists('flash_alert')) {
             try {
+                rivetUploadRefusedThisRequest(true);
                 flash_alert('That file was not saved: ' . $why, 'warning');
             } catch (\Throwable $e) {
             }
@@ -5016,9 +5019,35 @@ function addTicket($contact_id, $contact_name, $contact_email, $client_id, $date
 }
 
 // MSP-DATA-1: the staff-visible mark that an inbound message's sender was not verified by the mail provider.
-function rivetAddUnverifiedSenderNote($mysqli, $ticket_id, $detail) {
-    $note = mysqli_real_escape_string($mysqli, '<b>Unverified sender.</b> The mail provider did not confirm this message came from the address it claims (' . htmlspecialchars(mb_substr($detail, 0, 120), ENT_QUOTES, 'UTF-8') . '). Do not act on account, payment or access requests in it without confirming by another channel; it was not given Cc watchers.');
+// RT1121-R4 $kind: 'unverified' (the provider reported a failure), 'unknown' (no usable verdict; softer wording), 'unrecorded' (a converted
+// request whose verdict was not kept), 'cc_dropped' (a converted request whose verdict was fine or off, only the Cc watchers were not added).
+function rivetAddUnverifiedSenderNote($mysqli, $ticket_id, $detail, $kind = 'unverified') {
+    $d = htmlspecialchars(mb_substr((string) $detail, 0, 120), ENT_QUOTES, 'UTF-8');
+    if ($kind === 'unknown') {
+        $text = '<b>Sender not verified.</b> This reply could not be checked by the mail provider (' . $d . '), so it may not come from the address it claims. Confirm by another channel before acting on account, payment or access requests in it.';
+    } elseif ($kind === 'unrecorded') {
+        $text = '<b>Sender verification was not recorded.</b> This message was held for review and the result of the provider\'s check was not kept. Confirm account, payment or access requests in it by another channel; it was not given Cc watchers.';
+    } elseif ($kind === 'cc_dropped') {
+        $text = 'Cc recipients were not added: the sender\'s verification result is not kept with a held request. Add watchers by hand if they belong.';
+    } else {
+        $text = '<b>Unverified sender.</b> The mail provider did not confirm this message came from the address it claims (' . $d . '). Do not act on account, payment or access requests in it without confirming by another channel; it was not given Cc watchers.';
+    }
+    $note = mysqli_real_escape_string($mysqli, $text);
     mysqli_query($mysqli, "INSERT INTO ticket_replies SET ticket_reply = '$note', ticket_reply_type = 'Internal', ticket_reply_by = 0, ticket_reply_ticket_id = " . intval($ticket_id));
+}
+
+// RT1121-R4: the sender-verification verdict of a held mail request, read from the mail log row written when it was queued ('unproven: ' prefix).
+// Returns 'unproven' (not verified, or the reason is unverified_sender), 'ok' (verified or verification was off) or 'unrecorded' (no log row left).
+function rivetMailRequestVerdict($mysqli, $mail_request_id, $reason = '') {
+    if ((string) $reason === 'unverified_sender') {
+        return 'unproven';
+    }
+    $r = mysqli_query($mysqli, "SELECT mail_log_detail FROM mail_log WHERE mail_log_mail_request_id = " . intval($mail_request_id) . " ORDER BY mail_log_id DESC LIMIT 1");
+    $row = $r ? mysqli_fetch_assoc($r) : null;
+    if (!$row) {
+        return 'unrecorded';
+    }
+    return str_starts_with((string) $row['mail_log_detail'], 'unproven: ') ? 'unproven' : 'ok';
 }
 
 // $mail_message_id is the inbound Message-ID; $meta['outcome'] reports what happened ('reply_added', 'ticket_closed',
@@ -5172,6 +5201,15 @@ function addReply($from_email, $date, $subject, $ticket_number, $message, $attac
         $reply_id = mysqli_insert_id($mysqli);
         if (!empty($meta['sender_unverified'])) {
             rivetAddUnverifiedSenderNote($mysqli, $ticket_id, (string) $meta['sender_unverified']);
+        } elseif (!empty($meta['sender_unknown'])) {
+            // RT1121-R4: no usable provider verdict (IMAP without a trusted authserv-id, unparseable header): a softer note, at most once per ticket and
+            // sender per day so a chatty thread is not buried in notes. The sender's address is in the text and is what the day-window matches on.
+            $who_txt = htmlspecialchars(mb_substr((string) $from_email, 0, 60), ENT_QUOTES, 'UTF-8');
+            $who_like = mysqli_real_escape_string($mysqli, addcslashes('Reply from ' . $who_txt . ':', '%_\\'));
+            $seen = mysqli_query($mysqli, "SELECT 1 FROM ticket_replies WHERE ticket_reply_ticket_id = $ticket_id AND ticket_reply_by = 0 AND ticket_reply_type = 'Internal' AND ticket_reply LIKE '%$who_like%' AND ticket_reply LIKE '%Sender not verified%' AND ticket_reply_created_at > NOW() - INTERVAL 1 DAY LIMIT 1");
+            if ($seen && mysqli_num_rows($seen) === 0) {
+                rivetAddUnverifiedSenderNote($mysqli, $ticket_id, 'Reply from ' . mb_substr((string) $from_email, 0, 60) . ': ' . (string) $meta['sender_unknown'], 'unknown');
+            }
         }
 
         // New client email reply invalidates any cached AI summary for this ticket
@@ -5347,11 +5385,13 @@ function convertMailRequestToTicket(int $mail_request_id, int $client_id): ?int 
     $subject = $req['mail_request_subject'];
     $message_body = (string) $req['mail_request_body'];
     $ccs = !empty($req['mail_request_ccs']) ? explode(',', $req['mail_request_ccs']) : [];
-    // RT1121-R3 (CHAIN-MSP-1): the sender-auth verdict is not stored on the request, so only a request queued for a reason that implies a
-    // verified sender could keep its Cc watchers, and none does (unknown_sender, rate_limited and sender_mismatch are all decided without or
-    // despite a verdict). Cc watchers are dropped on conversion for every request; staff can add watchers by hand.
-    $unverified_detail = ($req['mail_request_reason'] ?? '') === 'unverified_sender' ? 'held for review: the mail provider did not verify the sender' : '';
-    $sender_unknown = $unverified_detail === '' ? 'held for review; the sender was not verified when the mail arrived' : '';
+    // RT1121-R3 (CHAIN-MSP-1): Cc watchers are dropped on conversion for every request; staff can add watchers by hand.
+    // RT1121-R4: the verdict is not stored on the request but IS in the mail log row written when it was queued, so the note says what is
+    // known: unproven -> 'Unverified sender' (always, Cc or not); verified/off -> only that Cc watchers were not added (when there were any);
+    // no log row left -> 'verification was not recorded'.
+    $verdict = rivetMailRequestVerdict($mysqli, $mail_request_id, (string) ($req['mail_request_reason'] ?? ''));
+    $had_ccs = !empty($ccs);
+    $ccs = [];
     $received_at = $req['mail_request_received_at'];
     $eml_filename = $req['mail_request_eml_reference_name'];
 
@@ -5392,7 +5432,16 @@ function convertMailRequestToTicket(int $mail_request_id, int $client_id): ?int 
         }
     }
 
-    $ticket_id = addTicket($contact_id, $contact_name, $contact_email, $client_id, $received_at, $subject, $message_body, $attachments, $eml_filename, $ccs, $mailbox_id, $req['mail_request_message_id'] ?? null, $unverified_detail, $sender_unknown);
+    $ticket_id = addTicket($contact_id, $contact_name, $contact_email, $client_id, $received_at, $subject, $message_body, $attachments, $eml_filename, $ccs, $mailbox_id, $req['mail_request_message_id'] ?? null, '', '');
+    if ($ticket_id) {
+        if ($verdict === 'unproven') {
+            rivetAddUnverifiedSenderNote($mysqli, $ticket_id, 'held for review: the mail provider did not verify the sender');
+        } elseif ($verdict === 'unrecorded') {
+            rivetAddUnverifiedSenderNote($mysqli, $ticket_id, '', 'unrecorded');
+        } elseif ($had_ccs) {
+            rivetAddUnverifiedSenderNote($mysqli, $ticket_id, '', 'cc_dropped');
+        }
+    }
 
     mysqli_query($mysqli, "UPDATE mail_requests SET mail_request_archived_at = NOW(), mail_request_converted_ticket_id = " . intval($ticket_id) . " WHERE mail_request_id = $mail_request_id");
 
@@ -5629,6 +5678,13 @@ function redirect($url = null, $permanent = false) {
 }
 
 //Flash Alert Function
+// RT1121-R4: true once checkImageUpload() flashed a refusal in THIS request (a request-scoped flag, not an inference from the session text).
+function rivetUploadRefusedThisRequest(?bool $set = null): bool {
+    static $refused = false;
+    if ($set !== null) { $refused = $set; }
+    return $refused;
+}
+
 function flash_alert(string $message, string $type = 'success'): void {
     // Messages are built from sanitizeInput()ed names, so a quote arrives as \' or \" and used to show up with the backslash in the toast.
     $message = str_replace(["\\'", '\\"'], ["'", '"'], $message);
@@ -5636,7 +5692,7 @@ function flash_alert(string $message, string $type = 'success'): void {
     if (!in_array($type, ['success', 'error', 'info', 'warning'], true)) { $type = 'warning'; }
     // RT1121-R3: a refused upload (checkImageUpload) is not overwritten by the handler's own "Updated" message that follows it
     $upload_refused = 'That file was not saved:';
-    if (str_starts_with((string) ($_SESSION['alert_message'] ?? ''), $upload_refused) && !str_starts_with($message, $upload_refused)) {
+    if (rivetUploadRefusedThisRequest() && str_starts_with((string) ($_SESSION['alert_message'] ?? ''), $upload_refused) && !str_starts_with($message, $upload_refused)) {
         $message = $_SESSION['alert_message'] . ' (' . $message . ')';
         $type = 'warning';
     }

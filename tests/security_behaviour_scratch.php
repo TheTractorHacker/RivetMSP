@@ -4,7 +4,8 @@ if (PHP_SAPI !== 'cli') { http_response_code(404); exit; }
 // (the exact SQL fragment from appNotify) and MSP-INJ-16 (secMfaEnforcementState, which the API sign-in uses). Deletes users/roles/permissions in that database.
 if (getenv('RIVETMSP_TEST_DB') !== '1' || !preg_match('/scratch/i', (string) getenv('RIVETMSP_TEST_DB_NAME'))) { fwrite(STDERR, "Refusing: needs RIVETMSP_TEST_DB=1 and a DB name containing 'scratch'\n"); exit(2); }
 mysqli_report(MYSQLI_REPORT_OFF);
-$m = new mysqli(getenv('RIVETMSP_TEST_DB_HOST') ?: 'localhost', getenv('RIVETMSP_TEST_DB_USER'), getenv('RIVETMSP_TEST_DB_PASS'), getenv('RIVETMSP_TEST_DB_NAME')); $mysqli=$m;
+if ((string) getenv('RIVETMSP_TEST_DB_HOST') !== '' && getenv('RIVETMSP_TEST_DB_HOST') !== 'localhost') { fwrite(STDERR, "Refusing: only the private socket ('localhost') is allowed (RT1121-R4)\n"); exit(2); }
+$m = new mysqli('localhost', getenv('RIVETMSP_TEST_DB_USER'), getenv('RIVETMSP_TEST_DB_PASS'), getenv('RIVETMSP_TEST_DB_NAME')); $mysqli=$m;
 function nullable_htmlentities($s){return $s;}
 require ''.dirname(__DIR__).'/includes/security_policy.php';
 $q=fn($s)=>$m->query($s) or die($m->error."\n".$s);

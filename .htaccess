@@ -14,6 +14,9 @@ RedirectMatch 404 ^/composer\.json$
 RedirectMatch 403 ^/api/v1/.+/.+\.php(/|$)
 # RT1121-R2: no directory listings (per-ticket upload dirs have no index file; a listing would defeat the 128-bit upload names) and no
 # MultiViews content negotiation (GET /db would otherwise negotiate to db.sql past the extension rules above).
+# RT1121-R4: Apache honours Options in .htaccess only when the vhost's AllowOverride includes Options (or Options=Indexes,MultiViews); without it every request
+# answers HTTP 500 "Options not allowed here". There is no in-file guard (<IfModule> does not help). Use `AllowOverride All` (or FileInfo Indexes Limit Options),
+# or delete this line and set `Options -Indexes -MultiViews` in the vhost instead (docs/UPDATING.md, "Apache").
 Options -Indexes -MultiViews
 # MSP-DS-182: PHP under plugins/ is included by the app, never requested by URL
 RedirectMatch 403 ^/plugins/.*\.(php|phtml|phar|phps)(/|$)

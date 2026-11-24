@@ -1483,6 +1483,8 @@ function rmmUpdateModalLabels(type) {
     document.getElementById('rmm_help_api_url').innerHTML          = h.help_api_url;
     document.getElementById('rmm_label_web_url').textContent       = h.label_web_url || 'Dashboard / Web URL';
     document.getElementById('rmm_integration_web_url').placeholder = h.placeholder_web_url;
+    // RT1121-R4: a Level "organization id" is a bare slug, which the browser rejects in a type=url field; the server checks the shape either way
+    document.getElementById('rmm_integration_web_url').type        = type === 'level' ? 'text' : 'url';
     document.getElementById('rmm_help_web_url').innerHTML          = h.help_web_url;
     document.getElementById('rmm_label_api_key').textContent       = h.label_api_key || 'API Key';
     document.getElementById('rmm_help_api_key').innerHTML          = h.help_api_key;

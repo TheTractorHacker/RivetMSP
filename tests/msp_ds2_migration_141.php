@@ -5,7 +5,9 @@
 if (getenv('RIVETMSP_TEST_DB') !== '1' || !preg_match('/scratch/i', (string) getenv('RIVETMSP_TEST_DB_NAME'))) { fwrite(STDERR, "scratch DB only\n"); exit(2); }
 // RT1121-R3: the mysql CLI ignores PHP's ini, so it is given the private socket explicitly; without one the test fails closed (never the host socket)
 $sock = (string) getenv('RIVETMSP_PRIVATE_SOCKET');
-if ($sock === '' || !file_exists($sock) || str_contains($sock, '/run/mysqld')) { fwrite(STDERR, "RIVETMSP_PRIVATE_SOCKET (the private test server) is required\n"); exit(2); }
+// RT1121-R4: compare the resolved path with the host socket (a substring test refused private sockets under .../run/mysqld.sock and ignored symlinks)
+$rp = $sock === '' ? false : realpath($sock);
+if ($rp === false || filetype($rp) !== 'socket' || in_array($rp, ['/run/mysqld/mysqld.sock', '/var/run/mysqld/mysqld.sock', (string) realpath('/run/mysqld/mysqld.sock')], true) || in_array($sock, ['/run/mysqld/mysqld.sock', '/var/run/mysqld/mysqld.sock'], true)) { fwrite(STDERR, "RIVETMSP_PRIVATE_SOCKET (the private test server) is required\n"); exit(2); }
 $fail = 0; $ok = function (string $n, bool $c) use (&$fail) { echo ($c ? 'ok   ' : 'FAIL ') . $n . "\n"; $fail += $c ? 0 : 1; };
 $root = dirname(__DIR__);
 mysqli_report(MYSQLI_REPORT_OFF);

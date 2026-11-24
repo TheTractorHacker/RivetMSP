@@ -57,7 +57,7 @@ $mysqli->query("INSERT INTO mail_requests (mail_request_mailbox_id, mail_request
 foreach ($mysqli->query("SELECT mail_request_id, mail_request_reason FROM mail_requests ORDER BY mail_request_id")->fetch_all(MYSQLI_ASSOC) as $mr) {
     $tid = (int) convertMailRequestToTicket((int) $mr['mail_request_id'], 5);
     $ok('converted request (reason ' . ($mr['mail_request_reason'] ?? 'none') . '): ticket created, attacker Cc is NOT a watcher', $tid > 0 && (int) $one("SELECT COUNT(*) FROM ticket_watchers WHERE watcher_ticket_id=$tid AND watcher_email='attacker@evil.test'") === 0);
-    $ok('...and a note on the ticket says why (reason ' . ($mr['mail_request_reason'] ?? 'none') . ')', (int) $one("SELECT COUNT(*) FROM ticket_replies WHERE ticket_reply_ticket_id=$tid AND ticket_reply_type='Internal' AND ticket_reply LIKE '%ot verified%' OR ticket_reply_ticket_id=$tid AND ticket_reply LIKE '%Unverified sender%'") >= 1);
+    $ok('...and a note on the ticket says why (reason ' . ($mr['mail_request_reason'] ?? 'none') . ')', (int) $one("SELECT COUNT(*) FROM ticket_replies WHERE ticket_reply_ticket_id=$tid AND ticket_reply_type='Internal' AND ticket_reply LIKE '%ot verified%' OR ticket_reply_ticket_id=$tid AND ticket_reply LIKE '%Unverified sender%' OR ticket_reply_ticket_id=$tid AND ticket_reply LIKE '%not recorded%'") >= 1);
 }
 
 // look-alike local part on a shared domain: the collation folds bób = bob, the address key does not

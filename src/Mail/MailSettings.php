@@ -52,7 +52,7 @@ final class MailSettings
             $res = $db->query('SELECT setting_key, setting_value FROM mail_intake_settings');
             if ($res) {
                 while ($row = $res->fetch_assoc()) {
-                    if (array_key_exists($row['setting_key'], self::DEFAULTS) || self::isMailboxModeKey((string) $row['setting_key'])) {
+                    if (array_key_exists($row['setting_key'], self::DEFAULTS) || self::isMailboxModeKey((string) $row['setting_key']) || self::isMailboxAuthservKey((string) $row['setting_key'])) {
                         $values[$row['setting_key']] = (string) $row['setting_value'];
                     }
                 }
@@ -80,10 +80,16 @@ final class MailSettings
         return (bool) preg_match('/^sender_auth_mode_mb_\d{1,10}$/', $key);
     }
 
+    /** RT1121-R4: a mailbox may carry its own trusted authserv-id list (replaces the global list for that mailbox; the provider defaults still apply). */
+    public static function isMailboxAuthservKey(string $key): bool
+    {
+        return (bool) preg_match('/^sender_auth_authserv_ids_mb_\d{1,10}$/', $key);
+    }
+
     /** Validate and store; returns the stored value. Throws \InvalidArgumentException for an unknown key or bad number. */
     public static function set(\mysqli $db, string $key, string $value): string
     {
-        if (!array_key_exists($key, self::DEFAULTS) && !self::isMailboxModeKey($key)) {
+        if (!array_key_exists($key, self::DEFAULTS) && !self::isMailboxModeKey($key) && !self::isMailboxAuthservKey($key)) {
             throw new \InvalidArgumentException("Unknown mail intake setting: $key");
         }
         $value = trim($value);
@@ -92,7 +98,7 @@ final class MailSettings
             if (!in_array($value, ['off', 'warn', 'enforce'], true)) {
                 throw new \InvalidArgumentException('Sender verification must be off, warn or enforce');
             }
-        } elseif ($key === 'sender_auth_authserv_ids') {
+        } elseif ($key === 'sender_auth_authserv_ids' || self::isMailboxAuthservKey($key)) {
             $ids = preg_split('/[\s,;]+/', strtolower($value), -1, PREG_SPLIT_NO_EMPTY) ?: [];
             foreach ($ids as $id) {
                 if (!preg_match('/^(\*\.)?[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$/', $id)) {

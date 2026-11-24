@@ -56,7 +56,7 @@ $ok('...web_url: a Level id is a slug, a dashboard link is an http(s) URL withou
 $src = file_get_contents($root . '/functions.php');
 $flash = [];
 function flash_alert_probe($m, $t) { global $flash; $flash[] = [$t, $m]; }
-foreach (['checkFileUpload', 'checkImageUpload', 'flash_alert'] as $fn) { preg_match('/\nfunction ' . $fn . '\(.*?\n\}\n/s', $src, $mm); eval($mm[0]); }
+foreach (['checkFileUpload', 'checkImageUpload', 'rivetUploadRefusedThisRequest', 'flash_alert'] as $fn) { preg_match('/\nfunction ' . $fn . '\(.*?\n\}\n/s', $src, $mm); eval($mm[0]); }
 $d = sys_get_temp_dir() . '/rt1121r3_' . bin2hex(random_bytes(3)); mkdir($d);
 $png = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==');
 $gif = base64_decode('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7');
@@ -130,8 +130,9 @@ $line = trim((string) shell_exec("awk '/^\\/\\/ Run: /{sub(/^\\/\\/ Run: /,\"\")
 $ok('the awk finds the next-line Run command of msp_ds2_16_33_migration', str_contains($line, 'SCRATCH_TABLES="domains report_schedules settings"'));
 $ok('tests that start children or the mysql CLI pass the private socket', str_contains((string) file_get_contents($root . '/tests/msp_ds2_172.php'), "'PHP_INI_SCAN_DIR' => (string) getenv('PHP_INI_SCAN_DIR')")
     && str_contains((string) file_get_contents($root . '/tests/msp_ds2_migration_141.php'), 'mariadb --no-defaults -S %s'));
-$g = file_get_contents($root . '/tests/lib/run_guest_post.php');
-$ok('run_guest_post.php refuses a real config.php', str_contains($g, 'RIVETMSP_RUN_GUEST_POST_STUB') && str_contains($g, 'is a real config.php'));
+// RT1121-R4: the marker check moved into the shared tests/lib/config_stub.php (RIVETMSP_TEST_CONFIG_STUB) that all three runners use
+$g = file_get_contents($root . '/tests/lib/run_guest_post.php') . file_get_contents($root . '/tests/lib/config_stub.php');
+$ok('run_guest_post.php refuses a real config.php (via the shared stub helper)', str_contains($g, 'rivetConfigStubAcquire') && str_contains($g, 'RIVETMSP_TEST_CONFIG_STUB') && str_contains($g, 'is a real config.php'));
 $ok('scratch_app.php switches Redis off when none is wanted', str_contains((string) file_get_contents($root . '/tests/lib/scratch_app.php'), 'config_core_redis_enabled'));
 foreach (glob($d . '/*') as $f) { @unlink($f); } @rmdir($d);
 exit($fail ? 1 : 0);

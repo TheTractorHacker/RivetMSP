@@ -134,6 +134,35 @@ if ($action === 'assign_client') {
         exit;
     }
 
+    // RT1121-R4: only an asset this integration actually synced can be assigned here (the action is "assign an RMM-synced asset", not a general asset mover)...
+    $linked = mysqli_query($mysqli, "SELECT 1 FROM asset_rmm_links WHERE asset_id = $asset_id AND integration_id = $integration_id LIMIT 1");
+    if (!$linked || mysqli_num_rows($linked) === 0) {
+        echo json_encode(['success' => false, 'error' => 'That asset is not synced from this RMM integration']);
+        exit;
+    }
+    // ...and moving it to ANOTHER client is refused while it still carries links that belong to the old client (contact, location, vendor, credentials,
+    // documents, files, software, services, linked contacts, interface networks): they would otherwise show up under the new client's records.
+    if ((int) $asset_row['asset_client_id'] > 0 && (int) $asset_row['asset_client_id'] !== $target_client_id) {
+        $has_links = false;
+        $own = mysqli_fetch_assoc(mysqli_query($mysqli, "SELECT asset_contact_id, asset_location_id, asset_vendor_id FROM assets WHERE asset_id = $asset_id"));
+        if ($own && ((int) $own['asset_contact_id'] > 0 || (int) $own['asset_location_id'] > 0 || (int) $own['asset_vendor_id'] > 0)) {
+            $has_links = true;
+        }
+        foreach (['asset_credentials', 'asset_documents', 'asset_files', 'contact_assets', 'asset_vendors', 'software_assets', 'service_assets'] as $link_table) {
+            if ($has_links) { break; }
+            $q = mysqli_query($mysqli, "SELECT 1 FROM `$link_table` WHERE asset_id = $asset_id LIMIT 1");
+            $has_links = $q && mysqli_num_rows($q) > 0;
+        }
+        if (!$has_links) {
+            $q = mysqli_query($mysqli, "SELECT 1 FROM asset_interfaces WHERE interface_asset_id = $asset_id AND interface_network_id IS NOT NULL AND interface_network_id > 0 LIMIT 1");
+            $has_links = $q && mysqli_num_rows($q) > 0;
+        }
+        if ($has_links) {
+            echo json_encode(['success' => false, 'error' => 'This asset still has a contact, location, network, credential, document or other link from its current client. Remove those links first, then move it.']);
+            exit;
+        }
+    }
+
     mysqli_query($mysqli, "UPDATE assets SET asset_client_id=$target_client_id WHERE asset_id=$asset_id");
 
     logAction('RMM', 'Asset Assigned',
