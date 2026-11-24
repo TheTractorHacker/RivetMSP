@@ -4,8 +4,10 @@
 // It never reads the real config.php. Usage in a test: $app = scratchAppStart(); ...; scratchAppStop($app);
 function scratchFreePort(): int
 {
+    // RT1121-R3: other agents/lanes share this machine; SCRATCH_PORT_MIN / SCRATCH_PORT_MAX pick a range of your own
+    $lo = (int) (getenv('SCRATCH_PORT_MIN') ?: 20000); $hi = (int) (getenv('SCRATCH_PORT_MAX') ?: 60000);
     for ($i = 0; $i < 50; $i++) {
-        $p = random_int(20000, 60000);
+        $p = random_int(min($lo, $hi), max($lo, $hi));
         $s = @stream_socket_server("tcp://127.0.0.1:$p", $en, $es);
         if ($s) { fclose($s); return $p; }
     }
@@ -38,7 +40,7 @@ function scratchAppStart(bool $withRedis = true): array
     $m->query("SET SESSION sql_mode=''");
     $rp = (int) $app['redis_port'];
     $m->query("INSERT INTO companies (company_id, company_name, company_locale, company_currency, company_country) VALUES (1, 'ScratchMSP', 'en_US', 'USD', 'US')");
-    $m->query("INSERT INTO settings (company_id, config_client_portal_enable, config_redis_host, config_redis_port, config_login_remember_me_expire, config_theme, config_timezone) VALUES (1, 1, " . ($withRedis ? "'127.0.0.1'" : "''") . ", $rp, 30, 'teal', 'UTC')");
+    $m->query("INSERT INTO settings (company_id, config_client_portal_enable, config_redis_host, config_redis_port, config_core_redis_enabled, config_login_remember_me_expire, config_theme, config_timezone) VALUES (1, 1, " . ($withRedis ? "'127.0.0.1'" : "''") . ", $rp, " . ($withRedis ? 1 : 0) . ", 30, 'teal', 'UTC')");   // RT1121-R3: no Redis wanted = Redis OFF, never the host's 127.0.0.1:6380 default
     $m->query("INSERT INTO user_roles (role_id, role_name, role_is_admin) VALUES (2, 'Technician', 0)");
     $app['db'] = $m;
 
@@ -49,6 +51,9 @@ function scratchAppStop(array $app): void
 {
     foreach ($app['pids'] as $pid) { if ($pid > 0) { @posix_kill($pid, SIGTERM); } }
     usleep(200000);
+    // RT1121-R3: the cookie jars (and the session files php -S wrote) live in the temp dir; with_scratch_db.sh gives each run its own, removed on exit, and this
+    // removes the jars when a test is run another way
+    foreach (array_keys($app['jars'] ?? []) as $jar) { @unlink($jar); }
     if (str_contains($app['dir'], '.scratch_app_')) { exec('rm -rf ' . escapeshellarg($app['dir'])); }
 }
 
@@ -57,6 +62,7 @@ function scratchHttp(array &$app, string $method, string $path, array|string|nul
 {
     $ch = curl_init($app['base'] . $path);
     $cj = sys_get_temp_dir() . '/scratch_jar_' . md5($app['dir'] . $jar);
+    $app['jars'][$cj] = true;
     curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_HEADER => true, CURLOPT_FOLLOWLOCATION => false, CURLOPT_COOKIEJAR => $cj, CURLOPT_COOKIEFILE => $cj,
         CURLOPT_INTERFACE => $ip, CURLOPT_TIMEOUT => 60, CURLOPT_CUSTOMREQUEST => $method, CURLOPT_HTTPHEADER => $headers]);
     if ($body !== null) { curl_setopt($ch, CURLOPT_POSTFIELDS, is_array($body) ? http_build_query($body) : $body); }
