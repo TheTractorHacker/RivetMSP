@@ -4274,7 +4274,9 @@ if (isset($_POST['edit_ticket_schedule_entry'])) {
     $client_id = intval(getFieldById('tickets', $ticket_id, 'ticket_client_id'));
     if ($client_id) enforceClientAccess();
 
-    if ($tech_id > 0 && !staffMayWorkClient($mysqli, $tech_id, $client_id)) {   // RT1121-R6
+    // R7: an unchanged (legacy / later-restricted) technician stays saveable so the appointment can still be moved; only a CHANGED technician is checked
+    $stored_sched_tech = intval(mysqli_fetch_row(mysqli_query($mysqli, "SELECT schedule_tech_id FROM ticket_schedules WHERE schedule_id = $schedule_id AND schedule_ticket_id = $ticket_id"))[0] ?? 0);
+    if ($tech_id > 0 && $tech_id !== $stored_sched_tech && !staffMayWorkClient($mysqli, $tech_id, $client_id)) {   // RT1121-R6
         flash_alert('That technician is restricted to other clients; nothing was changed.', 'error');
         redirect("ticket.php?ticket_id=$ticket_id");
     }

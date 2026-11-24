@@ -4,13 +4,13 @@ require_once '../../../includes/modal_header.php';
 
 $ticket_id = intval($_GET['ticket_id']);
 
-$sql = mysqli_query($mysqli, "SELECT ticket_id, ticket_prefix, ticket_number, ticket_assigned_to FROM tickets WHERE ticket_id = $ticket_id LIMIT 1");
+$sql = mysqli_query($mysqli, "SELECT ticket_id, ticket_prefix, ticket_number, ticket_assigned_to, ticket_client_id FROM tickets WHERE ticket_id = $ticket_id LIMIT 1");
 $row = mysqli_fetch_assoc($sql);
 $ticket_prefix  = nullable_htmlentities($row['ticket_prefix']);
 $ticket_number  = intval($row['ticket_number']);
 $primary_tech   = intval($row['ticket_assigned_to']);
 
-$sql_users = mysqli_query($mysqli, "SELECT user_id, user_name FROM users WHERE user_role_id > 1 AND user_type = 1 AND user_status = 1 AND user_archived_at IS NULL ORDER BY user_name ASC");
+$sql_users = mysqli_query($mysqli, "SELECT user_id, user_name FROM users WHERE user_role_id > 1 AND user_type = 1 AND user_status = 1 AND user_archived_at IS NULL " . assigneePickerClientSql(intval($row['ticket_client_id'] ?? 0), 0) . " ORDER BY user_name ASC");   // R7: hide technicians restricted to other clients (the stored one stays listed)
 
 $durations = [30 => '30 min', 60 => '1 hr', 90 => '1.5 hr', 120 => '2 hr', 180 => '3 hr', 240 => '4 hr', 480 => '8 hr (All day)'];
 
