@@ -39,7 +39,10 @@ if [[ -n "${RIVETMSP_TEST_DB_HOST:-}" && "${RIVETMSP_TEST_DB_HOST}" != "localhos
 fi
 if [[ "${RIVETMSP_ALLOW_HOST_DB:-}" != "1" ]]; then
     srv_host="$($M -N -e 'SELECT @@hostname' 2>/dev/null | head -1)"
-    if [[ -n "$srv_host" && "$srv_host" == "$(hostname 2>/dev/null)" ]]; then
+    if [[ -z "$srv_host" ]]; then   # RT1121-R5: an unanswered identity query is not a pass
+        echo "refusing: cannot read @@hostname from the test server ($sock), so it cannot be told apart from the host MariaDB" >&2; exit 2
+    fi
+    if [[ "$srv_host" == "$(hostname 2>/dev/null)" ]]; then
         echo "refusing: the database server reports this machine's hostname ($srv_host): that is the host MariaDB, not a private test server" >&2; exit 2
     fi
 fi

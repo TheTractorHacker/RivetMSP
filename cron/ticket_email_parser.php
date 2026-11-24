@@ -322,7 +322,9 @@ function processInboundMessage(
     $auth_unknown = $auth['mode'] !== 'off' && $auth['status'] === 'unknown' ? $auth['detail'] : '';
     // The per-sender rate cap counts unproven mail in its own bucket, so spoofing a sender cannot use up that sender's verified allowance.
     $unproven = $auth['mode'] !== 'off' && $auth['status'] !== 'verified';
-    $mark = static fn (?string $d): ?string => $unproven ? 'unproven: ' . $d : $d;
+    // RT1121-R5: a status-'unknown' verdict (no usable provider header) is logged as 'unproven: [unknown] ...' so converting a held request later can use the
+    // softer wording instead of the 'provider did not confirm' one; the 'unproven: ' prefix (rate bucket, queue badge) is unchanged.
+    $mark = static fn (?string $d): ?string => $unproven ? 'unproven: ' . ($auth['status'] === 'unknown' ? '[unknown] ' : '') . $d : $d;
 
     $from_domain = explode("@", $from_email);
     $from_domain = sanitizeInputRaw(end($from_domain));

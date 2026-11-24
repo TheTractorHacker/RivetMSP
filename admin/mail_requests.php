@@ -3,12 +3,21 @@
 require_once "includes/inc_all_admin.php";
 
 $sql = mysqli_query($mysqli, "SELECT mr.*, m.mailbox_name, m.mailbox_email,
-        (SELECT COUNT(*) FROM mail_request_attachments WHERE mail_request_attachment_mail_request_id = mr.mail_request_id) AS attachment_count,
-        (SELECT ml.mail_log_detail FROM mail_log ml WHERE ml.mail_log_mail_request_id = mr.mail_request_id ORDER BY ml.mail_log_id DESC LIMIT 1) AS verdict_detail
+        (SELECT COUNT(*) FROM mail_request_attachments WHERE mail_request_attachment_mail_request_id = mr.mail_request_id) AS attachment_count
     FROM mail_requests mr
     LEFT JOIN mailboxes m ON m.mailbox_id = mr.mail_request_mailbox_id
     WHERE mr.mail_request_archived_at IS NULL
     ORDER BY mr.mail_request_created_at DESC");
+
+// RT1121-R5: one IN() pass over mail_log for the verdicts (the column has no index; a correlated subquery per row scanned the table per request).
+$mr_rows = [];
+while ($r = mysqli_fetch_assoc($sql)) { $mr_rows[] = $r; }
+$mr_verdicts = [];
+if ($mr_rows) {
+    $mr_ids = implode(',', array_map(fn($r) => intval($r['mail_request_id']), $mr_rows));
+    $vq = mysqli_query($mysqli, "SELECT mail_log_mail_request_id, mail_log_detail FROM mail_log WHERE mail_log_mail_request_id IN ($mr_ids) ORDER BY mail_log_id");
+    while ($vq && ($v = mysqli_fetch_assoc($vq))) { $mr_verdicts[(int) $v['mail_log_mail_request_id']] = $v['mail_log_detail']; }   // last row per id wins
+}
 
 ?>
 
@@ -33,7 +42,8 @@ $sql = mysqli_query($mysqli, "SELECT mr.*, m.mailbox_name, m.mailbox_email,
                     </tr>
                 </thead>
                 <tbody>
-                <?php while ($row = mysqli_fetch_assoc($sql)) {
+                <?php foreach ($mr_rows as $row) {
+                    $row['verdict_detail'] = $mr_verdicts[(int) $row['mail_request_id']] ?? '';
                     $mr_id           = intval($row['mail_request_id']);
                     $mr_from_email   = nullable_htmlentities($row['mail_request_from_email']);
                     $mr_from_name    = nullable_htmlentities($row['mail_request_from_name']);

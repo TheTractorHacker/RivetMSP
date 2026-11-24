@@ -40,9 +40,12 @@ nginx is the supported web server (`deploy/templates/`). On Apache the repositor
 
 ```apache
 <Directory /var/www/itflow>
-    AllowOverride All          # or: AllowOverride FileInfo Indexes Limit AuthConfig Options
+    # Simplest: AllowOverride All
+    # Exact minimum (comments must be on their own line; Apache rejects a trailing "# ..." on a directive line):
+    #   AllowOverride FileInfo Indexes Limit AuthConfig Options
+    AllowOverride All
     Require all granted
 </Directory>
 ```
 
-`Options` is the easy one to miss: without it in `AllowOverride` the root `.htaccess` line `Options -Indexes -MultiViews` (and `uploads/.htaccess`) makes **every request answer HTTP 500** ("Options not allowed here"). If you cannot allow it, delete that line from both files and set `Options -Indexes -MultiViews` (and `-ExecCGI` for `uploads/`) in the vhost's `<Directory>` blocks instead. `mod_headers` is needed for the upload headers, and `mod_rewrite` and `mod_alias` for the redirect and deny rules. After an update, request any page: a 500 with `Options not allowed here` in the Apache error log is this.
+`Options` and `AuthConfig` are the easy ones to miss (the `Require` rules need `AuthConfig`, the `Header` and redirect rules `FileInfo`): without it in `AllowOverride` the root `.htaccess` line `Options -Indexes -MultiViews` (and `uploads/.htaccess`) makes **every request answer HTTP 500** ("Options not allowed here"). If you cannot allow it (or you want to keep `AllowOverride` narrower with `Options=Indexes,MultiViews,ExecCGI`), delete that line from both files and set `Options -Indexes -MultiViews` (and `-ExecCGI` for `uploads/`) in the vhost's `<Directory>` blocks instead. `mod_headers` is needed for the upload headers, and `mod_rewrite` and `mod_alias` for the redirect and deny rules. Under PHP-FPM the `php_flag` line in `uploads/.htaccess` is wrapped in `<IfModule mod_php.c>` and is ignored (the PHP-off rule there is the `RemoveHandler`/`FilesMatch` pair). After an update, request any page: a 500 with `Options not allowed here` in the Apache error log is this.

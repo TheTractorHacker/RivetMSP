@@ -90,7 +90,7 @@ $ok('ticket_attachment_upload.php (JSON) passes flash=false', str_contains($ta, 
 
 // ---- Apache documentation / .htaccess note
 $ht = file_get_contents($root . '/.htaccess');
-$ok('.htaccess explains the AllowOverride Options requirement next to the Options line', preg_match('/AllowOverride.*\n.*\n.*\nOptions -Indexes -MultiViews/s', $ht) === 1);
+$ok('.htaccess explains the AllowOverride Options requirement next to the Options line', preg_match('/AllowOverride[^\n]*(\n[^\n]*)*?\nOptions -Indexes -MultiViews/', $ht) === 1);
 $up = file_get_contents($root . '/docs/UPDATING.md');
 $ok('docs/UPDATING.md documents AllowOverride (Options) for Apache', str_contains($up, '## Apache') && str_contains($up, 'AllowOverride All') && str_contains($up, 'Options not allowed here'));
 exit($fail ? 1 : 0);

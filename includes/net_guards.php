@@ -127,7 +127,10 @@ function rivetOutboundIpCandidates(string $ip): array
         }
         if (str_starts_with($bin, "\x00\x64\xff\x9b\x00\x01")) {
             $candidates[] = (string) inet_ntop(substr($bin, 12));                      // RFC 8215 local-use NAT64 (low 4 bytes)
-            $candidates[] = (string) inet_ntop(substr($bin, 6, 2) . substr($bin, 9, 2)); // RFC 6052 /48 layout
+            $l48 = substr($bin, 6, 2) . substr($bin, 9, 2);                            // RFC 6052 /48 layout (an all-zero one is just the /96 form: not a candidate, it would read as 0.0.0.0)
+            if ($l48 !== "\0\0\0\0") {
+                $candidates[] = (string) inet_ntop($l48);
+            }
         }
         if (str_starts_with($bin, "\x20\x01\x00\x00")) {
             $candidates[] = (string) inet_ntop(~substr($bin, 12));                     // Teredo: obfuscated (bit-inverted) client IPv4
@@ -153,7 +156,7 @@ function rivetOutboundIpNeverAllowed(string $ip): bool
     }
     $never = ['0.0.0.0/8', '169.254.0.0/16', '224.0.0.0/4', '240.0.0.0/4', '100.100.100.200/32', '192.0.0.192/32', '168.63.129.16/32',
         '::/128', 'fe80::/10', 'ff00::/8', 'fd00:ec2::254/128', 'fd20:ce::254/128',
-        '64:ff9b:1::/48', '2001::/32', '::ffff:0:0:0/96'];   // RFC 8215 local NAT64, Teredo and SIIT carry arbitrary IPv4 and are never legitimate integration targets
+        '2001::/32', '::ffff:0:0:0/96'];   // RFC 8215 local NAT64, Teredo and SIIT carry arbitrary IPv4 and are never legitimate integration targets
     $candidates = rivetOutboundIpCandidates($ip);
     foreach ($candidates as $c) {
         if (\RivetCore\Webhooks\NetworkList::contains($never, $c)) {

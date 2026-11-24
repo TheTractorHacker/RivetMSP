@@ -5,7 +5,9 @@
 function scratchFreePort(): int
 {
     // RT1121-R3: other agents/lanes share this machine; SCRATCH_PORT_MIN / SCRATCH_PORT_MAX pick a range of your own
-    $lo = (int) (getenv('SCRATCH_PORT_MIN') ?: 20000); $hi = (int) (getenv('SCRATCH_PORT_MAX') ?: 60000);
+    // RT1121-R5: with no explicit range, each checkout gets its own 4000-port window (hash of its path), so lanes in different worktrees do not share one
+    $win = (crc32((string) (realpath(dirname(__DIR__, 2)) ?: dirname(__DIR__, 2))) % 10) * 4000;
+    $lo = (int) (getenv('SCRATCH_PORT_MIN') ?: 20000 + $win); $hi = (int) (getenv('SCRATCH_PORT_MAX') ?: 23999 + $win);
     for ($i = 0; $i < 50; $i++) {
         $p = random_int(min($lo, $hi), max($lo, $hi));
         $s = @stream_socket_server("tcp://127.0.0.1:$p", $en, $es);
@@ -14,8 +16,9 @@ function scratchFreePort(): int
     throw new RuntimeException('no free port');
 }
 
-// RT1121-R4: the suite exports RIVETMSP_REDIS_HOST/PORT/ENV_FILE pointing at a closed port so no test reaches the host Redis; the app started here has its own
-// (or no) Redis, stored in its settings row, so its php -S child runs without those overrides.
+// RT1121-R4: the suite exports RIVETMSP_REDIS_HOST/PORT/ENV_FILE pointing at a closed port so no test reaches the host Redis.
+// RT1121-R5: the php -S child gets an EXPLICIT environment instead of having the overrides unset (unset = the settings row falls back to the host's
+// 127.0.0.1:6380 default and /etc/rivetmsp/redis.env is read): its own Redis port when it has one, port 1 (closed) when it has none.
 function scratchAppStart(bool $withRedis = true): array
 {
     $root = getenv('SCRATCH_APP_SRC') ?: dirname(__DIR__, 2);   // SCRATCH_APP_SRC = a git-archive of another commit, to prove a test fails on the old code
@@ -33,7 +36,7 @@ function scratchAppStart(bool $withRedis = true): array
     }
     file_put_contents($dir . '/.router.php', "<?php\n\$root=\$_SERVER['DOCUMENT_ROOT'];\$p=parse_url(\$_SERVER['REQUEST_URI'],PHP_URL_PATH);\n"
         . "if(preg_match('#^/api/v1/#',\$p)&&!is_file(\$root.\$p)){\$_SERVER['SCRIPT_NAME']='/api/v1/index.php';require \$root.'/api/v1/index.php';return true;}\nreturn false;\n");
-    $app['pids'][] = (int) shell_exec('cd ' . escapeshellarg($dir) . ' && env -u RIVETMSP_REDIS_HOST -u RIVETMSP_REDIS_PORT -u RIVETMSP_REDIS_ENV_FILE PHP_CLI_SERVER_WORKERS=4 ' . escapeshellarg(PHP_BINARY) . ' -d display_errors=0 -S 127.0.0.1:' . $app['port'] . ' -t ' . escapeshellarg($dir) . ' ' . escapeshellarg($dir . '/.router.php') . ' >/dev/null 2>&1 & echo $!');
+    $app['pids'][] = (int) shell_exec('cd ' . escapeshellarg($dir) . ' && env RIVETMSP_REDIS_HOST=127.0.0.1 RIVETMSP_REDIS_PORT=' . ($app['redis_port'] ?: 1) . ' RIVETMSP_REDIS_ENV_FILE=/nonexistent PHP_CLI_SERVER_WORKERS=4 ' . escapeshellarg(PHP_BINARY) . ' -d display_errors=0 -S 127.0.0.1:' . $app['port'] . ' -t ' . escapeshellarg($dir) . ' ' . escapeshellarg($dir . '/.router.php') . ' >/dev/null 2>&1 & echo $!');
     $app['base'] = 'http://127.0.0.1:' . $app['port'];
     for ($i = 0; $i < 50 && !@fsockopen('127.0.0.1', $app['port']); $i++) { usleep(100000); }
     file_put_contents($dir . '/config.php', str_replace('$config_enable_setup=1;', '$config_enable_setup=0;', file_get_contents($dir . '/config.php')));

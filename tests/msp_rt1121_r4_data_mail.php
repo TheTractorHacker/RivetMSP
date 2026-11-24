@@ -101,6 +101,9 @@ $t5 = $conv($ins('unknown_sender', '', null, 'c5@x.test'));
 $ok('no mail-log row left: "verification was not recorded"', $notes($t5, '%verification was not recorded%') === 1);
 $t6 = $conv($ins('unverified_sender', '', null, 'c6@x.test'));
 $ok('reason unverified_sender is unproven even without a log row', $notes($t6, '%Unverified sender%') === 1);
+// RT1121-R5: an 'unknown' verdict (no usable provider header; the parser logs 'unproven: [unknown] ...') gets the softer note, not the harsh 'Unverified sender' one
+$t7 = $conv($ins('unknown_sender', '', 'unproven: [unknown] no trusted authserv-id', 'c7@x.test'));
+$ok('unknown verdict: softer "Sender not verified" note, not "Unverified sender"', $notes($t7, '%Sender not verified%') === 1 && $notes($t7, '%Unverified sender%') === 0);
 $mq = file_get_contents($root . '/admin/mail_requests.php');
 $ok('the Requests queue shows a "Not verified" badge from the logged verdict', str_contains($mq, "verdict_detail") && str_contains($mq, "'unproven: '") && str_contains($mq, 'Not verified'));
 $help = file_get_contents($root . '/admin/mailbox.php');
