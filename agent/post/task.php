@@ -313,7 +313,7 @@ if (isset($_POST['add_ticket_task_approver'])) {
 
     $required_user_id = "NULL";
     if ($type == 'specific') {
-        $required_user_id = intval($_POST['approval_required_user_id']);
+        $required_user_id = staffUserIdOrZero($mysqli, intval($_POST['approval_required_user_id']));   // round 4: active staff only
         if ($required_user_id <= 0 || $required_user_id === intval($session_user_id)) {
             flash_alert("Pick another technician as the specific approver", 'error');
             redirect();
