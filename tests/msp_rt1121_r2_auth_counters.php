@@ -73,7 +73,7 @@ $m->query("INSERT INTO remember_tokens SET remember_token_user_id = $t2, remembe
 [$st] = $login('owner2@scratch.test', $PW, '127.0.70.32', [], 'rm', ['Cookie: rememberme=trusted-cookie']);
 $ok("web: a valid remember-me cookie from a new address gets in past the ceiling (got $st, want 302)", $st === 302);
 [$st] = $login('owner2@scratch.test', $PW, '127.0.70.33', [], 'rm2', ['Cookie: rememberme=forged-cookie']);
-$ok("web: a forged remember-me cookie does not (got $st, want 429)", $st === 429);
+$ok("web: a forged remember-me cookie does not (got $st, want 401: round 6 uniform refusal)", $st === 401);
 
 // ---- MSP-AUTH-1: the role step ignores a code ----
 $dualPw = 'Dual-Scratch-Pass!42';

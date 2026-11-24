@@ -4,8 +4,6 @@ This file documents all notable changes made to ITFlow.
 
 ## [Unreleased]
 
-## [Unreleased] (continued)
-
 ### Security (red-team 2026-11-21, round 6, auth)
 - **Sign-in /48 and account refusals look like a wrong password:** when the per-/48 bucket or the account-wide ceiling refuses a sign-in on the web form, the answer is now the same 401 page as a wrong password after the same 1.0 s floor (it used to be an instant 429 for some e-mails and a normal answer for others from the same address, which told an attacker which accounts an address had signed in to). The per-address 429 is unchanged. Refusals are still logged ('Login / Throttled').
 - **Trusted clients:** "this client signed in before" is a Redis marker (30 days, per account and per /48, only after a COMPLETE sign-in: password, second factor and MFA policy) under its own key prefix, so 'Clear rate-limit counters' no longer removes it and a password-only caller cannot create it; it is cleared on a password change, disable, archive or MFA reset. A refused request no longer scans the logs table (the logs fallback runs at most once per account and /64 per 5 minutes and only for known accounts). A phone that moves between /64s of one carrier /48 stays trusted. API: the mobile API /48 bucket also covers an IPv4 address (60 per 5 minutes, failure-only).
