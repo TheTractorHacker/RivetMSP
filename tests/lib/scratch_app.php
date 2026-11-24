@@ -28,21 +28,41 @@ function scratchAppStart(bool $withRedis = true): array
     $root = getenv('SCRATCH_APP_SRC') ?: dirname(__DIR__, 2);   // SCRATCH_APP_SRC = a git-archive of another commit, to prove a test fails on the old code
     $dir = dirname($root) . '/.scratch_app_' . bin2hex(random_bytes(4));
     exec('cp -al ' . escapeshellarg($root) . ' ' . escapeshellarg($dir) . ' 2>&1 && rm -rf ' . escapeshellarg($dir . '/.git') . ' ' . escapeshellarg($dir . '/config.php'));
-    $app = ['dir' => $dir, 'port' => scratchFreePort(), 'redis_port' => 0, 'pids' => [], 'jar' => []];
+    $app = ['dir' => $dir, 'port' => 0, 'redis_port' => 0, 'pids' => [], 'jar' => []];
     $db = getenv('RIVETMSP_TEST_DB_NAME'); $u = getenv('RIVETMSP_TEST_DB_USER'); $pw = getenv('RIVETMSP_TEST_DB_PASS');
-    file_put_contents($dir . '/config.php', "<?php\n\$dbhost='localhost';\n\$dbusername='$u';\n\$dbpassword='$pw';\n\$database='$db';\n"
-        . "\$mysqli = mysqli_connect('localhost','$u','$pw','$db') or die('Database Connection Failed');\n\$config_app_name='RivetMSP';\n"
-        . "\$config_base_url='127.0.0.1:{$app['port']}';\n\$config_https_only=FALSE;\n\$repo_branch='master';\n\$installation_id='scratchinstallation000000000000001';\n"
-        . "\$config_settings_enc_key='" . bin2hex(random_bytes(16)) . "';\n\$config_enable_setup=1;\n");   // RT1121-R6: the key ring is the throwaway RIVETMSP_KEYFILE of with_scratch_db.sh (inherited by this php -S child), never the host key ring
+    $encKey = bin2hex(random_bytes(16));
+    $writeConfig = function (int $port) use ($dir, $u, $pw, $db, $encKey): void {
+        file_put_contents($dir . '/config.php', "<?php\n\$dbhost='localhost';\n\$dbusername='$u';\n\$dbpassword='$pw';\n\$database='$db';\n"
+            . "\$mysqli = mysqli_connect('localhost','$u','$pw','$db') or die('Database Connection Failed');\n\$config_app_name='RivetMSP';\n"
+            . "\$config_base_url='127.0.0.1:$port';\n\$config_https_only=FALSE;\n\$repo_branch='master';\n\$installation_id='scratchinstallation000000000000001';\n"
+            . "\$config_settings_enc_key='$encKey';\n\$config_enable_setup=1;\n");   // RT1121-R6: the key ring is the throwaway RIVETMSP_KEYFILE of with_scratch_db.sh (inherited by this php -S child), never the host key ring
+    };
     if ($withRedis) {
         $app['redis_port'] = scratchFreePort();
         $app['pids'][] = (int) shell_exec('redis-server --port ' . $app['redis_port'] . ' --bind 127.0.0.1 --save "" --appendonly no --daemonize no >/dev/null 2>&1 & echo $!');
     }
     file_put_contents($dir . '/.router.php', "<?php\n\$root=\$_SERVER['DOCUMENT_ROOT'];\$p=parse_url(\$_SERVER['REQUEST_URI'],PHP_URL_PATH);\n"
         . "if(preg_match('#^/api/v1/#',\$p)&&!is_file(\$root.\$p)){\$_SERVER['SCRIPT_NAME']='/api/v1/index.php';require \$root.'/api/v1/index.php';return true;}\nreturn false;\n");
-    $app['pids'][] = (int) shell_exec('cd ' . escapeshellarg($dir) . ' && env RIVETMSP_REDIS_HOST=127.0.0.1 RIVETMSP_REDIS_PORT=' . ($app['redis_port'] ?: 1) . ' RIVETMSP_REDIS_ENV_FILE=/nonexistent PHP_CLI_SERVER_WORKERS=4 ' . escapeshellarg(PHP_BINARY) . ' -d display_errors=0 -S 127.0.0.1:' . $app['port'] . ' -t ' . escapeshellarg($dir) . ' ' . escapeshellarg($dir . '/.router.php') . ' >/dev/null 2>&1 & echo $!');
+    // RT1121-R7: a port that was free when probed can be taken before php -S binds it (probe, close, bind is a gap). The server is therefore started, and PROVEN to be ours
+    // by fetching a random token file from its own docroot; a foreign listener (or a php -S that failed to bind) does not serve it, and the next port is tried.
+    $token = bin2hex(random_bytes(8));
+    file_put_contents($dir . '/.scratch_ready', $token);
+    $ready = false;
+    for ($attempt = 0; $attempt < 5 && !$ready; $attempt++) {
+        $app['port'] = scratchFreePort();
+        $writeConfig($app['port']);
+        $pid = (int) shell_exec('cd ' . escapeshellarg($dir) . ' && env RIVETMSP_REDIS_HOST=127.0.0.1 RIVETMSP_REDIS_PORT=' . ($app['redis_port'] ?: 1) . ' RIVETMSP_REDIS_ENV_FILE=/nonexistent PHP_CLI_SERVER_WORKERS=4 ' . escapeshellarg(PHP_BINARY) . ' -d display_errors=0 -S 127.0.0.1:' . $app['port'] . ' -t ' . escapeshellarg($dir) . ' ' . escapeshellarg($dir . '/.router.php') . ' >/dev/null 2>&1 & echo $!');
+        $app['pids'][] = $pid;
+        for ($i = 0; $i < 50 && !$ready; $i++) {
+            $c = @file_get_contents('http://127.0.0.1:' . $app['port'] . '/.scratch_ready', false, stream_context_create(['http' => ['timeout' => 1, 'ignore_errors' => true]]));
+            if ($c === $token) { $ready = true; break; }
+            if ($c !== false && $c !== '') { break; }   // somebody else answers on this port: try another
+            usleep(100000);
+        }
+        if (!$ready && $pid > 0) { @posix_kill($pid, SIGTERM); }
+    }
+    if (!$ready) { throw new RuntimeException('the scratch php -S did not come up on any of 5 ports'); }
     $app['base'] = 'http://127.0.0.1:' . $app['port'];
-    for ($i = 0; $i < 50 && !@fsockopen('127.0.0.1', $app['port']); $i++) { usleep(100000); }
     file_put_contents($dir . '/config.php', str_replace('$config_enable_setup=1;', '$config_enable_setup=0;', file_get_contents($dir . '/config.php')));
     // the minimal rows a sign-in needs (the schema is loaded table by table, SCRATCH_TABLES, so the setup wizard is not used)
     $m = new mysqli('localhost', $u, $pw, $db);
