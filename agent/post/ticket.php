@@ -3261,6 +3261,7 @@ if (isset($_POST['add_invoice_from_ticket'])) {
 
     enforceClientAccess();
 
+    $ticket_invoice_locked = false;
     if ($invoice_id == 0) {
 
         $invoice_prefix = sanitizeInput($config_invoice_prefix);
@@ -3285,15 +3286,21 @@ if (isset($_POST['add_invoice_from_ticket'])) {
         mysqli_query($mysqli, "INSERT INTO invoices SET invoice_prefix = '$invoice_prefix_sql', invoice_number = $invoice_number, invoice_scope = '$scope', invoice_date = '$date', invoice_due = DATE_ADD('$date', INTERVAL $client_net_terms day), invoice_currency_code = '$company_currency_sql', invoice_category_id = $category, invoice_status = 'Draft', invoice_url_key = '$url_key', invoice_client_id = $client_id");
         $invoice_id = mysqli_insert_id($mysqli);
     } else {
+        // R2 MONEY-4: onto an existing invoice this handler is a line edit like add_invoice_item: it takes the invoice row lock (the one add_payment holds) BEFORE the
+        // checks and keeps it until the new total is written, so a payment cannot slip in between "check the balance" and "write the total".
+        $row = invoiceLockForUpdate($mysqli, $invoice_id);
+        $ticket_invoice_locked = true;
         // The invoice must belong to the ticket's client (nightly MSP-1) and must still be editable (Paid is a closed record)
-        $sql_invoice = mysqli_query($mysqli, "SELECT invoice_prefix, invoice_number FROM invoices WHERE invoice_id = $invoice_id AND invoice_client_id = $client_id");
-        $row = mysqli_fetch_assoc($sql_invoice);
-        if (!$row) {
+        if (!$row || intval($row['invoice_client_id']) !== $client_id) {
+            if ($row) {
+                mysqli_rollback($mysqli);
+            }
             flash_alert("Invoice not found for this ticket's client", 'error');
             redirect();
         }
         $block_reason = invoiceChangeBlockReason($mysqli, $invoice_id);
         if ($block_reason !== null) {
+            mysqli_rollback($mysqli);
             flash_alert($block_reason, 'error');
             redirect();
         }
@@ -3306,6 +3313,7 @@ if (isset($_POST['add_invoice_from_ticket'])) {
         $from_ticket_line = floatval($_POST['qty'] ?? 0) * floatval($_POST['price'] ?? 0);
         $line_block = invoiceLineBlockReason($mysqli, $invoice_id, $from_ticket_line + $from_ticket_line * $from_ticket_tax_pct / 100);
         if ($line_block !== null) {
+            mysqli_rollback($mysqli);
             flash_alert($line_block, 'error');
             redirect();
         }
@@ -3356,6 +3364,9 @@ if (isset($_POST['add_invoice_from_ticket'])) {
     mysqli_query($mysqli, "INSERT INTO ticket_replies SET ticket_reply = 'Created invoice <a href=\"invoice.php?invoice_id=$invoice_id\">$invoice_prefix_sql$invoice_number</a> for this ticket.', ticket_reply_type = 'System', ticket_reply_time_worked = '00:01:00', ticket_reply_by = $session_user_id, ticket_reply_ticket_id = $ticket_id");
 
     mysqli_query($mysqli, "UPDATE tickets SET ticket_invoice_id = $invoice_id WHERE ticket_id = $ticket_id");
+    if ($ticket_invoice_locked) {
+        mysqli_commit($mysqli);   // R2 MONEY-4: releases the invoice row lock taken above
+    }
 
     logAction("Invoice", "Create", "$session_name created invoice $invoice_prefix$invoice_number from Ticket $ticket_prefix$ticket_number", $client_id, $invoice_id);
 

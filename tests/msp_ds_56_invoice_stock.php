@@ -9,7 +9,7 @@ ds_t('edit stock change precedes the line UPDATE', strpos($edit, '$stock_delta')
 ds_t('edit uses the stored product, not posted product_id', strpos($edit, 'getFieldById(\'products\', $old_item_product_id') !== false);
 $del = substr($s, strpos($s, "isset(\$_GET['delete_invoice_item'])"), 3500);
 ds_t('item delete returns stock only for stocked products', strpos($del, "getFieldById('products', \$item_product_id, 'product_type') === 'product'") !== false);
-$inv = substr($s, strpos($s, "isset(\$_GET['delete_invoice'])"), 3000);
+$inv = substr($s, strpos($s, "isset(\$_GET['delete_invoice'])"), 4500);   // r2: window widened, the handler grew by the audit-values line
 ds_t('invoice delete returns stocked lines', strpos($inv, 'Returned QTY') !== false && strpos($inv, "product_type'] ?? '') === 'product'") !== false);
 // arithmetic of the scenario from the report: add 1 (stock 1 -> 0), edit to 500 must be refused, delete returns only what left
 $stock = 1; $line = 1; $stock -= 1; $avail = $stock; $delta = 500 - $line;

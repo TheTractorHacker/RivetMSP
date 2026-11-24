@@ -14,6 +14,26 @@ if (isset($_POST['add_expense'])) {
 
     require_once 'expense_model.php';
 
+    // R2 MONEY-8: a refund names the expense it refunds; its account, vendor, category and client are copied from that expense (not trusted from the form),
+    // and it cannot exceed what is left of the original.
+    $refund_marker = '';
+    if ($expense_is_refund) {
+        $refund_binding = expenseRefundBinding($mysqli, intval($_POST['refund_of'] ?? 0), $expense_amount_value);
+        if (isset($refund_binding['error'])) {
+            flash_alert($refund_binding['error'], 'error');   // generic for unknown and out-of-scope ids alike
+            redirect();
+        }
+        $refund_orig = $refund_binding['original'];
+        $account = intval($refund_orig['expense_account_id']);
+        $vendor = intval($refund_orig['expense_vendor_id']);
+        $category = intval($refund_orig['expense_category_id']);
+        $client_id = intval($refund_orig['expense_client_id']);
+        $refund_marker = $refund_binding['marker'];
+        if (strpos($description, $refund_marker) === false) {
+            $description = mb_strcut($description, 0, 400 - strlen($refund_marker), 'UTF-8') . ' ' . $refund_marker;
+        }
+    }
+
     if ($client_id) { enforceClientAccess(); } // MSP-DS-55: internal (no-client) rows have no client to check
 
     // Company currency / document prefixes are admin-entered settings loaded raw from the database: escape before use in SQL.
@@ -66,6 +86,14 @@ if (isset($_POST['edit_expense'])) {
     // The form may also reassign the expense to a different client - confirm
     // access to that destination client too.
     if ($client_id) { enforceClientAccess(); } // MSP-DS-55: internal (no-client) rows have no client to check
+
+    // R2 MONEY-8: the refund flag is only valid on a row that already IS a refund (editing cannot turn a normal expense into a negative one); a stored refund
+    // saved without the flag becomes a normal expense with the positive amount typed (the "This is a refund" box on the edit form).
+    $stored_expense_amount = floatval(getFieldById('expenses', $expense_id, 'expense_amount'));
+    if ($expense_is_refund && $stored_expense_amount >= 0) {
+        flash_alert("An expense can only be saved as a refund when it already is one; use the Refund action on the expense", 'error');
+        redirect();
+    }
 
     // Get old receipt
     $existing_file_name = sanitizeInput(getFieldById('expenses', $expense_id, 'expense_receipt'));

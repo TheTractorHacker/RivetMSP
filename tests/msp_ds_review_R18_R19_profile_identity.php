@@ -27,6 +27,6 @@ $ok('R18: taking another agent\'s email is still refused', str_contains($alert, 
 [$o, $alert] = runPostHandler('../user/post/profile.php', 1, ['email' => 'not-an-email'] + $base);
 $ok('R19: invalid email is refused with a message', str_contains($alert, 'valid email'));
 $src = file_get_contents(__DIR__ . '/../agent/user/post/profile.php');
-$v = strpos($src, 'already used by another user'); $mail = strpos($src, 'addToMailQueue($data)'); $av = strpos($src, "checkFileUpload(\$_FILES['avatar']");
+$v = strpos($src, 'already used by another user'); $mail = strpos($src, 'addToMailQueue($data)'); $av = strpos($src, "checkImageUpload(\$_FILES['avatar']"); // r2: the avatar handler now uses checkImageUpload (checkFileUpload no longer appears), so the old needle was null and the ordering assertion could not hold; the property (validation first) is unchanged
 $ok('R19: validation precedes the email-change notice and the avatar replacement', $v !== false && $v < $mail && $v < $av);
 exit($fail ? 1 : 0);

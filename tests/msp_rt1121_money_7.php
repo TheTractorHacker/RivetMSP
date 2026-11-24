@@ -34,7 +34,7 @@ $ok('add_payment: account and date are checked before the INSERT', strpos($add, 
 $bulk = $seg("isset(\$_POST['add_bulk_payment'])", "isset(\$_GET['delete_payment'])");
 $ok('bulk: the currency is not read from the form', !str_contains($bulk, "\$_POST['currency_code']") && str_contains($bulk, 'invoice_currency_code'));
 $ok('bulk: account and date are checked before the INSERT', strpos($bulk, 'paymentAccountIssue(') < strpos($bulk, 'INSERT INTO payments') && strpos($bulk, 'paymentDateIssue(') < strpos($bulk, 'INSERT INTO payments'));
-$ok('bulk: invoices in several currencies are refused', str_contains($bulk, 'more than one currency'));
+$ok('bulk: with open invoices in several currencies the payment applies to ONE currency only (r2: the chosen/company one; the others no longer block it)', str_contains($bulk, '$bulk_pick') && str_contains($bulk, '=== $bulk_pick'));
 $edit = $seg("isset(\$_POST['edit_payment'])", 'Apply Credit Not ready');
 $ok('edit_payment: account and date are checked before the UPDATE', strpos($edit, 'paymentAccountIssue(') < strpos($edit, 'UPDATE payments SET') && strpos($edit, 'paymentDateIssue(') < strpos($edit, 'UPDATE payments SET'));
 exit($fail ? 1 : 0);

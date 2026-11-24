@@ -90,6 +90,10 @@ if (in_array($event_type, ['charge.refunded', 'charge.dispute.created', 'charge.
         $rev_label = $reversal['kind'] === 'dispute' ? 'dispute (chargeback)' : 'refund';
         appNotify("Payment " . ($reversal['kind'] === 'dispute' ? 'Disputed' : 'Refunded'), "Stripe reported a $rev_label ({$reversal['status']}, {$reversal['amount']}) on a payment recorded for invoice ID {$reversal['invoice_id']} - review the payment and invoice", "/agent/invoice.php?invoice_id={$reversal['invoice_id']}", 0);
         logApp("Stripe", "warning", "Stripe event $event_type recorded for payment {$reversal['payment_id']} (invoice {$reversal['invoice_id']})");
+        $session_ip = $ip ?? '';
+        logAction('Refund', ($reversal['kind'] === 'dispute' ? 'Dispute' : 'Refund'), "Stripe event $event_type recorded for payment {$reversal['payment_id']} (invoice {$reversal['invoice_id']}): {$reversal['status']}, {$reversal['amount']}", 0, intval($reversal['payment_id']), [   // R2 MONEY-2: refunds and chargebacks are in the audit chain
+            'event_type' => $event_type, 'invoice_id' => (int) $reversal['invoice_id'], 'status' => (string) $reversal['status'], 'amount' => $reversal['amount'], 'source' => 'webhook',
+        ]);
     }
     mysqli_query($mysqli, "UPDATE payment_webhook_events SET event_status = '" . ($reversal ? 'processed' : 'ignored') . "' WHERE event_id = $event_row_id");
     http_response_code(200);
@@ -236,13 +240,31 @@ $currency_format = numfmt_create($company_locale, NumberFormatter::CURRENCY);
 $balance_before_cents = moneyToCents(invoiceBalanceDue($mysqli, $invoice_id, $invoice_amount));
 
 // --- Record the payment ---
-if (!insertStripePaymentOnce($mysqli, $pi_date, $pi_amount_paid, $pi_currency, $provider_account_id, $provider_display_safe, $pi_id, $invoice_id)) {
+try {
+    $webhook_recorded = insertStripePaymentOnce($mysqli, $pi_date, $pi_amount_paid, $pi_currency, $provider_account_id, $provider_display_safe, $pi_id, $invoice_id);
+} catch (\Throwable $e) {
+    // R2 MONEY: the invoice lock timed out (an edit holds it). Forget the event row so Stripe's retry is processed instead of being dropped as a duplicate.
+    mysqli_query($mysqli, "DELETE FROM payment_webhook_events WHERE event_id = $event_row_id");
+    error_log("Stripe webhook: payment $pi_id for invoice $invoice_id not recorded now: " . $e->getMessage());
+    http_response_code(503);
+    exit('Retry later');
+}
+if (!$webhook_recorded) {
     // A concurrent handler recorded this PaymentIntent between the check above and now
     mysqli_query($mysqli, "UPDATE payment_webhook_events SET event_status = 'ignored' WHERE event_id = $event_row_id");
     http_response_code(200);
     exit('Already recorded');
 }
 
+// R2 MONEY-4: the total and the paid sum as they were UNDER THE LOCK when the payment was recorded (an edit may have lowered the total since the read above)
+$locked_state = stripePaymentLockedState();
+if ($locked_state !== null) {
+    $invoice_amount = $locked_state['invoice_amount'];
+    $balance_before_cents = $locked_state['balance_before_cents'];
+}
+if ($locked_state !== null && $locked_state['overpaid_cents'] > 0) {
+    invoiceHistoryOnce($mysqli, $invoice_id, 'Payment overpaid', "Invoice is now overpaid by " . ($locked_state['overpaid_cents'] / 100) . " after Stripe payment. PaymentIntent", $pi_id);
+}
 if (moneyToCents($pi_amount_paid) !== $balance_before_cents && invoiceHistoryOnce($mysqli, $invoice_id, 'Payment amount differs', "Stripe paid $pi_currency $pi_amount_paid, balance was " . ($balance_before_cents / 100) . ". PaymentIntent", $pi_id)) {
     appNotify("Invoice Payment Needs Review", "Stripe payment $pi_id for invoice $invoice_prefix$invoice_number was $pi_currency $pi_amount_paid but the balance was " . ($balance_before_cents / 100) . ". It was recorded; check for an over- or under-payment.", "/agent/invoice.php?invoice_id=$invoice_id", $client_id);
 }
@@ -262,7 +284,11 @@ if ($provider_expense_vendor > 0 && $provider_expense_category > 0) {
 
 // Notify + log
 appNotify("Invoice Paid", "Invoice $invoice_prefix$invoice_number has been paid by $client_name ($provider_display webhook)", "/agent/invoice.php?invoice_id=$invoice_id", $client_id);
-mysqli_query($mysqli, "INSERT INTO logs SET log_type = 'Payment', log_action = 'Create', log_description = '$provider_display_safe webhook payment of $pi_currency $pi_amount_paid against invoice $invoice_prefix$invoice_number - $pi_id $extended_log_desc', log_ip = '$ip', log_client_id = $client_id");
+// R2 MONEY-2: through logAction so the payment is in the audit chain too (amount, currency, PaymentIntent, invoice), not only in the logs table
+$session_ip = $ip ?? '';
+logAction('Payment', 'Create', "$provider_display_safe webhook payment of $pi_currency $pi_amount_paid against invoice $invoice_prefix$invoice_number - $pi_id $extended_log_desc", $client_id, intval($webhook_recorded), [
+    'amount' => (float) $pi_amount_paid, 'currency' => $pi_currency, 'pi_id' => $pi_id, 'invoice_id' => $invoice_id, 'source' => 'webhook',
+]);
 customAction('invoice_pay', $invoice_id);
 
 // Receipt email (mirrors the redirect handler; covers the dropped-redirect case)

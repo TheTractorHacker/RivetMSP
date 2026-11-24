@@ -213,7 +213,7 @@ function rivetRunAutomationRule($mysqli, int $ruleId, string $event, array $cont
     $result = (new \RivetCore\Automation\AutomationExecutor())->execute($rule, $context, rivetAutomationActionHandlers($mysqli, $rule['name']));
     try {
         // Written straight to the audit table (not through the after-log hook) so a rule's own record can never trigger rules again.
-        $stmt = mysqli_prepare($mysqli, "INSERT INTO audit_events (event_type, entity_type, entity_id, action, summary, metadata_json) VALUES ('automation.rule_fired', 'automation_rule', ?, ?, ?, ?)");
+        $stmt = mysqli_prepare($mysqli, "INSERT INTO audit_events (event_type, entity_type, entity_id, action, summary, metadata_json, created_at) VALUES ('automation.rule_fired', 'automation_rule', ?, ?, ?, ?, UTC_TIMESTAMP())");
         $id = (string) $ruleId;
         $action = $result['ok'] ? 'ok' : 'failed';
         $summary = mb_substr("Rule '" . $rule['name'] . "' on $event: " . $result['message'], 0, 500);

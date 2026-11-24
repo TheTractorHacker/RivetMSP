@@ -108,11 +108,15 @@ final class AuditChain
      * @param array{0:int,1:string}|null $floor MSP-MONEY-1: [first surviving audit_id, its prev_hash]; null means the genesis floor [0, GENESIS]
      * @return array{id:int,hash:string,at:string,kid:string,from:int,mode:string,mac:string,v:int,fid:int,fprev:string}
      */
-    private function signHead(int $id, string $hash, int $from, ?array $floor = null, ?string $at = null): array
+    private function signHead(int $id, string $hash, int $from, ?array $floor = null, ?string $at = null, bool $v1 = false): array
     {
         $at ??= gmdate('c');
         $kid = $this->keyId();
         $mode = $this->key !== null ? 'hmac' : 'plain';
+        if ($v1) {
+            // R2 MONEY: a head WITHOUT a floor (version 1): kept when the oldest row's position is not explained (see cutPlausible()), so the cut is not signed in
+            return ['id' => $id, 'hash' => $hash, 'at' => $at, 'kid' => $kid, 'from' => $from, 'mode' => $mode, 'mac' => $this->headMac($id, $hash, $at, $kid, $from, $mode)];
+        }
         [$fid, $fprev] = $floor ?? [0, self::GENESIS];
 
         return ['id' => $id, 'hash' => $hash, 'at' => $at, 'kid' => $kid, 'from' => $from, 'mode' => $mode, 'v' => 2, 'fid' => $fid, 'fprev' => $fprev, 'mac' => $this->headMac($id, $hash, $at, $kid, $from, $mode, $fid, $fprev)];
@@ -274,40 +278,77 @@ final class AuditChain
         if ($layout === null) {
             return [];
         }
-        $res = $this->db->query('SELECT audit_id, row_hash, created_at, TIMESTAMPDIFF(MINUTE, created_at, NOW()) AS age_min FROM audit_events WHERE row_hash IS NOT NULL ORDER BY audit_id DESC LIMIT 1');
+        $eraFrom = $this->utcEraFrom();
+        $res = $this->db->query('SELECT audit_id, row_hash, created_at FROM audit_events WHERE row_hash IS NOT NULL ORDER BY audit_id DESC LIMIT 1');
         $last = $res ? $res->fetch_assoc() : null;
         $prev = $last ? (string) $last['row_hash'] : self::GENESIS;
         $after = $last ? (int) $last['audit_id'] : 0;
-        $prevAt = $last ? strtotime((string) $last['created_at']) : false;
-        $res = $this->db->query("SELECT *, TIMESTAMPDIFF(MINUTE, created_at, NOW()) AS age_min FROM audit_events WHERE row_hash IS NULL AND audit_id > $after ORDER BY audit_id ASC LIMIT " . max(1, $max));
+        // R2 MONEY-9: created_at is written in the writer's session zone for rows that predate the UTC era (see MysqliDatabaseAdapter), so wall-clock
+        // comparisons across rows or against NOW() are only meaningful for rows written since: those carry audit_id >= $eraFrom and are dated UTC.
+        $prevAt = ($last && (int) $last['audit_id'] >= $eraFrom) ? strtotime((string) $last['created_at'] . ' UTC') : false;
+        $prevId = $last ? (int) $last['audit_id'] : 0;
+        $res = $this->db->query("SELECT *, TIMESTAMPDIFF(MINUTE, created_at, UTC_TIMESTAMP()) AS age_min FROM audit_events WHERE row_hash IS NULL AND audit_id > $after ORDER BY audit_id ASC LIMIT " . max(1, $max));
         $sealed = [];
         $suspect = [];
         while ($res && ($row = $res->fetch_assoc())) {
             // MSP-MONEY-9: every writer in the application seals its row right after inserting it (ChainedAudit); a row still unsealed after
-            // SEAL_LATE_MINUTES, or one dated well before the row sealed ahead of it, was put into the table by something else. It is sealed anyway (the
-            // chain has to move on) but reported, because the seal makes it look genuine.
+            // SEAL_LATE_MINUTES, one dated well before the row sealed ahead of it, or one dated in the future was put into the table by something
+            // else. It is sealed anyway (the chain has to move on) but reported, because the seal makes it look genuine.
+            $id = (int) $row['audit_id'];
             $ageMin = (int) ($row['age_min'] ?? 0);
-            $at = strtotime((string) $row['created_at']);
-            if ($ageMin > self::SEAL_LATE_MINUTES || ($prevAt !== false && $at !== false && $at < $prevAt - self::SEAL_LATE_MINUTES * 60)) {
-                $suspect[] = (int) $row['audit_id'];
-            }
+            $at = (int) $id >= $eraFrom ? strtotime((string) $row['created_at'] . ' UTC') : false;
+            $late = false;
             if ($at !== false) {
-                $prevAt = $at;
+                if ($ageMin > self::SEAL_LATE_MINUTES || $ageMin < -self::SEAL_LATE_MINUTES) {
+                    $late = true;   // unsealed for long, or dated in the future (DB-side UTC clock)
+                }
+                if ($prevAt !== false && $at < $prevAt - self::SEAL_LATE_MINUTES * 60) {
+                    $late = true;   // dated before the row sealed ahead of it: report that predecessor too
+                    if ($prevId > 0) {
+                        $suspect[$prevId] = $prevId;
+                    }
+                }
             }
+            if ($late) {
+                $suspect[$id] = $id;
+                $row['sealed_late'] = true;
+            }
+            $prevAt = $at;
+            $prevId = $id;
             unset($row['age_min']);
-            $hash = self::rowHash($row, $prev, (int) $row['audit_id'] < $layout['from'] ? null : $layout['key']);
-            $this->db->query("UPDATE audit_events SET prev_hash = '$prev', row_hash = '$hash' WHERE audit_id = " . (int) $row['audit_id'] . ' AND row_hash IS NULL');
+            $hash = self::rowHash($row, $prev, $id < $layout['from'] ? null : $layout['key']);
+            $this->db->query("UPDATE audit_events SET prev_hash = '$prev', row_hash = '$hash' WHERE audit_id = " . $id . ' AND row_hash IS NULL');
             $row['prev_hash'] = $prev;
             $row['row_hash'] = $hash;
             $sealed[] = $row;
             $prev = $hash;
         }
+        $suspect = array_values($suspect);
+        sort($suspect);
         $this->lateSealed = $suspect;
         if ($suspect !== []) {
             $this->reportLateSeal($suspect);
         }
 
         return $sealed;
+    }
+
+    /**
+     * R2 MONEY-9: the first audit_id whose created_at is known to be UTC (every audit insert goes through MysqliDatabaseAdapter, which writes it under a
+     * UTC session). Fixed the first time anything seals after the upgrade; rows below it keep whatever zone their writer had and are not compared by
+     * wall clock. A database writer can raise it, which only switches this (detection-only) check off.
+     */
+    private function utcEraFrom(): int
+    {
+        $v = PlatformSettings::get($this->db, 'audit_utc_era_from', '');
+        if ($v === '' || !ctype_digit($v)) {
+            $r = $this->db->query('SELECT COALESCE(MAX(audit_id), 0) + 1 FROM audit_events');
+            $x = $r ? $r->fetch_row() : null;
+            $v = (string) (int) ($x[0] ?? 1);
+            PlatformSettings::set($this->db, 'audit_utc_era_from', $v);
+        }
+
+        return (int) $v;
     }
 
     /** @var list<int> */
@@ -327,7 +368,9 @@ final class AuditChain
     {
         try {
             $list = implode(', #', array_slice($ids, 0, 10)) . (count($ids) > 10 ? ' and ' . (count($ids) - 10) . ' more' : '');
-            \RivetMSP\Recovery\RecoveryAlerts::raise($this->db, 'audit_chain.sealed_late', 'Audit entries sealed long after they were written',
+            // R2 MONEY-9: one alert per batch (keyed on its first id), never de-duplicated against an older alert, and an off-database copy (error_log)
+            error_log('AUDIT CHAIN: entries sealed late or dated out of order: #' . implode(', #', array_slice($ids, 0, 50)));
+            \RivetMSP\Recovery\RecoveryAlerts::raise($this->db, 'audit_chain.sealed_late.' . min($ids), 'Audit entries sealed long after they were written',
                 count($ids) . ' audit entr' . (count($ids) === 1 ? 'y' : 'ies') . " (#$list) stayed unsealed for more than " . self::SEAL_LATE_MINUTES . ' minutes or are dated before the entry sealed ahead of them, so they did not come from the application the normal way (it seals each entry as it writes it). They have now been sealed and look genuine in the chain. If the cron job was not running this is expected; otherwise check who can write to the database. See docs/AUDIT_CHAIN.md.',
                 'audit.chain_late_seal', ['audit_ids' => array_slice($ids, 0, 50)], '/admin/audit_trail.php');
         } catch (\Throwable $e) {
@@ -616,6 +659,67 @@ final class AuditChain
         return $x ? [(int) $x['audit_id'], (string) $x['prev_hash']] : [0, self::GENESIS];
     }
 
+    /** R2 MONEY: the prune-pending marker, signed over the planned last-deleted row so the database alone cannot forge or reuse it. */
+    private function pendingRecord(int $boundaryId, string $boundaryHash, int $oldFloorId): string
+    {
+        $at = gmdate('c');
+        $mac = $this->pendingMac($boundaryId, $boundaryHash, $oldFloorId, $at);
+
+        return (string) json_encode(['at' => $at, 'bid' => $boundaryId, 'bh' => $boundaryHash, 'old' => $oldFloorId, 'mac' => $mac]);
+    }
+
+    private function pendingMac(int $bid, string $bh, int $old, string $at): string
+    {
+        $data = "audit-prune-pending|$bid|$bh|$old|$at|" . $this->keyId();
+
+        return $this->key !== null ? hash_hmac('sha256', $data, $this->key) : hash('sha256', $data);
+    }
+
+    /**
+     * Is the (genuinely signed) prune marker the explanation for the oldest surviving row? Requires a keyed install: without a key a database writer can
+     * compute the plain mac, so nothing is explained away. The row must follow exactly the boundary row the marker planned to delete.
+     *
+     * @param array<string,mixed>|null $floorFile
+     */
+    private function pendingPruneExplains(int $firstId, string $firstPrev, ?array $floorFile): bool
+    {
+        if ($this->key === null) {
+            return false;
+        }
+        $m = json_decode(PlatformSettings::get($this->db, 'audit_chain_prune_pending', ''), true);
+        if (!is_array($m) || !isset($m['bid'], $m['bh'], $m['old'], $m['at'], $m['mac'])) {
+            return false;
+        }
+        if (!hash_equals($this->pendingMac((int) $m['bid'], (string) $m['bh'], (int) $m['old'], (string) $m['at']), (string) $m['mac'])) {
+            return false;
+        }
+
+        return $firstPrev === (string) $m['bh'] && $firstId > (int) $m['bid'];
+    }
+
+    /**
+     * R2 MONEY: could the oldest surviving sealed row be where it is because of ordinary retention (or because the chain starts there)? True when it
+     * links to genesis, or when retention is on and that row is about as old as the horizon (a prune leaves the oldest row just inside it; 3 days of
+     * slack cover prune cadence and zone differences). Entries a few minutes old at retention 365 are not explained by any prune.
+     *
+     * @param array{0:int,1:string} $floor oldestSealedFloor()
+     */
+    private function cutPlausible(array $floor): bool
+    {
+        if ($floor[0] === 0 || $floor[1] === self::GENESIS) {
+            return true;
+        }
+        $days = $this->retentionDays();
+        if ($days < 1) {
+            return false;
+        }
+        $r = $this->db->query('SELECT created_at FROM audit_events WHERE audit_id = ' . (int) $floor[0]);
+        $x = $r ? $r->fetch_row() : null;
+        $t = $x ? strtotime((string) $x[0] . ' UTC') : false;
+
+        return $t !== false && $t <= time() - max(0, $days - 3) * 86400;
+    }
+
     private bool $floorHeld = false;
 
     /** MSP-MONEY-1: the lock that serialises everything that writes the floor (prune, record, re-anchor). 1 = taken now, 0 = this object already holds it, -1 = could not be had. */
@@ -747,10 +851,13 @@ final class AuditChain
         // oldest rows (whatever retention says, with the anchor row still present) changes both. Only RetentionService's wrapper (prune()) moves it.
         $floorFile = ($file !== null && self::hasFloor($file)) ? $file : null;
         if ($floorFile !== null && $out['checked'] > 0 && ((int) $out['first_id'] < (int) $floorFile['fid'] || (string) $out['first_prev'] !== (string) $floorFile['fprev'])) {
-            $pending = PlatformSettings::get($this->db, 'audit_chain_prune_pending', '') !== '';
+            // R2 MONEY: floor_stale ("a benign prune did not finish moving the floor; Re-anchor") is chosen only when the prune marker is SIGNED (keyed mac over
+            // the planned last-deleted row) and the oldest surviving row follows exactly that row. A database writer cannot forge the mac without the key, so a
+            // truncation can no longer be relabelled as a failed prune.
+            $pending = $this->pendingPruneExplains((int) $out['first_id'], (string) $out['first_prev'], $floorFile);
             $bad = $this->broken($out, (int) $out['first_id'], $pending
-                ? 'a retention prune removed old entries but the signed floor was not moved (the floor write failed); use Re-anchor on Administration > Audit trail after checking the log'
-                : 'the oldest surviving entry is not the first one the signed chain floor recorded (the oldest entries were deleted)');
+                ? 'a retention prune removed old entries but the signed floor was not moved (the floor write failed); check the audit log that the prune ran, then use Re-anchor on Administration > Audit trail'
+                : 'the oldest surviving entry is not the first one the signed chain floor recorded (the oldest entries were deleted). Do not use Re-anchor to clear this unless you know the deletion was expected');
             $bad['cause'] = $pending ? 'floor_stale' : 'floor_mismatch';
 
             return $bad;
@@ -787,6 +894,11 @@ final class AuditChain
         $r = $this->db->query('SELECT COUNT(*) FROM audit_events WHERE row_hash IS NULL AND audit_id < ' . (int) $out['head_id']);
         $x = $r ? $r->fetch_row() : null;
         $out['late_unsealed'] = $x ? (int) $x[0] : 0;
+        // R2 MONEY: a floorless (version 1) anchor and an oldest row retention cannot explain: warn (the first record() will not adopt it as the floor)
+        if ($file !== null && !self::hasFloor($file) && $out['checked'] > 0 && !$this->cutPlausible([(int) $out['first_id'], (string) $out['first_prev']])) {
+            $out['warning'] = 'unexplained_cut';
+            $out['warning_text'] = 'The oldest audit entry (#' . (int) $out['first_id'] . ') does not start the chain and its age is not explained by the retention period. It was not adopted as the signed floor. If you know old entries were removed on purpose, use Re-anchor on Administration > Audit trail; otherwise treat it as tampering.';
+        }
 
         return $out;
     }
@@ -797,7 +909,7 @@ final class AuditChain
         if ($result['status'] === 'ok' && $result['head_id'] !== null) {
             $this->storeHead((int) $result['head_id'], (string) $result['head_hash'], (int) PlatformSettings::get($this->db, 'audit_chain_hmac_from', '0'));
         }
-        PlatformSettings::set($this->db, 'audit_chain_last_verify', json_encode(['at' => gmdate('Y-m-d H:i:s'), 'status' => $result['status'], 'checked' => $result['checked'], 'broken_at' => $result['broken_at'], 'reason' => $result['reason'], 'unsealed' => $result['unsealed'], 'cause' => (string) ($result['cause'] ?? '')]));
+        PlatformSettings::set($this->db, 'audit_chain_last_verify', json_encode(['at' => gmdate('Y-m-d H:i:s'), 'status' => $result['status'], 'checked' => $result['checked'], 'broken_at' => $result['broken_at'], 'reason' => $result['reason'], 'unsealed' => $result['unsealed'], 'cause' => (string) ($result['cause'] ?? ''), 'warning' => (string) ($result['warning_text'] ?? '')]));
     }
 
     /** The file first (it is the trusted copy), then the database mirror; false when the file could not be written. */
@@ -811,8 +923,15 @@ final class AuditChain
             // MSP-MONEY-1: the floor is carried from the signed anchor file; only a head without one (written before the floor existed, or none at all)
             // takes it from the rows as they are now (trust on first use: the first verify() after the upgrade).
             $cur = $this->readAnchor();
-            $floor = ($cur !== null && self::hasFloor($cur) && $this->headSigned($cur)) ? [(int) $cur['fid'], (string) $cur['fprev']] : $this->oldestSealedFloor();
-            $head = $this->signHead($id, $hash, $from, $floor);
+            $v1 = false;
+            if ($cur !== null && self::hasFloor($cur) && $this->headSigned($cur)) {
+                $floor = [(int) $cur['fid'], (string) $cur['fprev']];
+            } else {
+                $floor = $this->oldestSealedFloor();
+                // R2 MONEY: trust on first use only when the oldest row's position is plausible; an existing floorless head stays floorless otherwise
+                $v1 = $cur !== null && $this->headSigned($cur) && !$this->cutPlausible($floor);
+            }
+            $head = $this->signHead($id, $hash, $from, $floor, null, $v1);
             $ok = $this->writeAnchor($head);   // MSP-DS-173
             PlatformSettings::set($this->db, 'audit_chain_head', json_encode($head));
         } finally {
@@ -860,14 +979,42 @@ final class AuditChain
                 return ['pruned' => $prune(0), 'audit' => 'skipped: the audit chain does not verify (' . $pre['status'] . '), so it is not pruned until an administrator has looked at it'];
             }
             $cur = $this->readAnchor();
-            $cands = [];   // row_hash => audit_id of the sealed rows around the cut-off, the possible "last deleted row"
-            $res = $this->db->query('SELECT audit_id, row_hash FROM audit_events WHERE row_hash IS NOT NULL AND created_at < (NOW() - INTERVAL ' . (int) $retentionDays . ' DAY + INTERVAL 10 MINUTE) ORDER BY audit_id DESC LIMIT 5000');
-            while ($res && ($row = $res->fetch_assoc())) {
-                $cands[(string) $row['row_hash']] = (int) $row['audit_id'];
+            if ($cur === null || !$this->headSigned($cur)) {
+                return ['pruned' => $prune(0), 'audit' => 'FLOOR NOT MOVED: no signed anchor file, so the audit trail was not pruned; verify() reports it'];
             }
+            $cut = '(NOW() - INTERVAL ' . (int) $retentionDays . ' DAY)';
+            // R2 MONEY: rows are dated in the zone of their writer for old installs, so "created_at < cutoff" can pick a non-contiguous set (young-looking
+            // rows between old-looking ones) and leave a gap the chain cannot bridge. Look at what a created_at prune would take: when it is not a prefix of
+            // audit_id order, prune the prefix by audit_id ourselves and leave the audit trail out of the callable.
+            $x = $this->db->query("SELECT (SELECT MAX(audit_id) FROM audit_events WHERE created_at < $cut), (SELECT MIN(audit_id) FROM audit_events WHERE created_at >= $cut)")->fetch_row();
+            $maxOld = $x[0] === null ? 0 : (int) $x[0];
+            $minYoung = $x[1] === null ? PHP_INT_MAX : (int) $x[1];
+            $byId = $minYoung < $maxOld;
+            $limit = $byId ? $minYoung : $maxOld + 1;   // rows with audit_id < $limit are the ones this prune removes
+            // the exact boundary: the newest SEALED row that will be deleted (its hash is what the new oldest row must carry as prev_hash)
+            $b = $this->db->query("SELECT audit_id, row_hash FROM audit_events WHERE row_hash IS NOT NULL AND audit_id < $limit ORDER BY audit_id DESC LIMIT 1");
+            $boundary = $b ? $b->fetch_assoc() : null;
             [$oldId] = $this->oldestSealedFloor();   // the oldest sealed row before the prune (new entries sealed meanwhile do not change it)
-            PlatformSettings::set($this->db, 'audit_chain_prune_pending', json_encode(['at' => gmdate('c'), 'floor' => $cur !== null && self::hasFloor($cur) ? (int) $cur['fid'] : null]));
-            $pruned = $prune($retentionDays);
+            $allowed = [];   // the boundary row and the few sealed rows after it: rows that cross the cut-off while the prune runs may go with it
+            if ($boundary !== null) {
+                $nx = $this->db->query('SELECT audit_id, row_hash FROM audit_events WHERE row_hash IS NOT NULL AND audit_id >= ' . (int) $boundary['audit_id'] . " AND created_at < ($cut + INTERVAL 10 MINUTE) ORDER BY audit_id ASC LIMIT 50");
+                while ($nx && ($row = $nx->fetch_assoc())) {
+                    $allowed[(string) $row['row_hash']] = (int) $row['audit_id'];
+                }
+                // signed, so verify() can tell a prune that did not finish from a truncation (never the database alone)
+                PlatformSettings::set($this->db, 'audit_chain_prune_pending', $this->pendingRecord((int) $boundary['audit_id'], (string) $boundary['row_hash'], $oldId));
+            }
+            if ($byId) {
+                $n = 0;
+                do {
+                    $this->db->query("DELETE FROM audit_events WHERE audit_id < $minYoung ORDER BY audit_id LIMIT 1000");
+                    $d = max(0, $this->db->affected_rows);
+                    $n += $d;
+                } while ($d >= 1000);
+                $pruned = $prune(0) + ['audit_events' => $n];
+            } else {
+                $pruned = $prune($retentionDays);
+            }
             [$nid, $nprev] = $this->oldestSealedFloor();
             if ($nid === $oldId || $oldId === 0) {
                 PlatformSettings::set($this->db, 'audit_chain_prune_pending', '');   // the oldest sealed row is still there: nothing sealed was removed, the floor stays
@@ -877,13 +1024,17 @@ final class AuditChain
             if ($nid === 0) {
                 // every sealed row is gone: the chain restarts at genesis after the old head (seal() starts from GENESIS when no sealed row exists)
                 $floor = [(int) $pre['head_id'] + 1, self::GENESIS];
-            } elseif (isset($cands[$nprev]) && $cands[$nprev] < $nid) {
+            } elseif ($boundary !== null && isset($allowed[$nprev]) && $nid > $allowed[$nprev]) {
                 $floor = [$nid, $nprev];
             } else {
-                return ['pruned' => $pruned, 'audit' => 'FLOOR NOT MOVED: the oldest surviving entry does not follow a row this prune deleted; verify() reports floor_stale'];
+                return ['pruned' => $pruned, 'audit' => 'FLOOR NOT MOVED: the oldest surviving entry does not follow the last row this prune was meant to delete; verify() reports it'];
             }
-            if ($cur === null || !$this->headSigned($cur)) {
-                return ['pruned' => $pruned, 'audit' => 'FLOOR NOT MOVED: no signed anchor file; verify() reports it'];
+            // the survivors must still link into one chain (a prune that cut a non-contiguous set must never move the floor)
+            if ($nid !== 0) {
+                $w = $this->walk(['status' => 'ok', 'checked' => 0, 'broken_at' => null, 'reason' => '', 'head_id' => null, 'head_hash' => null, 'first_id' => null, 'first_prev' => null], $this->key !== null ? 'hmac' : 'plain', (int) $cur['from']);
+                if ($w['status'] === 'broken') {
+                    return ['pruned' => $pruned, 'audit' => 'FLOOR NOT MOVED: the entries that survive the prune do not link (' . $w['reason'] . ')'];
+                }
             }
             $head = $this->signHead((int) $cur['id'], (string) $cur['hash'], (int) $cur['from'], $floor, (string) $cur['at']);
             if (!$this->writeAnchor($head)) {
@@ -938,6 +1089,16 @@ final class AuditChain
     {
         $res = ['ok' => false, 'reason' => '', 'previous' => $this->describeAnchors(), 'head_id' => null, 'checked' => 0, 'upgraded' => false];
         $locked = $this->lock(5);
+        // R2 MONEY: the floor lock serialises prune, record and re-anchor; taken BEFORE the anchor and the rows are read (a read-modify-write)
+        $tookFloor = $this->takeFloorLock(30);
+        if ($tookFloor === -1) {
+            if ($locked) {
+                $this->unlock();
+            }
+            $res['reason'] = 'The retention prune is running right now; try again in a minute.';
+
+            return $res;
+        }
         try {
             $mode = PlatformSettings::get($this->db, 'audit_chain_mode', '');
             $keyId = PlatformSettings::get($this->db, 'audit_chain_key_id', '');
@@ -1040,6 +1201,7 @@ final class AuditChain
             $res['head_id'] = $out['head_id'];
             $res['checked'] = $out['checked'];
         } finally {
+            $this->dropFloorLock($tookFloor);
             if ($locked) {
                 $this->unlock();
             }

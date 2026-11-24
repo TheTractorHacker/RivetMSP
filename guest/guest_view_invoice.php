@@ -104,7 +104,7 @@ $invoice_badge_color = getInvoiceBadgeColor($invoice_status);
 
 //Update status to Viewed only if invoice_status = "Sent"
 if ($invoice_status == 'Sent') {
-    mysqli_query($mysqli, "UPDATE invoices SET invoice_status = 'Viewed' WHERE invoice_id = $invoice_id");
+    mysqli_query($mysqli, "UPDATE invoices SET invoice_status = 'Viewed' WHERE invoice_id = $invoice_id AND invoice_status = 'Sent'");   // R2: never reverts a status a concurrent payment just set
 }
 
 // MSP-DS-162: at most one "viewed" notification per invoice per hour

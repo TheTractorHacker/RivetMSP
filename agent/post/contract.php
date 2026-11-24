@@ -177,7 +177,7 @@ if (isset($_POST['upload_contract_document'])) {
         'image/png' => 'png', 'image/jpeg' => 'jpg', 'text/plain' => 'txt',
     ];
     $ext      = $ext_by_mime[$mime];
-    $stored   = time() . '_' . bin2hex(random_bytes(8)) . '.' . $ext;
+    $stored   = bin2hex(random_bytes(16)) . '.' . $ext;   // R2: 128 random bits, no guessable timestamp
     $dest     = "$upload_dir/$stored";
 
     if (!move_uploaded_file($file['tmp_name'], $dest)) {

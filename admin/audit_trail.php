@@ -135,6 +135,7 @@ if ($chain_cols) {
                     <p class="mb-2"><span class="badge text-bg-<?= $cls ?>" data-audit-chain-status="<?= $h($chain_last['status']) ?>"><?= $h($lbl) ?></span>
                         <span class="text-muted small">checked <?= $h(rivetRmmTime($chain_last['at'], true, true, 'Y-m-d H:i', (string) $chain_last['at'])) ?>, <?= number_format((int) $chain_last['checked']) ?> entries</span></p>
                     <?php if (!empty($chain_last['reason'])) { ?><p class="small text-danger mb-2"><?= $h($chain_last['reason']) ?></p><?php } ?>
+                    <?php if (!empty($chain_last['warning'])) { ?><p class="small text-warning-emphasis mb-2" data-audit-chain-warning="unexplained_cut"><i class="fas fa-fw fa-triangle-exclamation me-1"></i><?= $h($chain_last['warning']) ?></p><?php } ?>
                 <?php } else { ?>
                     <p class="text-muted small mb-2">Not checked yet. The first check runs with the next nightly cron, or run it now.</p>
                 <?php } ?>
@@ -162,7 +163,7 @@ if ($chain_cols) {
                     <summary class="small text-muted">Re-anchor after a restore or an upgrade</summary>
                     <form action="post.php" method="post" class="mt-2" data-confirm="Accept the entries as they are now as the new baseline?">
                         <input type="hidden" name="csrf_token" value="<?= $h($_SESSION['csrf_token']) ?>">
-                        <p class="small text-muted mb-2">Use this after restoring a database backup, when the anchor file was lost, or to move a chain sealed before the install had a settings key onto the keyed chain. Every entry is checked first; an edited or reordered entry is refused. Do not use it to silence an alert you have not explained. It is logged with your name and the previous head. See docs/AUDIT_CHAIN.md.</p>
+                        <p class="small text-muted mb-2">Use this after restoring a database backup, when the anchor file was lost, or to move a chain sealed before the install had a settings key onto the keyed chain. Every entry is checked first; an edited or reordered entry is refused. Before you confirm, check which entries disappeared and that you expected it: Re-anchor makes the rows as they are now the new signed baseline, deletions included. Do not use it to silence an alert you have not explained. It is logged with your name and the previous head. See docs/AUDIT_CHAIN.md.</p>
                         <?php if ($chain_unsealed_only) { ?>
                         <div class="form-check small mb-2">
                             <input type="checkbox" class="form-check-input" id="cn2" name="confirm_new_chain" value="1">

@@ -13,15 +13,15 @@ if (isset($_POST['add_revenue'])) {
     enforceUserPermission('module_financial', 2); // MSP-DS-60: the revenue ledger is a Financial module (page and modals already require it)
 
     $date = sanitizeInput($_POST['date']);
-    $amount = floatval($_POST['amount']);
+    $amount = parsePositiveMoney(str_replace(',', '', trim((string) ($_POST['amount'] ?? ''))));   // R2 MONEY-8: finite, > 0, within DECIMAL(15,2) (1e999 was HTTP 500)
     $account = intval($_POST['account']);
     $category = intval($_POST['category']);
     $payment_method = sanitizeInput($_POST['payment_method']);
     $description = sanitizeInput($_POST['description']);
     $reference = sanitizeInput($_POST['reference']);
 
-    if ($amount < 0) {
-        flash_alert("Revenue amount can not be negative", 'error');
+    if ($amount === null) {
+        flash_alert("Revenue amount must be a number greater than zero", 'error');
         redirect();
     }
 
@@ -50,15 +50,15 @@ if (isset($_POST['edit_revenue'])) {
     $client_id = intval(getFieldById('revenues', $revenue_id, 'revenue_client_id'));
     if ($client_id > 0) { enforceClientAccess($client_id); }
     $date = sanitizeInput($_POST['date']);
-    $amount = floatval($_POST['amount']);
+    $amount = parsePositiveMoney(str_replace(',', '', trim((string) ($_POST['amount'] ?? ''))));   // R2 MONEY-8: finite, > 0, within DECIMAL(15,2) (1e999 was HTTP 500)
     $account = intval($_POST['account']);
     $category = intval($_POST['category']);
     $payment_method = sanitizeInput($_POST['payment_method']);
     $description = sanitizeInput($_POST['description']);
     $reference = sanitizeInput($_POST['reference']);
 
-    if ($amount < 0) {
-        flash_alert("Revenue amount can not be negative", 'error');
+    if ($amount === null) {
+        flash_alert("Revenue amount must be a number greater than zero", 'error');
         redirect();
     }
 
