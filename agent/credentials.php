@@ -520,7 +520,9 @@ $num_rows = mysqli_fetch_row(mysqli_query($mysqli, "SELECT FOUND_ROWS()"));
                             $credential_contact_id = intval($row['credential_contact_id']);
                             $contact_name = nullable_htmlentities($row['contact_name']);
                             $credential_asset_id = intval($row['credential_asset_id']);
-                            $asset_name = nullable_htmlentities($row['asset_name']);
+                            // RT1121-R3: an asset name (and the asset pop-up, which needs module_support) is shown only to a role that holds that module
+                            $asset_visible = lookupUserPermission('module_support') >= 1;
+                            $asset_name = $asset_visible ? nullable_htmlentities($row['asset_name']) : '';
 
                             // Tags
                             $credential_tag_name_display_array = array();
@@ -553,7 +555,7 @@ $num_rows = mysqli_fetch_row(mysqli_query($mysqli, "SELECT FOUND_ROWS()"));
                                 $credential_contact_display = '';
                             }
 
-                            if ($credential_asset_id) {
+                            if ($credential_asset_id && $asset_visible) {
                                 $credential_asset_display = "<a href='#' class='me-2 mb-1 badge rounded-pill text-bg-secondary p-2 ajax-modal' title='$asset_name' data-toggle=''
                                     data-modal-size='lg'
                                     data-modal-url='modals/asset/asset_details.php?id=$credential_asset_id'>

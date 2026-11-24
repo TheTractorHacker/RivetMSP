@@ -2,6 +2,10 @@
 // DB 2.6.141 (deep-scan group D): mcp_pending_actions.grant_id (MSP-DS-114) and users.user_session_version (MSP-DS-145) exist in a fresh db.sql, and the
 // REAL admin/database_updates.php step adds them to a database built from the PREVIOUS db.sql (7992dd4ff), keeps existing rows, and is idempotent.
 // Run: bash tests/lib/with_scratch_db.sh php tests/msp_ds2_migration_141.php     (loads the whole schema twice: takes a few minutes)
+if (getenv('RIVETMSP_TEST_DB') !== '1' || !preg_match('/scratch/i', (string) getenv('RIVETMSP_TEST_DB_NAME'))) { fwrite(STDERR, "scratch DB only\n"); exit(2); }
+// RT1121-R3: the mysql CLI ignores PHP's ini, so it is given the private socket explicitly; without one the test fails closed (never the host socket)
+$sock = (string) getenv('RIVETMSP_PRIVATE_SOCKET');
+if ($sock === '' || !file_exists($sock) || str_contains($sock, '/run/mysqld')) { fwrite(STDERR, "RIVETMSP_PRIVATE_SOCKET (the private test server) is required\n"); exit(2); }
 $fail = 0; $ok = function (string $n, bool $c) use (&$fail) { echo ($c ? 'ok   ' : 'FAIL ') . $n . "\n"; $fail += $c ? 0 : 1; };
 $root = dirname(__DIR__);
 mysqli_report(MYSQLI_REPORT_OFF);
@@ -16,9 +20,10 @@ $ok('LATEST_DATABASE_VERSION is at least 2.6.141', version_compare(preg_match('/
 
 // 2. upgrade path: rebuild the schema from the previous release's db.sql
 $old = tempnam(sys_get_temp_dir(), 'olddb');
-file_put_contents($old, (string) shell_exec('git -C ' . escapeshellarg($root) . ' show 7992dd4ff:db.sql'));
+require_once __DIR__ . '/lib/old_db_sql.php';
+file_put_contents($old, rivetOldDbSql('7992dd4ff'));
 $ok('previous db.sql obtained', filesize($old) > 100000);
-$cmd = sprintf('mysql -u%s -p%s %s < %s 2>&1', escapeshellarg((string) getenv('RIVETMSP_TEST_DB_USER')), escapeshellarg((string) getenv('RIVETMSP_TEST_DB_PASS')), escapeshellarg((string) getenv('RIVETMSP_TEST_DB_NAME')), escapeshellarg($old));
+$cmd = sprintf('mariadb --no-defaults -S %s -u%s -p%s %s < %s 2>&1', escapeshellarg($sock), escapeshellarg((string) getenv('RIVETMSP_TEST_DB_USER')), escapeshellarg((string) getenv('RIVETMSP_TEST_DB_PASS')), escapeshellarg((string) getenv('RIVETMSP_TEST_DB_NAME')), escapeshellarg($old));
 $out = (string) shell_exec($cmd);
 unlink($old);
 $ok('previous schema loaded', !preg_match('/ERROR/', $out));

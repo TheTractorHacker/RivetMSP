@@ -531,16 +531,36 @@ if (isset($_POST['upload_backup'])) {
                 mysqli_query($mysqli, $insertSql);
             }
         }
-        // both loaded: swap in (the meta row is rewritten below, after the swap)
-        foreach ($prepared as [$staging]) {
-            mysqli_query($mysqli, "DROP TABLE IF EXISTS `$staging`");
+        // RT1121-R3: the owner row is written for the NEW upload before anything is swapped, and the data tables and the owner row change places
+        // in ONE atomic RENAME TABLE, so there is never a moment with no staging, or with admin B's rows under admin A's owner row.
+        $metaNew = 'credential_restore_staging_meta_new';
+        $newNames[] = $metaNew;
+        @mysqli_query($mysqli, "DROP TABLE IF EXISTS `$metaNew`");
+        if (!mysqli_query($mysqli, "CREATE TABLE `$metaNew` (uploaded_by_user_id INT NOT NULL, uploaded_at DATETIME NOT NULL)")
+            || !mysqli_query($mysqli, "INSERT INTO `$metaNew` (uploaded_by_user_id, uploaded_at) VALUES (" . intval($session_user_id) . ", NOW())")) {
+            throw new \RuntimeException('meta failed');
         }
-        $renames = [];
+        $swap = [];
+        $oldNames = [];
+        $pairs = [];
         foreach ($prepared as [$staging]) {
-            $renames[] = "`{$staging}_new` TO `$staging`";
+            $pairs[] = $staging;
         }
-        if (!mysqli_query($mysqli, 'RENAME TABLE ' . implode(', ', $renames))) {
+        $pairs[] = 'credential_restore_staging_meta';
+        foreach ($pairs as $live) {
+            $oldNames[] = $live . '_old';
+            @mysqli_query($mysqli, "DROP TABLE IF EXISTS `{$live}_old`");
+            $r = mysqli_query($mysqli, "SHOW TABLES LIKE '$live'");
+            if ($r && mysqli_num_rows($r) > 0) {
+                $swap[] = "`$live` TO `{$live}_old`";
+            }
+            $swap[] = "`{$live}_new` TO `$live`";
+        }
+        if (!mysqli_query($mysqli, 'RENAME TABLE ' . implode(', ', $swap))) {
             throw new \RuntimeException('rename failed');
+        }
+        foreach ($oldNames as $old) {
+            @mysqli_query($mysqli, "DROP TABLE IF EXISTS `$old`");
         }
     } catch (\Throwable $e) {
         error_log('credential_restore: staging load failed: ' . $e->getMessage());
@@ -548,18 +568,7 @@ if (isset($_POST['upload_backup'])) {
             foreach ($newNames as $new) {
                 @mysqli_query($mysqli, "DROP TABLE IF EXISTS `$new`");
             }
-            // If the swap itself broke after the old tables were dropped, nothing consistent is staged: clear the ownership row too.
-            $have = 0;
-            foreach ($prepared as [$staging]) {
-                $r = @mysqli_query($mysqli, "SHOW TABLES LIKE '$staging'");
-                $have += $r && mysqli_num_rows($r) > 0 ? 1 : 0;
-            }
-            if ($have !== count($prepared)) {
-                foreach ($prepared as [$staging]) {
-                    @mysqli_query($mysqli, "DROP TABLE IF EXISTS `$staging`");
-                }
-                @mysqli_query($mysqli, "DROP TABLE IF EXISTS `credential_restore_staging_meta`");
-            }
+            // The swap is one atomic RENAME, so a failure leaves the previously staged backup and its owner row exactly as they were.
         } catch (\Throwable $e2) {
             error_log('credential_restore: cleanup failed: ' . $e2->getMessage());
         }
@@ -567,17 +576,8 @@ if (isset($_POST['upload_backup'])) {
         redirect();
     }
 
-    // The staging tables above are rebuilt straight from the uploaded mysqldump, so we
-    // can't add an ownership column to them without rewriting every INSERT tuple. Instead,
-    // track who currently owns the staged backup in a small dedicated table so that only
-    // the admin who uploaded it can browse/restore from it (see admin/credential_restore.php
-    // and the restore_credential handler below).
-    mysqli_query($mysqli, "DROP TABLE IF EXISTS `credential_restore_staging_meta`");
-    mysqli_query($mysqli, "CREATE TABLE `credential_restore_staging_meta` (
-        uploaded_by_user_id INT NOT NULL,
-        uploaded_at DATETIME NOT NULL
-    )");
-    mysqli_query($mysqli, "INSERT INTO `credential_restore_staging_meta` (uploaded_by_user_id, uploaded_at) VALUES (" . intval($session_user_id) . ", NOW())");
+    // Ownership of the staged backup (credential_restore_staging_meta) was written for this upload and swapped in with the data tables above
+    // (the staging tables are rebuilt straight from the uploaded mysqldump, so there is no owner column to add to them).
 
     $_SESSION['credential_restore_backup_name'] = $_FILES['backup_zip']['name'];
 

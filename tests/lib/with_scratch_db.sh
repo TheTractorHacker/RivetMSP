@@ -9,16 +9,34 @@ db="rivetmsp_scratch_$sfx"; usr="scr_$sfx"; pw="$(head -c12 /dev/urandom | od -A
 # Private test server first (never the host MariaDB): RIVETMSP_PRIVATE_SOCKET (default /dev/shm/rt-sock/mysqld.sock, a throwaway
 # docker/tmpfs MariaDB). PHP reaches it through mysqli.default_socket, so tests that connect to 'localhost' need no change.
 # The host MariaDB is used only when RIVETMSP_ALLOW_HOST_DB=1 is set explicitly.
+# RT1121-R3: the socket is also exported (RIVETMSP_PRIVATE_SOCKET) so a test that starts a child with its own environment, or runs the mysql CLI,
+# passes it explicitly instead of falling back to the default host socket; the host socket is refused outright; every run gets its own ini and
+# temp directory (no shared /dev/shm/rt-ini file, no litter in /tmp), removed on exit, INT and TERM; the clock zone is pinned.
 sock="${RIVETMSP_PRIVATE_SOCKET:-/dev/shm/rt-sock/mysqld.sock}"
+ini_dir=""; tmp_dir=""
+if [[ "$(readlink -f "$sock" 2>/dev/null || echo "$sock")" == "/run/mysqld/mysqld.sock" || "$sock" == "/var/run/mysqld/mysqld.sock" ]] && [[ "${RIVETMSP_ALLOW_HOST_DB:-}" != "1" ]]; then
+    echo "refusing: $sock is the host MariaDB socket; set RIVETMSP_ALLOW_HOST_DB=1 to use it on purpose" >&2; exit 2
+fi
 if [[ -S "$sock" ]]; then
     M="mariadb --no-defaults -S $sock -uroot"
-    mkdir -p /dev/shm/rt-ini; printf 'mysqli.default_socket=%s\npdo_mysql.default_socket=%s\n' "$sock" "$sock" > /dev/shm/rt-ini/zz-rt.ini
-    export PHP_INI_SCAN_DIR=":/dev/shm/rt-ini"
+    ini_dir="$(mktemp -d /dev/shm/rt-ini.XXXXXX)"; tmp_dir="$(mktemp -d /dev/shm/rt-tmp.XXXXXX)"
+    printf 'mysqli.default_socket=%s\npdo_mysql.default_socket=%s\n' "$sock" "$sock" > "$ini_dir/zz-rt.ini"
+    export PHP_INI_SCAN_DIR=":$ini_dir" RIVETMSP_PRIVATE_SOCKET="$sock" TMPDIR="$tmp_dir"
 elif [[ "${RIVETMSP_ALLOW_HOST_DB:-}" == "1" ]]; then
     M="sudo -n mysql"
+    unset RIVETMSP_PRIVATE_SOCKET
 else
     echo "no private test database (socket $sock); start one or set RIVETMSP_ALLOW_HOST_DB=1" >&2; exit 2
 fi
+export TZ=UTC
+cleanup() {
+    $M -e "DROP DATABASE IF EXISTS \`$db\`; DROP USER IF EXISTS '$usr'@'localhost';" 2>&1 | grep -v -i "requiretty\|\^~\|sudo:"
+    [[ -n "$ini_dir" ]] && rm -rf "$ini_dir"
+    [[ -n "$tmp_dir" ]] && rm -rf "$tmp_dir"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 $M -e "CREATE DATABASE \`$db\`; CREATE USER '$usr'@'localhost' IDENTIFIED BY '$pw'; GRANT ALL ON \`$db\`.* TO '$usr'@'localhost';" 2>&1 | grep -v -i "requiretty\|\^~\|sudo:" 
 # SCRATCH_TABLES="history invoices" loads only those CREATE TABLE statements (fast on a busy server); default is the whole schema.
 if [[ -n "${SCRATCH_TABLES:-}" ]]; then
@@ -29,6 +47,4 @@ else
     $M "$db" < "$root/db.sql" 2>&1 | grep -v -i "requiretty\|\^~\|sudo:"
 fi
 RIVETMSP_TEST_DB=1 RIVETMSP_TEST_DB_NAME="$db" RIVETMSP_TEST_DB_USER="$usr" RIVETMSP_TEST_DB_PASS="$pw" "$@"
-rc=$?
-$M -e "DROP DATABASE \`$db\`; DROP USER '$usr'@'localhost';" 2>&1 | grep -v -i "requiretty\|\^~\|sudo:"
-exit $rc
+exit $?
