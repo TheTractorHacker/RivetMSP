@@ -868,8 +868,7 @@ if (isset($_POST['bulk_add_client_ticket'])) {
 
     enforceUserPermission('module_support', 2);
 
-    $assigned_to = resolveTicketAssignee(intval($_POST['bulk_assigned_to']));
-    $ticket_status = resolveTicketCreationStatus($assigned_to);
+    $bulk_assigned_to = intval($_POST['bulk_assigned_to']);   // R7: resolved per client inside the loop (a technician restricted to other clients is not assigned a client's ticket)
     $subject = sanitizeInput($_POST['bulk_subject']);
     $priority = sanitizeInput($_POST['bulk_priority']);
     $category_id = resolveTicketCategory(intval($_POST['bulk_category']));
@@ -910,6 +909,9 @@ if (isset($_POST['bulk_add_client_ticket'])) {
             $client_id = intval($client_id);
 
             enforceClientAccess($client_id);
+
+            $assigned_to = resolveTicketAssignee($bulk_assigned_to, $client_id);
+            $ticket_status = resolveTicketCreationStatus($assigned_to);
 
             $sql = mysqli_query($mysqli, "SELECT * FROM clients WHERE client_id = $client_id");
             $row = mysqli_fetch_assoc($sql);

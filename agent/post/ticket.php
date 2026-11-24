@@ -1547,6 +1547,8 @@ if (isset($_POST['bulk_assign_ticket'])) {
     $agent_name = '';
     $agent_email = '';
     $tickets_assigned_body = '';
+    $assigned_ids = [];          // R7: only the tickets actually assigned (for the notification / mail)
+    $notify_client_id = null;    // R7: client of the assigned tickets; 0 when they span clients (a skipped ticket's client must not label the notification)
 
     // Assign Tech to Selected Tickets
     if (!empty($_POST['ticket_ids'])) {
@@ -1555,6 +1557,9 @@ if (isset($_POST['bulk_assign_ticket'])) {
 
             $sql = mysqli_query($mysqli, "SELECT * FROM tickets LEFT JOIN ticket_statuses ON ticket_status = ticket_status_id WHERE ticket_id = $ticket_id");
             $row = mysqli_fetch_assoc($sql);
+            if (!$row) {
+                continue;
+            }
 
             $ticket_prefix = sanitizeInput($row['ticket_prefix']);
             $ticket_number = intval($row['ticket_number']);
@@ -1573,7 +1578,7 @@ if (isset($_POST['bulk_assign_ticket'])) {
                 continue;
             }
 
-            if ($ticket_status == 1 && $assigned_to !== 0) {   // R7: $assigned_to is this handler's variable ($assign_to exists only in bulk_assign_ticket); an unassign keeps a New ticket New
+            if ($ticket_status == 1 && $assign_to !== 0) {   // bulk handler: the variable is $assign_to (an unassign keeps a New ticket New)
                 $ticket_status = 2;
             }
 
@@ -1607,13 +1612,15 @@ if (isset($_POST['bulk_assign_ticket'])) {
 
             $tickets_assigned_body .= "$ticket_prefix$ticket_number - $ticket_subject<br>";
             $ticket_count++;
+            $assigned_ids[] = $ticket_id;
+            $notify_client_id = ($notify_client_id === null || $notify_client_id === $client_id) ? $client_id : 0;
         } // End For Each Ticket ID Loop
 
         // Notification (only when something was actually assigned)
         if ($ticket_count > 0 && $session_user_id != $assign_to && $assign_to != 0) {
 
             // App Notification
-            notifyUser($assign_to, 'Ticket', "$ticket_count Tickets have been assigned to you by $session_name", "tickets.php?status=Open&assigned=$assign_to", $client_id);
+            notifyUser($assign_to, 'Ticket', "$ticket_count Tickets have been assigned to you by $session_name", "tickets.php?status=Open&assigned=$assign_to", intval($notify_client_id));
 
             // Agent Email Notification
             if (!empty($config_smtp_host) || !empty($config_smtp_provider)) {
@@ -1635,7 +1642,7 @@ if (isset($_POST['bulk_assign_ticket'])) {
                         'recipient' => $agent_email,
                         'recipient_name' => $agent_name,
                         'subject' => $subject,
-                        'ticket_ids' => array_map('intval', (array) $_POST['ticket_ids']),   // one summary for several tickets: dropped only when every one has email off
+                        'ticket_ids' => $assigned_ids,   // one summary for several tickets: dropped only when every one has email off
                         'body' => $body,
                     ]
                 ];
@@ -2976,6 +2983,11 @@ if (isset($_POST['change_client_ticket'])) {
     // MSP-DS-136: nothing of the old client stays on the ticket (watchers, guest link, contract, asset/location/vendor/project)
     if ($current_client_id !== $client_id) {
         ticketDetachFromOldClient($mysqli, $ticket_id);
+        // R7: the assigned technician must be allowed to work the NEW client, otherwise the ticket is left unassigned (it would stay in their queue and calendar)
+        $moved_assignee = intval(getFieldById('tickets', $ticket_id, 'ticket_assigned_to'));
+        if ($moved_assignee > 0 && !staffMayWorkClient($mysqli, $moved_assignee, $client_id)) {
+            mysqli_query($mysqli, "UPDATE tickets SET ticket_assigned_to = 0 WHERE ticket_id = $ticket_id");
+        }
     } elseif ($current_contact_id !== $contact_id) {
         // same client, different contact: the previous contact's emailed guest link must stop working (review RR10, same as edit_ticket)
         ticketRotateGuestKey($mysqli, $ticket_id);
