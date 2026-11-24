@@ -314,7 +314,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (isset($_POST['login']) || isset($_
                 // Round 3: the SAME query runs for an unknown e-mail (user id 0) so a known and an unknown account cost the same, and the address is matched
                 // per address KEY (IPv6: the /64), so an owner whose privacy address rotated inside the same /64 is still recognised.
                 $ids = implode(',', array_map('intval', $login_ids === [] ? [0] : $login_ids));
-                $seen = rivetLogCountByIpKey($mysqli, $login_ip, "log_type IN ('Login', 'Client Login') AND log_action = 'Success' AND log_user_id IN ($ids) AND log_created_at > (NOW() - INTERVAL 30 DAY)", 200) > 0;
+                $seen = rivetLogCountByIpKey($mysqli, $login_ip, "log_type IN ('Login', 'Client Login') AND log_action = 'Success' AND log_user_id IN ($ids) AND log_created_at > (NOW() - INTERVAL 30 DAY)", 200, 1) > 0;   // round 5: only "> 0" matters, stop at the first match
 
                 return $login_ids !== [] && ($remember_ok || $seen);
             };
@@ -327,10 +327,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (isset($_POST['login']) || isset($_
                 // request is free for the attacker, so it must not write to the database either).
                 // Round 3: when the per-ADDRESS limiter refuses (by 'ip') the attacker picks the identity, so the claim is on the address key alone; a refusal by
                 // the per-address or per-account reservation keeps the per-identity claim, and at most 5 such rows are written per address key per 5 minutes.
+                // Round 5: a refusal by the /48 ('agg') or the account ('acct') is keyed on the /48 (IPv4: the address), not the /64: one /48 has 65 536 /64s, and each fresh one
+                // used to get its own claim and its own 5 rows, so a sprayer wrote a database row per request at line rate.
+                $throttle_key = in_array($login_res['by'], ['agg', 'acct'], true) ? rivetIpAggregateKey($login_ip) : $login_ip_key;
                 $throttle_claim = $login_res['by'] === 'ip'
                     ? rivetFailClaim('login-throttled-ip:' . $login_ip_key, 300)
-                    : rivetFailClaim('login-throttled:' . $login_ip_key . ':' . $login_identity, 300);
-                if ($throttle_claim === true && ($login_res['by'] === 'ip' || (rivetFailAdd('login-throttled-n:' . $login_ip_key, 300) ?? 99) <= 5)) {
+                    : rivetFailClaim('login-throttled:' . $throttle_key . ':' . $login_identity, 300);
+                if ($throttle_claim === true && ($login_res['by'] === 'ip' || (rivetFailAdd('login-throttled-n:' . $throttle_key, 300) ?? 99) <= 5)) {
                     logAction("Login", "Throttled", "Too many sign-in attempts for $email");
                 }
                 // MSP-AUTH-8 (round 2): the account-wide ceiling tripped (a spread-out guess): tell the account owner, once an hour
@@ -486,7 +489,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (isset($_POST['login']) || isset($_
                         && intval($clientRow['contact_id'] ?? 0) > 0 && (string) ($clientRow['user_auth_method'] ?? '') === 'local');
                 if ($refund_ok) {
                     rivetLoginAddressRefund($login_ip);
-                    rivetAuthFailRefund('web', $login_identity, $login_ip, !empty($login_res['contributed']));   // the password was right: this address's failures are forgotten
+                    rivetAuthFailRefund('web', $login_identity, $login_ip, !empty($login_res['contributed']), !empty($login_res['agg_added']));   // the password was right: this address's failures are forgotten
                 }
             }
 
