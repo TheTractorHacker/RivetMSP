@@ -491,7 +491,9 @@ function productStockMove($mysqli, $product_id, float $delta, string $note): boo
         return true;
     }
     try {
-        mysqli_query($mysqli, "SELECT product_id FROM products WHERE product_id = $product_id FOR UPDATE");
+        if (!mysqli_query($mysqli, "SELECT product_id FROM products WHERE product_id = $product_id FOR UPDATE")) {
+            return false;   // the product row lock was not obtained (lock wait timeout with mysqli errors off): never move stock unserialised
+        }
         if ($delta < 0) {
             // R2 MONEY (MSP-DS-56 regression): the sum must come from the latest COMMITTED rows, not from the snapshot the caller's transaction fixed before it waited for the
             // product lock (two invoices both saw the last unit). R3: under READ COMMITTED (beginMoneyTransaction) a plain read already does that, and the product row lock

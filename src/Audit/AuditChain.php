@@ -363,7 +363,11 @@ final class AuditChain
         if ($trusted !== null) {
             return $trusted;
         }
-        error_log('AUDIT CHAIN: audit_utc_era_from is unsigned or was changed; every audit entry is clock-checked until it is re-anchored');
+        static $logged = false;
+        if (!$logged) {
+            $logged = true;
+            error_log('AUDIT CHAIN: audit_utc_era_from is unsigned or was changed; every audit entry is clock-checked until it is re-anchored (Administration > Audit trail > Re-anchor)');
+        }
         try {
             \RivetMSP\Recovery\RecoveryAlerts::raise($this->db, 'audit_chain.era_invalid', 'Audit trail UTC-era marker is not trusted',
                 'The marker that says from which audit entry the timestamps are UTC is missing its signature or was changed in the database. All entries are now clock-checked (more false alerts are possible, no detection is lost). Check who can write to the database. See docs/AUDIT_CHAIN.md.',
@@ -390,6 +394,22 @@ final class AuditChain
         $x = $r ? $r->fetch_row() : null;
 
         return (int) $m[1] <= (int) ($x[0] ?? 1) ? (int) $m[1] : null;
+    }
+
+    /**
+     * R3: Re-anchor is the administrator accepting the rows as they are, so it also re-signs the UTC-era marker: an unsigned value from before the marker was
+     * signed (plain digits, not above MAX+1) keeps its number; a missing, edited or implausible one restarts at MAX(audit_id)+1.
+     */
+    private function healUtcEra(): void
+    {
+        if ($this->trustedUtcEra() !== null) {
+            return;
+        }
+        $r = $this->db->query('SELECT COALESCE(MAX(audit_id), 0) + 1 FROM audit_events');
+        $max = (int) ($r ? ($r->fetch_row()[0] ?? 1) : 1);
+        $v = PlatformSettings::get($this->db, 'audit_utc_era_from', '');
+        $era = ($v !== '' && ctype_digit($v) && (int) $v >= 1 && (int) $v <= $max) ? (int) $v : $max;
+        PlatformSettings::set($this->db, 'audit_utc_era_from', $this->signEra($era));
     }
 
     private function eraMac(int $id): string
@@ -1184,6 +1204,7 @@ final class AuditChain
             return $res;
         }
         try {
+            $this->healUtcEra();
             $mode = PlatformSettings::get($this->db, 'audit_chain_mode', '');
             $keyId = PlatformSettings::get($this->db, 'audit_chain_key_id', '');
             $file = $this->readAnchor();

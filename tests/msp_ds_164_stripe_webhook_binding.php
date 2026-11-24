@@ -15,6 +15,6 @@ $ok('currency mismatch rejected', !stripeIntentMatchesInvoice($md(['itflow_insta
 $ok('legacy intent without marker still accepted when client and currency match', stripeIntentMatchesInvoice($md(['itflow_client_id' => '7']), 'USD', 7, 'USD', $mine));
 foreach (['client/post.php', 'guest/guest_ajax.php', 'agent/post/payment.php', 'cron/cron.php'] as $f) { $ok("$f stamps the install marker", str_contains(file_get_contents(__DIR__ . "/../$f"), "'itflow_install' => stripeInstallMarker()")); }
 $w = file_get_contents(__DIR__ . '/../guest/payment_webhook.php');
-$ok('webhook checks the binding before recording', strpos($w, 'stripeIntentMatchesInvoice(') < strpos($w, '// Recompute invoice status'));
+$ok('webhook checks the binding before recording', strpos($w, 'stripeIntentMatchesInvoice(') < strpos($w, 'insertStripePaymentOnce($mysqli, $pi_date'));
 $ok('refund/dispute events notify instead of being silently ignored', str_contains($w, 'charge.refunded') && str_contains($w, 'charge.dispute.created'));
 exit($fail ? 1 : 0);

@@ -41,6 +41,14 @@ $set('audit_utc_era_from', $m->invoke($chain(), 999999999));
 $ok('a validly signed but implausible era (above MAX(audit_id)+1) is refused', $chain()->trustedUtcEra() === null);
 $set('audit_utc_era_from', $good);
 
+// Re-anchor (the administrator accepting the rows) re-signs an unsigned or forged marker
+$set('audit_utc_era_from', '999999999');
+$res = $chain()->reanchor();
+$ok('Re-anchor re-signs a forged era marker (restarting it at MAX+1) so the detector is trusted again', $chain()->trustedUtcEra() !== null && $chain()->trustedUtcEra() <= (int) $db->query('SELECT MAX(audit_id)+1 FROM audit_events')->fetch_row()[0]);
+$set('audit_utc_era_from', '2');
+$chain()->reanchor();
+$ok('...and keeps the number of a plausible unsigned value (the pre-signing format)', $chain()->trustedUtcEra() === 2);
+
 // ---- the alert cannot be silenced by a planted row (predictable key, send time in the year 2099)
 $fresh(3); $write(); $chain()->seal();
 $next = (int) $db->query('SELECT COALESCE(MAX(audit_id),0)+1 FROM audit_events')->fetch_row()[0];
