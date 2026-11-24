@@ -35,7 +35,7 @@ foreach ([21, 22, 25, 60] as $lv) {
 }
 function expenseMarkerFree(string $d): bool { return preg_match('/\[refund of expense #\d+\]$/D', $d) !== 1; }
 // look-alikes the strip cannot normalise are refused rather than stored
-foreach (['[ REFUND of expense #1', '[réfund of expense', '[Refund', '[ refund of'] as $bad) {
+foreach (['[ REFUND of expense #1', '[réfund of expense', '[ refund of expense', "[\u{200B}refund of expense"] as $bad) {   // R6: marker-SHAPED look-alikes only; plain '[Refund' text is allowed now (tests/msp_rt1121_r6_money_expense.php)
     $m->query("INSERT INTO expenses (expense_date, expense_amount, expense_currency_code, expense_account_id, expense_description) VALUES ('2026-01-01', 5, 'USD', 1, 'seed')");
     $id = (int) $one('SELECT MAX(expense_id) FROM expenses');
     [$o, $a] = $edit($id, ['amount' => '5', 'description' => "x $bad"]);
@@ -71,7 +71,7 @@ $ok('...but not raised', abs((float) $one('SELECT expense_amount FROM expenses W
 // source properties
 $src = file_get_contents(__DIR__ . '/../agent/post/expense.php'); $bg = file_get_contents(__DIR__ . '/../includes/billing_guards.php'); $pp = file_get_contents(__DIR__ . '/../agent/post.php');
 $ok('edit_expense locks the original before the refund row', strpos($src, '$pre_refund_of') !== false && strpos($src, 'FOR UPDATE\');', strpos($src, '$pre_refund_of > 0')) < strpos($src, '$lock_res = mysqli_query'));
-$ok('the strip loop has no pass cap', !str_contains($bg, '$i < 20') && str_contains($bg, 'while (true)'));
+$ok('the strip loop is bounded (R6: quadratic CPU) and what survives it is refused, never stored', str_contains($bg, 'EXPENSE_STRIP_MAX_PASSES') && !str_contains($bg, 'while (true)') && str_contains($bg, 'function expenseRefundMarkerRemains'));
 $ok('bulk handlers use the per-row transaction helper, not an autocommit cascade', substr_count($src, 'expenseUpdateAttributes(') === 3);
 $ok('lock timeouts / deadlocks are mapped to a retry message', str_contains($pp, '1205, 1213'));
 
