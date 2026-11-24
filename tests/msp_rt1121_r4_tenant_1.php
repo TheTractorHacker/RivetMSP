@@ -147,7 +147,7 @@ $ok('credential_edit lists the linked asset even when archived', str_contains($m
 
 // ---- 11. credential restore upload: one at a time
 $cr = $f('admin/post/credential_restore.php');
-$lock = strpos($cr, "GET_LOCK(CONCAT('rivet_credential_restore:', LEFT(MD5(DATABASE()), 10)), 0)");   // r5: scoped per database $first = strpos($cr, 'DROP TABLE IF EXISTS `$new`');
+$lock = strpos($cr, "GET_LOCK(CONCAT('rivet_credential_restore:', LEFT(MD5(DATABASE()), 10)), 0)"); $first = strpos($cr, 'DROP TABLE IF EXISTS `$new`');
 $ok('the upload takes a named lock before it touches any *_new table', $lock !== false && $first !== false && $lock < $first);
 $ok('the lock is released on the success and the failure path', substr_count($cr, "RELEASE_LOCK(CONCAT('rivet_credential_restore:', LEFT(MD5(DATABASE()), 10)))") >= 2);
 $m2 = new mysqli('localhost', getenv('RIVETMSP_TEST_DB_USER'), getenv('RIVETMSP_TEST_DB_PASS'), getenv('RIVETMSP_TEST_DB_NAME'));

@@ -46,7 +46,7 @@ $ok('calendar.php ticket_schedules query no longer aliases clients (no "Unknown 
 
 // ---- 2. real 403: module pages declare their module before the layout include; inc_all.php enforces it
 $ia = $f('agent/includes/inc_all.php');
-$ok('inc_all.php enforces $page_required_module before any output', (bool) preg_match('/\$page_required_module\)\) \{\s*enforceUserPermission\(\$page_required_module(?:, [^;]*)?\);\s*\}.*page_title\.php/s', $ia));
+$ok('inc_all.php enforces $page_required_module before any output', (bool) preg_match('/\$page_required_module\)\) \{\s*enforceUserPermission\(\$page_required_module(?:, [^;]*)?\);[^\n]*\s*\}.*page_title\.php/s', $ia));
 foreach (['locations' => 'module_support', 'vendors' => 'module_support', 'calendar' => 'module_support', 'contracts' => 'module_sales', 'trips' => 'module_financial', 'invoices' => 'module_sales', 'credentials' => 'module_credential', 'tickets' => 'module_support', 'payments' => 'module_financial', 'quotes' => 'module_sales', 'services' => 'module_support'] as $pg => $mod) {
     $s = $f("agent/$pg.php"); $a = strpos($s, "\$page_required_module = '$mod';"); $b = strpos($s, 'includes/inc_all');
     $ok("$pg.php declares $mod before its layout include", $a !== false && $b !== false && $a < $b);
