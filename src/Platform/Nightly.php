@@ -24,8 +24,17 @@ final class Nightly
     {
         $out = [];
         try {
-            if (PlatformSettings::bool($db, 'audit_chain_seal_enabled')) {
-                $chain = new AuditChain($db);
+            $chain = new AuditChain($db);
+            $switchOn = PlatformSettings::bool($db, 'audit_chain_seal_enabled');
+            if (!$switchOn && $chain->hasSignedAnchor()) {
+                // R4: the switch is an unsigned database row: with a signed anchor in place it no longer stops sealing, and switching it off is reported
+                RecoveryAlerts::raise($db, 'audit_chain.seal_switch_off', 'Audit trail sealing was switched off in the database',
+                    'The setting audit_chain_seal_enabled is off although the audit chain is in use (a signed anchor file exists). Entries are still sealed. Somebody with database access changed it: check who can write to the database.',
+                    'audit.chain_late_seal', ['cause' => 'seal_switch_off'], '/admin/audit_trail.php');
+            } elseif ($switchOn) {
+                RecoveryAlerts::clear($db, 'audit_chain.seal_switch_off');
+            }
+            if ($switchOn || $chain->hasSignedAnchor()) {
                 $locked = $chain->lock(5);
                 try {
                     $sealed = $chain->sealForSink(5000);
@@ -82,9 +91,10 @@ final class Nightly
             RecoveryAlerts::clear($db, 'audit_chain.broken');
             RecoveryAlerts::clear($db, 'audit_chain.key');
         }
+        // R4: its own event (audit.chain_warning): audit.chain_broken is the tamper event that webhooks and rules page on-call for
         // R3: an oldest entry that retention does not explain was only visible on the audit page; raise it once (cleared when the warning goes away)
         if (($res['warning'] ?? '') === 'unexplained_cut') {
-            RecoveryAlerts::raise($db, 'audit_chain.unexplained_cut', 'Oldest audit entries are missing', (string) ($res['warning_text'] ?? ''), 'audit.chain_broken', ['status' => 'warning', 'cause' => 'unexplained_cut'], '/admin/audit_trail.php');
+            RecoveryAlerts::raise($db, 'audit_chain.unexplained_cut', 'Oldest audit entries are missing', (string) ($res['warning_text'] ?? ''), 'audit.chain_warning', ['status' => 'warning', 'cause' => 'unexplained_cut'], '/admin/audit_trail.php');
         } else {
             RecoveryAlerts::clear($db, 'audit_chain.unexplained_cut');
         }

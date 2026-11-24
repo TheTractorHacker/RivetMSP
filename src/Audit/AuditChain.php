@@ -230,6 +230,17 @@ final class AuditChain
         $this->db->query("DO RELEASE_LOCK('" . self::LOCK . "')");
     }
 
+    /** R4: is there a valid signed anchor file (the install is using the chain)? Used so the database switch cannot turn sealing off once it is. */
+    public function hasSignedAnchor(): bool
+    {
+        if ($this->key === null) {
+            return false;
+        }
+        $f = $this->readAnchor();
+
+        return $f !== null && $this->headSigned($f) && $f['mode'] === 'hmac';
+    }
+
     private ?string $sealBlocked = null;
 
     /** Why the last seal() sealed nothing (M4-6), or null. */
@@ -335,81 +346,221 @@ final class AuditChain
 
     /**
      * R2 MONEY-9: the first audit_id whose created_at is known to be UTC (every audit insert goes through MysqliDatabaseAdapter, which writes it under a
-     * UTC session). Fixed the first time anything seals after the upgrade; rows below it keep whatever zone their writer had and are not compared by
-     * wall clock.
+     * UTC session). Rows below it keep whatever zone their writer had and are not compared by wall clock.
      *
-     * R3: the value is stored as "<id>.<mac>" (HMAC under the audit key, like the chain head), so a database writer cannot raise it to switch the
-     * detection off. A value that is not a valid "<id>.<mac>" (unsigned, edited, or implausibly high) is not trusted: era 0, so EVERY row is clock-checked
-     * (stricter, never looser), and one alert is raised. A missing value is the upgrade path: initialised to MAX(audit_id)+1 and written to the PHP error log.
+     * R4: the era is anchored OUTSIDE the database, in a signed file next to the chain anchor ("<anchor file>.era": {"era":N,"mac":..}, HMAC under the audit key).
+     * The file is the authority; platform_settings.audit_utc_era_from ("<id>.<mac>") is only a mirror. A database writer who edits, raises, blanks or deletes the
+     * mirror therefore cannot move the era: it is restored from the file and one alert is raised. The era is first fixed when the first UTC audit row is written
+     * (noteUtcInsert(), independent of sealing), or here when no writer did it (rows written without the adapter). A value that is not trusted (a bad mac in
+     * the file, or no file and a bad mirror) gives era 0, so EVERY row is clock-checked (stricter, never looser), and one alert is raised.
      */
     private function utcEraFrom(): int
     {
-        $r = $this->db->query('SELECT COALESCE(MAX(audit_id), 0) + 1 FROM audit_events');
-        $x = $r ? $r->fetch_row() : null;
-        $max = (int) ($x[0] ?? 1);
+        $max = $this->maxAuditId() + 1;
+        $f = $this->readEraFile();
         $v = PlatformSettings::get($this->db, 'audit_utc_era_from', '');
-        if ($v === '') {
-            // The first sealing after the upgrade: everything that exists is older than the UTC writer (era = MAX+1), except the rows written in the last few minutes,
-            // which are the ones ChainedAudit is sealing right now (it seals each row as it writes it): those are UTC already and belong to the era.
-            $r = $this->db->query('SELECT MIN(audit_id) FROM audit_events WHERE row_hash IS NULL AND created_at BETWEEN (UTC_TIMESTAMP() - INTERVAL 5 MINUTE) AND (UTC_TIMESTAMP() + INTERVAL 5 MINUTE)');
-            $fresh = $r ? (int) ($r->fetch_row()[0] ?? 0) : 0;
-            $era = $fresh > 0 ? $fresh : $max;
-            PlatformSettings::set($this->db, 'audit_utc_era_from', $this->signEra($era));
-            error_log('AUDIT CHAIN: UTC era initialised at audit id #' . $era);
+        if ($f['state'] === 'ok' && $f['era'] <= $max) {
+            if ($v !== $this->signEra($f['era'])) {
+                // the mirror was deleted, blanked or changed (a database writer, or a restore that predates it): the file decides
+                PlatformSettings::set($this->db, 'audit_utc_era_from', $this->signEra($f['era']));
+                $this->raiseEraAlert('The UTC-era marker in the database was ' . ($v === '' ? 'missing' : 'changed') . ' and has been restored from the signed file next to the chain anchor. Check who can write to the database.', $v);
+            }
 
-            return $era;
+            return $f['era'];
         }
-        $trusted = $this->trustedUtcEra();
-        if ($trusted !== null) {
-            return $trusted;
+        if ($f['state'] === 'absent') {
+            $trusted = $this->trustedDbEra($v, $max);
+            if ($trusted !== null) {
+                $this->writeEraFile($trusted);   // an install that ran R3: the signed database value becomes the off-database copy
+
+                return $trusted;
+            }
+            if ($v === '') {
+                // Nothing recorded anywhere (no UTC row went through the adapter yet): everything that exists is older than the UTC writer (era = MAX+1), except the
+                // rows written in the last few minutes, which are the ones ChainedAudit is sealing right now: those are UTC already and belong to the era.
+                $r = $this->db->query('SELECT MIN(audit_id) FROM audit_events WHERE row_hash IS NULL AND created_at BETWEEN (UTC_TIMESTAMP() - INTERVAL 5 MINUTE) AND (UTC_TIMESTAMP() + INTERVAL 5 MINUTE)');
+                $fresh = $r ? (int) ($r->fetch_row()[0] ?? 0) : 0;
+                $era = $fresh > 0 ? $fresh : $max;
+                $this->writeEraFile($era);
+                PlatformSettings::set($this->db, 'audit_utc_era_from', $this->signEra($era));
+                error_log('AUDIT CHAIN: UTC era initialised at audit id #' . $era);
+
+                return $era;
+            }
         }
         static $logged = false;
         if (!$logged) {
             $logged = true;
-            error_log('AUDIT CHAIN: audit_utc_era_from is unsigned or was changed; every audit entry is clock-checked until it is re-anchored (Administration > Audit trail > Re-anchor)');
+            error_log('AUDIT CHAIN: the UTC-era marker is unsigned, changed or does not match its signed file; every audit entry is clock-checked until it is re-anchored (Administration > Audit trail > Re-anchor)');
         }
-        try {
-            \RivetMSP\Recovery\RecoveryAlerts::raise($this->db, 'audit_chain.era_invalid', 'Audit trail UTC-era marker is not trusted',
-                'The marker that says from which audit entry the timestamps are UTC is missing its signature or was changed in the database. All entries are now clock-checked (more false alerts are possible, no detection is lost). Check who can write to the database. See docs/AUDIT_CHAIN.md.',
-                'audit.chain_late_seal', ['cause' => 'era_invalid'], '/admin/audit_trail.php');
-        } catch (\Throwable $e) {
-            // reporting must never stop the seal
-        }
+        $this->raiseEraAlert('The marker that says from which audit entry the timestamps are UTC is missing its signature, was changed in the database or does not match the signed file next to the chain anchor. All entries are now clock-checked (more false alerts are possible, no detection is lost). Check who can write to the database. See docs/AUDIT_CHAIN.md.', $v . '|' . $f['state']);
 
         return 0;
     }
 
-    /**
-     * R3 M4: the signed UTC-era boundary (the first audit_id whose created_at is UTC), or null when it is missing, unsigned, edited or higher than any
-     * audit id. No side effects: the audit trail page, its CSV export and the event-rule statistics use it to read each row's time in the right zone
-     * (rows below it were written in their writer's zone, i.e. company time for the web and cron).
-     */
-    public function trustedUtcEra(): ?int
+    private function maxAuditId(): int
     {
-        $v = PlatformSettings::get($this->db, 'audit_utc_era_from', '');
+        $r = $this->db->query('SELECT COALESCE(MAX(audit_id), 0) FROM audit_events');
+        $x = $r ? $r->fetch_row() : null;
+
+        return (int) ($x[0] ?? 0);
+    }
+
+    /** The era a "<id>.<mac>" database value carries when its mac is valid and the id plausible (<= $max), else null. */
+    private function trustedDbEra(string $v, int $max): ?int
+    {
         if (preg_match('/^(\d{1,18})\.([0-9a-f]{64})$/', $v, $m) !== 1 || !hash_equals($this->eraMac((int) $m[1]), $m[2])) {
             return null;
         }
-        $r = $this->db->query('SELECT COALESCE(MAX(audit_id), 0) + 1 FROM audit_events');
-        $x = $r ? $r->fetch_row() : null;
 
-        return (int) $m[1] <= (int) ($x[0] ?? 1) ? (int) $m[1] : null;
+        return (int) $m[1] <= $max ? (int) $m[1] : null;
+    }
+
+    /** One alert per distinct bad value (the key carries a short hash of it), so a new tamper value always alerts. */
+    private function raiseEraAlert(string $text, string $badValue): void
+    {
+        try {
+            \RivetMSP\Recovery\RecoveryAlerts::raise($this->db, 'audit_chain.era_invalid.' . substr(hash('sha256', $badValue), 0, 8), 'Audit trail UTC-era marker is not trusted', $text,
+                'audit.chain_late_seal', ['cause' => 'era_invalid'], '/admin/audit_trail.php');
+        } catch (\Throwable $e) {
+            // reporting must never stop the seal
+        }
+    }
+
+    private function eraFile(): string
+    {
+        return $this->anchorFile . '.era';
+    }
+
+    /** @return array{state:'ok'|'absent'|'invalid',era:int,raw:int} 'invalid': unreadable, malformed or a bad mac ('raw' is the number it names when it parses) */
+    private function readEraFile(): array
+    {
+        $out = ['state' => 'absent', 'era' => 0, 'raw' => 0];
+        $p = $this->eraFile();
+        if (!is_file($p)) {
+            return $out;
+        }
+        $a = json_decode((string) @file_get_contents($p), true);
+        $out['state'] = 'invalid';
+        if (is_array($a) && isset($a['era'], $a['mac']) && is_int($a['era']) && $a['era'] >= 1) {
+            $out['raw'] = $a['era'];
+            if (is_string($a['mac']) && hash_equals($this->eraMac($a['era']), $a['mac'])) {
+                $out['state'] = 'ok';
+                $out['era'] = $a['era'];
+            }
+        }
+
+        return $out;
+    }
+
+    /** Write the era file; with $replace false only when none exists (atomic: a temp file is linked into place, so a racing writer cannot overwrite the first). */
+    private function writeEraFile(int $era, bool $replace = false): bool
+    {
+        $dir = dirname($this->anchorFile);
+        if (!is_dir($dir)) {
+            @mkdir($dir, 0750, true);
+        }
+        $tmp = @tempnam($dir, '.era.');
+        if ($tmp === false) {
+            return false;
+        }
+        $ok = @file_put_contents($tmp, json_encode(['era' => $era, 'mac' => $this->eraMac($era)])) !== false && @chmod($tmp, 0600);
+        if ($ok) {
+            $ok = $replace ? @rename($tmp, $this->eraFile()) : (@link($tmp, $this->eraFile()) || is_file($this->eraFile()));
+        }
+        @unlink($tmp);
+
+        return $ok;
     }
 
     /**
-     * R3: Re-anchor is the administrator accepting the rows as they are, so it also re-signs the UTC-era marker: an unsigned value from before the marker was
-     * signed (plain digits, not above MAX+1) keeps its number; a missing, edited or implausible one restarts at MAX(audit_id)+1.
+     * R4: called by the audit adapter right after it inserted an audit row (always under a UTC session): the first such row fixes the era, whether or not sealing
+     * works (it used to be fixed inside seal(), so while the anchor was missing every reader showed UTC rows as company time). Once per process; never throws.
+     */
+    public static function noteUtcInsert(\mysqli $db, int $auditId): void
+    {
+        static $done = false;
+        if ($done || $auditId < 1) {
+            return;
+        }
+        try {
+            $c = new self($db);
+            $f = $c->readEraFile();
+            if ($f['state'] !== 'absent') {
+                $done = true;
+
+                return;
+            }
+            $v = PlatformSettings::get($db, 'audit_utc_era_from', '');
+            if ($v !== '') {
+                $done = true;   // R3 install (signed mirror, adopted by the next seal) or a planted value (the seal path decides): not ours to overwrite
+
+                return;
+            }
+            if ($c->writeEraFile($auditId)) {
+                PlatformSettings::set($db, 'audit_utc_era_from', $c->signEra($auditId));
+            }
+            $done = true;
+        } catch (\Throwable $e) {
+            // auditing must never break the audited action
+        }
+    }
+
+    /**
+     * R3 M4: the signed UTC-era boundary (the first audit_id whose created_at is UTC), or null when it is not trusted. No side effects: the audit trail page, its
+     * CSV export and the event-rule statistics use it to read each row's time in the right zone (rows below it were written in their writer's zone, i.e.
+     * company time for the web and cron). R4: the signed file decides when there is one (the database mirror is ignored then), else a signed database value.
+     */
+    public function trustedUtcEra(): ?int
+    {
+        $max = $this->maxAuditId() + 1;
+        $f = $this->readEraFile();
+        if ($f['state'] === 'ok') {
+            return $f['era'] <= $max ? $f['era'] : null;
+        }
+        if ($f['state'] === 'invalid') {
+            return null;
+        }
+
+        return $this->trustedDbEra(PlatformSettings::get($this->db, 'audit_utc_era_from', ''), $max);
+    }
+
+    /**
+     * R3: Re-anchor is the administrator accepting the rows as they are, so it also re-signs the UTC-era marker. R4: it is called only after every refusal of
+     * reanchor() (a refused Re-anchor changes nothing), and keeps the number the off-database file names (a changed settings key only invalidates the mac). A
+     * plain-digit database value (the unsigned R2 format) is accepted only when no signed file exists, is not above MAX+1, and is logged; a missing one restarts
+     * at MAX(audit_id)+1. The era alert is cleared afterwards.
      */
     private function healUtcEra(): void
     {
-        if ($this->trustedUtcEra() !== null) {
-            return;
-        }
-        $r = $this->db->query('SELECT COALESCE(MAX(audit_id), 0) + 1 FROM audit_events');
-        $max = (int) ($r ? ($r->fetch_row()[0] ?? 1) : 1);
+        $max = $this->maxAuditId() + 1;
+        $f = $this->readEraFile();
         $v = PlatformSettings::get($this->db, 'audit_utc_era_from', '');
-        $era = ($v !== '' && ctype_digit($v) && (int) $v >= 1 && (int) $v <= $max) ? (int) $v : $max;
+        if ($f['state'] === 'ok' && $f['era'] <= $max) {
+            $era = $f['era'];
+        } elseif ($f['state'] === 'invalid' && $f['raw'] >= 1 && $f['raw'] <= $max) {
+            $era = $f['raw'];   // the key changed (or the mac was damaged); the number is still the off-database one
+        } else {
+            $era = $max;
+            if ($v !== '' && ctype_digit($v) && (int) $v >= 1 && (int) $v <= $max && $f['state'] === 'absent') {
+                $era = (int) $v;   // R2 format
+                error_log('AUDIT CHAIN: Re-anchor accepted the unsigned UTC-era value #' . $era . ' from the database');
+            } elseif ($v !== '' && preg_match('/^(\d{1,18})\.[0-9a-f]{64}$/', $v, $m) === 1 && (int) $m[1] >= 1 && (int) $m[1] <= $max && $f['state'] === 'absent') {
+                $era = (int) $m[1];   // signed under a key that is no longer this one
+            }
+        }
+        if ($f['state'] !== 'ok' || $f['era'] !== $era) {
+            $this->writeEraFile($era, true);
+        }
         PlatformSettings::set($this->db, 'audit_utc_era_from', $this->signEra($era));
+        try {
+            $r = $this->db->query("SELECT alert_key FROM recovery_alerts WHERE alert_key LIKE 'audit\\_chain.era\\_invalid%'");
+            while ($r && ($row = $r->fetch_row())) {
+                \RivetMSP\Recovery\RecoveryAlerts::clear($this->db, (string) $row[0]);
+            }
+        } catch (\Throwable $e) {
+            // the alert table may not exist yet
+        }
     }
 
     private function eraMac(int $id): string
@@ -1034,7 +1185,17 @@ final class AuditChain
         // The cron job calls this on every tick and verify() walks the whole chain: look at the audit trail at most once a day, and only when it holds
         // rows past the horizon at all. The other tables are pruned on every call as before.
         $today = gmdate('Y-m-d');
-        $r = $this->db->query('SELECT 1 FROM audit_events WHERE created_at < (UTC_TIMESTAMP() - INTERVAL ' . (int) $retentionDays . ' DAY) LIMIT 1');
+        // R4: rows are dated in two zones. From the signed UTC era on created_at is UTC; rows below it were written in the company zone of this (web/cron)
+        // session, so they are compared with NOW(). Without a trusted era every row must be old by BOTH readings (the one that keeps more).
+        $era = $this->trustedUtcEra();
+        $days = (int) $retentionDays;
+        if ($days >= 1 && class_exists(\RivetCore\Security\SecurityBaseline::class)) {
+            $days = \RivetCore\Security\SecurityBaseline::auditRetentionDays($days);   // the 90-day floor holds here too (the service used to apply it)
+        }
+        $oldUtc = "created_at < (UTC_TIMESTAMP() - INTERVAL $days DAY)";
+        $oldLocal = "created_at < (NOW() - INTERVAL $days DAY)";
+        $isOld = $era === null ? "($oldUtc AND $oldLocal)" : "((audit_id >= " . (int) $era . " AND $oldUtc) OR (audit_id < " . (int) $era . " AND $oldLocal))";
+        $r = $this->db->query("SELECT 1 FROM audit_events WHERE $isOld LIMIT 1");
         if (!$r || $r->fetch_row() === null) {
             return ['pruned' => $prune(0), 'audit' => 'nothing past the horizon'];
         }
@@ -1055,41 +1216,34 @@ final class AuditChain
             if ($cur === null || !$this->headSigned($cur)) {
                 return ['pruned' => $prune(0), 'audit' => 'FLOOR NOT MOVED: no signed anchor file, so the audit trail was not pruned; verify() reports it'];
             }
-            $cut = '(UTC_TIMESTAMP() - INTERVAL ' . (int) $retentionDays . ' DAY)';
             // R2 MONEY: rows are dated in the zone of their writer for old installs, so "created_at < cutoff" can pick a non-contiguous set (young-looking
             // rows between old-looking ones) and leave a gap the chain cannot bridge. Look at what a created_at prune would take: when it is not a prefix of
-            // audit_id order, prune the prefix by audit_id ourselves and leave the audit trail out of the callable.
-            $x = $this->db->query("SELECT (SELECT MAX(audit_id) FROM audit_events WHERE created_at < $cut), (SELECT MIN(audit_id) FROM audit_events WHERE created_at >= $cut)")->fetch_row();
+            // audit_id order, prune the prefix by audit_id ourselves. R4: the audit trail is ALWAYS pruned here, by audit_id, with the era-aware test above
+            // (RetentionService cut every row at the session's NOW(), which is wrong for UTC rows in the company zone and, west of UTC, for company-time rows).
+            $x = $this->db->query("SELECT (SELECT MAX(audit_id) FROM audit_events WHERE $isOld), (SELECT MIN(audit_id) FROM audit_events WHERE NOT ($isOld))")->fetch_row();
             $maxOld = $x[0] === null ? 0 : (int) $x[0];
             $minYoung = $x[1] === null ? PHP_INT_MAX : (int) $x[1];
-            $byId = $minYoung < $maxOld;
-            $limit = $byId ? $minYoung : $maxOld + 1;   // rows with audit_id < $limit are the ones this prune removes
+            $limit = $minYoung < $maxOld ? $minYoung : $maxOld + 1;   // rows with audit_id < $limit are the ones this prune removes
             // the exact boundary: the newest SEALED row that will be deleted (its hash is what the new oldest row must carry as prev_hash)
             $b = $this->db->query("SELECT audit_id, row_hash FROM audit_events WHERE row_hash IS NOT NULL AND audit_id < $limit ORDER BY audit_id DESC LIMIT 1");
             $boundary = $b ? $b->fetch_assoc() : null;
             [$oldId] = $this->oldestSealedFloor();   // the oldest sealed row before the prune (new entries sealed meanwhile do not change it)
             $allowed = [];   // the boundary row and the few sealed rows after it: rows that cross the cut-off while the prune runs may go with it
             if ($boundary !== null) {
-                $nx = $this->db->query('SELECT audit_id, row_hash FROM audit_events WHERE row_hash IS NOT NULL AND audit_id >= ' . (int) $boundary['audit_id'] . " AND created_at < ($cut + INTERVAL 10 MINUTE) ORDER BY audit_id ASC LIMIT 50");
+                $nx = $this->db->query('SELECT audit_id, row_hash FROM audit_events WHERE row_hash IS NOT NULL AND audit_id >= ' . (int) $boundary['audit_id'] . " AND audit_id < " . ($limit + 50) . " ORDER BY audit_id ASC LIMIT 50");
                 while ($nx && ($row = $nx->fetch_assoc())) {
                     $allowed[(string) $row['row_hash']] = (int) $row['audit_id'];
                 }
                 // signed, so verify() can tell a prune that did not finish from a truncation (never the database alone)
                 PlatformSettings::set($this->db, 'audit_chain_prune_pending', $this->pendingRecord((int) $boundary['audit_id'], (string) $boundary['row_hash'], $oldId));
             }
-            if ($byId) {
-                $n = 0;
-                do {
-                    $this->db->query("DELETE FROM audit_events WHERE audit_id < $minYoung ORDER BY audit_id LIMIT 1000");
-                    $d = max(0, $this->db->affected_rows);
-                    $n += $d;
-                } while ($d >= 1000);
-                $pruned = $prune(0) + ['audit_events' => $n];
-            } else {
-                // R3: audit_events.created_at is UTC since R2 but the cron session (and RetentionService's SELECT NOW()) run in the company zone, which deleted rows up to 14 h
-                // before the retention period east of UTC. The cut-off above is UTC_TIMESTAMP(); the service runs under a UTC session too (its other tables are written by Core in UTC).
-                $pruned = $this->underUtcSession(fn () => $prune($retentionDays));
-            }
+            $n = 0;
+            do {
+                $this->db->query("DELETE FROM audit_events WHERE audit_id < $limit ORDER BY audit_id LIMIT 1000");
+                $d = max(0, $this->db->affected_rows);
+                $n += $d;
+            } while ($d >= 1000);
+            $pruned = $prune(0) + ['audit_events' => $n];   // the other tables (webhook deliveries, jobs) keep the caller's own zone and horizon
             [$nid, $nprev] = $this->oldestSealedFloor();
             if ($nid === $oldId || $oldId === 0) {
                 PlatformSettings::set($this->db, 'audit_chain_prune_pending', '');   // the oldest sealed row is still there: nothing sealed was removed, the floor stays
@@ -1121,35 +1275,6 @@ final class AuditChain
             return ['pruned' => $pruned, 'audit' => 'pruned ' . (int) ($pruned['audit_events'] ?? 0) . ' entries; floor moved to #' . $floor[0]];
         } finally {
             $this->dropFloorLock($took);
-        }
-    }
-
-    /** R3: run $fn with the database session in UTC, restoring the zone afterwards (also when $fn throws). */
-    private function underUtcSession(callable $fn): mixed
-    {
-        $prev = null;
-        try {
-            $r = $this->db->query('SELECT @@session.time_zone');
-            $x = $r ? $r->fetch_row() : null;
-            $prev = $x ? (string) $x[0] : null;
-            if ($prev !== null && $prev !== '+00:00') {
-                $this->db->query("SET time_zone = '+00:00'");
-            } else {
-                $prev = null;
-            }
-        } catch (\Throwable) {
-            $prev = null;
-        }
-        try {
-            return $fn();
-        } finally {
-            if ($prev !== null) {
-                try {
-                    $this->db->query("SET time_zone = '" . $this->db->real_escape_string($prev) . "'");
-                } catch (\Throwable) {
-                    // the connection is going away anyway
-                }
-            }
         }
     }
 
@@ -1204,7 +1329,6 @@ final class AuditChain
             return $res;
         }
         try {
-            $this->healUtcEra();
             $mode = PlatformSettings::get($this->db, 'audit_chain_mode', '');
             $keyId = PlatformSettings::get($this->db, 'audit_chain_key_id', '');
             $file = $this->readAnchor();
@@ -1290,6 +1414,7 @@ final class AuditChain
             } else {
                 @unlink($this->anchorFile);
             }
+            $this->healUtcEra();   // R4: only now, after every refusal and the anchor write (a refused Re-anchor must not rewrite the era)
             if ($this->key !== null) {
                 PlatformSettings::set($this->db, 'audit_chain_mode', 'hmac');
                 PlatformSettings::set($this->db, 'audit_chain_key_id', $this->keyId());

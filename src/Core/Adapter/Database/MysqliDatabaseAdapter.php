@@ -98,7 +98,15 @@ final class MysqliDatabaseAdapter implements DatabaseInterface
                 $prevZone = null;
             }
             try {
-                return $this->runSql($sql, $params);
+                $out = $this->runSql($sql, $params);
+                // R4: the first UTC audit row fixes the UTC era (signed file next to the chain anchor), whether or not sealing works
+                try {
+                    \RivetMSP\Audit\AuditChain::noteUtcInsert($this->mysqli, (int) $this->mysqli->insert_id);
+                } catch (\Throwable) {
+                    // auditing never breaks the audited action
+                }
+
+                return $out;
             } finally {
                 if ($prevZone !== null) {
                     try {

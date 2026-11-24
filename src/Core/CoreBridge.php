@@ -87,7 +87,7 @@ final class CoreBridge
     }
 
     /** Audit event name prefixes that are recorded in the chain but not sent to webhooks / event rules (compensation and account balances). */
-    private const NO_FANOUT_PREFIXES = ['payroll.', 'account.', 'account_transfer.', 'stripe.', 'accounting.'];   // R3: stripe. (saved-card brand, last4, expiry, PM and customer ids) and accounting. (vendor / bank data) stay in the chain only
+    private const NO_FANOUT_PREFIXES = ['payroll.', 'account.', 'account_transfer.', 'stripe.', 'accounting.', 'payment_provider.'];   // R4: payment_provider. (a deleted saved payment method is logged as "brand - last4, Exp mm/yyyy (PM: pm_...)") too. R3: stripe. (saved-card brand, last4, expiry, PM and customer ids) and accounting. (vendor / bank data) stay in the chain only
 
     /** Maps the legacy Login log entries onto RivetCore audit events (names match RivetIT). */
     public static function recordLogin(string $logType, string $logAction, string $description, int $userId): void
