@@ -1015,6 +1015,7 @@ if (isset($_POST['link_contact_to_asset'])) {
     validateCSRFToken($_POST['csrf_token']);
 
     enforceUserPermission('module_client', 2);
+    enforceUserPermission('module_support', 1); // MSP-TENANT-1 (r2): the pop-up needs the owning module, so the handler does too
 
     $asset_id = intval($_POST['asset_id']);
     $contact_id = intval($_POST['contact_id']);
@@ -1045,6 +1046,7 @@ if (isset($_GET['unlink_asset_from_contact'])) {
     validateCSRFToken($_GET['csrf_token']); // MSP-DS-53: a GET link carries its token in the query string
 
     enforceUserPermission('module_client', 2);
+    enforceUserPermission('module_support', 1); // MSP-TENANT-1 (r2): the pop-up needs the owning module, so the handler does too
 
     $contact_id = intval($_GET['contact_id']);
     $asset_id = intval($_GET['asset_id']);
@@ -1075,6 +1077,7 @@ if (isset($_POST['link_software_to_contact'])) {
     validateCSRFToken($_POST['csrf_token']);
 
     enforceUserPermission('module_client', 2);
+    enforceUserPermission('module_support', 1); // MSP-TENANT-1 (r2): the pop-up needs the owning module, so the handler does too
 
     $software_id = intval($_POST['software_id']);
     $contact_id = intval($_POST['contact_id']);
@@ -1105,6 +1108,7 @@ if (isset($_GET['unlink_software_from_contact'])) {
     validateCSRFToken($_GET['csrf_token']); // MSP-DS-53
 
     enforceUserPermission('module_client', 2);
+    enforceUserPermission('module_support', 1); // MSP-TENANT-1 (r2): the pop-up needs the owning module, so the handler does too
 
     $contact_id = intval($_GET['contact_id']);
     $software_id = intval($_GET['software_id']);
@@ -1135,6 +1139,7 @@ if (isset($_POST['link_contact_to_credential'])) {
     validateCSRFToken($_POST['csrf_token']);
 
     enforceUserPermission('module_client', 2);
+    enforceUserPermission('module_credential', 1); // MSP-TENANT-1 (r2): the pop-up needs the owning module, so the handler does too
 
     $credential_id = intval($_POST['credential_id']);
     $contact_id = intval($_POST['contact_id']);
@@ -1152,7 +1157,7 @@ if (isset($_POST['link_contact_to_credential'])) {
 
     mysqli_query($mysqli,"UPDATE credentials SET credential_contact_id = $contact_id WHERE credential_id = $credential_id");
 
-    logAction("Asset", "Link", "$session_name linked credential $credential_name to contact $contact_name", $client_id, $credential_id);
+    logAction("Credential", "Link", "$session_name linked credential $credential_name to contact $contact_name", $client_id, $credential_id);
 
     flash_alert("Contact <strong>$contact_name</strong> linked with credential <strong>$credential_name</strong>");
 
@@ -1165,6 +1170,7 @@ if (isset($_GET['unlink_credential_from_contact'])) {
     validateCSRFToken($_GET['csrf_token']);
 
     enforceUserPermission('module_client', 2);
+    enforceUserPermission('module_credential', 1); // MSP-TENANT-1 (r2): the pop-up needs the owning module, so the handler does too
 
     $contact_id = intval($_GET['contact_id']);
     $credential_id = intval($_GET['credential_id']);
@@ -1195,6 +1201,7 @@ if (isset($_POST['link_service_to_contact'])) {
     validateCSRFToken($_POST['csrf_token']);
 
     enforceUserPermission('module_client', 2);
+    enforceUserPermission('module_support', 1); // MSP-TENANT-1 (r2): the pop-up needs the owning module, so the handler does too
 
     $service_id = intval($_POST['service_id']);
     $contact_id = intval($_POST['contact_id']);
@@ -1225,6 +1232,7 @@ if (isset($_GET['unlink_service_from_contact'])) {
     validateCSRFToken($_GET['csrf_token']);
 
     enforceUserPermission('module_client', 2);
+    enforceUserPermission('module_support', 1); // MSP-TENANT-1 (r2): the pop-up needs the owning module, so the handler does too
 
     $contact_id = intval($_GET['contact_id']);
     $service_id = intval($_GET['service_id']);
@@ -1255,6 +1263,7 @@ if (isset($_POST['link_contact_to_file'])) {
     validateCSRFToken($_POST['csrf_token']);
 
     enforceUserPermission('module_client', 2);
+    enforceUserPermission('module_support', 1); // MSP-TENANT-1 (r2): the pop-up needs the owning module, so the handler does too
 
     $file_id = intval($_POST['file_id']);
     $contact_id = intval($_POST['contact_id']);
@@ -1286,6 +1295,7 @@ if (isset($_GET['unlink_contact_from_file'])) {
     validateCSRFToken($_GET['csrf_token']);
 
     enforceUserPermission('module_client', 2);
+    enforceUserPermission('module_support', 1); // MSP-TENANT-1 (r2): the pop-up needs the owning module, so the handler does too
 
     $contact_id = intval($_GET['contact_id']);
     $file_id = intval($_GET['file_id']);

@@ -42,13 +42,14 @@ if (strpos($_SERVER['SCRIPT_NAME'] ?? '', '/agent/modals/') !== false) {
     ][$mh_dir] ?? 'module_support';
     // MSP-TENANT-1: the folder map above assigns a whole folder to ONE module, but a few pop-ups list another module's records (contact/*_link_* offer
     // the client's credentials / assets / documents / files / services / software; asset_link_credential lists credentials; product_stock_add lists
-    // expenses). Those pop-ups need the owning module of the records they list as well. Pop-ups that only mix in a few names (service_*, credential_*,
-    // contact_details, asset_details) filter those queries in place with moduleDenySql() instead, so the pop-up itself keeps working.
+    // projects). Those pop-ups need the owning module of the records they list as well. Pop-ups that only mix in a few names (service_*, credential_*,
+    // contact_details, asset_details, product_stock_add - its optional expense list is filtered by module_financial, so a sales role can still add stock) filter
+    // those queries in place with moduleDenySql() instead, so the pop-up itself keeps working.
     $mh_also = [
         'contact_link_credential' => 'module_credential', 'asset_link_credential' => 'module_credential',
         'contact_link_asset' => 'module_support', 'contact_link_document' => 'module_support', 'contact_link_file' => 'module_support',
         'contact_link_service' => 'module_support', 'contact_link_software' => 'module_support',
-        'product_stock_add' => 'module_financial',
+        'client_bulk_add_ticket' => 'module_support',
     ][basename((string) $_SERVER['SCRIPT_NAME'], '.php')] ?? null;
     $mh_deny = static function (string $why): void {
         http_response_code(403);
@@ -95,7 +96,9 @@ if (strpos($_SERVER['SCRIPT_NAME'] ?? '', '/agent/modals/') !== false) {
         if ($mh_dir === 'ticket' && isset($_GET['ticket_id'])) {
             $mh_candidates[] = $mh_owner('tickets', 'ticket_id', 'ticket_client_id', $_GET['ticket_id']);
         }
-        foreach (['asset_id' => ['assets', 'asset_id', 'asset_client_id'], 'project_id' => ['projects', 'project_id', 'project_client_id'], 'contact_id' => ['contacts', 'contact_id', 'contact_client_id']] as $mh_param => $mh_def) {
+        foreach (['asset_id' => ['assets', 'asset_id', 'asset_client_id'], 'project_id' => ['projects', 'project_id', 'project_client_id'], 'contact_id' => ['contacts', 'contact_id', 'contact_client_id'],
+                  'invoice_id' => ['invoices', 'invoice_id', 'invoice_client_id'], 'quote_id' => ['quotes', 'quote_id', 'quote_client_id'], 'contract_id' => ['contracts', 'contract_id', 'contract_client_id'],
+                  'kb_article_id' => ['kb_articles', 'kb_article_id', 'kb_article_client_id']] as $mh_param => $mh_def) {
             if (isset($_GET[$mh_param])) {
                 $mh_candidates[] = $mh_owner($mh_def[0], $mh_def[1], $mh_def[2], $_GET[$mh_param]);
             }
@@ -108,10 +111,15 @@ if (strpos($_SERVER['SCRIPT_NAME'] ?? '', '/agent/modals/') !== false) {
             'rack' => ['racks', 'rack_id', 'rack_client_id'], 'printer' => ['printers', 'printer_id', 'printer_client_id'], 'network_drive' => ['network_drives', 'network_drive_id', 'network_drive_client_id'],
             'credential' => ['credentials', 'credential_id', 'credential_client_id'], 'service' => ['services', 'service_id', 'service_client_id'], 'file' => ['files', 'file_id', 'file_client_id'],
             'project' => ['projects', 'project_id', 'project_client_id'], 'folder' => ['folders', 'folder_id', 'folder_client_id'], 'client' => ['clients', 'client_id', 'client_id'],
+            // MSP-TENANT-2 (r2): money and KB folders (an item file such as invoice_item_edit takes the ITEM id and is excluded below)
+            'revenue' => ['revenues', 'revenue_id', 'revenue_client_id'], 'invoice' => ['invoices', 'invoice_id', 'invoice_client_id'], 'quote' => ['quotes', 'quote_id', 'quote_client_id'],
+            'recurring_invoice' => ['recurring_invoices', 'recurring_invoice_id', 'recurring_invoice_client_id'], 'expense' => ['expenses', 'expense_id', 'expense_client_id'],
+            'trip' => ['trips', 'trip_id', 'trip_client_id'], 'opportunity' => ['opportunities', 'opportunity_id', 'opportunity_client_id'],
+            'kb_category' => ['kb_categories', 'kb_category_id', 'kb_category_client_id'], 'kb_article' => ['kb_articles', 'kb_article_id', 'kb_article_client_id'],
         ];
         $mh_base = basename((string) $_SERVER['SCRIPT_NAME'], '.php');
         if (isset($_GET['id']) && isset($mh_id_tables[$mh_dir]) && strpos($mh_base, $mh_dir . '_') === 0
-            && strpos($mh_base, 'asset_interface') !== 0 && strpos($mh_base, 'document_version') !== 0) {
+            && strpos($mh_base, 'asset_interface') !== 0 && strpos($mh_base, 'document_version') !== 0 && strpos($mh_base, 'kb_article_version') !== 0 && strpos($mh_base, '_item_') === false) {
             $mh_def = $mh_id_tables[$mh_dir];
             $mh_candidates[] = $mh_owner($mh_def[0], $mh_def[1], $mh_def[2], $_GET['id']);
         }

@@ -11,7 +11,7 @@ $referral_sql = mysqli_query($mysqli, "SELECT * FROM categories WHERE category_t
 $sql_tags_select = mysqli_query($mysqli, "SELECT * FROM tags WHERE tag_type = 1 ORDER BY tag_name ASC");
 
 // Lead owner options + lead status presets (CRM)
-$sql_lead_owners = mysqli_query($mysqli, "SELECT user_id, user_name FROM users WHERE user_status = 1 AND user_archived_at IS NULL ORDER BY user_name ASC");
+$sql_lead_owners = mysqli_query($mysqli, "SELECT user_id, user_name FROM users WHERE user_type = 1 AND user_status = 1 AND user_archived_at IS NULL ORDER BY user_name ASC");
 $lead_status_presets = array('New', 'Contacted', 'Qualified', 'Proposal', 'Negotiation', 'Converted', 'Lost');
 
 $net_terms_array = array (

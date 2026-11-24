@@ -131,7 +131,7 @@ ob_start();
                 <select class="form-control select2" name="owner">
                     <option value="0">- Unassigned -</option>
                     <?php
-                    $user_sql = mysqli_query($mysqli, "SELECT user_id, user_name FROM users WHERE user_status = 1 AND user_archived_at IS NULL ORDER BY user_name ASC");
+                    $user_sql = mysqli_query($mysqli, "SELECT user_id, user_name FROM users WHERE user_type = 1 AND user_status = 1 AND user_archived_at IS NULL ORDER BY user_name ASC");
                     while ($row = mysqli_fetch_assoc($user_sql)) {
                         $u_id = intval($row['user_id']);
                         $u_name = nullable_htmlentities($row['user_name']);

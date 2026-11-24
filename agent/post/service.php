@@ -24,7 +24,11 @@ if (isset($_POST['add_service'])) {
 
     // Every linked record must belong to the service's client (MSP-DS-30 / MSP-INJ-12)
     require_once dirname(__DIR__, 2) . '/includes/same_client.php';
+    // MSP-TENANT-1 (r2): the credentials pick-list is filtered by module_credential, so a role without it never sees (or posts) the existing links; it must neither
+    // wipe nor add credential links.
+    $svc_cred_ok = lookupUserPermission('module_credential') >= 1;
     foreach (['contact' => 'contacts', 'vendor' => 'vendors', 'document' => 'documents', 'asset' => 'assets', 'credential' => 'credentials', 'domain' => 'domains', 'certificate' => 'certificates'] as $svc_kind => $svc_field) {
+        if ($svc_kind === 'credential' && !$svc_cred_ok) { continue; }
         assertSameClient($svc_kind, $_POST[$svc_field] ?? [], $client_id);
     }
 
@@ -63,7 +67,7 @@ if (isset($_POST['add_service'])) {
         }
     }
 
-    if (isset($_POST['credentials'])) {
+    if ($svc_cred_ok && isset($_POST['credentials'])) {
         foreach($_POST['credentials'] as $credential_id) {
             $credential_id = intval($credential_id);
             mysqli_query($mysqli, "INSERT INTO service_credentials SET service_id = $service_id, credential_id = $credential_id");
@@ -112,7 +116,11 @@ if (isset($_POST['edit_service'])) {
 
     // Every linked record must belong to the service's client (MSP-DS-30 / MSP-INJ-12)
     require_once dirname(__DIR__, 2) . '/includes/same_client.php';
+    // MSP-TENANT-1 (r2): the credentials pick-list is filtered by module_credential, so a role without it never sees (or posts) the existing links; it must neither
+    // wipe nor add credential links.
+    $svc_cred_ok = lookupUserPermission('module_credential') >= 1;
     foreach (['contact' => 'contacts', 'vendor' => 'vendors', 'document' => 'documents', 'asset' => 'assets', 'credential' => 'credentials', 'domain' => 'domains', 'certificate' => 'certificates'] as $svc_kind => $svc_field) {
+        if ($svc_kind === 'credential' && !$svc_cred_ok) { continue; }
         assertSameClient($svc_kind, $_POST[$svc_field] ?? [], $client_id);
     }
 
@@ -124,7 +132,9 @@ if (isset($_POST['edit_service'])) {
     mysqli_query($mysqli, "DELETE FROM service_vendors WHERE service_id = $service_id");
     mysqli_query($mysqli, "DELETE FROM service_documents WHERE service_id = $service_id");
     mysqli_query($mysqli, "DELETE FROM service_assets WHERE service_id = $service_id");
-    mysqli_query($mysqli, "DELETE FROM service_credentials WHERE service_id = $service_id");
+    if ($svc_cred_ok) {
+        mysqli_query($mysqli, "DELETE FROM service_credentials WHERE service_id = $service_id");
+    }
     mysqli_query($mysqli, "DELETE FROM service_domains WHERE service_id = $service_id");
     mysqli_query($mysqli, "DELETE FROM service_certificates WHERE service_id = $service_id");
 
@@ -157,7 +167,7 @@ if (isset($_POST['edit_service'])) {
         }
     }
 
-    if (isset($_POST['credentials'])) {
+    if ($svc_cred_ok && isset($_POST['credentials'])) {
         foreach($_POST['credentials'] as $credential_id) {
             $credential_id = intval($credential_id);
             mysqli_query($mysqli, "INSERT INTO service_credentials SET service_id = $service_id, credential_id = $credential_id");

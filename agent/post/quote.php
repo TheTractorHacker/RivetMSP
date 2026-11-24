@@ -604,7 +604,12 @@ if (isset($_GET['accept_quote'])) {
         redirect();
     }
 
-    mysqli_query($mysqli,"UPDATE quotes SET quote_status = 'Accepted' WHERE quote_id = $quote_id");
+    // MSP-TENANT-5 (r2): atomic transition - a client answer that landed since the state check above must not be overwritten
+    mysqli_query($mysqli,"UPDATE quotes SET quote_status = 'Accepted' WHERE quote_id = $quote_id AND quote_status IN ('Sent', 'Viewed')");
+    if (mysqli_affected_rows($mysqli) !== 1) {
+        flash_alert("This quote was answered in the meantime and was not changed", 'error');
+        redirect();
+    }
 
     mysqli_query($mysqli,"INSERT INTO history SET history_status = 'Accepted', history_description = 'Quote accepted by $session_name', history_quote_id = $quote_id");
 
@@ -640,7 +645,12 @@ if (isset($_GET['decline_quote'])) {
         redirect();
     }
 
-    mysqli_query($mysqli,"UPDATE quotes SET quote_status = 'Declined' WHERE quote_id = $quote_id");
+    // MSP-TENANT-5 (r2): atomic transition - a client answer that landed since the state check above must not be overwritten
+    mysqli_query($mysqli,"UPDATE quotes SET quote_status = 'Declined' WHERE quote_id = $quote_id AND quote_status IN ('Sent', 'Viewed')");
+    if (mysqli_affected_rows($mysqli) !== 1) {
+        flash_alert("This quote was answered in the meantime and was not changed", 'error');
+        redirect();
+    }
 
     mysqli_query($mysqli,"INSERT INTO history SET history_status = 'Cancelled', history_description = 'Quote declined by $session_name', history_quote_id = $quote_id");
 

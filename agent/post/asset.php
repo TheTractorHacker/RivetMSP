@@ -819,6 +819,7 @@ if (isset($_POST['link_asset_to_credential'])) {
     validateCSRFToken($_POST['csrf_token']);
 
     enforceUserPermission('module_support', 2);
+    enforceUserPermission('module_credential', 1); // MSP-TENANT-1 (r2): linking credentials needs the credential module, as the pop-up does
 
     $credential_id = intval($_POST['credential_id']);
     $asset_id = intval($_POST['asset_id']);
@@ -857,6 +858,7 @@ if (isset($_GET['unlink_credential_from_asset'])) {
     validateCSRFToken($_GET['csrf_token']);
 
     enforceUserPermission('module_support', 2);
+    enforceUserPermission('module_credential', 1); // MSP-TENANT-1 (r2): linking credentials needs the credential module, as the pop-up does
 
     $asset_id = intval($_GET['asset_id']);
     $credential_id = intval($_GET['credential_id']);

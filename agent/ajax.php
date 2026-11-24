@@ -620,7 +620,7 @@ if (isset($_GET['get_client_contacts'])) {
  * Returns ordered list of active assets for a specified client
  */
 if (isset($_GET['get_client_assets'])) {
-    enforceUserPermission('module_client');
+    enforceUserPermission('module_support');
 
     $client_id = intval($_GET['client_id']);
 
@@ -646,7 +646,7 @@ if (isset($_GET['get_client_assets'])) {
  * Returns locations for a specified client
  */
 if (isset($_GET['get_client_locations'])) {
-    enforceUserPermission('module_client');
+    enforceUserPermission('module_support');
 
     $client_id = intval($_GET['client_id']);
 
@@ -671,7 +671,7 @@ if (isset($_GET['get_client_locations'])) {
  * Returns ordered list of vendors for a specified client
  */
 if (isset($_GET['get_client_vendors'])) {
-    enforceUserPermission('module_client');
+    enforceUserPermission('module_support');
 
     $client_id = intval($_GET['client_id']);
 
