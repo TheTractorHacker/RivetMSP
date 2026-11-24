@@ -53,8 +53,7 @@ class LevelRmmClient {
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_TIMEOUT        => 20,
             CURLOPT_SSL_VERIFYPEER => true,
-            CURLOPT_FOLLOWLOCATION => true,
-            CURLOPT_MAXREDIRS      => 5,
+            CURLOPT_FOLLOWLOCATION => false,   // RT1121-R2: a vetted host must not bounce the request (and the API key) to an unvetted one; a 3xx is an error
             CURLOPT_HTTPHEADER     => [
                 'Authorization: ' . $this->api_key,   // no Bearer prefix
                 'Content-Type: application/json',

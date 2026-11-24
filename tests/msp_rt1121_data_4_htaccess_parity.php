@@ -58,6 +58,9 @@ $corpus = [
     '/index.php', '/login.php', '/agent/index.php', '/agent/includes/x.php', '/css/app.css', '/js/a.js', '/fonts/a.woff2', '/plugins/DataTables/a.js', '/img/logo.png', '/robots.txt',
     '/api/v1/openapi.yaml', '/api/v1/index.php', '/uploads/clients/1/abc.pdf', '/uploads/tickets/2/notes.md', '/.well-known/acme-challenge/token', '/.well-known/security.txt',
     '/mcp', '/.well-known/oauth-protected-resource', '/setup/index.php',
+    // RT1121-R2: legacy per-verb API scripts (nginx 403s them; Apache used to execute them, bypassing the read-only-key gate)
+    '/api/v1/clients/create.php', '/api/v1/contacts/update.php', '/api/v1/tickets/delete.php', '/api/v1/assets/read.php', '/api/v1/credentials/create.php', '/api/v1/a/b/c.php',
+    '/api/v1/tickets.php', '/api/v1/clients', '/api/v1/clients/5', '/api/v1/docs.php',
 ];
 $must = [];   // paths nginx refuses that Apache must refuse too
 $known = [    // deliberate differences: nginx has a nested/^~ rule that Apache expresses elsewhere
@@ -76,3 +79,13 @@ foreach ($corpus as $u) {
 $ok('.htaccess keeps the api/v1/openapi.yaml exception', str_contains($ht, 'api/v1/openapi\.yaml'));
 $ok('.htaccess mcp rewrite rules come BEFORE the source-tree refusal (so [END] lets the internal hop through)', strpos($ht, 'RewriteRule ^mcp$') < strpos($ht, 'RewriteRule ^(tests|vendor|src'));
 exit($fail ? 1 : 0);
+
+// RT1121-R2: no directory listings, no MultiViews negotiation; the api/v1 sub-config refuses the legacy scripts itself too.
+$ok('.htaccess disables directory listings and MultiViews', (bool) preg_match('/^Options\s+.*-Indexes/m', $ht) && (bool) preg_match('/^Options\s+.*-MultiViews/m', $ht));
+$ok('uploads/.htaccess disables directory listings', (bool) preg_match('/^Options\s+.*-Indexes/m', (string) file_get_contents($root . '/uploads/.htaccess')));
+$apiHt = (string) file_get_contents($root . '/api/v1/.htaccess');
+$ok('api/v1/.htaccess refuses <resource>/<verb>.php before the front controller', (bool) preg_match('#^RewriteRule \^\.\+/\.\+\\\.php\$ - \[F\]#m', $apiHt) && strpos($apiHt, '[F]') < strpos($apiHt, 'index.php [QSA,L]'));
+// the in-directory rule, evaluated against the per-directory path
+foreach (['clients/create.php' => true, 'tickets/delete.php' => true, 'tickets.php' => false, 'clients/5' => false, 'index.php' => false] as $rel => $deny) {
+    $ok("api/v1/.htaccess rule on $rel: " . ($deny ? 'refused' : 'passed'), (preg_match('#^.+/.+\.php$#', $rel) === 1) === $deny);
+}

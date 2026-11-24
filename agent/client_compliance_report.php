@@ -54,11 +54,14 @@ try {
 $stamp = $assessment->generatedAt->format('Ymd-His');
 if ($format === 'csv') {
     header('Content-Type: text/csv; charset=utf-8');
+    header('X-Content-Type-Options: nosniff');
     header('Content-Disposition: attachment; filename="client-' . $client_id . '-compliance-' . $stamp . '.csv"');
     echo $renderer->csv($assessment);
     exit;
 }
 
 header('Content-Type: text/html; charset=utf-8');
-header("Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'");
+header("Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'");   // MSP-DATA-6: never frameable (this page skips includes/header.php)
+header('X-Frame-Options: DENY');
+header('X-Content-Type-Options: nosniff');
 echo $renderer->html($assessment, (string) $client['client_name'], null, defined('APP_VERSION') ? (string) APP_VERSION : null);

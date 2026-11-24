@@ -189,7 +189,12 @@ if (!function_exists('aiChat')) {
             return $result;
         }
         if ($http_code >= 400 || isset($decoded['error'])) {
-            $result['error'] = $decoded['error']['message'] ?? ('AI provider returned HTTP ' . $http_code);
+            // RT1121-R2: the provider's own message is never shown (an internal JSON service reached with the LAN switch on could answer
+            // anything); it goes to the log, the screen gets a fixed sentence per status class.
+            $remote = is_array($decoded['error'] ?? null) ? ($decoded['error']['message'] ?? '') : ($decoded['error'] ?? '');
+            error_log('AI provider error (HTTP ' . $http_code . '): ' . preg_replace('/[\x00-\x1f\x7f]/', ' ', substr((string) (is_scalar($remote) ? $remote : ''), 0, 300)));
+            $result['error'] = in_array((int) $http_code, [401, 403], true) ? 'AI provider refused the credentials. Check the API key.'
+                : ((int) $http_code === 429 ? 'AI provider rate limit or quota reached.' : 'AI provider returned an error' . ($http_code >= 400 ? ' (HTTP ' . (int) $http_code . ')' : '') . '.');
             return $result;
         }
         if (!isset($decoded['choices'][0]['message']['content'])) {
