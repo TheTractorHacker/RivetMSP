@@ -145,7 +145,9 @@ if (isset($_POST['save_rmm_integration'])) {
     // RT1121-R3: web_url is never fetched by the server (a browser "Connect" link for Tactical/Action1, the organization id for Level), so it is
     // checked by shape only: no outbound host policy, but never a script/data URL or userinfo, and a Level id is a plain slug.
     $web_raw = rtrim(sanitizeInput($_POST['integration_web_url'] ?? ''), '/');
-    if ($web_raw !== '') {
+    // RT1121-R4: a value that is already stored and unchanged is not re-judged (an existing Level row holding a URL, a Tactical dashboard host with an underscore
+    // that the browser accepted), so renaming or rotating the key of such an integration keeps working; only a new or changed value must pass the shape check.
+    if ($web_raw !== '' && $web_raw !== rtrim((string) ($rmm_prev['web_url'] ?? ''), '/')) {
         if ($type === 'level') {
             $web_ok = (bool) preg_match('/^[A-Za-z0-9._-]{1,100}$/', $web_raw);
         } else {

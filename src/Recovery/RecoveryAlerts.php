@@ -40,13 +40,13 @@ final class RecoveryAlerts
         $k = mysqli_real_escape_string($db, substr($key, 0, 120));
         $m = mysqli_real_escape_string($db, substr($message, 0, 500));
         // First alert for this key.
-        if (@mysqli_query($db, "INSERT IGNORE INTO recovery_alerts (alert_key, alert_last_sent_at, alert_last_message) VALUES ('$k', NOW(), '$m')")
+        if (@mysqli_query($db, "INSERT IGNORE INTO recovery_alerts (alert_key, alert_last_sent_at, alert_last_message) VALUES ('$k', UTC_TIMESTAMP(), '$m')")
             && mysqli_affected_rows($db) === 1) {
             return true;
         }
         // Existing row: re-arm only when the dedupe window has passed. The conditional UPDATE is the atomic claim.
-        @mysqli_query($db, "UPDATE recovery_alerts SET alert_last_sent_at = NOW(), alert_last_message = '$m', alert_send_count = alert_send_count + 1
-                            WHERE alert_key = '$k' AND (alert_last_sent_at <= NOW() - INTERVAL $hours HOUR OR alert_last_sent_at > NOW())");   // R3: a send time in the future is never genuine (a planted row would silence the alert for good)
+        @mysqli_query($db, "UPDATE recovery_alerts SET alert_last_sent_at = UTC_TIMESTAMP(), alert_last_message = '$m', alert_send_count = alert_send_count + 1
+                            WHERE alert_key = '$k' AND (alert_last_sent_at <= UTC_TIMESTAMP() - INTERVAL $hours HOUR OR alert_last_sent_at > UTC_TIMESTAMP() + INTERVAL 15 HOUR)");   // R3: a planted far-future send time must not silence the alert for good. R4: stamped and compared in UTC, whatever zone the session uses (web/cron vs api/MCP/CLI); 15 h covers the widest zone skew of rows stamped by older versions
 
         return mysqli_affected_rows($db) === 1;
     }
