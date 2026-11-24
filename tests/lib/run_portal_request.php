@@ -6,12 +6,9 @@ if (PHP_SAPI !== 'cli') { exit; }
 $in = json_decode((string) ($argv[1] ?? ''), true);
 $root = dirname(__DIR__, 2);
 if (getenv('RIVETMSP_TEST_DB') !== '1' || !preg_match('/scratch/i', (string) getenv('RIVETMSP_TEST_DB_NAME'))) { fwrite(STDERR, "scratch DB only\n"); exit(2); }
-$stub = $root . '/config.php';
-$made = !file_exists($stub);
-if ($made) {
-    file_put_contents($stub, "<?php\n\$config_https_only = false; \$config_base_url = 'localhost'; \$config_enable_setup = 0; \$repo_branch = 'test';\n");
-    register_shutdown_function(static function () use ($stub, $made) { if ($made) { @unlink($stub); } });
-}
+// config.php is git-ignored and absent in a checkout/worktree: a marked throwaway stub for this run only, under a lock (tests/lib/runner_config_stub.php)
+require_once __DIR__ . '/runner_config_stub.php';
+runnerConfigStub($root, 'RIVETMSP_RUN_PORTAL_STUB');
 chdir($root . '/client');
 $_SERVER['DOCUMENT_ROOT'] = $root; $_SERVER['REMOTE_ADDR'] = '127.0.0.1'; $_SERVER['SCRIPT_NAME'] = '/client/post.php'; $_SERVER['REQUEST_METHOD'] = $in['method'] ?? 'GET';
 $_SERVER['HTTP_USER_AGENT'] = 'test';

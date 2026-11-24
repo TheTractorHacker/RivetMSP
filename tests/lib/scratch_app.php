@@ -31,7 +31,9 @@ function scratchAppStart(bool $withRedis = true): array
     }
     file_put_contents($dir . '/.router.php', "<?php\n\$root=\$_SERVER['DOCUMENT_ROOT'];\$p=parse_url(\$_SERVER['REQUEST_URI'],PHP_URL_PATH);\n"
         . "if(preg_match('#^/api/v1/#',\$p)&&!is_file(\$root.\$p)){\$_SERVER['SCRIPT_NAME']='/api/v1/index.php';require \$root.'/api/v1/index.php';return true;}\nreturn false;\n");
-    $app['pids'][] = (int) shell_exec('cd ' . escapeshellarg($dir) . ' && PHP_CLI_SERVER_WORKERS=4 ' . escapeshellarg(PHP_BINARY) . ' -d display_errors=0 -S 127.0.0.1:' . $app['port'] . ' -t ' . escapeshellarg($dir) . ' ' . escapeshellarg($dir . '/.router.php') . ' >/dev/null 2>&1 & echo $!');
+    // Round 4: with no scratch Redis wanted the server must not fall back to a Redis on THIS host (127.0.0.1:6380 is the default): point it at a dead port
+    $noRedisEnv = $withRedis ? '' : 'RIVETMSP_REDIS_HOST=127.0.0.1 RIVETMSP_REDIS_PORT=1 RIVETMSP_REDIS_ENV_FILE=/nonexistent ';
+    $app['pids'][] = (int) shell_exec('cd ' . escapeshellarg($dir) . ' && ' . $noRedisEnv . 'PHP_CLI_SERVER_WORKERS=4 ' . escapeshellarg(PHP_BINARY) . ' -d display_errors=0 -S 127.0.0.1:' . $app['port'] . ' -t ' . escapeshellarg($dir) . ' ' . escapeshellarg($dir . '/.router.php') . ' >/dev/null 2>&1 & echo $!');
     $app['base'] = 'http://127.0.0.1:' . $app['port'];
     for ($i = 0; $i < 50 && !@fsockopen('127.0.0.1', $app['port']); $i++) { usleep(100000); }
     file_put_contents($dir . '/config.php', str_replace('$config_enable_setup=1;', '$config_enable_setup=0;', file_get_contents($dir . '/config.php')));
