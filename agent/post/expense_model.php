@@ -16,5 +16,6 @@ $account = intval($_POST['account']);
 $vendor = intval($_POST['vendor']);
 $client_id = intval($_POST['client_id']);
 $category = intval($_POST['category']);
-$description = sanitizeInput($_POST['description']);
+// R3 M3: a refund marker is only ever written by the server; one typed or pasted into a description would count against another expense
+$description = expenseStripRefundMarkers(sanitizeInput($_POST['description']));
 $reference = sanitizeInput($_POST['reference']);

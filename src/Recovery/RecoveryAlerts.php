@@ -46,7 +46,7 @@ final class RecoveryAlerts
         }
         // Existing row: re-arm only when the dedupe window has passed. The conditional UPDATE is the atomic claim.
         @mysqli_query($db, "UPDATE recovery_alerts SET alert_last_sent_at = NOW(), alert_last_message = '$m', alert_send_count = alert_send_count + 1
-                            WHERE alert_key = '$k' AND alert_last_sent_at <= NOW() - INTERVAL $hours HOUR");
+                            WHERE alert_key = '$k' AND (alert_last_sent_at <= NOW() - INTERVAL $hours HOUR OR alert_last_sent_at > NOW())");   // R3: a send time in the future is never genuine (a planted row would silence the alert for good)
 
         return mysqli_affected_rows($db) === 1;
     }

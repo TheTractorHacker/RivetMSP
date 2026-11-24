@@ -25,7 +25,10 @@ $to = preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) ($_GET['to'] ?? '')) ? $_GET[
 $page_no = max(1, (int) ($_GET['page'] ?? 1));
 $per_page = 50;
 
-$filters = ['search' => $q, 'eventType' => $type, 'actorUserId' => $actor, 'from' => $from, 'to' => $to];
+// R3 M4: rows written since the UTC era are UTC, older ones company time: the day filters, the list and the CSV read each row in its own zone.
+$audit_era = $ready ? rivetAuditEra($mysqli) : null;
+$filters = ['search' => $q, 'eventType' => $type, 'actorUserId' => $actor,
+    'from' => $from !== '' ? rivetAuditBound($mysqli, $audit_era, $from . ' 00:00:00') : '', 'to' => $to !== '' ? rivetAuditBound($mysqli, $audit_era, $to . ' 23:59:59') : ''];
 
 /** User names for a set of actor ids (the users table belongs to the edition, not to Core). @param list<int> $ids @return array<int,string> */
 $userNames = static function (array $ids) use ($mysqli): array {
@@ -61,7 +64,7 @@ if ($ready) {
             if ($uid > 0 && !isset($names[$uid])) {
                 $names += $userNames([$uid]) + [$uid => ''];
             }
-            $line = [$r['audit_id'], $r['created_at'], $r['event_type'], $r['actor_user_id'], $names[$uid] ?? null, $r['entity_type'], $r['entity_id'], $r['action'], $r['summary'], $r['ip_address'], $r['request_id'], $r['metadata_json']];
+            $line = [$r['audit_id'], rivetAuditTimeIso($r['created_at'], $r['audit_id'], $audit_era, (string) $r['created_at']), $r['event_type'], $r['actor_user_id'], $names[$uid] ?? null, $r['entity_type'], $r['entity_id'], $r['action'], $r['summary'], $r['ip_address'], $r['request_id'], $r['metadata_json']];
             // Spreadsheet formula injection: neutralise cells that start with a formula character.
             fputcsv($out, array_map(static fn ($v) => preg_match('/^[=+\-@\t\r|]/', (string) $v) ? "'" . $v : $v, $line), ',', '"', '');
             $exported++;
@@ -232,7 +235,7 @@ if ($chain_cols) {
             <?php foreach ($rows as $r) {
                 $meta = $r['metadata_json'] !== null && $r['metadata_json'] !== '' ? json_decode((string) $r['metadata_json'], true) : null; ?>
                 <tr>
-                    <td class="small text-nowrap"><?= $h(rivetRmmTime($r['created_at'], false, true, 'Y-m-d H:i:s', (string) $r['created_at'])) ?></td>
+                    <td class="small text-nowrap"><?= $h(rivetAuditTime($r['created_at'], $r['audit_id'], $audit_era, true, 'Y-m-d H:i:s', (string) $r['created_at'])) ?></td>
                     <td><span class="badge text-bg-<?= $tone((string) $r['event_type']) ?>"><?= $h($r['event_type']) ?></span></td>
                     <td class="small"><?= $r['actor_user_id'] ? $h($r['user_name'] ?: ('user #' . $r['actor_user_id'])) : '<span class="text-muted">system / anonymous</span>' ?></td>
                     <td class="small"><?= $h($r['summary']) ?><?= $r['entity_type'] ? ' <span class="text-muted">(' . $h($r['entity_type']) . ($r['entity_id'] !== null ? ' #' . $h($r['entity_id']) : '') . ')</span>' : '' ?></td>

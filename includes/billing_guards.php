@@ -24,8 +24,8 @@ function moneyToCents($value): int
     return (int) round($f);
 }
 
-/** Largest amount a DECIMAL(15,2) money column holds (13 integer digits). */
-const MONEY_MAX_AMOUNT = 9999999999999.99;
+/** Largest accepted amount: 11 integer digits plus cents = 13 significant digits, so the float survives being interpolated into SQL (PHP prints floats with precision=14; R3 made this 99,999,999,999.99, the DECIMAL(15,2) column holds more). */
+const MONEY_MAX_AMOUNT = 99999999999.99;
 
 /**
  * Parse a posted payment amount. Returns the amount rounded to cents, or null when it is not a
@@ -494,16 +494,43 @@ function userMayAccessClient(int $client_id): bool
     return (bool) ($hit && mysqli_num_rows($hit) > 0);
 }
 
+/** R3 M3: the refund marker. It is only ever written by the server (a posted description has every marker removed), and always at the end of the description. */
+const EXPENSE_REFUND_MARKER_PATTERN = '/\s*\[refund of expense #\d+\]/';
+
+/** Remove every refund marker from a description (posted text is never trusted to carry one: a marker for another expense would count against it). */
+function expenseStripRefundMarkers(string $description): string
+{
+    return trim((string) preg_replace(EXPENSE_REFUND_MARKER_PATTERN, '', $description));
+}
+
+/** The expense id a STORED refund description names (0 when it carries no marker). */
+function expenseRefundMarkerId(string $description): int
+{
+    return preg_match('/\[refund of expense #(\d+)\]\s*$/', $description, $m) === 1 ? (int) $m[1] : (preg_match('/\[refund of expense #(\d+)\]/', $description, $m) === 1 ? (int) $m[1] : 0);
+}
+
+/** What is already refunded against an expense (positive number), leaving $exclude_id (the refund being edited) out. */
+function expenseRefundedSoFar($mysqli, int $original_id, int $exclude_id = 0): float
+{
+    $marker = '[refund of expense #' . intval($original_id) . ']';
+    $r = mysqli_query($mysqli, "SELECT COALESCE(SUM(-expense_amount), 0) FROM expenses WHERE expense_amount < 0 AND expense_id <> " . intval($exclude_id) . " AND expense_description LIKE '%" . mysqli_real_escape_string($mysqli, str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $marker)) . "%'");
+
+    return $r ? (float) (mysqli_fetch_row($r)[0] ?? 0) : 0.0;
+}
+
 /**
  * R2 MONEY-8: a refund is bound to the expense it refunds. Returns ['error' => string] or ['original' => row, 'remaining' => float, 'marker' => string]. The original must
  * exist and be a positive expense (a refund cannot be refunded); the refund may not exceed the original minus the refunds already booked against it. Earlier refunds are
  * recognised by the marker this function adds to the refund's description (no schema change).
  *
+ * R3 M3: $lock reads the original FOR UPDATE (the caller has a transaction open), so two refunds of the same expense are serialised and cannot both pass the cap;
+ * $exclude_id leaves the refund being EDITED out of the sum (its own amount is what is being replaced).
+ *
  * @return array<string,mixed>
  */
-function expenseRefundBinding($mysqli, int $original_id, float $refund_amount): array
+function expenseRefundBinding($mysqli, int $original_id, float $refund_amount, int $exclude_id = 0, bool $lock = false): array
 {
-    $res = mysqli_query($mysqli, 'SELECT * FROM expenses WHERE expense_id = ' . intval($original_id) . ' LIMIT 1');
+    $res = mysqli_query($mysqli, 'SELECT * FROM expenses WHERE expense_id = ' . intval($original_id) . ' LIMIT 1' . ($lock ? ' FOR UPDATE' : ''));
     $orig = $res ? mysqli_fetch_assoc($res) : null;
     // The access check comes BEFORE any detail (amount, remaining, positivity) is returned, and an unknown id and one the user may not see give the SAME generic error.
     if (!$orig || (intval($orig['expense_client_id']) > 0 && !userMayAccessClient(intval($orig['expense_client_id'])))) {
@@ -513,8 +540,7 @@ function expenseRefundBinding($mysqli, int $original_id, float $refund_amount): 
         return ['error' => 'Only a normal (positive) expense can be refunded'];
     }
     $marker = '[refund of expense #' . intval($original_id) . ']';
-    $r = mysqli_query($mysqli, "SELECT COALESCE(SUM(-expense_amount), 0) FROM expenses WHERE expense_amount < 0 AND expense_description LIKE '%" . mysqli_real_escape_string($mysqli, str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $marker)) . "%'");
-    $earlier = $r ? (float) (mysqli_fetch_row($r)[0] ?? 0) : 0.0;
+    $earlier = expenseRefundedSoFar($mysqli, $original_id, $exclude_id);
     $remaining = (moneyToCents($orig['expense_amount']) - moneyToCents($earlier)) / 100;
     if (moneyToCents($refund_amount) > moneyToCents($remaining)) {
         return ['error' => 'The refund is more than what is left of the original expense (' . number_format(max(0, $remaining), 2, '.', '') . ')'];

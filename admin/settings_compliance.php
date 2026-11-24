@@ -26,9 +26,16 @@ $log_effective = RetentionPolicy::effectiveDays($profile, $log_days);
 
 // What the audit trail holds right now.
 $audit_stats = ['rows' => 0, 'oldest' => null, 'newest' => null];
-$res = @mysqli_query($mysqli, "SELECT COUNT(*) AS c, MIN(created_at) AS o, MAX(created_at) AS n FROM audit_events");
+$res = @mysqli_query($mysqli, "SELECT COUNT(*) AS c, MIN(audit_id) AS lo, MAX(audit_id) AS hi FROM audit_events");
 if ($res && ($r = mysqli_fetch_assoc($res))) {
-    $audit_stats = ['rows' => (int) $r['c'], 'oldest' => $r['o'], 'newest' => $r['n']];
+    // R3 M4: the oldest / newest rows by audit_id (the instants are read per row: UTC from the UTC era on, company time before it)
+    $era = rivetAuditEra($mysqli);
+    $at = static function ($id) use ($mysqli, $era): ?string {
+        $x = $id === null ? null : @mysqli_query($mysqli, 'SELECT created_at FROM audit_events WHERE audit_id = ' . (int) $id);
+        $v = $x ? mysqli_fetch_row($x)[0] ?? null : null;
+        return $v === null ? null : rivetAuditTime($v, $id, $era, true, 'Y-m-d H:i:s', (string) $v);
+    };
+    $audit_stats = ['rows' => (int) $r['c'], 'oldest' => $at($r['lo']), 'newest' => $at($r['hi'])];
 }
 $badge = $profile === RetentionPolicy::NONE ? ['No preset', 'secondary'] : [RetentionPolicy::PROFILES[$profile]['label'], 'success'];
 ?>
