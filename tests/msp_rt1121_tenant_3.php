@@ -22,8 +22,7 @@ $cnt = fn () => intval($one('SELECT COUNT(*) FROM opportunities'));
 [, $alert] = $add(2, ['client_id' => 1, 'contact_id' => 2]);
 $ok("add: own client with ANOTHER client's contact is refused ($alert)", $cnt() === 0);
 [, $alert] = $add(2, ['client_id' => 0, 'contact_id' => 2]);
-$ok('add: no client + another client\'s contact stores no contact', $cnt() === 1 && $one('SELECT opportunity_contact_id FROM opportunities ORDER BY opportunity_id DESC LIMIT 1') === null);
-$m->query('DELETE FROM opportunities');
+$ok("add: no client + a contact is refused (r2: no longer silently dropped; $alert)", $cnt() === 0);
 [, $alert] = $add(2, ['client_id' => 1, 'contact_id' => 1]);
 $ok("add: own client + its own contact is stored ($alert)", $cnt() === 1 && intval($one('SELECT opportunity_contact_id FROM opportunities')) === 1);
 [, $alert] = $add(2, ['client_id' => 1, 'contact_id' => 0]);
@@ -38,7 +37,7 @@ $edit = fn (int $uid, array $p) => runPostHandler('opportunity.php', $uid, $p + 
 $edit(2, ['client_id' => 1, 'contact_id' => 2]);
 $ok('edit: switching to another client\'s contact is refused', intval($one("SELECT opportunity_contact_id FROM opportunities WHERE opportunity_id = $oid")) === 1 && $one("SELECT opportunity_name FROM opportunities WHERE opportunity_id = $oid") === 'Opp');
 $edit(2, ['client_id' => 0, 'contact_id' => 2]);
-$ok('edit: clearing the client cannot smuggle in another client\'s contact', $one("SELECT opportunity_contact_id FROM opportunities WHERE opportunity_id = $oid") === null);
+$ok('edit: clearing the client cannot smuggle in another client\'s contact (r2: refused, the stored contact is kept)', intval($one("SELECT opportunity_contact_id FROM opportunities WHERE opportunity_id = $oid")) === 1);
 $edit(2, ['client_id' => 1, 'contact_id' => 1]);
 $ok('edit: own client + own contact works', intval($one("SELECT opportunity_contact_id FROM opportunities WHERE opportunity_id = $oid")) === 1 && $one("SELECT opportunity_name FROM opportunities WHERE opportunity_id = $oid") === 'Opp2');
 exit($fail ? 1 : 0);

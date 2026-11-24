@@ -29,9 +29,10 @@ $nav = $f('agent/includes/client_side_nav.php'); $i = strpos($nav, 'href="/agent
 $ok('nav: the Files link sits behind a module_support check', $i !== false && strrpos(substr($nav, 0, $i), 'lookupUserPermission("module_support")') > strrpos(substr($nav, 0, $i), '</li>') - 400);
 // 2. pop-ups that list another module's records
 $mh = $f('includes/modal_header.php');
-foreach (['contact_link_credential' => 'module_credential', 'asset_link_credential' => 'module_credential', 'contact_link_asset' => 'module_support', 'contact_link_document' => 'module_support', 'contact_link_file' => 'module_support', 'contact_link_service' => 'module_support', 'contact_link_software' => 'module_support', 'product_stock_add' => 'module_financial'] as $file => $mod) {
+foreach (['contact_link_credential' => 'module_credential', 'asset_link_credential' => 'module_credential', 'contact_link_asset' => 'module_support', 'contact_link_document' => 'module_support', 'contact_link_file' => 'module_support', 'contact_link_service' => 'module_support', 'contact_link_software' => 'module_support'] as $file => $mod) {
     $ok("modal_header: $file also needs $mod", (bool) preg_match("#'$file' => '$mod'#", $mh));
 }
+$ok('modal_header: product_stock_add is NOT module-gated as a whole (r2: its expense list is filtered in place, so a sales role can still add stock)', !preg_match("#'product_stock_add' => #", $mh) && str_contains($f('agent/modals/product/product_stock_add.php'), "moduleDenySql('module_financial')"));
 $ok('modal_header: the extra module check denies', str_contains($mh, '$mh_also !== null && empty($session_is_admin) && (int) lookupUserPermission($mh_also) < 1'));
 foreach (['agent/modals/contact/contact_details.php', 'agent/contact_details.php', 'agent/modals/asset/asset_details.php', 'agent/asset_details.php', 'agent/modals/service/service_add.php', 'agent/modals/service/service_edit.php', 'agent/modals/service/service_details.php', 'agent/modals/credential/credential_add.php', 'agent/modals/credential/credential_edit.php'] as $p) {
     $ok("$p filters other modules' rows with moduleDenySql()", str_contains($f($p), 'moduleDenySql('));

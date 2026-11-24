@@ -306,6 +306,16 @@ if (isset($_POST['add_product_stock'])) {
     $expense = intval($_POST['expense']);
     $note = sanitizeInput($_POST['note']);
 
+    // MSP-TENANT-1 (r2): the optional expense link is a financial record. A role without module_financial (the built-in Technician) can still add stock but
+    // cannot link an expense, and a linked expense must be one the user may see (client scope).
+    if ($expense > 0) {
+        $exp_ok = lookupUserPermission('module_financial') >= 1
+            && mysqli_num_rows(mysqli_query($mysqli, "SELECT expense_id FROM expenses WHERE expense_id = $expense " . clientScopeSql('expense_client_id', true))) === 1;
+        if (!$exp_ok) {
+            $expense = 0;
+        }
+    }
+
     // Get product name
     $product_name = sanitizeInput(getFieldById('products', $product_id, 'product_name'));
 

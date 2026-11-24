@@ -6,10 +6,7 @@ require_once "includes/inc_all_client.php";
 // that owns the rows, so a role holding only module_client sees the contacts / locations and none of the other modules' data.
 $ov_sup  = moduleDenySql('module_support');
 $ov_cred = moduleDenySql('module_credential');
-$ov_hidden_log_types = [];
-if ($ov_sup !== '')  { array_push($ov_hidden_log_types, 'Ticket', 'Asset', 'Document', 'File', 'Folder', 'Network', 'Domain', 'Certificate', 'Software', 'Project', 'Service', 'Vendor', 'Location', 'Rack', 'Printer', 'Structured Doc'); }
-if ($ov_cred !== '') { $ov_hidden_log_types[] = 'Credential'; }
-$ov_log_sql = $ov_hidden_log_types ? " AND log_type NOT IN ('" . implode("','", array_map(fn($t) => mysqli_real_escape_string($mysqli, $t), $ov_hidden_log_types)) . "')" : '';
+$ov_log_sql = clientActivityLogFilterSql();   // MSP-TENANT-1 (r2): allow-list of log types by module (functions.php)
 $ov_shared_sql = ($ov_sup !== '' ? " AND item_type NOT IN ('Document','File')" : '') . ($ov_cred !== '' ? " AND item_type != 'Credential'" : '');
 
 // ── Queries ───────────────────────────────────────────────────────────────────
@@ -26,7 +23,7 @@ $sql_important_contacts = mysqli_query($mysqli,
 $sql_client_locations = mysqli_query($mysqli,
     "SELECT location_id, location_name, location_city, location_state
      FROM locations
-     WHERE location_client_id = $client_id AND location_archived_at IS NULL
+     WHERE location_client_id = $client_id AND location_archived_at IS NULL $ov_sup
      ORDER BY location_primary DESC, location_name ASC");
 
 $sql_favorite_assets = mysqli_query($mysqli,

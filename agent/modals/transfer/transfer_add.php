@@ -129,6 +129,7 @@ ob_start();
                     $sql = mysqli_query($mysqli, "SELECT client_name, payment_method, payment_reference, payment_amount FROM payments
                         LEFT JOIN invoices ON payment_invoice_id = invoice_id
                         LEFT JOIN clients ON invoice_client_id = client_id
+                        WHERE 1 = 1 " . clientScopeSql('invoice_client_id', true) . "
                         ORDER BY payment_id DESC LIMIT 25
                     ");
                     while ($row = mysqli_fetch_assoc($sql)) {

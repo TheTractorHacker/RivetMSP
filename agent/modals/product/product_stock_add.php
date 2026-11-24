@@ -44,7 +44,7 @@ ob_start();
 
                     $expenses_sql = mysqli_query($mysqli, "SELECT expense_id, expense_description, expense_date
                         FROM expenses
-                        WHERE expense_archived_at IS NULL ORDER BY expense_date DESC"
+                        WHERE expense_archived_at IS NULL " . moduleDenySql('module_financial') . clientScopeSql('expense_client_id', true) . " ORDER BY expense_date DESC"
                     );
 
                     while ($row = mysqli_fetch_assoc($expenses_sql)) {

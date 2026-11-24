@@ -4,6 +4,10 @@ require_once $_SERVER['DOCUMENT_ROOT'] . '/config.php';
 require_once $_SERVER['DOCUMENT_ROOT'] . '/functions.php';
 require_once $_SERVER['DOCUMENT_ROOT'] . '/includes/check_login.php';
 require_once $_SERVER['DOCUMENT_ROOT'] . '/includes/page_title.php';
+// MSP-TENANT-1 (r2): see inc_all_client.php - the page's extra module is checked before any output so the refusal is a real 403
+if (!empty($page_required_module)) {
+    enforceUserPermission($page_required_module);
+}
 require_once $_SERVER['DOCUMENT_ROOT'] . '/includes/header.php';
 require_once $_SERVER['DOCUMENT_ROOT'] . '/includes/top_nav.php';
 require_once 'includes/client_overview_side_nav.php';
