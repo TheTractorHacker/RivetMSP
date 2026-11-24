@@ -91,6 +91,24 @@ function inboundDomainOwnerClient(mysqli $mysqli, string $domain, bool $routable
 }
 
 /**
+ * RT1121-R3: the contact of ONE client whose address is the same address as $email (inboundAddressKey), or null. The SQL equality only finds
+ * candidates (the column is utf8mb4_general_ci, so bób@x matches bob@x); a look-alike is not the same person and is never returned.
+ */
+function inboundContactOfClient(mysqli $mysqli, string $email, int $clientId, bool $activeOnly = false): ?array
+{
+    $esc = mysqli_real_escape_string($mysqli, $email);
+    $res = mysqli_query($mysqli, "SELECT * FROM contacts WHERE contact_email = '$esc' AND contact_client_id = " . (int) $clientId
+        . ($activeOnly ? ' AND contact_archived_at IS NULL' : '') . ' ORDER BY contact_id ASC LIMIT 20');
+    $want = inboundAddressKey($email);
+    while ($res && ($r = mysqli_fetch_assoc($res))) {
+        if (inboundAddressKey((string) $r['contact_email']) === $want) {
+            return $r;
+        }
+    }
+    return null;
+}
+
+/**
  * The active contact an inbound sender may be filed under automatically, or null when none exists or the claim is not safe
  * (the address is held by contacts of several clients, or the sender's domain belongs solely to another client).
  */

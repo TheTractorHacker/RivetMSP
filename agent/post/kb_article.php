@@ -476,6 +476,7 @@ if (isset($_POST['import_kb_article_docx'])) {
             }
         }
         if (is_dir($docx_upload_dir)) {
+            @unlink($docx_upload_dir . '/index.php');   // RT1121-R3: mkdirMissing() put the 403 stub there, rmdir needs an empty directory
             @rmdir($docx_upload_dir);
         }
         mysqli_query($mysqli, "DELETE FROM kb_articles WHERE kb_article_id = $kb_article_id");
@@ -669,6 +670,7 @@ if (isset($_POST['import_kb_article_pdf'])) {
             }
         }
         if (is_dir($pdf_upload_dir)) {
+            @unlink($pdf_upload_dir . '/index.php');   // RT1121-R3: mkdirMissing() put the 403 stub there, rmdir needs an empty directory
             @rmdir($pdf_upload_dir);
         }
         mysqli_query($mysqli, "DELETE FROM kb_articles WHERE kb_article_id = $kb_article_id");

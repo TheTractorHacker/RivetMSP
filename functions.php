@@ -8,6 +8,7 @@ require_once __DIR__ . '/includes/firebase.php';
 require_once __DIR__ . '/includes/notification_categories.php';
 require_once __DIR__ . '/includes/billing_guards.php';
 require_once __DIR__ . '/includes/net_guards.php';
+require_once __DIR__ . '/includes/inbound_routing.php';
 require_once __DIR__ . '/includes/rivet_time.php';   // company-time output for stored timestamps (26.10.36; same file as RivetIT)
 require_once __DIR__ . '/includes/rmm_time.php';
 require_once __DIR__ . '/includes/mail_templates.php';   // renderMailTemplate(): every ticket/portal email's subject and body (DB 2.6.107)
@@ -2799,11 +2800,20 @@ function checkFileUpload($file, $allowed_extensions)
 // claims. Same return value as checkFileUpload(): the stored name, or false.
 function checkImageUpload($file, $allowed_extensions)
 {
-    $name = $file['name'] ?? '';
     $tmp = $file['tmp_name'] ?? '';
+    // RT1121-R3: a refusal is reported to the person who uploaded (flash), never silently dropped while the page says "saved"
+    $refuse = function (string $why) use ($tmp) {
+        if (is_string($tmp) && $tmp !== '' && function_exists('flash_alert')) {
+            try {
+                flash_alert('That file was not saved: ' . $why, 'warning');
+            } catch (\Throwable $e) {
+            }
+        }
+        return false;
+    };
     $secure = checkFileUpload($file, $allowed_extensions);
     if ($secure === false || !is_string($tmp) || $tmp === '' || !is_file($tmp)) {
-        return false;
+        return $refuse('the file type or size is not allowed.');
     }
 
     $extension = strtolower(pathinfo((string) $secure, PATHINFO_EXTENSION));
@@ -2813,20 +2823,20 @@ function checkImageUpload($file, $allowed_extensions)
         'png'  => ['image/png'],
         'gif'  => ['image/gif'],
         'webp' => ['image/webp'],
-        'ico'  => ['image/x-icon', 'image/vnd.microsoft.icon'],
+        'ico'  => ['image/x-icon', 'image/vnd.microsoft.icon', 'image/png'],   // a PNG saved as favicon.ico is what most icon tools produce, and browsers render it
         'pdf'  => ['application/pdf'],
     ];
     if (!isset($by_ext[$extension])) {
-        return false;   // svg and anything else is never an "image" here
+        return $refuse('only JPG, PNG, GIF, WebP, ICO and PDF files are accepted here.');   // svg and anything else is never an "image" here
     }
 
     $finfo = new finfo(FILEINFO_MIME_TYPE);
     $detected = $finfo->file($tmp);
     if (!is_string($detected) || !in_array($detected, $by_ext[$extension], true)) {
-        return false;
+        return $refuse('the file contents do not match its ".' . $extension . '" extension. Save or export it in that format and try again.');
     }
     if ($extension !== 'pdf' && @getimagesize($tmp) === false) {
-        return false;   // the magic bytes look right but it does not parse as an image
+        return $refuse('the file is not a valid image.');   // the magic bytes look right but it does not parse as an image
     }
 
     return $secure;
@@ -5099,9 +5109,9 @@ function addReply($from_email, $date, $subject, $ticket_number, $message, $attac
             return true;
         }
 
-        if (empty($ticket_contact_email) || $ticket_contact_email !== $from_email) {
-            $from_email_esc2 = mysqli_real_escape_string($mysqli, $from_email);
-            $row2 = mysqli_fetch_assoc(mysqli_query($mysqli, "SELECT contact_id FROM contacts WHERE contact_email = '$from_email_esc2' AND contact_client_id = $client_id LIMIT 1"));
+        // RT1121-R3: the same ADDRESS (inboundAddressKey), not a collation-folded look-alike: bób@x is not bob@x
+        if (empty($ticket_contact_email) || inboundAddressKey($ticket_contact_email) !== inboundAddressKey($from_email)) {
+            $row2 = inboundContactOfClient($mysqli, $from_email, $client_id);
             if ($row2) {
                 $ticket_reply_contact = intval($row2['contact_id']);
             } else {
@@ -5321,14 +5331,18 @@ function convertMailRequestToTicket(int $mail_request_id, int $client_id): ?int 
     $subject = $req['mail_request_subject'];
     $message_body = (string) $req['mail_request_body'];
     $ccs = !empty($req['mail_request_ccs']) ? explode(',', $req['mail_request_ccs']) : [];
+    // RT1121-R3 (CHAIN-MSP-1): the sender-auth verdict is not stored on the request, so only a request queued for a reason that implies a
+    // verified sender could keep its Cc watchers, and none does (unknown_sender, rate_limited and sender_mismatch are all decided without or
+    // despite a verdict). Cc watchers are dropped on conversion for every request; staff can add watchers by hand.
     $unverified_detail = ($req['mail_request_reason'] ?? '') === 'unverified_sender' ? 'held for review: the mail provider did not verify the sender' : '';
+    $sender_unknown = $unverified_detail === '' ? 'held for review; the sender was not verified when the mail arrived' : '';
     $received_at = $req['mail_request_received_at'];
     $eml_filename = $req['mail_request_eml_reference_name'];
 
     $contact_id = 0;
     if ($client_id > 0) {
         $from_email_esc = mysqli_real_escape_string($mysqli, $from_email);
-        $existing_contact = mysqli_fetch_assoc(mysqli_query($mysqli, "SELECT contact_id, contact_name, contact_email FROM contacts WHERE contact_email = '$from_email_esc' AND contact_client_id = $client_id AND contact_archived_at IS NULL LIMIT 1"));
+        $existing_contact = inboundContactOfClient($mysqli, $from_email, $client_id, true);   // RT1121-R3: same address, not a folded look-alike
 
         if ($existing_contact) {
             $contact_id = intval($existing_contact['contact_id']);
@@ -5362,7 +5376,7 @@ function convertMailRequestToTicket(int $mail_request_id, int $client_id): ?int 
         }
     }
 
-    $ticket_id = addTicket($contact_id, $contact_name, $contact_email, $client_id, $received_at, $subject, $message_body, $attachments, $eml_filename, $ccs, $mailbox_id, $req['mail_request_message_id'] ?? null, $unverified_detail);
+    $ticket_id = addTicket($contact_id, $contact_name, $contact_email, $client_id, $received_at, $subject, $message_body, $attachments, $eml_filename, $ccs, $mailbox_id, $req['mail_request_message_id'] ?? null, $unverified_detail, $sender_unknown);
 
     mysqli_query($mysqli, "UPDATE mail_requests SET mail_request_archived_at = NOW(), mail_request_converted_ticket_id = " . intval($ticket_id) . " WHERE mail_request_id = $mail_request_id");
 
@@ -5604,6 +5618,12 @@ function flash_alert(string $message, string $type = 'success'): void {
     $message = str_replace(["\\'", '\\"'], ["'", '"'], $message);
     // Several handlers pass 'alert', which toastr has no method for (the page threw and showed no message at all); it means a warning.
     if (!in_array($type, ['success', 'error', 'info', 'warning'], true)) { $type = 'warning'; }
+    // RT1121-R3: a refused upload (checkImageUpload) is not overwritten by the handler's own "Updated" message that follows it
+    $upload_refused = 'That file was not saved:';
+    if (str_starts_with((string) ($_SESSION['alert_message'] ?? ''), $upload_refused) && !str_starts_with($message, $upload_refused)) {
+        $message = $_SESSION['alert_message'] . ' (' . $message . ')';
+        $type = 'warning';
+    }
     $_SESSION['alert_type'] = $type;
     $_SESSION['alert_message'] = $message;
 }
