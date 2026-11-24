@@ -274,8 +274,12 @@ if (!function_exists('secSessionLimits')) {
 
     /** Seconds after a remember-me rotation during which the OLD cookie is still honoured (the browser's other in-flight requests). */
     define('SEC_REMEMBER_GRACE_SECONDS', 10);
-    /** Seconds during which the SAME client (address /64 + User-Agent) that rotated a cookie may present the old value again: the rotated cookie never reached it (dropped connection). */
-    define('SEC_REMEMBER_RECOVER_SECONDS', 3600);
+    /**
+     * Seconds during which the SAME client (address /64 + User-Agent) that rotated a cookie may present the old value again, ONCE: the rotated cookie never
+     * reached it (dropped connection). Round 3: five minutes (it was an hour) and single-use (a 'used:<time>:recover:<hash>' marker is written), so the old
+     * value cannot be turned into an unlimited supply of fresh long-lived tokens by a thief that shares the client's address and User-Agent.
+     */
+    define('SEC_REMEMBER_RECOVER_SECONDS', 300);
 
     /** MSP-AUTH-9 (round 2): a short fingerprint of the calling client (address, IPv6 reduced to its /64, plus User-Agent), stored in the "used" marker. */
     function secRememberClientFingerprint(): string
@@ -316,10 +320,13 @@ if (!function_exists('secSessionLimits')) {
      * row (same user, original issue time, so it expires with the token). Presenting a used value
      *   - within SEC_REMEMBER_GRACE_SECONDS, from the client that rotated it (address /64 + User-Agent, kept in the marker), is the same browser's
      *     parallel request: it gets a session but no rotation and nothing is revoked;
-     *   - from the same client up to SEC_REMEMBER_RECOVER_SECONDS later is a lost response (the rotated cookie never arrived): a fresh token, nothing revoked;
-     *   - from any OTHER client (even inside the grace window), or later than that, is a replay of a stolen cookie: every remember-me token AND every
-     *     session of the account is revoked and the event is logged and audited.
-     * Returns ['uid' => int (0 = no session), 'new_token' => ?string raw cookie value to set, 'event' => 'ok'|'grace'|'recovered'|'reuse'|'refused'|'none'].
+     *   - from the same client up to SEC_REMEMBER_RECOVER_SECONDS later is a lost response (the rotated cookie never arrived): ONE fresh token
+     *     (single-use: a later presentation of the same old value is reuse), nothing revoked, the caller logs it;
+     *   - from ANOTHER client inside the grace window is, most likely, the same browser's parallel request over a second address (dual stack, a
+     *     multi-egress proxy, iCloud Private Relay): it is refused (no session) but nothing is revoked ('refused_grace');
+     *   - from another client after the grace window, or from anyone after the recovery window, is a replay of a stolen cookie: every remember-me
+     *     token AND every session of the account is revoked and the event is logged and audited.
+     * Returns ['uid' => int (0 = no session), 'new_token' => ?string raw cookie value to set, 'event' => 'ok'|'grace'|'recovered'|'reuse'|'refused'|'refused_grace'|'none'].
      * 'refused' = a valid token whose user may not skip the second factor (the cookie is kept and nothing is rotated, as before).
      */
     function secRememberMeClaim(mysqli $mysqli, string $cookieRaw, int $expireDays): array
@@ -376,10 +383,15 @@ if (!function_exists('secSessionLimits')) {
         $used_row = null;
         $fps = [];
         $created_at = null;
+        $recovered_at = null;   // round 3: when this old value was exchanged for a fresh token (single use)
         while ($used_res && ($ur = mysqli_fetch_assoc($used_res))) {
+            $p = explode(':', (string) $ur['remember_token_token']);
+            if (count($p) >= 4 && $p[2] === 'recover') {
+                $recovered_at = $recovered_at === null ? (int) $p[1] : min($recovered_at, (int) $p[1]);
+                continue;
+            }
             $used_row ??= $ur;
             $created_at ??= (string) $ur['remember_token_created_at'];
-            $p = explode(':', (string) $ur['remember_token_token']);
             if (count($p) >= 4 && preg_match('/^[0-9a-f]{16}$/', $p[2])) {
                 $fps[$p[2]] = true;
             }
@@ -396,15 +408,32 @@ if (!function_exists('secSessionLimits')) {
         if (!$other_client && $age >= 0 && $age <= SEC_REMEMBER_GRACE_SECONDS) {
             return $eligible($uid) ? ['uid' => $uid, 'new_token' => null, 'event' => 'grace'] : ['uid' => 0, 'new_token' => null, 'event' => 'refused'];
         }
-        if (!$other_client && $fps !== [] && $age >= 0 && $age <= SEC_REMEMBER_RECOVER_SECONDS && isset($fps[$fp])) {
+        if ($other_client && $age >= 0 && $age <= SEC_REMEMBER_GRACE_SECONDS && $recovered_at === null) {
+            // Round 3: inside the grace window a second address is far more likely the browser's own parallel request than a thief that already holds a
+            // value that was rotated seconds ago. Refuse it and keep everything; the same value presented from elsewhere AFTER the window is still reuse.
+            return ['uid' => 0, 'new_token' => null, 'event' => 'refused_grace'];
+        }
+        if (!$other_client && $recovered_at !== null && time() - $recovered_at >= 0 && time() - $recovered_at <= SEC_REMEMBER_GRACE_SECONDS && isset($fps[$fp])) {
+            // the recovery request's own parallel request: a session, no second token
+            return $eligible($uid) ? ['uid' => $uid, 'new_token' => null, 'event' => 'grace'] : ['uid' => 0, 'new_token' => null, 'event' => 'refused'];
+        }
+        if (!$other_client && $recovered_at === null && $fps !== [] && $age >= 0 && $age <= SEC_REMEMBER_RECOVER_SECONDS && isset($fps[$fp])) {
             // the SAME client that rotated this value presents it again after the grace window: the rotated cookie never reached it (a dropped
             // connection, the very outage this feature exists for). Not theft: the account's tokens are kept and this client is given a fresh one.
             if (!$eligible($uid)) {
                 return ['uid' => 0, 'new_token' => null, 'event' => 'refused'];
             }
+            $created  = mysqli_real_escape_string($mysqli, (string) $created_at);
+            // single use: the marker is written first; of parallel recoveries only the one with the lowest marker id mints a token
+            $rmark = mysqli_real_escape_string($mysqli, 'used:' . time() . ':recover:' . $hash);
+            mysqli_query($mysqli, "INSERT INTO remember_tokens SET remember_token_token = '$rmark', remember_token_user_id = $uid, remember_token_created_at = '$created'");
+            $rmark_id = (int) mysqli_insert_id($mysqli);
+            $first_mark = mysqli_fetch_row(mysqli_query($mysqli, "SELECT MIN(remember_token_id) FROM remember_tokens WHERE remember_token_token LIKE 'used:%:recover:$esc'"));
+            if ($rmark_id <= 0 || (int) ($first_mark[0] ?? 0) !== $rmark_id) {
+                return ['uid' => $uid, 'new_token' => null, 'event' => 'grace'];
+            }
             $new_raw  = bin2hex(random_bytes(64));
             $new_hash = mysqli_real_escape_string($mysqli, hash('sha256', $new_raw));
-            $created  = mysqli_real_escape_string($mysqli, (string) $created_at);
             mysqli_query($mysqli, "INSERT INTO remember_tokens SET remember_token_token = '$new_hash', remember_token_user_id = $uid, remember_token_created_at = '$created'");
 
             return ['uid' => $uid, 'new_token' => $new_raw, 'event' => 'recovered'];

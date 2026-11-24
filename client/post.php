@@ -709,7 +709,7 @@ if (isset($_POST['edit_contact'])) {
             require_once dirname(__DIR__) . '/includes/security_sessions.php';
             $new_sv = secPortalSessionsRevoke($mysqli, $contact_user_id);
             require_once dirname(__DIR__) . '/includes/security_policy.php';
-            secPortalEntraUnbind($mysqli, $contact_user_id);   // MSP-AUTH-12: same rule as agent/post/contact.php: a new e-mail or sign-in method starts a new Entra binding
+            secPortalEntraUnbind($mysqli, $contact_user_id, (string) $contact_auth_method);   // MSP-AUTH-12: same rule as agent/post/contact.php: a new e-mail or sign-in method starts a new Entra binding
             if ($contact_user_id === (int) $session_user_id) {
                 $_SESSION['portal_sv'] = $new_sv;   // a contact editing their own record keeps this browser
             }

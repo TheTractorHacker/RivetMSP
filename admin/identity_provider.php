@@ -66,6 +66,20 @@ require_once "includes/inc_all_admin.php";
                 <div class="form-text">Strongly recommended: with this blank any Entra tenant can reach the portal sign-in, and a contact is matched on the account's sign-in name alone. A single-tenant app registration needs its tenant here.</div>
             </div>
 
+            <div class="form-group">
+                <label>Approved Entra directories (tenant GUIDs, one per line)</label>
+                <textarea class="form-control" name="portal_entra_allowed_tids" rows="3" placeholder="00000000-0000-0000-0000-000000000000"><?php echo nullable_htmlentities(implode("\n", secPortalEntraTidList(secSetting('portal_entra_allowed_tids')))); ?></textarea>
+                <div class="form-text">Used when no single tenant is set above. A contact is bound to the Microsoft identity it first signs in with only if that identity's directory is the pinned tenant or is listed here; any other directory is refused (a tenant that merely holds a matching sign-in name cannot claim a contact). Contacts already bound are not affected.</div>
+            </div>
+            <?php $entra_dirs = secPortalEntraBoundDirectories($mysqli); if ($entra_dirs) { ?>
+            <div class="form-text mb-2">Bound directories:
+                <?php foreach ($entra_dirs as $d) { ?>
+                    <code><?php echo nullable_htmlentities($d['tid']); ?></code> (<?php echo (int) $d['n']; ?> contact<?php echo $d['n'] === 1 ? '' : 's'; ?>)
+                    <button type="submit" form="entra-reset-<?php echo nullable_htmlentities($d['tid']); ?>" class="btn btn-sm btn-outline-danger py-0 ms-1 me-3">Reset</button>
+                <?php } ?>
+            </div>
+            <?php } ?>
+
             <h4 class="mt-4">Mobile app passkey sign-in</h4>
             <p class="mb-1">
                 User verification (PIN or biometric) is
@@ -78,6 +92,14 @@ require_once "includes/inc_all_admin.php";
             <button type="submit" name="edit_identity_provider" class="btn btn-primary text-bold"><i class="fa fa-check me-2"></i>Save</button>
 
         </form>
+
+        <?php foreach (($entra_dirs ?? []) as $d) { ?>
+        <form id="entra-reset-<?php echo nullable_htmlentities($d['tid']); ?>" action="post.php" method="post" onsubmit="return confirm('Unbind every contact bound to this directory? Each one binds again at the next Microsoft sign-in, if the directory is approved.');">
+            <input type="hidden" name="csrf_token" value="<?php echo $_SESSION['csrf_token'] ?>">
+            <input type="hidden" name="entra_reset_tid" value="<?php echo nullable_htmlentities($d['tid']); ?>">
+            <input type="hidden" name="reset_entra_directory" value="1">
+        </form>
+        <?php } ?>
 
         <hr class="my-4">
 

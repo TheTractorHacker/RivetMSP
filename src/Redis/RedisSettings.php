@@ -171,8 +171,31 @@ final class RedisSettings
         return self::admin()->setMemory($c, $megabytes, $policy);
     }
 
+    /**
+     * Round 3: the clearable groups with the rate-limit patterns narrowed to THIS install's scope (rivetFailScope(), includes/redis_guards.php), so clearing the
+     * counters on one install no longer wipes the lockouts and claims of every install that shares the Redis database. Without a known scope (a CLI context,
+     * or the helper not loaded) the patterns stay as they were.
+     * @return array<string,array{label:string,patterns:list<string>}>
+     */
+    public static function clearable(): array
+    {
+        $def = self::CLEARABLE;
+        $scope = '';
+        if (!function_exists('rivetFailScope') && is_file(dirname(__DIR__, 2) . '/includes/redis_guards.php')) {
+            try { require_once dirname(__DIR__, 2) . '/includes/redis_guards.php'; } catch (\Throwable) { /* no scope: broad patterns */ }
+        }
+        if (function_exists('rivetFailScope')) {
+            $scope = rivetFailScope();
+        }
+        if ($scope !== '') {
+            $def['rate_limits']['patterns'] = ['rivetmsp:rl:' . $scope . '*', 'api_rl:' . $scope . '*', 'rivetmsp:fail:' . $scope . '*', 'rivetmsp:claim:' . $scope . '*'];
+        }
+
+        return $def;
+    }
+
     private static function admin(): RedisAdmin
     {
-        return new RedisAdmin(self::CLEARABLE);
+        return new RedisAdmin(self::clearable());
     }
 }
