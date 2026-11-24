@@ -21,7 +21,6 @@ RedirectMatch 403 ^/api/v1/.+/.+\.php(/|$)
 # (or list Options=Indexes,MultiViews,ExecCGI instead of plain Options). Leaving out AuthConfig or Options turns requests into HTTP 500.
 # Alternative: delete this line (and the Options line in uploads/.htaccess) and set `Options -Indexes -MultiViews` (and -ExecCGI for uploads/) in the
 # vhost's <Directory> blocks (docs/UPDATING.md, "Apache").
-Options -Indexes -MultiViews` in the vhost instead (docs/UPDATING.md, "Apache").
 Options -Indexes -MultiViews
 # MSP-DS-182: PHP under plugins/ is included by the app, never requested by URL
 RedirectMatch 403 ^/plugins/.*\.(php|phtml|phar|phps)(/|$)
