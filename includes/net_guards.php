@@ -106,20 +106,12 @@ function rivetOutboundNormalizeUrl(string $url): string
 }
 
 /**
- * RT1121-R2: addresses no outbound integration may ever reach, even with the LAN switch on: this-network, link-local (cloud metadata
- * 169.254.169.254, fe80::), multicast, reserved, and the other clouds' metadata endpoints (AWS IPv6 IMDS fd00:ec2::254, Alibaba
- * 100.100.100.200, Oracle 192.0.0.192, Azure wire server 168.63.129.16). IPv6 forms that embed an IPv4 (IPv4-mapped ::ffff:/96,
- * IPv4-compatible ::/96, NAT64 64:ff9b::/96 and 64:ff9b:1::/48, 6to4 2002::/16, Teredo, SIIT) are judged as the IPv4 they carry.
- * RT1121-R3: this list is enforced for every integration whether or not its LAN switch is on.
+ * RT1121-R5: the address itself plus every IPv4 an IPv6 form embeds (IPv4-mapped, deprecated IPv4-compatible, NAT64, 6to4, RFC 8215 local NAT64,
+ * Teredo, SIIT). Shared by the never-allowed list and the OIDC loopback refusal so both judge the same candidates.
+ * @return list<string>
  */
-function rivetOutboundIpNeverAllowed(string $ip): bool
+function rivetOutboundIpCandidates(string $ip): array
 {
-    if (!class_exists('RivetCore\\Webhooks\\NetworkList')) {
-        return false;
-    }
-    $never = ['0.0.0.0/8', '169.254.0.0/16', '224.0.0.0/4', '240.0.0.0/4', '100.100.100.200/32', '192.0.0.192/32', '168.63.129.16/32',
-        '::/128', 'fe80::/10', 'ff00::/8', 'fd00:ec2::254/128', 'fd20:ce::254/128',
-        '64:ff9b:1::/48', '2001::/32', '::ffff:0:0:0/96'];   // RFC 8215 local NAT64, Teredo and SIIT carry arbitrary IPv4 and are never legitimate integration targets
     $candidates = [$ip];
     $bin = @inet_pton($ip);
     if ($bin !== false && strlen($bin) === 16) {
@@ -144,6 +136,25 @@ function rivetOutboundIpNeverAllowed(string $ip): bool
             $candidates[] = (string) inet_ntop(substr($bin, 12));                      // SIIT ::ffff:0:a.b.c.d
         }
     }
+    return $candidates;
+}
+
+/**
+ * RT1121-R2: addresses no outbound integration may ever reach, even with the LAN switch on: this-network, link-local (cloud metadata
+ * 169.254.169.254, fe80::), multicast, reserved, and the other clouds' metadata endpoints (AWS IPv6 IMDS fd00:ec2::254, Alibaba
+ * 100.100.100.200, Oracle 192.0.0.192, Azure wire server 168.63.129.16). IPv6 forms that embed an IPv4 (IPv4-mapped ::ffff:/96,
+ * IPv4-compatible ::/96, NAT64 64:ff9b::/96 and 64:ff9b:1::/48, 6to4 2002::/16, Teredo, SIIT) are judged as the IPv4 they carry.
+ * RT1121-R3: this list is enforced for every integration whether or not its LAN switch is on.
+ */
+function rivetOutboundIpNeverAllowed(string $ip): bool
+{
+    if (!class_exists('RivetCore\\Webhooks\\NetworkList')) {
+        return false;
+    }
+    $never = ['0.0.0.0/8', '169.254.0.0/16', '224.0.0.0/4', '240.0.0.0/4', '100.100.100.200/32', '192.0.0.192/32', '168.63.129.16/32',
+        '::/128', 'fe80::/10', 'ff00::/8', 'fd00:ec2::254/128', 'fd20:ce::254/128',
+        '64:ff9b:1::/48', '2001::/32', '::ffff:0:0:0/96'];   // RFC 8215 local NAT64, Teredo and SIIT carry arbitrary IPv4 and are never legitimate integration targets
+    $candidates = rivetOutboundIpCandidates($ip);
     foreach ($candidates as $c) {
         if (\RivetCore\Webhooks\NetworkList::contains($never, $c)) {
             return true;
@@ -259,20 +270,20 @@ function rivetOutboundUrlProblem($db, string $integration, string $url, ?string 
 /** Round 4: 127.0.0.0/8, ::1 and their IPv4-mapped forms (the OIDC issuer fetch is made by the sign-in page: it must never reach this server's own loopback services, LAN switch or not). */
 function rivetOutboundIsLoopback(string $ip): bool
 {
-    $bin = @inet_pton($ip);
-    if ($bin === false) {
-        return false;
-    }
-    if (strlen($bin) === 16) {
+    // RT1121-R5: judge every embedded-IPv4 form too (::127.0.0.1, 64:ff9b::7f00:1, 2002:7f00:1::1, ...), not just the literal and ::ffff:a.b.c.d
+    foreach (rivetOutboundIpCandidates($ip) as $c) {
+        $bin = @inet_pton($c);
+        if ($bin === false) {
+            continue;
+        }
         if ($bin === str_repeat("\0", 15) . "\x01") {
             return true;
         }
-        if (str_starts_with($bin, str_repeat("\0", 10) . "\xff\xff")) {
-            $bin = substr($bin, 12);
+        if (strlen($bin) === 4 && $bin[0] === "\x7f") {
+            return true;
         }
     }
-
-    return strlen($bin) === 4 && $bin[0] === "\x7f";
+    return false;
 }
 
 /** Round 4: does the URL's host end in a dot ('idp.example.com.')? curl ignores a CURLOPT_RESOLVE pin for such a host (the pin is keyed without the dot), so it is refused. */
