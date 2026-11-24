@@ -17,7 +17,7 @@ $again = invoiceHistoryOnce($mysqli, 7, 'Autopay skipped', 'Autopay skipped: the
 $ok('the skip is reported once per invoice and day (second cron tick: no notification)', $first === true && $again === false);
 $ok('another invoice is reported separately', invoiceHistoryOnce($mysqli, 8, 'Autopay skipped', 'Autopay skipped: the invoice is at or above the card payment limit. Date', $d) === true);
 $c = file_get_contents(__DIR__ . '/../cron/cron.php');
-$gate = strpos($c, '!cardPaymentAllowedForInvoice($mysqli, $invoice_amount)');
+$gate = strpos($c, '!cardPaymentAllowedForInvoice($mysqli, $invoice_amount, ');
 $ok('cron checks the threshold', $gate !== false);
 $ok('...before the autopay claim and before any charge', $gate < strpos($c, 'autopayClaimToday($mysqli, $invoice_id)') && $gate < strpos($c, 'chargeAttemptClaim($mysqli, $invoice_id, \'cron\''));
 $blk = substr($c, $gate, 900);

@@ -46,7 +46,7 @@ $db->query("INSERT INTO recovery_alerts (alert_key, alert_last_sent_at) VALUES (
 $write('+00:00'); $c = $chain(); $c->seal();
 $db->query("INSERT INTO audit_events (event_type, action, summary, created_at) VALUES ('test','forged2','row', UTC_TIMESTAMP() - INTERVAL 3 DAY)");
 $c = $chain(); $c->seal();
-$ok('a second forgery is alerted although an alert was raised before and the old key is planted', $alerts() === 3 && $c->lateSealedIds() !== []   // first alert + planted row + new batch alert);
+$ok('a second forgery is alerted although an alert was raised before and the old key is planted', $alerts() === 3 && $c->lateSealedIds() !== []);   // first alert + planted row + new batch alert
 $ok('a backdated row also reports the row sealed ahead of it', count($c->lateSealedIds()) === 2);
 
 // reanchor takes the floor lock
