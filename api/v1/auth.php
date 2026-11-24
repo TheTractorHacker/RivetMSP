@@ -275,8 +275,13 @@ if (!$user || !$password_ok) {
     // sign-in failures no longer count toward the WEB form's per-address lockout (a misbehaving app, or anyone behind the same office NAT, could lock the web
     // sign-in out for everyone on that address), and it is written once per address key and account per 5 minutes (Redis, APCu or a marker file when neither is up).
     $session_ip = sanitizeInput($api_ip);
-    if (rivetLogOnce('api-login-failed:' . rivetIpKey($api_ip) . ':' . $api_identity, 300)) {
+    // Round 4: bounded per ADDRESS KEY as well (a caller that varies the username used to write one row per request): at most 5 rows per address key per 5 minutes,
+    // each also an auth.login_failed audit event (webhooks, event rules and the audit chain), which the type-separation had silently cut off.
+    if (rivetLogOnce('api-login-failed:' . rivetIpKey($api_ip) . ':' . $api_identity, 300)
+        && (rivetFailAdd('api-login-failed-n:' . rivetIpKey($api_ip), 300) ?? 1) <= 5) {
+        $session_user_id = $user ? (int) $user['user_id'] : 0;
         logAction('API', 'Login Failed', 'Failed mobile API sign-in for ' . substr(preg_replace('/[^\x20-\x7e]/', '?', $username), 0, 80), 0, $user ? (int) $user['user_id'] : 0);
+        $session_user_id = 0;
     }
     rivetLoginFailFloor($api_t0);
     api_error(401, 'Invalid credentials');

@@ -286,10 +286,13 @@ function rivetAuthFailBuckets(string $channel, string $identityKey, string $ip):
  * toward it (that is what keeps a flood from a few addresses from locking the owner out), and the web and API channels keep separate account buckets (API
  * junk must never touch web sign-in). The real number of password checks per account per 10 minutes is therefore about
  * (perAccount / accountShare) * perAddress per channel, not perAccount; the per-address and per-/48 limits and the 30-per-5-minute address limiter bound it further.
+ * Round 4: the per-aggregate (IPv4 address / IPv6 /48) count is also a REFUSAL limit ($aggCeiling, default 2 x $perAddress per 300 s, by = 'addr'): one /48
+ * holds 65 536 /64s and rotating them gave unlimited guesses with no account-wide 429 (the per-address limit is per /64). It refuses only that /48, never the
+ * owner (the trusted-client bypass skips it like the account ceiling), and for IPv4 it equals the per-address key so it can never trip first.
  * A correct password then calls rivetAuthFailRefund(); a wrong one needs nothing more. Open (allowed, nothing counted) when Redis is down.
  * @return array{wait:int, by:string, contributed:bool} wait seconds (0 = allowed), by = 'addr' | 'acct' | '' , contributed = the account count went up
  */
-function rivetAuthFailReserve(string $channel, string $identityKey, string $ip, int $perAddress, int $perAccount, int $accountShare, bool $skipAccount = false): array
+function rivetAuthFailReserve(string $channel, string $identityKey, string $ip, int $perAddress, int $perAccount, int $accountShare, bool $skipAccount = false, ?int $aggCeiling = null): array
 {
     $open = ['wait' => 0, 'by' => '', 'contributed' => false];
     $c = rivetFailClient();
@@ -299,14 +302,16 @@ function rivetAuthFailReserve(string $channel, string $identityKey, string $ip, 
     $b = rivetAuthFailBuckets($channel, $identityKey, $ip);
     $lua = "local a = tonumber(redis.call('get', KEYS[1]) or '0') local c = tonumber(redis.call('get', KEYS[2]) or '0') "
         . "local pa, pc, sh, skip = tonumber(ARGV[1]), tonumber(ARGV[2]), tonumber(ARGV[3]), tonumber(ARGV[6]) "
+        . "local ag = tonumber(redis.call('get', KEYS[3]) or '0') local cap = tonumber(ARGV[7]) "
         . "if a >= pa then return {1, redis.call('ttl', KEYS[1])} end "
+        . "if skip == 0 and cap > 0 and ag >= cap then return {1, redis.call('ttl', KEYS[3])} end "
         . "if skip == 0 and c >= pc then return {2, redis.call('ttl', KEYS[2])} end "
         . "a = redis.call('incr', KEYS[1]) if a == 1 then redis.call('expire', KEYS[1], ARGV[4]) end "
         . "local k = 0 if skip == 0 then local g = redis.call('incr', KEYS[3]) if g == 1 then redis.call('expire', KEYS[3], ARGV[4]) end "
         . "if g <= sh then c = redis.call('incr', KEYS[2]) if c == 1 then redis.call('expire', KEYS[2], ARGV[5]) end k = 1 end end "
         . "return {0, 0, k}";
     try {
-        $r = $c->eval($lua, 3, rivetFailKey($b['aip']), rivetFailKey($b['acct']), rivetFailKey($b['agg']), (string) $perAddress, (string) $perAccount, (string) $accountShare, '300', '600', $skipAccount ? '1' : '0');
+        $r = $c->eval($lua, 3, rivetFailKey($b['aip']), rivetFailKey($b['acct']), rivetFailKey($b['agg']), (string) $perAddress, (string) $perAccount, (string) $accountShare, '300', '600', $skipAccount ? '1' : '0', (string) ($aggCeiling ?? 2 * $perAddress));
     } catch (\Throwable $e) {
         return $open;
     }

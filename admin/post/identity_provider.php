@@ -6,6 +6,22 @@ if (isset($_POST['edit_identity_provider'])) {
 
     validateCSRFToken($_POST['csrf_token']);
 
+    // Round 4 (MSP-AUTH-12): validate the approved-directory list BEFORE anything is saved (it used to fail with an HTTP 500 after a partial save). Every entry
+    // must be a tenant GUID; the list lives in a TEXT column so any realistic number of client tenants fits.
+    if (isset($_POST['portal_entra_allowed_tids'])) {
+        $tids_raw = trim((string) $_POST['portal_entra_allowed_tids']);
+        $tids_bad = false;
+        foreach (preg_split('/[\s,;]+/', $tids_raw, -1, PREG_SPLIT_NO_EMPTY) ?: [] as $tid_entry) {
+            if (!preg_match('/^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/D', $tid_entry)) {
+                $tids_bad = true;
+            }
+        }
+        if ($tids_bad || count(secPortalEntraTidList($tids_raw)) > 1000) {
+            flash_alert('The approved Entra directories must be tenant GUIDs (at most 1000). Nothing was saved.', 'warning');
+            redirect();
+        }
+    }
+
     $azure_client_id = sanitizeInput($_POST['azure_client_id']);
     $azure_client_secret_raw = trim($_POST['azure_client_secret'] ?? '');
 
@@ -28,7 +44,10 @@ if (isset($_POST['edit_identity_provider'])) {
     }
 
     if (isset($_POST['portal_entra_allowed_tids'])) {
-        secSettingSet($mysqli, 'portal_entra_allowed_tids', (string) $_POST['portal_entra_allowed_tids']);
+        if (!secSettingSet($mysqli, 'portal_entra_allowed_tids', (string) $_POST['portal_entra_allowed_tids'])) {
+            flash_alert('The approved Entra directories could not be saved.', 'danger');
+            redirect();
+        }
     }
 
     logAction("Settings", "Edit", "$session_name edited identity provider settings");

@@ -4368,7 +4368,7 @@ function logAction($type, $action, $description, $client_id = 0, $entity_id = 0,
     // RivetCore audit trail (structured, append-only). Logins plus administrative/security actions (see CoreBridge::AUDITED_TYPES); OFF unless
     // settings.config_core_audit_enabled = 1, and fail-safe: it can never break a log call or a sign-in.
     if (class_exists(\RivetMSP\Core\CoreBridge::class)) {
-        if ($raw_log_type === 'Login') {
+        if ($raw_log_type === 'Login' || ($raw_log_type === 'API' && $raw_log_action === 'Login Failed')) {   // round 4: mobile API sign-in failures reach the audit chain, webhooks and event rules again (as auth.login_failed)
             \RivetMSP\Core\CoreBridge::recordLogin($raw_log_type, $raw_log_action, $raw_log_description, $session_user_id);
         } else {
             \RivetMSP\Core\CoreBridge::recordAction($raw_log_type, $raw_log_action, $raw_log_description, $session_user_id, $entity_id, $client_id, $audit_extra);   // MSP-MONEY-2: $audit_extra = old/new values for the audit trail only
