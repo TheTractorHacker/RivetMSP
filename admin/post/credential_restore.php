@@ -131,6 +131,247 @@ function credentialRestoreSafeCreateLine(string $line, bool $last): bool {
 }
 
 /**
+ * RT1121-R2 (MSP-DATA-7): the CREATE TABLE statement validated as ONE unit (the lines joined), by a real tokenizer and a small grammar, not
+ * line by line. An expression can start on one line and continue on the next, so the per-line check above cannot see it. Only plain column
+ * definitions (name, type, optional (n[,m]) or enum values, UNSIGNED/ZEROFILL, CHARACTER SET/COLLATE, NULL/NOT NULL, DEFAULT NULL | a quoted
+ * literal | a number | current_timestamp([n]), AUTO_INCREMENT, ON UPDATE current_timestamp([n]), COMMENT 'x') and plain key definitions
+ * ([PRIMARY|UNIQUE|FULLTEXT|SPATIAL] KEY [name] (col[(n)] [ASC|DESC], ...)) are accepted. GENERATED / AS / VIRTUAL / PERSISTENT / STORED / CHECK
+ * / functions / sub-selects are not in the grammar, so they are refused wherever they hide.
+ *
+ * @param string[] $bodyLines the lines between "CREATE TABLE ... (" and the closing ") ENGINE=..." line
+ */
+function credentialRestoreSafeCreateStatement(array $bodyLines): bool {
+    $text = implode("\n", $bodyLines);
+    if ($text === '' || strlen($text) > 200000) {
+        return false;
+    }
+    // tokenize
+    $tokens = [];
+    $n = strlen($text);
+    $i = 0;
+    while ($i < $n) {
+        $c = $text[$i];
+        if (ctype_space($c)) {
+            $i++;
+            continue;
+        }
+        if ($c === "'") {
+            if (!preg_match("/\G'(?:[^'\\\\]|\\\\.|'')*'/s", $text, $m, 0, $i)) {
+                return false;
+            }
+            $tokens[] = ['s', $m[0]];
+            $i += strlen($m[0]);
+        } elseif ($c === '`') {
+            if (!preg_match('/\G`(?:[^`]|``)+`/', $text, $m, 0, $i)) {
+                return false;
+            }
+            $tokens[] = ['i', $m[0]];
+            $i += strlen($m[0]);
+        } elseif (preg_match('/\G-?\d+(?:\.\d+)?/', $text, $m, 0, $i)) {
+            $tokens[] = ['n', $m[0]];
+            $i += strlen($m[0]);
+        } elseif (preg_match('/\G[A-Za-z_][A-Za-z0-9_]*/', $text, $m, 0, $i)) {
+            $tokens[] = ['w', strtolower($m[0])];
+            $i += strlen($m[0]);
+        } elseif (strpos('(),=', $c) !== false) {
+            $tokens[] = ['p', $c];
+            $i++;
+        } else {
+            return false;   // ; . - + * / @ # { } etc. never occur in a plain column or key definition
+        }
+    }
+    // split into definitions at top-level commas
+    $defs = [[]];
+    $depth = 0;
+    foreach ($tokens as $t) {
+        if ($t[0] === 'p' && $t[1] === '(') {
+            $depth++;
+        } elseif ($t[0] === 'p' && $t[1] === ')') {
+            if (--$depth < 0) {
+                return false;
+            }
+        }
+        if ($depth === 0 && $t[0] === 'p' && $t[1] === ',') {
+            $defs[] = [];
+            continue;
+        }
+        $defs[count($defs) - 1][] = $t;
+    }
+    if ($depth !== 0) {
+        return false;
+    }
+    $types = ['int', 'tinyint', 'smallint', 'mediumint', 'bigint', 'integer', 'varchar', 'char', 'varbinary', 'binary', 'decimal', 'numeric', 'float',
+        'double', 'real', 'bit', 'bool', 'boolean', 'datetime', 'timestamp', 'time', 'date', 'year', 'enum', 'set', 'text', 'tinytext', 'mediumtext',
+        'longtext', 'blob', 'tinyblob', 'mediumblob', 'longblob'];
+    $isW = static fn (?array $t, string $w): bool => $t !== null && $t[0] === 'w' && $t[1] === $w;
+    foreach ($defs as $d) {
+        $k = count($d);
+        if ($k < 2) {
+            return false;   // empty definition (stray comma) or a bare word
+        }
+        $p = 0;
+        $isKey = false;
+        if ($d[0][0] === 'w' && in_array($d[0][1], ['primary', 'unique', 'fulltext', 'spatial'], true)) {
+            $p = 1;
+            $isKey = true;
+        }
+        if ($d[$p][0] === 'w' && in_array($d[$p][1], ['key', 'index'], true)) {
+            $isKey = true;
+            $p++;
+        } elseif ($isKey) {
+            return false;
+        }
+        if ($isKey) {
+            if (($d[$p][0] ?? '') === 'i') {
+                $p++;   // key name
+            }
+            if (!isset($d[$p]) || $d[$p] !== ['p', '(']) {
+                return false;
+            }
+            $p++;
+            while (true) {
+                if (($d[$p][0] ?? '') !== 'i') {
+                    return false;
+                }
+                $p++;
+                if (isset($d[$p]) && $d[$p] === ['p', '(']) {   // prefix length: `col`(10)
+                    if (($d[$p + 1][0] ?? '') !== 'n' || ($d[$p + 2] ?? null) !== ['p', ')']) {
+                        return false;
+                    }
+                    $p += 3;
+                }
+                if ($isW($d[$p] ?? null, 'asc') || $isW($d[$p] ?? null, 'desc')) {
+                    $p++;
+                }
+                if (isset($d[$p]) && $d[$p] === ['p', ',']) {
+                    $p++;
+                    continue;
+                }
+                if (isset($d[$p]) && $d[$p] === ['p', ')']) {
+                    $p++;
+                    break;
+                }
+                return false;
+            }
+            while ($p < $k) {   // USING BTREE|HASH, COMMENT 'x'
+                if ($isW($d[$p], 'using') && isset($d[$p + 1]) && $d[$p + 1][0] === 'w' && in_array($d[$p + 1][1], ['btree', 'hash'], true)) {
+                    $p += 2;
+                } elseif ($isW($d[$p], 'comment') && ($d[$p + 1][0] ?? '') === 's') {
+                    $p += 2;
+                } else {
+                    return false;
+                }
+            }
+            continue;
+        }
+        // column definition
+        if ($d[0][0] !== 'i' || ($d[1][0] ?? '') !== 'w' || !in_array($d[1][1], $types, true)) {
+            return false;
+        }
+        $p = 2;
+        if (isset($d[$p]) && $d[$p] === ['p', '(']) {
+            $p++;
+            while (true) {
+                if (!isset($d[$p]) || !in_array($d[$p][0], ['n', 's'], true)) {
+                    return false;
+                }
+                $p++;
+                if (isset($d[$p]) && $d[$p] === ['p', ',']) {
+                    $p++;
+                    continue;
+                }
+                if (isset($d[$p]) && $d[$p] === ['p', ')']) {
+                    $p++;
+                    break;
+                }
+                return false;
+            }
+        }
+        $ts = static function (int &$q) use ($d, $isW): bool {   // current_timestamp or current_timestamp(n)
+            if (!$isW($d[$q] ?? null, 'current_timestamp')) {
+                return false;
+            }
+            $q++;
+            if (isset($d[$q]) && $d[$q] === ['p', '(']) {
+                if (isset($d[$q + 1]) && $d[$q + 1][0] === 'n' && ($d[$q + 2] ?? null) === ['p', ')']) {
+                    $q += 3;
+                } elseif (($d[$q + 1] ?? null) === ['p', ')']) {
+                    $q += 2;
+                } else {
+                    return false;
+                }
+            }
+            return true;
+        };
+        while ($p < $k) {
+            $t = $d[$p];
+            if ($t[0] !== 'w') {
+                return false;
+            }
+            switch ($t[1]) {
+                case 'unsigned': case 'zerofill': case 'binary': case 'auto_increment': case 'null':
+                    $p++;
+                    break;
+                case 'not':
+                    if (!$isW($d[$p + 1] ?? null, 'null')) {
+                        return false;
+                    }
+                    $p += 2;
+                    break;
+                case 'character':
+                    if (!$isW($d[$p + 1] ?? null, 'set') || ($d[$p + 2][0] ?? '') !== 'w') {
+                        return false;
+                    }
+                    $p += 3;
+                    break;
+                case 'charset': case 'collate':
+                    if (($d[$p + 1][0] ?? '') !== 'w') {
+                        return false;
+                    }
+                    $p += 2;
+                    break;
+                case 'comment':
+                    if (($d[$p + 1][0] ?? '') !== 's') {
+                        return false;
+                    }
+                    $p += 2;
+                    break;
+                case 'default':
+                    $p++;
+                    $v = $d[$p] ?? null;
+                    if ($v === null) {
+                        return false;
+                    }
+                    if ($isW($v, 'null') || $v[0] === 's' || $v[0] === 'n') {
+                        $p++;
+                    } elseif ($isW($v, 'current_timestamp')) {
+                        if (!$ts($p)) {
+                            return false;
+                        }
+                    } elseif ($isW($v, 'b') && ($d[$p + 1][0] ?? '') === 's') {
+                        $p += 2;   // b'0'
+                    } else {
+                        return false;
+                    }
+                    break;
+                case 'on':
+                    if (!$isW($d[$p + 1] ?? null, 'update')) {
+                        return false;
+                    }
+                    $p += 2;
+                    if (!$ts($p)) {
+                        return false;
+                    }
+                    break;
+                default:
+                    return false;   // generated, always, as, virtual, persistent, stored, check, references, invisible, with, ...
+            }
+        }
+    }
+    return true;
+}
+
+/**
  * Pull the CREATE TABLE and INSERT INTO statements for $table out of a
  * mysqldump-style db.sql, split into lines.
  *
@@ -180,6 +421,14 @@ function credentialRestoreBuildStagingCreate(array $createLines, string $oldTabl
         if (!credentialRestoreSafeCreateLine($l, $idx === count($createLines) - 2)) {
             return '';
         }
+    }
+    // RT1121-R2: and the statement as a whole (what the server will actually parse), after the FOREIGN KEY lines the rebuild drops
+    $wholeBody = array_values(array_filter(array_slice($createLines, 1, -1), fn ($l) => !preg_match('/^\s*(CONSTRAINT `.*` )?FOREIGN KEY/i', $l)));
+    if ($wholeBody) {
+        $wholeBody[count($wholeBody) - 1] = preg_replace('/,\s*$/', '', $wholeBody[count($wholeBody) - 1]);
+    }
+    if (!credentialRestoreSafeCreateStatement($wholeBody)) {
+        return '';
     }
     $first = preg_replace('/^CREATE TABLE `' . preg_quote($oldTable, '/') . '`/', "CREATE TABLE `$stagingTable`", $createLines[0], 1);
     $last = $createLines[count($createLines) - 1];
@@ -243,6 +492,9 @@ if (isset($_POST['upload_backup'])) {
         'clients' => 'credential_restore_staging_clients',
     ];
 
+    // RT1121-R2: validate BOTH tables first, then load into temporary names and swap them in together, so a refusal at any point leaves the
+    // previously staged backup (and its owner row) exactly as it was - never a half-staged refused backup under another admin's ownership.
+    $prepared = [];
     foreach ($tables as $table => $staging) {
 
         [$create, $inserts] = credentialRestoreExtractTable($lines, $table);
@@ -252,32 +504,67 @@ if (isset($_POST['upload_backup'])) {
             redirect();
         }
 
-        $createSql = credentialRestoreBuildStagingCreate($create, $table, $staging);
+        $createSql = credentialRestoreBuildStagingCreate($create, $table, $staging . '_new');
 
         if ($createSql === '') {
             flash_alert("The `$table` table definition in the uploaded db.sql contains unexpected SQL and was refused", "error");
             redirect();
         }
+        $prepared[$table] = [$staging, $createSql, $inserts];
+    }
 
-        // MSP-DATA-7: with mysqli exceptions on, a rejected statement used to end in an uncaught exception (HTTP 500 with the server's
-        // text); answer with one generic message and keep the details out of the page.
-        try {
-            mysqli_query($mysqli, "DROP TABLE IF EXISTS `$staging`");
+    $newNames = [];
+    // MSP-DATA-7: with mysqli exceptions on, a rejected statement used to end in an uncaught exception (HTTP 500 with the server's
+    // text); answer with one generic message and keep the details out of the page.
+    try {
+        foreach ($prepared as $table => [$staging, $createSql, $inserts]) {
+            $new = $staging . '_new';
+            @mysqli_query($mysqli, "DROP TABLE IF EXISTS `$new`");
+            $newNames[] = $new;
 
             if (!mysqli_query($mysqli, $createSql)) {
                 throw new \RuntimeException('create failed');
             }
 
             foreach ($inserts as $insertLine) {
-                $insertSql = preg_replace('/^INSERT INTO `' . preg_quote($table, '/') . '`/', "INSERT INTO `$staging`", $insertLine, 1);
+                $insertSql = preg_replace('/^INSERT INTO `' . preg_quote($table, '/') . '`/', "INSERT INTO `$new`", $insertLine, 1);
                 mysqli_query($mysqli, $insertSql);
             }
-        } catch (\Throwable $e) {
-            error_log('credential_restore: staging load failed for ' . $table . ': ' . $e->getMessage());
-            @mysqli_query($mysqli, "DROP TABLE IF EXISTS `$staging`");
-            flash_alert("The `$table` table in the uploaded db.sql could not be loaded into the staging area, so the backup was refused", "error");
-            redirect();
         }
+        // both loaded: swap in (the meta row is rewritten below, after the swap)
+        foreach ($prepared as [$staging]) {
+            mysqli_query($mysqli, "DROP TABLE IF EXISTS `$staging`");
+        }
+        $renames = [];
+        foreach ($prepared as [$staging]) {
+            $renames[] = "`{$staging}_new` TO `$staging`";
+        }
+        if (!mysqli_query($mysqli, 'RENAME TABLE ' . implode(', ', $renames))) {
+            throw new \RuntimeException('rename failed');
+        }
+    } catch (\Throwable $e) {
+        error_log('credential_restore: staging load failed: ' . $e->getMessage());
+        try {
+            foreach ($newNames as $new) {
+                @mysqli_query($mysqli, "DROP TABLE IF EXISTS `$new`");
+            }
+            // If the swap itself broke after the old tables were dropped, nothing consistent is staged: clear the ownership row too.
+            $have = 0;
+            foreach ($prepared as [$staging]) {
+                $r = @mysqli_query($mysqli, "SHOW TABLES LIKE '$staging'");
+                $have += $r && mysqli_num_rows($r) > 0 ? 1 : 0;
+            }
+            if ($have !== count($prepared)) {
+                foreach ($prepared as [$staging]) {
+                    @mysqli_query($mysqli, "DROP TABLE IF EXISTS `$staging`");
+                }
+                @mysqli_query($mysqli, "DROP TABLE IF EXISTS `credential_restore_staging_meta`");
+            }
+        } catch (\Throwable $e2) {
+            error_log('credential_restore: cleanup failed: ' . $e2->getMessage());
+        }
+        flash_alert("The uploaded backup could not be loaded into the staging area, so it was refused", "error");
+        redirect();
     }
 
     // The staging tables above are rebuilt straight from the uploaded mysqldump, so we

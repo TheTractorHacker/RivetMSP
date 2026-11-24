@@ -583,6 +583,11 @@ while ($sm = mysqli_fetch_assoc($sql_unifi_site_maps)) {
                             <input type="text" class="form-control form-control-sm" name="config_comet_server_url"
                                    value="<?= nullable_htmlentities($config_comet_server_url) ?>" placeholder="http://10.1.0.35:8060">
                             <div class="form-check mt-1">
+                                <input type="hidden" name="outbound_allow_private_present" value="1">
+                                <input type="checkbox" class="form-check-input" name="outbound_allow_private" value="1" id="oap_comet" <?= rivetOutboundAllowPrivate($mysqli, 'comet') ? 'checked' : '' ?>>
+                                <label class="form-check-label small text-muted" for="oap_comet">Allow a private (LAN) address for this integration. Off: only public hosts are accepted when you save a new address.</label>
+                            </div>
+                            <div class="form-check mt-1">
                                 <input type="checkbox" class="form-check-input" id="config_comet_verify_ssl" name="config_comet_verify_ssl" value="1" <?php if ($config_comet_verify_ssl) { echo 'checked'; } ?>>
                                 <label class="form-check-label small" for="config_comet_verify_ssl">Verify SSL certificate (https only)</label>
                             </div>

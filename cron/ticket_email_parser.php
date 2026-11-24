@@ -317,6 +317,12 @@ function processInboundMessage(
     }
     $auth_block = $auth['mode'] === 'enforce' && $auth['status'] !== 'verified';
     $auth_flag = $auth['mode'] !== 'off' && $auth['status'] === 'unverified' ? $auth['detail'] : '';   // positive evidence the claim is unproven
+    // RT1121-R2: Cc watchers need a VERIFIED sender. 'unknown' (no trusted provider header: IMAP without an authserv-id, unparseable header)
+    // is not proof either, so warn mode drops the Cc watchers for it too (the ticket only gets a note when a Cc was actually dropped).
+    $auth_unknown = $auth['mode'] !== 'off' && $auth['status'] === 'unknown' ? $auth['detail'] : '';
+    // The per-sender rate cap counts unproven mail in its own bucket, so spoofing a sender cannot use up that sender's verified allowance.
+    $unproven = $auth['mode'] !== 'off' && $auth['status'] !== 'verified';
+    $mark = static fn (?string $d): ?string => $unproven ? 'unproven: ' . $d : $d;
 
     $from_domain = explode("@", $from_email);
     $from_domain = sanitizeInputRaw(end($from_domain));
@@ -331,7 +337,7 @@ function processInboundMessage(
     }
 
     // Runs addReply() for a ticket number and records the outcome for the mail log. Returns whether the message was handled.
-    $reply_to = function (int $ticket_number, string $detail) use (&$mail_log_outcome, &$mail_log_detail, &$mail_log_ticket_id, &$mail_log_mail_request_id, $from_email, $date, $subject, $reply_body, $attachments, $mailbox_id, $from_name, $ccs, $original_message_file, $mail_message_id, $mysqli, $auth_flag): bool {
+    $reply_to = function (int $ticket_number, string $detail) use (&$mail_log_outcome, &$mail_log_detail, &$mail_log_ticket_id, &$mail_log_mail_request_id, $from_email, $date, $subject, $reply_body, $attachments, $mailbox_id, $from_name, $ccs, $original_message_file, $mail_message_id, $mysqli, $auth_flag, $mark): bool {
         $meta = $auth_flag !== '' ? ['sender_unverified' => $auth_flag] : [];
         $handled = addReply($from_email, $date, $subject, $ticket_number, $reply_body, $attachments, $mailbox_id, $from_name, $ccs, $original_message_file, $mail_message_id, $meta);
         if (!$handled) {
@@ -360,7 +366,7 @@ function processInboundMessage(
     // 0-3. Duplicate / machine-generated / rate cap / Message-ID threading
     if ($norm !== null) {
         $store = new IntakeStore($mysqli);
-        $route = InboundRouter::preRoute($store, $norm, ['rate_cap' => MailSettings::int($mysqli, 'rate_cap_per_hour')]);
+        $route = InboundRouter::preRoute($store, $norm, ['rate_cap' => MailSettings::int($mysqli, 'rate_cap_per_hour'), 'rate_unproven' => $unproven]);
 
         switch ($route['action']) {
             case 'duplicate':
@@ -382,7 +388,7 @@ function processInboundMessage(
                     $quarantine_id = createMailRequestFromInbound($mailbox_id, $from_email, $from_name, $subject, $ccs, $date, substr($message_body, 0, 20000), [], $original_message_file, $mail_message_id, 'rate_limited');
                 }
                 MailHealth::alert($mysqli, 'ratelimit:' . sha1(strtolower($from_email)), 'Sender rate limit reached', "$from_email sent {$route['count']} messages in the last hour (cap " . MailSettings::int($mysqli, 'rate_cap_per_hour') . "). Further mail from this sender is held under Mail requests (reason: rate limited) until an admin reviews it - possible mail loop or flood.", '/admin/mail_requests.php');
-                logMailEvent($mailbox_id, $from_email, $from_name, $subject, 'rate_limited', $route['detail'], null, $quarantine_id);
+                logMailEvent($mailbox_id, $from_email, $from_name, $subject, 'rate_limited', $mark($route['detail']), null, $quarantine_id);
                 return true;
 
             case 'thread':
@@ -418,7 +424,7 @@ function processInboundMessage(
         } else {
             $held_id = createMailRequestFromInbound($mailbox_id, $from_email, $from_name, $subject, $ccs, $date, $message_body, $attachments, $original_message_file, $mail_message_id, 'unverified_sender');
         }
-        logMailEvent($mailbox_id, $from_email, $from_name, $subject, 'mail_request', 'Sender not verified (' . $auth['detail'] . ') - held for review', null, $held_id ?: null);
+        logMailEvent($mailbox_id, $from_email, $from_name, $subject, 'mail_request', $mark('Sender not verified (' . $auth['detail'] . ') - held for review'), null, $held_id ?: null);
         return true;
     }
 
@@ -480,7 +486,7 @@ function processInboundMessage(
             $contact_email = (string) $rowc['contact_email'];
             $client_id     = intval($rowc['contact_client_id']);
 
-            $email_processed = addTicket($contact_id, $contact_name, $contact_email, $client_id, $date, $subject, $message_body, $attachments, $original_message_file, $ccs, $mailbox_id, $mail_message_id, $auth_flag);
+            $email_processed = addTicket($contact_id, $contact_name, $contact_email, $client_id, $date, $subject, $message_body, $attachments, $original_message_file, $ccs, $mailbox_id, $mail_message_id, $auth_flag, $auth_unknown);
             if ($email_processed) {
                 $mail_log_outcome = 'ticket_created';
                 $mail_log_detail = 'New ticket from known contact';
@@ -507,7 +513,7 @@ function processInboundMessage(
             logAction("Contact", "Create", "Email parser: created contact " . $contact_name, $client_id, $contact_id);
             customAction('contact_create', $contact_id);
 
-            $email_processed = addTicket($contact_id, $contact_name, $contact_email, $client_id, $date, $subject, $message_body, $attachments, $original_message_file, $ccs, $mailbox_id, $mail_message_id, $auth_flag);
+            $email_processed = addTicket($contact_id, $contact_name, $contact_email, $client_id, $date, $subject, $message_body, $attachments, $original_message_file, $ccs, $mailbox_id, $mail_message_id, $auth_flag, $auth_unknown);
             if ($email_processed) {
                 $mail_log_outcome = 'ticket_created';
                 $mail_log_detail = 'New ticket from known domain (new contact created)';
@@ -546,7 +552,7 @@ function processInboundMessage(
             : 'Unknown sender - mailbox does not queue unknown senders';
     }
 
-    logMailEvent($mailbox_id, $from_email, $from_name, $subject, $mail_log_outcome, $mail_log_detail, $mail_log_ticket_id, $mail_log_mail_request_id);
+    logMailEvent($mailbox_id, $from_email, $from_name, $subject, $mail_log_outcome, $mark($mail_log_detail), $mail_log_ticket_id, $mail_log_mail_request_id);
 
     return $email_processed;
 }
@@ -976,7 +982,7 @@ function pollMailboxMicrosoftGraph(array $mailbox): array {
     $store = new IntakeStore($GLOBALS['mysqli']);
     $quarantine_id = null;
 
-    $select = 'id,internetMessageId,subject,from,ccRecipients,receivedDateTime,hasAttachments,body';
+    $select = 'id,internetMessageId,subject,from,ccRecipients,receivedDateTime,hasAttachments,body,internetMessageHeaders';
     $url = $graph_base . "/mailFolders/inbox/messages?" . http_build_query([
         '$filter' => 'isRead eq false',
         '$top'    => 25,

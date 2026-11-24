@@ -21,7 +21,7 @@ final class InboundRouter
 {
     /**
      * @param array $n normalised message
-     * @param array{rate_cap?: int} $opts
+     * @param array{rate_cap?: int, rate_unproven?: bool} $opts
      * @return array{action: string, detail?: string, rule?: string, ticket_id?: int, via?: string, message_id?: string, count?: int}
      */
     public static function preRoute(IntakeStore $store, array $n, array $opts = []): array
@@ -39,7 +39,7 @@ final class InboundRouter
 
         $cap = (int) ($opts['rate_cap'] ?? 0);
         if ($cap > 0) {
-            $count = $store->senderMessageCount((string) $n['from_email'], 3600);
+            $count = $store->senderMessageCount((string) $n['from_email'], 3600, !empty($opts['rate_unproven']));
             if ($count >= $cap) {
                 return ['action' => 'rate_limited', 'count' => $count, 'detail' => "Sender sent $count messages in the last hour (cap $cap)"];
             }

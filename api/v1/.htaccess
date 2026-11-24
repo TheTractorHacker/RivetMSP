@@ -1,3 +1,10 @@
 RewriteEngine On
+# RT1121-R2 (defence in depth, also in the root .htaccess): legacy api/v1/<resource>/<verb>.php scripts are never served; nginx 403s them too.
+RewriteRule ^.+/.+\.php$ - [F]
 RewriteCond %{REQUEST_FILENAME} !-f
 RewriteRule ^(.*)$ index.php [QSA,L]
+<IfModule mod_headers.c>
+    <Files "openapi.yaml">
+        Header always set X-Content-Type-Options "nosniff"
+    </Files>
+</IfModule>

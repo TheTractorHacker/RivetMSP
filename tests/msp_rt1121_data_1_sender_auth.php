@@ -48,10 +48,12 @@ $ok('wildcard id (*.protection.outlook.com)', $st($H('eop.protection.outlook.com
 // ---- comment / quote / folding tricks
 $ok('a ";dmarc=pass" hidden in a comment does not count', $st($H('mx.google.com; spf=fail smtp.mailfrom=evil.test (x; dmarc=pass header.from=acme-dental.test); dmarc=fail')) === 'unverified');
 $ok('a ";dmarc=pass" hidden in a quoted smtp.mailfrom does not count', $st($H('mx.google.com; spf=fail smtp.mailfrom="a;dmarc=pass header.from=acme-dental.test"@evil.test')) === 'unverified');
-$ok('unbalanced comment / quote is treated as unparseable (unknown), never as pass', $st($H('mx.google.com; dmarc=pass (header.from=acme-dental.test')) === 'unknown' && $st($H('mx.google.com; dmarc=pass "header.from=acme-dental.test')) === 'unknown');
+// RT1121-R2: an unparseable header from a TRUSTED server fails closed ('unverified'); from an untrusted id it stays 'unknown'. Never 'verified'.
+$ok('unbalanced comment / quote from the trusted server is unverified (fail closed), never pass', $st($H('mx.google.com; dmarc=pass (header.from=acme-dental.test')) === 'unverified' && $st($H('mx.google.com; dmarc=pass "header.from=acme-dental.test')) === 'unverified');
+$ok('unbalanced header from an untrusted id stays unknown', $st($H('evil.test; dmarc=pass (header.from=acme-dental.test')) === 'unknown');
 $ok('folded header lines parse', $st(RawHeaders::parse("Authentication-Results: mx.google.com;\r\n\tdmarc=pass\r\n header.from=acme-dental.test\r\nFrom: x\r\n\r\n")) === 'verified');
 $ok('header name case / padding does not matter, but is still the topmost', $st(RawHeaders::parse("authentication-RESULTS : mx.google.com; dmarc=fail\r\nAuthentication-Results: mx.google.com; dmarc=pass header.from=acme-dental.test\r\n\r\n")) === 'unverified');
-$ok('control characters make the header unparseable', $st($H("mx.google.com; dmarc=pass\x01 header.from=acme-dental.test")) === 'unknown');
+$ok('control characters make the header unparseable (trusted server: unverified, fail closed)', $st($H("mx.google.com; dmarc=pass\x01 header.from=acme-dental.test")) === 'unverified');
 $ok('From domain missing is unknown', SA::assess($H('mx.google.com; dmarc=pass'), 'google_oauth', '', 'nobody')['status'] === 'unknown');
 
 // ---- MailSettings validation + mode lookup
@@ -100,7 +102,7 @@ $t2 = $lastTicket();
 $ok('warn: a verified message keeps its Cc watcher and gets no note', $t2 > $t1 && $watchers($t2) === 1 && (int) $one("SELECT COUNT(*) FROM ticket_replies WHERE ticket_reply_ticket_id=$t2 AND ticket_reply LIKE '%Unverified%'") === 0);
 $h = intakeHandleNormalized(2, 0, 0, $mk('', 'IMAP with no header at all', 'w3@acme-dental.test', ['colleague@acme-dental.test']), '');
 $t3 = $lastTicket();
-$ok('warn: no header at all (IMAP behind a forwarder) behaves exactly as before: filed, Cc kept, no note', $t3 > $t2 && $watchers($t3) === 1 && (int) $one("SELECT COUNT(*) FROM ticket_replies WHERE ticket_reply_ticket_id=$t3") === 0);
+$ok('warn: no header at all (IMAP behind a forwarder) is still filed, but Cc watchers are verified-only (RT1121-R2): none added, a note says why', $t3 > $t2 && $watchers($t3) === 0 && (int) $one("SELECT COUNT(*) FROM ticket_replies WHERE ticket_reply_ticket_id=$t3 AND ticket_reply_type='Internal'") === 1);
 // spoofed follow-up in warn mode: still a Client reply, but marked
 $tn1 = (int) $one("SELECT ticket_number FROM tickets WHERE ticket_id=$t1");
 $replies = fn (int $tid) => (int) $one("SELECT COUNT(*) FROM ticket_replies WHERE ticket_reply_ticket_id=$tid AND ticket_reply_type='Client'");

@@ -429,6 +429,8 @@ function backup_s3_client(array $cfg): \Aws\S3\S3Client {
             'secret' => $cfg['secret_key'] ?? '',
         ],
         'use_path_style_endpoint' => !empty($cfg['path_style']),
+        // RT1121-R2: a vetted endpoint must not be able to bounce the (signed) request to an internal address with a 3xx
+        'http'                    => ['allow_redirects' => false],
     ];
     // Only AWS itself resolves without one - a self-hosted service (RustFS,
     // MinIO, etc.) always needs its own API URL here.
@@ -457,6 +459,11 @@ function backup_upload_to_s3(string $filePath, string $fileName): bool {
     }
 
     try {
+        // RT1121-R2: the bucket-prefixed host of virtual-hosted addressing is vetted too (also for the unattended cron upload)
+        if ($vh_problem = rivetS3VirtualHostProblem($mysqli, (string) $config_backup_s3_endpoint, (string) $config_backup_s3_bucket, !empty($config_backup_s3_path_style))) {
+            logApp('Backup', 'error', "S3 upload for $fileName refused: $vh_problem");
+            return false;
+        }
         $client = backup_s3_client([
             'endpoint'    => $config_backup_s3_endpoint,
             'region'      => $config_backup_s3_region,
@@ -591,6 +598,9 @@ if (isset($_POST['save_backup_s3_settings'])) {
 
     // MSP-DATA-2: a new endpoint must be a public host unless this integration is switched to allow a private (LAN) one; an unchanged one is kept as is
     $s3_problem = rivetOutboundUrlProblem($mysqli, 's3', sanitizeInput($_POST['config_backup_s3_endpoint'] ?? ''), (string) $config_backup_s3_endpoint, false, rivetOutboundPostedToggle($mysqli, 's3'));
+    if ($s3_problem === null) {
+        $s3_problem = rivetS3VirtualHostProblem($mysqli, sanitizeInput($_POST['config_backup_s3_endpoint'] ?? ''), sanitizeInput($_POST['config_backup_s3_bucket'] ?? ''), $s3_path_style === 1, rivetOutboundPostedToggle($mysqli, 's3'));
+    }
     if ($s3_problem !== null) {
         flash_alert(nullable_htmlentities($s3_problem), 'error');
         redirect();
@@ -637,6 +647,9 @@ if (isset($_POST['backup_s3_test'])) {
         redirect();
     }
     $test_problem = rivetOutboundUrlProblem($mysqli, 's3', $test_endpoint, (string) $config_backup_s3_endpoint, false, rivetOutboundPostedToggle($mysqli, 's3'));
+    if ($test_problem === null) {
+        $test_problem = rivetS3VirtualHostProblem($mysqli, $test_endpoint, (string) $test_bucket, isset($_POST['config_backup_s3_path_style']), rivetOutboundPostedToggle($mysqli, 's3'));
+    }
     if ($test_problem !== null) {
         flash_alert(nullable_htmlentities($test_problem), 'error');
         redirect();

@@ -106,6 +106,91 @@ function rivetOutboundNormalizeUrl(string $url): string
 }
 
 /**
+ * RT1121-R2: addresses no outbound integration may ever reach, even with the LAN switch on: this-network, link-local (cloud metadata
+ * 169.254.169.254, fe80::), multicast, reserved, and the other clouds' metadata endpoints (AWS IPv6 IMDS fd00:ec2::254, Alibaba
+ * 100.100.100.200, Oracle 192.0.0.192, Azure wire server 168.63.129.16). IPv6 forms that embed an IPv4 (IPv4-mapped ::ffff:/96,
+ * IPv4-compatible ::/96, NAT64 64:ff9b::/96, 6to4 2002::/16) are judged as the IPv4 they carry.
+ */
+function rivetOutboundIpNeverAllowed(string $ip): bool
+{
+    if (!class_exists('RivetCore\\Webhooks\\NetworkList')) {
+        return false;
+    }
+    $never = ['0.0.0.0/8', '169.254.0.0/16', '224.0.0.0/4', '240.0.0.0/4', '100.100.100.200/32', '192.0.0.192/32', '168.63.129.16/32',
+        '::/128', 'fe80::/10', 'ff00::/8', 'fd00:ec2::254/128'];
+    $candidates = [$ip];
+    $bin = @inet_pton($ip);
+    if ($bin !== false && strlen($bin) === 16) {
+        $zero10 = str_repeat("\0", 10);
+        if (str_starts_with($bin, $zero10 . "\xff\xff") || (str_starts_with($bin, str_repeat("\0", 12)) && $bin !== str_repeat("\0", 15) . "\x01")) {
+            $candidates[] = (string) inet_ntop(substr($bin, 12));                      // ::ffff:a.b.c.d and the deprecated ::a.b.c.d
+        }
+        if (str_starts_with($bin, "\x00\x64\xff\x9b" . str_repeat("\0", 8))) {
+            $candidates[] = (string) inet_ntop(substr($bin, 12));                      // 64:ff9b::/96 NAT64
+        }
+        if (str_starts_with($bin, "\x20\x02")) {
+            $candidates[] = (string) inet_ntop(substr($bin, 2, 4));                    // 6to4
+        }
+    }
+    foreach ($candidates as $c) {
+        if (\RivetCore\Webhooks\NetworkList::contains($never, $c)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/** All A/AAAA addresses of a host name (no vetting); an IP literal is returned as is. @return list<string> */
+function rivetOutboundHostIps(string $host): array
+{
+    $host = trim($host, '[]');
+    if ($host === '') {
+        return [];
+    }
+    if (filter_var($host, FILTER_VALIDATE_IP)) {
+        return [$host];
+    }
+    $ips = [];
+    foreach ((array) @dns_get_record($host, DNS_A + DNS_AAAA) as $rec) {
+        if (!empty($rec['ip'])) {
+            $ips[] = $rec['ip'];
+        } elseif (!empty($rec['ipv6'])) {
+            $ips[] = $rec['ipv6'];
+        }
+    }
+    return array_values(array_unique($ips));
+}
+
+/**
+ * RT1121-R2: S3 virtual-hosted addressing connects to <bucket>.<endpoint host>, a name nobody vetted (a wildcard DNS record under the
+ * endpoint's domain reaches loopback or metadata). Judge that host too. It is accepted when it passes the normal policy, or when it resolves
+ * only to addresses the (already vetted or grandfathered) endpoint host itself resolves to. Null = fine / not applicable.
+ */
+function rivetS3VirtualHostProblem($db, string $endpoint, string $bucket, bool $pathStyle, ?bool $allowPrivate = null): ?string
+{
+    $endpoint = trim($endpoint);
+    if ($endpoint === '' || $pathStyle) {
+        return null;
+    }
+    $p = parse_url($endpoint);
+    $host = is_array($p) ? strtolower((string) ($p['host'] ?? '')) : '';
+    if ($host === '' || filter_var(trim($host, '[]'), FILTER_VALIDATE_IP) || !preg_match('/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/', strtolower($bucket))) {
+        return null;   // an IP-literal endpoint or a bucket name that is not DNS-compatible is always addressed path-style
+    }
+    $vh = strtolower($bucket) . '.' . $host;
+    $url = ($p['scheme'] ?? 'https') . '://' . $vh . (isset($p['port']) ? ':' . (int) $p['port'] : '');
+    if (rivetOutboundUrlProblem($db, 's3', $url, null, false, $allowPrivate) === null) {
+        return null;
+    }
+    $base = rivetOutboundHostIps($host);
+    $derived = rivetOutboundHostIps($vh);
+    if ($derived && !array_diff($derived, $base)) {
+        return null;
+    }
+    return 'The bucket address (<bucket>.<endpoint host>) must resolve to a public host too. Turn on "Path style" for this endpoint, or use an endpoint whose bucket sub-domains are public.';
+}
+
+/**
  * A short, fixed reason $url may not be used for $integration, or null when it may. $currentUrl is the value already stored (if any): an
  * unchanged value is accepted as is (see above). Never reflects resolver, SDK or curl text.
  */
@@ -133,13 +218,8 @@ function rivetOutboundUrlProblem($db, string $integration, string $url, ?string 
     }
     if ($allowPrivate && class_exists('RivetCore\\Webhooks\\NetworkList')) {
         // never link-local (cloud metadata 169.254.169.254, fe80::), this-network, multicast or reserved, even with the switch on
-        $never = ['0.0.0.0/8', '169.254.0.0/16', '224.0.0.0/4', '240.0.0.0/4', '::/128', 'fe80::/10', 'ff00::/8'];
         foreach ($target['ips'] as $ip) {
-            $bin = @inet_pton($ip);
-            if ($bin !== false && strlen($bin) === 16 && str_starts_with($bin, str_repeat("\0", 10) . "\xff\xff")) {
-                $ip = (string) inet_ntop(substr($bin, 12));   // ::ffff:a.b.c.d is judged as the IPv4 it carries
-            }
-            if (\RivetCore\Webhooks\NetworkList::contains($never, $ip)) {
+            if (rivetOutboundIpNeverAllowed($ip)) {
                 return 'That address is not allowed (link-local, multicast and reserved addresses can never be used).';
             }
         }

@@ -73,7 +73,14 @@ final class SenderAuth
     public static function assess(array $headers, string $mailboxType, string $trustedIds, string $fromEmail): array
     {
         $at = strrpos($fromEmail, '@');
-        $fromDomain = $at === false ? '' : self::domain(substr($fromEmail, $at + 1));
+        $rawDomain = $at === false ? '' : substr($fromEmail, $at + 1);
+        // RT1121-R2: an internationalised sender domain (non-ASCII, or an xn-- A-label) is where look-alike domains live (victím.example). It
+        // cannot be proven to be the contact's domain from a header the provider checked for ITS OWN domain, so it is never 'verified',
+        // whatever the provider says (the attacker's look-alike domain passes its own SPF/DKIM/DMARC).
+        if ($rawDomain !== '' && (preg_match('/[^\x00-\x7f]/', $rawDomain) || preg_match('/(^|\.)xn--/i', $rawDomain))) {
+            return ['status' => 'unverified', 'detail' => 'internationalised (look-alike capable) sender domain'];
+        }
+        $fromDomain = self::domain($rawDomain);
         if ($fromDomain === '') {
             return ['status' => 'unknown', 'detail' => 'no sender domain'];
         }
@@ -87,9 +94,9 @@ final class SenderAuth
         foreach (preg_split('/[\s,;]+/', strtolower($trustedIds), -1, PREG_SPLIT_NO_EMPTY) ?: [] as $id) {
             $trusted[] = $id;
         }
-        if (!$trusted) {
-            $trusted = self::DEFAULT_IDS[$mailboxType] ?? [];
-        }
+        // RT1121-R2: the admin list ADDS to the provider defaults of this mailbox type (it never replaces them), so entering an IMAP
+        // server's id cannot make Google/Microsoft mailboxes lose their verdicts.
+        $trusted = array_values(array_unique(array_merge(self::DEFAULT_IDS[$mailboxType] ?? [], $trusted)));
         if (!$trusted) {
             return ['status' => 'unknown', 'detail' => 'no trusted authserv-id configured for this mailbox'];
         }
@@ -97,6 +104,14 @@ final class SenderAuth
         // Only the topmost header: it is the one the receiving provider added last. Anything below it was written upstream.
         $parsed = self::parse((string) $list[0]);
         if ($parsed === null) {
+            // RT1121-R2: fail closed once the header is known to come from our provider. The authserv-id is the first token before the first
+            // ';' and is never inside a comment, so it is read without the comment parser (which a hostile quoted value can defeat).
+            $first = trim((string) explode(';', (string) $list[0], 2)[0]);
+            $rawId = ($first !== '' && strpos($first, '=') === false && strpos($first, '(') === false && strpos($first, '"') === false)
+                ? strtolower((string) (preg_split('/\s+/', $first)[0] ?? '')) : '';
+            if (self::idTrusted($rawId, $trusted)) {
+                return ['status' => 'unverified', 'detail' => 'unparseable Authentication-Results from a trusted server'];
+            }
             return ['status' => 'unknown', 'detail' => 'Authentication-Results header could not be parsed'];
         }
         if (!self::idTrusted($parsed['id'], $trusted)) {
@@ -106,8 +121,14 @@ final class SenderAuth
         $m = $parsed['methods'];
         $dmarc = $m['dmarc'] ?? [];
         if ($dmarc) {
+            // RT1121-R2: only an explicit 'fail' ends the assessment. none / bestguesspass / temperror / permerror (a domain without a DMARC
+            // record, a DNS hiccup) say nothing about alignment, so the aligned SPF/DKIM evidence below decides; an unaligned dmarc=pass
+            // (header.from of another domain) falls through the same way.
             $allPass = true;
             foreach ($dmarc as $seg) {
+                if ($seg['result'] === 'fail') {
+                    return ['status' => 'unverified', 'detail' => 'dmarc=fail'];
+                }
                 $allPass = $allPass && $seg['result'] === 'pass';
             }
             if ($allPass) {
@@ -115,11 +136,10 @@ final class SenderAuth
                 foreach ($dmarc as $seg) {
                     $hf = $seg['props']['header.from'] ?? $hf;
                 }
-                if ($hf === '' || self::aligned(self::domain($hf), $fromDomain)) {
+                // header.from is required: a dmarc=pass that does not say which domain it is about proves nothing about this From
+                if ($hf !== '' && self::aligned(self::domain($hf), $fromDomain)) {
                     return ['status' => 'verified', 'detail' => 'dmarc=pass'];
                 }
-            } else {
-                return ['status' => 'unverified', 'detail' => 'dmarc=' . $dmarc[0]['result']];
             }
         }
 
@@ -185,7 +205,11 @@ final class SenderAuth
             $props = [];
             if (preg_match_all('/\b([a-z][a-z0-9-]*\.[a-z][a-z0-9_-]*)\s*=\s*([^\s;]+)/i', $mm[3], $pm, PREG_SET_ORDER)) {
                 foreach ($pm as $p) {
-                    $props[strtolower($p[1])] = $p[2];
+                    $k = strtolower($p[1]);
+                    if (isset($props[$k])) {
+                        return null;   // RT1121-R2: one smtp.mailfrom / header.from / header.d per result; two is a smuggling attempt
+                    }
+                    $props[$k] = $p[2];
                 }
             }
             $methods[strtolower($mm[1])][] = ['result' => strtolower($mm[2]), 'props' => $props];
@@ -205,6 +229,9 @@ final class SenderAuth
             if ($c === '\\' && ($depth > 0 || $inQuote)) {
                 $i++;
                 continue;
+            }
+            if ($c === '"' && $depth > 0) {
+                return null;   // RT1121-R2: a quoted string inside a comment (a provider echoing the envelope sender) is ambiguous: refuse
             }
             if ($inQuote) {
                 if ($c === '"') {

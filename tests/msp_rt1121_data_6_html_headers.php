@@ -3,7 +3,7 @@
 // Source-level plus a real render of the API docs page in a child PHP process. Run: php tests/msp_rt1121_data_6_html_headers.php
 $fail = 0; $ok = function (string $n, bool $c) use (&$fail) { echo ($c ? 'ok   ' : 'FAIL ') . $n . "\n"; $fail += $c ? 0 : 1; };
 $root = dirname(__DIR__);
-foreach (['api/v1/docs.php', 'admin/compliance_report.php'] as $f) {
+foreach (['api/v1/docs.php', 'admin/compliance_report.php', 'agent/client_compliance_report.php'] as $f) {
     $s = file_get_contents("$root/$f");
     $ok("$f: CSP carries frame-ancestors 'none'", (bool) preg_match('/Content-Security-Policy: default-src \'none\'; style-src \'unsafe-inline\'; frame-ancestors \'none\'/', $s));
     $ok("$f: X-Frame-Options DENY", str_contains($s, "header('X-Frame-Options: DENY')"));
@@ -21,4 +21,7 @@ proc_terminate($proc); proc_close($proc); @unlink("$doc/r.php"); @rmdir($doc);
 $ok('rendered docs page sent a CSP with frame-ancestors', (bool) preg_match('/^Content-Security-Policy:.*frame-ancestors \'none\'/mi', $resp));
 $ok('rendered docs page sent X-Frame-Options: DENY and nosniff', (bool) preg_match('/^X-Frame-Options: DENY/mi', $resp) && (bool) preg_match('/^X-Content-Type-Options: nosniff/mi', $resp));
 $ok('rendered docs page still has its content (inline CSS only, so the strict CSP costs nothing)', str_contains($resp, '<style>') && !preg_match('/<script/i', $resp));
+$ok('agent/client_compliance_report.php: nosniff', str_contains(file_get_contents("$root/agent/client_compliance_report.php"), "header('X-Content-Type-Options: nosniff')"));
+// RT1121-R2: the statically served openapi.yaml carries nosniff too (nginx template, docker nginx, Apache)
+$ok('openapi.yaml: nosniff on nginx template, docker nginx and Apache', (bool) preg_match('#location = /api/v1/openapi\.yaml \{[^}]*X-Content-Type-Options nosniff#', file_get_contents("$root/deploy/templates/itflow-locations.conf")) && (bool) preg_match('#location = /api/v1/openapi\.yaml \{[^}]*X-Content-Type-Options nosniff#', file_get_contents("$root/docker/nginx.conf")) && str_contains(file_get_contents("$root/api/v1/.htaccess"), 'nosniff'));
 exit($fail ? 1 : 0);

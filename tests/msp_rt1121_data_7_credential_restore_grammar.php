@@ -48,6 +48,6 @@ $evil = ["CREATE TABLE `credentials` (", "  `credential_id` int(11) NOT NULL AUT
 t('builder refuses a table whose column default is an expression', credentialRestoreBuildStagingCreate($evil, 'credentials', 'stg') === '');
 // an exception from the server must not escape the handler (HTTP 500) nor reflect server text
 $src = file_get_contents(__DIR__ . '/../admin/post/credential_restore.php');
-t('staging load is wrapped in try/catch Throwable', (bool) preg_match('/try \{\s*mysqli_query\(\$mysqli, "DROP TABLE IF EXISTS `\$staging`"\);.*?\} catch \(\\\\Throwable \$e\)/s', $src));
+t('staging load is wrapped in try/catch Throwable (RT1121-R2: loaded under temporary names, swapped in together)', (bool) preg_match('/try \\{\\s*foreach \\(\\$prepared as .*?\\} catch \\(\\\\Throwable \\$e\\)/s', $src));
 t('the failure message does not echo mysqli_error()', !str_contains($src, 'mysqli_error($mysqli)'));
 exit($fail);
