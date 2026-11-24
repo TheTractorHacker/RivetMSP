@@ -162,7 +162,7 @@ $ok('logout: no server redirect carries csrf_token in the URL any more', !str_co
 $GLOBALS['installation_id'] = 'inst-one';
 require_once $root . '/src/Redis/RedisSettings.php';
 $pat = \RivetMSP\Redis\RedisSettings::clearable()['rate_limits']['patterns'] ?? [];
-$ok('Redis clear: the rate-limit patterns are install-scoped (clearing one install no longer wipes another sharing the database)', count($pat) === 4 && !in_array('rivetmsp:fail:*', $pat, true) && str_starts_with($pat[2], 'rivetmsp:fail:') && strlen($pat[2]) > strlen('rivetmsp:fail:*'));
+$ok('Redis clear: the rate-limit patterns are install-scoped (clearing one install no longer wipes another sharing the database)', count($pat) === 5 && !in_array('rivetmsp:fail:*', $pat, true) && str_starts_with($pat[3], 'rivetmsp:fail:') && strlen($pat[3]) > strlen('rivetmsp:fail:*') && $pat[1] === 'rivetmsp:rl:mcp:*');   // round 4: + the MCP tool limiter's own (unscopable) buckets
 $ok('rivetRateLimit keys carry the install scope (and the login limiter is no longer keyed on a bare address)', str_contains($f('includes/redis_guards.php'), 'rivetFailScope() . $bucket, $limit') && str_contains($f('api/v1/includes/api_ratelimit.php'), "rivetFailScope() . \$bucket"));
 $sp = $f('includes/security_policy.php');
 $ok('reauth: the vault step-up and account re-checks have their own Redis counter, so a stolen session cannot lock the owner\'s two-factor sign-in', str_contains($sp, "'reauth:' . \$userType . ':' . \$userId") && str_contains($sp, 'rivetRedisGuardsOn()'));
