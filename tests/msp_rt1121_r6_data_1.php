@@ -53,7 +53,7 @@ require_once $root . '/includes/net_guards.php';
 $cand = fn (string $ip) => rivetOutboundIpCandidates($ip);
 $ok('64:ff9b:1:3412:1:100:: (/48 layout of 52.18.1.1): candidate 52.18.1.1, no 0.0.0.0', in_array('52.18.1.1', $cand('64:ff9b:1:3412:1:100::'), true) && !in_array('0.0.0.0', $cand('64:ff9b:1:3412:1:100::'), true));
 $ok('64:ff9b:1:e000::3412:101 (/96 sub-prefix): candidate 52.18.1.1, no 224.0.0.0', in_array('52.18.1.1', $cand('64:ff9b:1:e000:0:0:3412:101'), true) && !in_array('224.0.0.0', $cand('64:ff9b:1:e000:0:0:3412:101'), true));
-$ok('64:ff9b:1:abcd:ef00:0:3412:101: no unrelated 171.205.0.0 candidate', !in_array('171.205.0.0', $cand('64:ff9b:1:abcd:ef00:0:3412:101'), true));
+$ok('64:ff9b:1:abcd:ef00:0:3412:101: every RFC 6052 layout is judged (R7; the /64 reading 0.0.0.52 fails closed)', rivetOutboundIpNeverAllowed('64:ff9b:1:abcd:ef00:0:3412:101'));
 $ok('the metadata address behind the prefix is still a candidate (both layouts)', in_array('169.254.169.254', $cand('64:ff9b:1::a9fe:a9fe'), true) && in_array('169.254.169.254', $cand('64:ff9b:1:a9fe:a9:fe00::'), true));
 $ok('...and still never-allowed', rivetOutboundIpNeverAllowed('64:ff9b:1::a9fe:a9fe') && rivetOutboundIpNeverAllowed('64:ff9b:1:a9fe:a9:fe00::') && !rivetOutboundIpNeverAllowed('64:ff9b:1:3412:1:100::'));
 

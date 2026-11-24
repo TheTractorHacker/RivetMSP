@@ -126,17 +126,22 @@ function rivetOutboundIpCandidates(string $ip): array
             $candidates[] = (string) inet_ntop(substr($bin, 2, 4));                    // 6to4
         }
         if (str_starts_with($bin, "\x00\x64\xff\x9b\x00\x01")) {
-            // R6: the low 4 bytes are ALWAYS a candidate (an operator /96 sub-prefix such as 64:ff9b:1:e000::/96 carries the IPv4 there; refusing a metadata
-            // address behind it is the point of the never-list), except when they are all zero (that would read as 0.0.0.0 for every /48-layout address).
-            // The RFC 6052 /48 reading (IPv4 in bytes 6-7 and 9-10, u byte 8 zero, bytes 11-15 zero) is added only for an address that really has that layout,
-            // so a /96 sub-prefix is not also read as some unrelated IPv4 (224.0.0.0 from the prefix bytes).
+            // R7: 64:ff9b:1::/48 is a local-use prefix whose operator picks any RFC 6052 layout (RFC 8215), so EVERY reading is a candidate and all are judged (fails
+            // closed): the low 4 bytes (/96), and the IPv4 in bytes 6-7+9-10 (/48), 7+9-11 (/56) or 9-12 (/64). The u byte (8) and the suffix are reserved and
+            // ignored by translators, so they are NOT required to be zero. An all-zero reading is never added (it would read as 0.0.0.0 for every address).
+            // The one exception: an address with bytes 8-11 all zero and a non-zero low word is a /96 sub-prefix (64:ff9b:1:e000::/96), whose prefix bytes
+            // must not be read as some unrelated IPv4 (224.0.0.0).
             $low = substr($bin, 12, 4);
-            if ($low !== "\0\0\0\0") {
-                $candidates[] = (string) inet_ntop($low);                              // RFC 8215 local-use NAT64, low 4 bytes
+            $readings = [$low];
+            if (!($low !== "\0\0\0\0" && substr($bin, 8, 4) === "\0\0\0\0")) {
+                $readings[] = substr($bin, 6, 2) . substr($bin, 9, 2);                 // /48
+                $readings[] = substr($bin, 7, 1) . substr($bin, 9, 3);                 // /56
+                $readings[] = substr($bin, 9, 4);                                      // /64
             }
-            $l48 = substr($bin, 6, 2) . substr($bin, 9, 2);
-            if ($bin[8] === "\0" && substr($bin, 11, 5) === str_repeat("\0", 5) && $l48 !== "\0\0\0\0") {
-                $candidates[] = (string) inet_ntop($l48);                              // RFC 6052 /48 layout
+            foreach ($readings as $r) {
+                if ($r !== "\0\0\0\0") {
+                    $candidates[] = (string) inet_ntop($r);
+                }
             }
         }
         if (str_starts_with($bin, "\x20\x01\x00\x00")) {
