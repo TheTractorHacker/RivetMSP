@@ -76,9 +76,9 @@ $ok('M8: the login lockout, the Blocked row, the Cross-site claim and the truste
 // malformed credentials: bounded rows and rate limit (IPv4 here; the key is the same function)
 $f0 = $logs('Login', 'Failed');
 $codes = [];
-for ($i = 0; $i < 40; $i++) { $codes[] = scratchHttp($app, 'POST', '/login.php', 'login=1&email[]=x&password[]=y', 'mal', '127.0.81.1', ['Content-Type: application/x-www-form-urlencoded'])[0]; }
+for ($i = 0; $i < 70; $i++) { $codes[] = scratchHttp($app, 'POST', '/login.php', 'login=1&email[]=x&password[]=y', 'mal', '127.0.81.1', ['Content-Type: application/x-www-form-urlencoded'])[0]; }
 $rows = $logs('Login', 'Failed') - $f0;
-$ok("M8: 40 malformed-credential posts from one address wrote $rows Failed row(s) (at most 3), and the limiter answers 429 after 30 (" . implode(',', array_count_values($codes) ? array_keys(array_count_values($codes)) : []) . ')', $rows <= 3 && in_array(429, $codes, true));
+$ok("M8: 70 malformed-credential posts from one address wrote $rows Failed row(s) (at most 3), and their own limiter (round 4: 60 per 5 minutes, separate from the sign-in budget) answers 429 (" . implode(',', array_count_values($codes) ? array_keys(array_count_values($codes)) : []) . ')', $rows <= 3 && in_array(429, $codes, true));
 
 // per-address limiter refusal: cycling e-mails writes ONE Throttled row per address key per window (MSP-AUTH-10 residual)
 // (the logs-table lockout would stop the flood after 15 failures first, so its 5-second scan claim is taken in advance: this isolates the Redis limiter)
