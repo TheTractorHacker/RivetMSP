@@ -54,6 +54,10 @@ final class MailSettings
                 while ($row = $res->fetch_assoc()) {
                     if (array_key_exists($row['setting_key'], self::DEFAULTS) || self::isMailboxModeKey((string) $row['setting_key']) || self::isMailboxAuthservKey((string) $row['setting_key'])) {
                         $values[$row['setting_key']] = (string) $row['setting_value'];
+                        if ($row['setting_key'] === 'sender_auth_authserv_ids') {
+                            // RT1121-R7: a global list saved before "none" was refused (R6) must neither be trusted as a server name nor block every save of the form
+                            $values['sender_auth_authserv_ids'] = implode(',', array_filter(preg_split('/[\s,;]+/', strtolower((string) $row['setting_value'])) ?: [], fn ($i) => $i !== '' && $i !== 'none'));
+                        }
                     }
                 }
             }
@@ -86,7 +90,6 @@ final class MailSettings
         return (bool) preg_match('/^sender_auth_authserv_ids_mb_\d{1,10}$/', $key);
     }
 
-    /** Validate and store; returns the stored value. Throws \InvalidArgumentException for an unknown key or bad number. */
     /** RT1121-R5: validate-only form of the authserv-id list check (callers validate before they write anything else). @throws \InvalidArgumentException */
     public static function normaliseAuthservIds(string $value, bool $perMailbox = false): string
     {
@@ -104,7 +107,8 @@ final class MailSettings
         return implode(',', $ids);
     }
 
-    public static function set(\mysqli $db, string $key, string $value): string
+    /** RT1121-R7: validate and normalise one value without writing anything. @throws \InvalidArgumentException for an unknown key or a bad value */
+    public static function validate(string $key, string $value): string
     {
         if (!array_key_exists($key, self::DEFAULTS) && !self::isMailboxModeKey($key) && !self::isMailboxAuthservKey($key)) {
             throw new \InvalidArgumentException("Unknown mail intake setting: $key");
@@ -131,12 +135,50 @@ final class MailSettings
             }
             $value = implode(',', array_filter(preg_split('/[\s,;]+/', $value) ?: []));
         }
+        return $value;
+    }
+
+    /** Validate and store; returns the stored value. Throws \InvalidArgumentException for an unknown key or bad number. */
+    public static function set(\mysqli $db, string $key, string $value): string
+    {
+        $value = self::validate($key, $value);
+        self::write($db, $key, $value);
+        return $value;
+    }
+
+    /**
+     * RT1121-R7: save several settings all-or-nothing: every value is validated first (nothing is written when one is refused), then all are written in one transaction.
+     * @param array<string, string> $posted key => raw value
+     * @return array<string, string> key => stored value
+     * @throws \InvalidArgumentException
+     */
+    public static function setMany(\mysqli $db, array $posted): array
+    {
+        $clean = [];
+        foreach ($posted as $k => $v) {
+            $clean[(string) $k] = self::validate((string) $k, (string) $v);
+        }
+        $db->begin_transaction();
+        try {
+            foreach ($clean as $k => $v) {
+                self::write($db, $k, $v);
+            }
+            $db->commit();
+        } catch (\Throwable $e) {
+            $db->rollback();
+            self::$cache = null;
+            throw $e;
+        }
+        return $clean;
+    }
+
+    private static function write(\mysqli $db, string $key, string $value): void
+    {
         $stmt = $db->prepare('INSERT INTO mail_intake_settings (setting_key, setting_value) VALUES (?, ?) ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)');
         $stmt->bind_param('ss', $key, $value);
         $stmt->execute();
         $stmt->close();
         self::$cache = null;
-        return $value;
     }
 
     public static function flush(): void

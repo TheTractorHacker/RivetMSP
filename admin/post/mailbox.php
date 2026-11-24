@@ -628,23 +628,25 @@ if (isset($_POST['add_verified_mailbox'])) {
 if (isset($_POST['save_mail_intake_settings'])) {
     validateCSRFToken($_POST['csrf_token']);
 
-    $changed = [];
+    // RT1121-R7: validate every posted key first and save them in one transaction (a refusal on the last key used to leave the others stored, with no log row)
+    $posted_settings = [];
     foreach (array_keys(\RivetMSP\Mail\MailSettings::DEFAULTS) as $setting_key) {
         // A checkbox is absent when unchecked; every other field is always submitted.
         if ($setting_key === 'clamav_enabled') {
-            $posted = isset($_POST['clamav_enabled']) ? '1' : '0';
+            $posted_settings[$setting_key] = isset($_POST['clamav_enabled']) ? '1' : '0';
         } elseif (isset($_POST[$setting_key])) {
-            $posted = (string) $_POST[$setting_key];
-        } else {
-            continue;
+            $posted_settings[$setting_key] = (string) $_POST[$setting_key];
         }
-        try {
-            $stored = \RivetMSP\Mail\MailSettings::set($mysqli, $setting_key, $posted);
-            $changed[] = "$setting_key=" . ($setting_key === 'alert_email' ? '(set)' : $stored);
-        } catch (\InvalidArgumentException $e) {
-            flash_alert(nullable_htmlentities($e->getMessage()), 'error');
-            redirect("mailbox.php");
-        }
+    }
+    try {
+        $stored_settings = \RivetMSP\Mail\MailSettings::setMany($mysqli, $posted_settings);
+    } catch (\InvalidArgumentException $e) {
+        flash_alert(nullable_htmlentities($e->getMessage()) . ' Nothing was saved.', 'error');
+        redirect("mailbox.php");
+    }
+    $changed = [];
+    foreach ($stored_settings as $setting_key => $stored) {
+        $changed[] = "$setting_key=" . ($setting_key === 'alert_email' ? '(set)' : $stored);
     }
 
     logAction("Mailbox", "Edit", "$session_name changed the mail intake settings (" . implode(', ', $changed) . ")", 0, 0);
