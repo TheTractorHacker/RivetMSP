@@ -10,8 +10,22 @@
  */
 function moneyToCents($value): int
 {
-    return (int) round(((float) $value) * 100);
+    $f = ((float) $value) * 100;
+    // R2 MONEY: (int) of an out-of-range float wraps modulo 2^64 on PHP 8.5 (a huge amount became a small positive one). Clamp instead.
+    if (!is_finite($f)) {
+        return 0;
+    }
+    if ($f >= 9.0e18) {
+        return PHP_INT_MAX;
+    }
+    if ($f <= -9.0e18) {
+        return PHP_INT_MIN;
+    }
+    return (int) round($f);
 }
+
+/** Largest amount a DECIMAL(15,2) money column holds (13 integer digits). */
+const MONEY_MAX_AMOUNT = 9999999999999.99;
 
 /**
  * Parse a posted payment amount. Returns the amount rounded to cents, or null when it is not a
@@ -24,6 +38,9 @@ function parsePositiveMoney($raw): ?float
     }
     $value = (float) $raw;
     if (!is_finite($value)) {
+        return null;
+    }
+    if (abs($value) > MONEY_MAX_AMOUNT) {
         return null;
     }
     $cents = moneyToCents($value);
@@ -368,7 +385,10 @@ function productStockMove($mysqli, $product_id, float $delta, string $note): boo
     }
     mysqli_query($mysqli, "SELECT product_id FROM products WHERE product_id = $product_id FOR UPDATE");
     if ($delta < 0) {
-        $available = floatval(mysqli_fetch_row(mysqli_query($mysqli, "SELECT COALESCE(SUM(stock_qty), 0) FROM product_stock WHERE stock_product_id = $product_id"))[0] ?? 0);
+        // R2 MONEY (MSP-DS-56 regression): a plain SELECT here reads the REPEATABLE-READ snapshot the caller's transaction fixed BEFORE it waited
+        // for the product lock (invoiceLockForUpdate + the block-reason reads), so two invoices both saw the last unit. A locking read always sees
+        // the latest committed rows, whatever snapshot the transaction holds.
+        $available = floatval(mysqli_fetch_row(mysqli_query($mysqli, "SELECT COALESCE(SUM(stock_qty), 0) FROM product_stock WHERE stock_product_id = $product_id FOR UPDATE"))[0] ?? 0);
         if ($available + $delta < 0) {
             return false;
         }
