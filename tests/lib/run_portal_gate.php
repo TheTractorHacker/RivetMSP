@@ -8,6 +8,8 @@ if (PHP_SAPI !== 'cli') { exit; }
 $in = json_decode((string) ($argv[1] ?? ''), true);
 $root = dirname(__DIR__, 2);
 if (getenv('RIVETMSP_TEST_DB') !== '1' || !preg_match('/scratch/i', (string) getenv('RIVETMSP_TEST_DB_NAME'))) { fwrite(STDERR, "scratch DB only\n"); exit(2); }
+// Hermetic: never reach a Redis on this host (the default is 127.0.0.1:6380). Guards fail open, so the portal code runs its database counters, as in production without Redis.
+putenv('RIVETMSP_REDIS_HOST=127.0.0.1'); putenv('RIVETMSP_REDIS_PORT=1'); putenv('RIVETMSP_REDIS_ENV_FILE=/nonexistent');
 // config.php is git-ignored and absent in a checkout/worktree: write a throwaway stub for this run only (never overwrite a real one) and remove it afterwards.
 $stub = $root . '/config.php';
 $made = !file_exists($stub);

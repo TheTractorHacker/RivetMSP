@@ -61,27 +61,19 @@ $failed_login_count = 0;
 if (rivetFailPeek('login-ip-locked:' . $login_ip_key)[0] > 0) {
     $failed_login_count = 15;
 } elseif (rivetFailClaim('login-ip-scan:' . $login_ip_key, 5) !== false) {
-    $row = mysqli_fetch_assoc(mysqli_query(
-        $mysqli,
-        "SELECT COUNT(log_id) AS failed_login_count
-         FROM logs
-         WHERE log_ip = '$session_ip'
-           AND log_type = 'Login'
-           AND log_action IN ('Failed', 'MFA Failed')
-           AND log_created_at > (NOW() - INTERVAL 10 MINUTE)"
-    ));
-    $failed_login_count = intval($row['failed_login_count']);
+    // Round 3: counted per address KEY (IPv6: the /64), so rotating addresses inside one /64 cannot dodge the lockout (it used to count the exact address)
+    $failed_login_count = rivetLogCountByIpKey($mysqli, $session_ip, "log_type = 'Login' AND log_action IN ('Failed', 'MFA Failed') AND log_created_at > (NOW() - INTERVAL 10 MINUTE)");
     if ($failed_login_count >= 15) {
         rivetFailAdd('login-ip-locked:' . $login_ip_key, 60);
     }
 }
 
 if ($failed_login_count >= 15) {
-    // MSP-AUTH-10: ONE "Blocked" row per address per lockout window, not one per request (a flood of GETs used to write a log row, and a
-    // RivetCore audit event, for every one). Redis claims the window first; with Redis down the logs table itself says whether a row exists.
-    $blocked_first = rivetFailClaim('login-blocked:' . $session_ip, 600);
+    // MSP-AUTH-10: ONE "Blocked" row per address KEY (IPv6: per /64, round 3) per lockout window, not one per request or per address of a /64. Redis claims the
+    // window first; with Redis down the logs table itself says whether a row exists.
+    $blocked_first = rivetFailClaim('login-blocked:' . $login_ip_key, 600);
     if ($blocked_first === null) {
-        $blocked_first = intval(mysqli_fetch_row(mysqli_query($mysqli, "SELECT COUNT(log_id) FROM logs WHERE log_ip = '$session_ip' AND log_type = 'Login' AND log_action = 'Blocked' AND log_created_at > (NOW() - INTERVAL 10 MINUTE)"))[0] ?? 0) === 0;
+        $blocked_first = rivetLogCountByIpKey($mysqli, $session_ip, "log_type = 'Login' AND log_action = 'Blocked' AND log_created_at > (NOW() - INTERVAL 10 MINUTE)") === 0;
     }
     if ($blocked_first) {
         logAction("Login", "Blocked", "$session_ip was blocked access to login due to IP lockout");
@@ -174,19 +166,29 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (isset($_POST['login']) || isset($_
     // sends neither header (curl, old clients, a privacy setting that strips them) is allowed as before: the remember-me, passkey and SSO flows
     // are other scripts and are not touched.
     $csrf_origin_bad = false;
-    if (strtolower((string) ($_SERVER['HTTP_SEC_FETCH_SITE'] ?? '')) === 'cross-site') {
-        $csrf_origin_bad = true;
+    $csrf_sfs = strtolower(trim((string) ($_SERVER['HTTP_SEC_FETCH_SITE'] ?? '')));
+    if ($csrf_sfs !== '') {
+        // Round 3: when the browser says where the request came from, THAT decides (it cannot be forged by a page, and it does not depend on what Host the proxy
+        // in front of the app passes on): same-origin and none (typed or bookmarked) are fine, same-site and cross-site are not.
+        $csrf_origin_bad = !in_array($csrf_sfs, ['same-origin', 'none'], true);
     } elseif (isset($_SERVER['HTTP_ORIGIN']) && $_SERVER['HTTP_ORIGIN'] !== '') {
         $origin_host = strtolower((string) (parse_url((string) $_SERVER['HTTP_ORIGIN'], PHP_URL_HOST) ?? ''));
         $origin_port = parse_url((string) $_SERVER['HTTP_ORIGIN'], PHP_URL_PORT);
         $origin_hp   = $origin_host . ($origin_port ? ':' . $origin_port : '');
         $own_hosts   = array_filter([strtolower((string) ($_SERVER['HTTP_HOST'] ?? '')), strtolower((string) ($config_base_url ?? ''))]);
+        if (!empty($_SERVER['HTTP_X_FORWARDED_HOST']) && defined('CONST_TRUSTED_PROXIES') && function_exists('ipInTrustedList')) {
+            // behind a proxy that rewrites Host: the host the browser used, believed only when the peer is a listed trusted proxy
+            $tp = is_string(CONST_TRUSTED_PROXIES) ? explode(',', CONST_TRUSTED_PROXIES) : (array) CONST_TRUSTED_PROXIES;
+            if (ipInTrustedList((string) ($_SERVER['REMOTE_ADDR'] ?? ''), $tp)) {
+                $own_hosts[] = strtolower(trim(explode(',', (string) $_SERVER['HTTP_X_FORWARDED_HOST'])[0]));
+            }
+        }
         $own_hosts   = array_merge($own_hosts, array_map(static fn ($h) => preg_replace('/:(80|443)$/', '', $h), $own_hosts));
         $csrf_origin_bad = $origin_host === '' || !in_array($origin_hp, $own_hosts, true);
     }
     if ($csrf_origin_bad) {
         // logged once per address per 10 minutes, and NOT as 'Failed' (that counts toward the visitor's own IP lockout, which a hostile page could then trigger)
-        if (rivetFailClaim('login-csrf:' . $session_ip, 600) === true) {
+        if (rivetFailClaim('login-csrf:' . $login_ip_key, 600) === true) {
             logAction('Login', 'Cross-site Refused', 'A sign-in form post from another site was refused');
         }
         header('HTTP/1.1 403 Forbidden');
@@ -271,7 +273,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (isset($_POST['login']) || isset($_
 
         if ($malformed_credentials || empty($email) || empty($password) || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
             if ($malformed_credentials) {
-                logAction("Login", "Failed", "Failed login attempt with malformed credentials");
+                // Round 3: bounded like every other refusal. The per-address (IPv6: /64) rate limit counts it, and at most 3 rows (and audit events) are written per
+                // address key per 5 minutes; with Redis down no row is written (a request that costs the caller nothing must not write to the database either).
+                $malformed_rl = rivetRateLimit('login:ip:' . $login_ip_key, 30, 300);
+                if (!$malformed_rl['allowed']) {
+                    header("HTTP/1.1 429 Too Many Requests");
+                    header('Retry-After: ' . max(1, (int) $malformed_rl['retry_after']));
+                    exit('Too many sign-in attempts. Please wait a few minutes and try again.');
+                }
+                $malformed_n = rivetFailAdd('login-malformed:' . $login_ip_key, 300);
+                if ($malformed_n !== null && $malformed_n <= 3) {
+                    logAction("Login", "Failed", "Failed login attempt with malformed credentials");
+                }
             }
             // MSP-AUTH-10/-7 (round 2): no 0.4 s pad here. Nothing is looked up on this path, so there is no timing to hide, and a pad only
             // let an unthrottled caller hold a PHP worker per request. It returns at once, as it did before the floor existed.
@@ -293,19 +306,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (isset($_POST['login']) || isset($_
                 $login_ids[] = (int) $rid[0];
                 $login_owner_email = $login_owner_email !== '' ? $login_owner_email : (string) $rid[1];   // the stored spelling, not the typed one
             }
-            $login_identity = rivetAuthIdentityKey($login_ids[0] ?? null, $email);
+            $login_identity = rivetAuthIdentityKey($login_ids[0] ?? null, $email, $mysqli);
             $login_bypass = static function () use ($mysqli, $login_ids, $login_ip, $config_login_remember_me_expire): bool {
-                if ($login_ids === []) {
-                    return false;
-                }
-                if (!empty($_COOKIE['rememberme']) && is_string($_COOKIE['rememberme']) && secRememberMeValidFor($mysqli, $login_ids, $_COOKIE['rememberme'], max(1, (int) $config_login_remember_me_expire))) {
-                    return true;
-                }
-                $ids = implode(',', array_map('intval', $login_ids));
-                $ip  = mysqli_real_escape_string($mysqli, $login_ip);
-                $r   = mysqli_fetch_row(mysqli_query($mysqli, "SELECT COUNT(log_id) FROM logs WHERE log_type IN ('Login', 'Client Login') AND log_action = 'Success' AND log_ip = '$ip' AND log_user_id IN ($ids) AND log_created_at > (NOW() - INTERVAL 30 DAY)"));
+                $remember_ok = !empty($_COOKIE['rememberme']) && is_string($_COOKIE['rememberme']) && $login_ids !== []
+                    && secRememberMeValidFor($mysqli, $login_ids, $_COOKIE['rememberme'], max(1, (int) $config_login_remember_me_expire));
+                // Round 3: the SAME query runs for an unknown e-mail (user id 0) so a known and an unknown account cost the same, and the address is matched
+                // per address KEY (IPv6: the /64), so an owner whose privacy address rotated inside the same /64 is still recognised.
+                $ids = implode(',', array_map('intval', $login_ids === [] ? [0] : $login_ids));
+                $seen = rivetLogCountByIpKey($mysqli, $login_ip, "log_type IN ('Login', 'Client Login') AND log_action = 'Success' AND log_user_id IN ($ids) AND log_created_at > (NOW() - INTERVAL 30 DAY)", 200) > 0;
 
-                return (int) ($r[0] ?? 0) > 0;
+                return $login_ids !== [] && ($remember_ok || $seen);
             };
             $login_res  = rivetLoginThrottle($login_identity, $login_ip, $login_bypass);
             $login_wait = $login_res['wait'];
@@ -314,12 +324,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (isset($_POST['login']) || isset($_
                 header("Retry-After: $login_wait");
                 // MSP-AUTH-10 (round 2): ONE "Throttled" row per address per account per 5 minutes, not one per request. No Redis = no row (a refused
                 // request is free for the attacker, so it must not write to the database either).
-                if (rivetFailClaim('login-throttled:' . rivetIpKey($login_ip) . ':' . $login_identity, 300) === true) {
+                // Round 3: when the per-ADDRESS limiter refuses (by 'ip') the attacker picks the identity, so the claim is on the address key alone; a refusal by
+                // the per-address or per-account reservation keeps the per-identity claim, and at most 5 such rows are written per address key per 5 minutes.
+                $throttle_claim = $login_res['by'] === 'ip'
+                    ? rivetFailClaim('login-throttled-ip:' . $login_ip_key, 300)
+                    : rivetFailClaim('login-throttled:' . $login_ip_key . ':' . $login_identity, 300);
+                if ($throttle_claim === true && ($login_res['by'] === 'ip' || (rivetFailAdd('login-throttled-n:' . $login_ip_key, 300) ?? 99) <= 5)) {
                     logAction("Login", "Throttled", "Too many sign-in attempts for $email");
                 }
                 // MSP-AUTH-8 (round 2): the account-wide ceiling tripped (a spread-out guess): tell the account owner, once an hour
                 if ($login_res['by'] === 'acct' && str_starts_with($login_identity, 'u') && rivetFailClaim('login-acct-alert:' . $login_identity, 3600) === true) {
+                    $session_user_id = (int) substr($login_identity, 1);   // round 3: the row belongs to the owner's activity view (it was stored with user id 0)
                     logAction("Login", "Account Throttled", "Sign-in for $email is refused from addresses without a trusted sign-in: too many failed attempts from many addresses", 0, (int) substr($login_identity, 1));
+                    $session_user_id = 0;
                     if ((!empty($config_smtp_host) || !empty($config_smtp_provider)) && $login_owner_email !== '') {
                         addToMailQueue([[
                             'from'           => $config_mail_from_email,
@@ -367,7 +384,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (isset($_POST['login']) || isset($_
         // $login_hash_budget (3) hashes (a real row each, up to the budget, then dummies of the same cost), and rows past the budget are not checked.
         // Without the cap, an address on several accounts (agent + portal, or contacts at several clients) cost more hashes than an unknown one and
         // the response time told them apart. Agent rows come first (ORDER BY), then portal rows. The pad below (0.75 s) is above the worst case.
+        // Round 3: 3 is the FIXED PADDING budget (a failure for an unknown or single-row address does exactly 3 hashes), but a real row is never dropped:
+        // an address on 4 or more portal accounts (one contact at several clients) verifies each of them, up to $login_hash_cap, so every account can sign in.
+        // Only such addresses cost a little more than 3 hashes; the 1.0 s floor still covers up to 5 Argon2id rows.
         $login_hash_budget = 3;
+        $login_hash_cap    = 10;
         $login_hashes_done = 0;
         $login_seen_ids    = [];
         $login_dummy_hash  = '$argon2id$v=19$m=65536,t=3,p=1$N1VaRC5XUEdVbnU5Z2UubA$C4R2R3xEKv6O2YVS6Sq6jZL+L90lDoCQBl+nigKL/t8';
@@ -403,7 +424,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (isset($_POST['login']) || isset($_
 
             if ($is_login_step) {
                 // Only Step 1 checks password (a user row that the joins repeat is checked once; rows past the budget are not checked)
-                if (isset($login_seen_ids[intval($r['user_id'])]) || $login_hashes_done >= $login_hash_budget) {
+                if (isset($login_seen_ids[intval($r['user_id'])]) || $login_hashes_done >= $login_hash_cap) {
                     continue;
                 }
                 $login_seen_ids[intval($r['user_id'])] = true;
@@ -443,7 +464,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (isset($_POST['login']) || isset($_
                     password_verify((string) $password, $login_dummy_hash);
                 }
             }
-            rivetLoginFailFloor($login_t0, 0.75);   // MSP-AUTH-7: a wrong password takes the same time whichever hash it was checked against
+            rivetLoginFailFloor($login_t0);   // MSP-AUTH-7: a wrong password takes the same time whichever hash it was checked against (1.0 s floor, round 3)
             header("HTTP/1.1 401 Unauthorized");
 
             // Option B not possible here (we don't know user_id reliably)
@@ -874,7 +895,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (isset($_POST['login']) || isset($_
                 } elseif ($selectedType === 2) {
 
                     if ($config_client_portal_enable != 1) {
-                        rivetLoginFailFloor($login_t0);
+                        rivetLoginFailFinish($login_t0, $is_login_step ? $login_hashes_done : null, $login_hash_budget, $password ?? '', $login_dummy_hash);
                         header("HTTP/1.1 401 Unauthorized");
 
                         logAction("Client Login", "Failed", "Client portal disabled; login attempt using $email");
@@ -924,6 +945,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (isset($_POST['login']) || isset($_
 
                         } else {
 
+                            // Round 3: this refusal follows a CORRECT password, so it is padded exactly like a wrong one (a faster answer would confirm the password)
+                            rivetLoginFailFinish($login_t0, $is_login_step ? $login_hashes_done : null, $login_hash_budget, $password ?? '', $login_dummy_hash);
                             // if we have a users.user_id, log it
                             $session_user_id = $user_id ?: 0;
                             logAction(
@@ -1283,7 +1306,7 @@ $show_login_form = (!$show_role_choice && !$show_mfa_form);
                 <?php } ?>
                 <?php if (isset($_GET['sso_error'])) { ?>
                     <p class="text-center text-danger small mt-2 mb-0"><?php echo (($_GET['sso_error'] ?? '') === 'entra')
-                        ? 'This Microsoft account is not the one registered for this portal login. Sign in with your usual Microsoft account, or ask your IT provider to reset the link.'
+                        ? 'This Microsoft account, or its directory, is not approved for this portal login. Sign in with your usual Microsoft account, or ask your IT provider to approve your directory or reset the link.'
                         : 'Single sign-on could not complete. Please try again or contact your administrator.'; ?></p>
                 <?php } ?>
             <?php } ?>

@@ -32,6 +32,13 @@ if (!isset($_SESSION['logged']) || !$_SESSION['logged']) {
             if ($rm['new_token'] !== null) {
                 setcookie('rememberme', $rm['new_token'], time() + 86400 * $rm_expire, '/', null, true, true);
             }
+            if ($rm['event'] === 'recovered') {
+                // round 3: a lost rotation response is exchanged for ONE fresh token, and it is visible in the activity log
+                $session_user_id = (int) $rm['uid'];
+                $session_ip = sanitizeInput(getIP());
+                $session_user_agent = sanitizeInput($_SERVER['HTTP_USER_AGENT'] ?? '');
+                logAction('Login', 'Remember-me Recovered', 'A remember-me cookie whose rotated replacement never arrived was exchanged once for a fresh one', 0, (int) $rm['uid']);
+            }
         } elseif ($rm['event'] === 'reuse') {
             $session_user_id = (int) $rm['reuse_uid'];   // logAction() attributes the row to the account whose cookie was replayed
             // this file runs before the address and User-Agent are set for the request: set them, so the always-on activity log shows WHO replayed the cookie

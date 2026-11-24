@@ -27,9 +27,26 @@ if (isset($_POST['edit_identity_provider'])) {
         secSettingSet($mysqli, 'portal_entra_tenant', (string) $_POST['portal_entra_tenant']);
     }
 
+    if (isset($_POST['portal_entra_allowed_tids'])) {
+        secSettingSet($mysqli, 'portal_entra_allowed_tids', (string) $_POST['portal_entra_allowed_tids']);
+    }
+
     logAction("Settings", "Edit", "$session_name edited identity provider settings");
 
     flash_alert("Identity Provider Settings updated");
+
+    redirect();
+
+}
+
+if (isset($_POST['reset_entra_directory'])) {
+
+    validateCSRFToken($_POST['csrf_token']);
+
+    $reset_n = secPortalEntraResetDirectory($mysqli, (string) ($_POST['entra_reset_tid'] ?? ''));
+    logAction("Settings", "Edit", "$session_name reset the Entra binding of $reset_n portal contact(s)");
+
+    flash_alert("$reset_n portal contact(s) unbound from that Entra directory");
 
     redirect();
 

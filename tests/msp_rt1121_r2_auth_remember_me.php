@@ -36,16 +36,30 @@ $ok('same client inside the grace window: grace', secRememberMeClaim($m, 'c-a', 
 // B. ANOTHER client inside the grace window: a replay. Tokens and sessions are revoked.
 $as('198.51.100.9', 'Browser/1');
 $rb = secRememberMeClaim($m, 'c-a', 30);
-$ok('another address inside the grace window is reuse (it used to be a silent session)', $rb['event'] === 'reuse' && $rb['uid'] === 0 && ($rb['reuse_uid'] ?? 0) === 1);
-$ok("reuse revokes the account's remember-me tokens AND its sessions", $live() === 0 && $revoked() === 1);
+$ok('round 3: another address inside the grace window (dual stack, Private Relay) is refused without revoking anything', $rb['event'] === 'refused_grace' && $rb['uid'] === 0 && $live() === 1 && $revoked() === 0);
+$age(600);
+$rb2 = secRememberMeClaim($m, 'c-a', 30);
+$ok("the same replay AFTER the grace window is reuse: the account's remember-me tokens AND its sessions are revoked", $rb2['event'] === 'reuse' && $rb2['uid'] === 0 && ($rb2['reuse_uid'] ?? 0) === 1 && $live() === 0 && $revoked() === 1);
 
 // C. the same client later (rotation response lost): recovered, nothing revoked, a working fresh token
 $m->query("DELETE FROM remember_tokens"); $put('c-c'); $as('203.0.113.5', 'Browser/1'); $sess();
 $rc = secRememberMeClaim($m, 'c-c', 30);
-$age(600);
+$age(120);
 $rc2 = secRememberMeClaim($m, 'c-c', 30);
-$ok('same client 10 minutes later: recovered with a fresh token (not theft)', $rc2['event'] === 'recovered' && $rc2['uid'] === 1 && is_string($rc2['new_token']));
+$ok('same client 2 minutes later: recovered with a fresh token (not theft)', $rc2['event'] === 'recovered' && $rc2['uid'] === 1 && is_string($rc2['new_token']));
 $ok('nothing was revoked and the fresh token works', $revoked() === 0 && secRememberMeClaim($m, (string) $rc2['new_token'], 30)['event'] === 'ok');
+// round 3: recovery is SINGLE-USE and short. A second presentation of the same old value is reuse (it used to mint a new token every time for an hour)
+$live0 = $live();
+$age(60);   // past the 10-second grace of the recovery itself
+$rc3 = secRememberMeClaim($m, 'c-c', 30);
+$ok('round 3: the same old value again (from the same client) is NOT recovered again: reuse, everything revoked', $rc3['event'] === 'reuse' && $rc3['new_token'] === null && $live() === 0 && $revoked() === 1 && $live0 >= 1);
+$ok('round 3: the recovery window is 5 minutes at most', SEC_REMEMBER_RECOVER_SECONDS <= 300);
+// a parallel request of the recovery itself (inside the grace window of the recovery) gets a session but no second token
+$m->query("DELETE FROM remember_tokens"); $put('c-c2'); $as('203.0.113.5', 'Browser/1'); $sess();
+secRememberMeClaim($m, 'c-c2', 30); $age(120);
+$ra = secRememberMeClaim($m, 'c-c2', 30);
+$rb3 = secRememberMeClaim($m, 'c-c2', 30);
+$ok('round 3: a parallel request right after the recovery gets a session without a second token', $ra['event'] === 'recovered' && $rb3['event'] === 'grace' && $rb3['uid'] === 1 && $rb3['new_token'] === null && $live() === 2 && $revoked() === 0);
 
 // D. another client after the grace window: reuse
 $m->query("DELETE FROM remember_tokens"); $put('c-d'); $as('203.0.113.5', 'Browser/1'); $sess();

@@ -206,7 +206,7 @@ $cd = $f('agent/contact_details.php');
 $ok('contact_details link buttons are behind the owning module at WRITE level (r3: the handlers need level 2; the menus are built from permitted entries)', substr_count($cd, 'lookupUserPermission("module_credential") >= 2') >= 2 && substr_count($cd, 'lookupUserPermission("module_support") >= 2') >= 6 && str_contains($cd, '$cd_w_cred') && str_contains($cd, '$cd_w_support'));
 $ok('opportunity form: with no client only "None" stays enabled; the handler refuses a NEWLY chosen contact without a client (r3: an unchanged legacy contact is dropped instead of blocking the save)', !str_contains($f('agent/modals/opportunity/opportunity_add.php'), 'clientId === 0 ||') && str_contains($f('agent/post/opportunity.php'), 'Nothing was saved.'));
 $ck = $f('client/post.php'); $i = strpos($ck, '$contact_login_changed && !empty'); 
-$ok('portal edit_contact unbinds the Entra identity when the e-mail or method changes', $i !== false && strpos(substr($ck, $i, 700), 'secPortalEntraUnbind($mysqli, $contact_user_id)') !== false);
+$ok('portal edit_contact unbinds the Entra identity when the e-mail or method changes', $i !== false && strpos(substr($ck, $i, 700), 'secPortalEntraUnbind($mysqli, $contact_user_id') !== false);
 $ok('portal profile uses the configured minimum password length', str_contains($f('client/profile.php'), "secSettingInt('password_min_length'") && !str_contains($f('client/profile.php'), 'minlength="12"'));
 $ok('API doc line about legacy keys no longer says "first active admin" only', !str_contains($f('docs/API.md'), "resolves internally to the instance's first active admin user"));
 exit($fail ? 1 : 0);

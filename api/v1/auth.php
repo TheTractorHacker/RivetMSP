@@ -251,7 +251,7 @@ $user = mysqli_fetch_assoc($sql);
 // factor and re-authentication (web MFA step, secReauthPassword), and it used to be incremented here before the password was checked, so an
 // unauthenticated caller could lock any MFA agent out of web sign-in. Five per address (IPv6: /64) per account per 5 minutes; 40 per account
 // (from anywhere, one address adds at most 3) per 10 minutes. This endpoint already fails closed without Redis.
-$api_identity = rivetAuthIdentityKey($user ? (int) $user['user_id'] : null, $username);
+$api_identity = rivetAuthIdentityKey($user ? (int) $user['user_id'] : null, $username, $mysqli);
 $api_res = rivetAuthFailReserve('api', $api_identity, $api_ip, 5, 40, 3);
 if ($api_res['wait'] > 0) {
     api_error(429, 'Too many failed attempts. Try again in 5 minutes.');
@@ -271,10 +271,13 @@ $hash_to_check = $user ? $user['user_password'] : $dummy_hash;
 $password_ok = password_verify($password, $hash_to_check);
 
 if (!$user || !$password_ok) {
-    // the failure was already counted by the reservation; the row below feeds the per-address lockout of the web form and the activity log
-    // (bounded: at most 5 per address per account per 5 minutes get this far, and 30 a minute per address)
+    // the failure was already counted by the reservation. Round 3: the activity-log row is its OWN type ('API' / 'Login Failed', not 'Login' / 'Failed'), so mobile
+    // sign-in failures no longer count toward the WEB form's per-address lockout (a misbehaving app, or anyone behind the same office NAT, could lock the web
+    // sign-in out for everyone on that address), and it is written once per address key and account per 5 minutes (Redis, APCu or a marker file when neither is up).
     $session_ip = sanitizeInput($api_ip);
-    logAction('Login', 'Failed', 'Failed mobile API sign-in for ' . substr(preg_replace('/[^\x20-\x7e]/', '?', $username), 0, 80), 0, $user ? (int) $user['user_id'] : 0);
+    if (rivetLogOnce('api-login-failed:' . rivetIpKey($api_ip) . ':' . $api_identity, 300)) {
+        logAction('API', 'Login Failed', 'Failed mobile API sign-in for ' . substr(preg_replace('/[^\x20-\x7e]/', '?', $username), 0, 80), 0, $user ? (int) $user['user_id'] : 0);
+    }
     rivetLoginFailFloor($api_t0);
     api_error(401, 'Invalid credentials');
 }

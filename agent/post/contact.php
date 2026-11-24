@@ -139,7 +139,7 @@ if (isset($_POST['edit_contact'])) {
         if (!$contact_before || strcasecmp((string) $contact_before['user_email'], (string) $email) !== 0 || (string) $contact_before['user_auth_method'] !== (string) $auth_method || !empty($_POST['contact_password'])) {
             secPortalSessionsRevoke($mysqli, $contact_user_id);
             if (!$contact_before || strcasecmp((string) $contact_before['user_email'], (string) $email) !== 0 || (string) $contact_before['user_auth_method'] !== (string) $auth_method) {
-                secPortalEntraUnbind($mysqli, $contact_user_id);   // MSP-AUTH-12: a new e-mail or sign-in method starts a new Entra binding
+                secPortalEntraUnbind($mysqli, $contact_user_id, (string) $auth_method);   // MSP-AUTH-12: a new e-mail or sign-in method starts a new Entra binding
             }
         }
 

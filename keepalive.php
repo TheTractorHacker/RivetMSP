@@ -11,12 +11,17 @@ if (empty($_COOKIE[session_name()]) || !is_string($_COOKIE[session_name()]) || !
     exit;
 }
 if (ini_get('session.save_handler') === 'files') {
-    $keepalive_path = (string) session_save_path();
+    $keepalive_path  = (string) session_save_path();
+    $keepalive_depth = 0;
     if (($semi = strrpos($keepalive_path, ';')) !== false) {
-        $keepalive_path = substr($keepalive_path, $semi + 1);   // "N;/path" (directory levels): only the plain layout is checked
+        // "N;/path" (or "N;MODE;/path"): the files live in N levels of sub-directories named by the first N characters of the session id (mod_files.sh)
+        $keepalive_depth = max(0, (int) explode(';', $keepalive_path)[0]);
+        $keepalive_path  = substr($keepalive_path, $semi + 1);
     }
     $keepalive_path = $keepalive_path !== '' ? $keepalive_path : sys_get_temp_dir();
-    if (!is_file(rtrim($keepalive_path, '/') . '/sess_' . $_COOKIE[session_name()])) {
+    $keepalive_id   = (string) $_COOKIE[session_name()];
+    $keepalive_dir  = rtrim($keepalive_path, '/') . '/' . ($keepalive_depth > 0 ? implode('/', str_split(substr($keepalive_id, 0, $keepalive_depth))) . '/' : '');
+    if (!is_file($keepalive_dir . 'sess_' . $keepalive_id)) {
         exit;
     }
 }

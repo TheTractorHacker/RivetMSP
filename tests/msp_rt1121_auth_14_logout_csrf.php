@@ -53,7 +53,7 @@ foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($root, Fil
     $p = $f->getPathname();
     if (!str_ends_with($p, '.php') || preg_match('#/(vendor|plugins|tests|docs|\.git)/#', $p)) { continue; }
     foreach (file($p) as $i => $line) {
-        if (preg_match('#href=["\'][^"\']*\?logout["\']#', $line) || preg_match('#redirect\(["\'](?:/?\w+/)?post\.php\?logout["\']\)#', $line)) { $bad[] = str_replace($root . '/', '', $p) . ':' . ($i + 1); }
+        if (preg_match('#href=["\'][^"\']*\?logout["\']#', $line) || preg_match('#redirect\(["\'](?:/?\w+/)?post\.php\?logout["\']\)#', $line)) { if (!str_contains($line, 'force_logout')) { $bad[] = str_replace($root . '/', '', $p) . ':' . ($i + 1); } }
     }
 }
 $ok('no <a href="...?logout"> link and no bare redirect to post.php?logout remains (' . implode(', ', $bad) . ')', $bad === []);

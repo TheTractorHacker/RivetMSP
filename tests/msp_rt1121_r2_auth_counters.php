@@ -36,7 +36,7 @@ $ok('API: 5 wrong guesses through 5 spellings, the 6th (a 6th spelling or the ca
 $ok("API: and the RIGHT password through yet another spelling is refused too (got $st, want 429)", $st === 429);
 [$st, $j] = $api(['username' => 'tech@scratch.test', 'password' => $PW], '127.0.60.2');
 $ok("API: the owner from another address is not locked out by that address (got $st)", $st === 200 && !empty($j['token']));
-$ok('API: failed password attempts write Login/Failed rows (so the per-address lockout and alerting see them)', $logs('Login', 'Failed') >= 5);
+$ok('API (round 3): failed password attempts write API/Login Failed rows, bounded, and NOT Login/Failed rows (they must not feed the web form\'s lockout)', $logs('API', 'Login Failed') >= 1 && $logs('API', 'Login Failed') <= 3 && $logs('Login', 'Failed') === 0);
 
 // ---- API: parallel guesses cannot overshoot the per-address limit ----
 $mh = curl_multi_init(); $hs = [];
@@ -100,9 +100,9 @@ for ($i = 0; $i < 4; $i++) {
 }
 $time = function (string $email, string $ip) use ($login) { $t0 = microtime(true); $login($email, 'x-wrong-password', $ip); return microtime(true) - $t0; };
 $d = ['unknown' => $time('nobody@scratch.test', '127.0.72.1'), 'agent' => $time('tech@scratch.test', '127.0.72.2'), 'dual' => $time('dual@scratch.test', '127.0.72.3'), 'multi' => $time('multi@scratch.test', '127.0.72.4')];
-$ok(sprintf('AUTH-7: every failure takes at least 0.7 s and an address on 4 accounts costs no more than an unknown one (unknown %.2f agent %.2f dual %.2f multi(4 bcrypt-12 rows) %.2f)', ...array_values($d)),
-    min($d) >= 0.7 && max($d) - min($d) < 0.35);
-$ok('AUTH-7: a correct password still works for an address with several rows (the first portal row)', $login('multi@scratch.test', 'Portal-Pass-Correct-1', '127.0.72.5')[0] === 302);
+$ok(sprintf('AUTH-7: every failure takes at least 0.95 s and an address on 4 accounts costs no more than an unknown one (unknown %.2f agent %.2f dual %.2f multi(4 bcrypt-12 rows) %.2f)', ...array_values($d)),
+    min($d) >= 0.95 && max($d) - min($d) < 0.35);
+$ok('AUTH-7: a correct password still works for an address with several rows', $login('multi@scratch.test', 'Portal-Pass-Correct-1', '127.0.72.5')[0] === 302);
 
 // ---- MSP-AUTH-10 / -7: malformed input answers at once, unthrottled ----
 $t0 = microtime(true); [$st] = $login('', '', '127.0.73.1'); $dt = microtime(true) - $t0;
@@ -127,13 +127,19 @@ $ok("last_visited: a post.php?logout return URL is ignored (Location: " . trim((
 // ---- legacy API keys ----
 $validRaw = bin2hex(random_bytes(16)); $expiredRaw = bin2hex(random_bytes(16));
 $m->query("INSERT INTO api_keys (api_key_name, api_key_secret, api_key_decrypt_hash, api_key_expire, api_key_permission) VALUES ('valid', '" . hash('sha256', $validRaw) . "', 'x', CURDATE() + INTERVAL 30 DAY, 'read'), ('old', '" . hash('sha256', $expiredRaw) . "', 'x', CURDATE() - INTERVAL 30 DAY, 'read')");
+[$st] = scratchHttp($app, 'GET', '/api/v1/tickets', null, 'k', '127.0.76.1', ['X-Api-Key: ' . $validRaw]);
+$ok("legacy key: a valid key authenticates (got $st, not 401/429)", $st !== 429 && $st !== 401);
 for ($i = 0; $i < 24; $i++) { scratchHttp($app, 'GET', '/api/v1/tickets', null, 'k', '127.0.76.1', ['X-Api-Key: wrong-' . $i]); }
 [$st] = scratchHttp($app, 'GET', '/api/v1/tickets', null, 'k', '127.0.76.1', ['X-Api-Key: ' . $validRaw]);
-$ok("legacy key: a VALID key from an address that already failed 24 times is not refused (got $st, not 401/429)", $st !== 429 && $st !== 401);
+$ok("legacy key: a VALID key from an address that presented it before and then failed 24 times is not refused (got $st, not 401/429)", $st !== 429 && $st !== 401);
+for ($i = 0; $i < 24; $i++) { scratchHttp($app, 'GET', '/api/v1/tickets', null, 'k4', '127.0.76.4', ['X-Api-Key: wrong-' . $i]); }
+[$st] = scratchHttp($app, 'GET', '/api/v1/tickets', null, 'k4', '127.0.76.4', ['X-Api-Key: ' . $validRaw]);
+$ok("legacy key (round 3): an address that never presented a valid key and failed 24 times is refused with 429 BEFORE the key is looked up, even with a valid key (got $st): guessing is bounded", $st === 429);
 $s = []; for ($i = 0; $i < 25; $i++) { $s[] = scratchHttp($app, 'GET', '/api/v1/tickets', null, 'k2', '127.0.76.2', ['X-Api-Key: ' . $expiredRaw])[0]; }
-$ok('legacy key: an expired key is a plain 401 every time and is never counted as a guess (' . implode(',', array_unique($s)) . ')', array_unique($s) === [401]);
-[$st] = scratchHttp($app, 'GET', '/api/v1/tickets', null, 'k2', '127.0.76.2', ['X-Api-Key: wrong-after-expired']);
-$ok("legacy key: so a wrong key after 25 expired ones is still a 401 (got $st)", $st === 401);
+$ok('legacy key (round 3): an expired key is answered like an unknown one and counted: 401 until the limit, then 429 (' . implode(',', array_unique($s)) . ')', array_values(array_unique($s)) === [401, 429]);
+[, , $bodyExpired] = scratchHttp($app, 'GET', '/api/v1/tickets', null, 'k5', '127.0.76.5', ['X-Api-Key: ' . $expiredRaw]);
+[, , $bodyUnknown] = scratchHttp($app, 'GET', '/api/v1/tickets', null, 'k6', '127.0.76.6', ['X-Api-Key: never-issued-key']);
+$ok('legacy key (round 3): the 401 body of an expired key equals the unknown key\'s (no "API key expired" confirmation)', $bodyExpired === $bodyUnknown && !str_contains($bodyExpired, 'expired'));
 $rows = (int) $m->query("SELECT COUNT(*) FROM logs WHERE log_type='API' AND log_action='Failed' AND log_ip='127.0.76.1'")->fetch_row()[0];
 $ok("legacy key: 24 wrong keys wrote $rows API/Failed rows (first one and the one that reaches the limit, not one each)", $rows >= 1 && $rows <= 3);
 [$st, $hd] = scratchHttp($app, 'GET', '/api/v1/tickets?api_key=' . $validRaw, null, 'k3', '127.0.76.3');

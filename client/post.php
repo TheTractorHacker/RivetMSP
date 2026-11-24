@@ -245,7 +245,7 @@ if (isset($_POST['add_ticket_comment'])) {
 
     } else {
         // The client does not have access to this ticket
-        redirect("post.php?logout&csrf_token=" . urlencode((string) ($_SESSION['csrf_token'] ?? '')));
+        $_SESSION['force_logout'] = time(); redirect('post.php?logout');   // one-time flag, no token in the URL (secLogoutAuthorized)
     }
 }
 
@@ -367,7 +367,7 @@ if (isset($_POST['add_ticket_feedback'])) {
         redirect();
     } else {
         // The client does not have access to this ticket
-        redirect("post.php?logout&csrf_token=" . urlencode((string) ($_SESSION['csrf_token'] ?? '')));
+        $_SESSION['force_logout'] = time(); redirect('post.php?logout');   // one-time flag, no token in the URL (secLogoutAuthorized)
     }
 
 }
@@ -551,7 +551,7 @@ if (isset($_POST['add_contact'])) {
     validateCSRFToken($_POST['csrf_token']);
 
     if ($session_contact_primary == 0 && !$session_contact_is_technical_contact) {
-        redirect("post.php?logout&csrf_token=" . urlencode((string) ($_SESSION['csrf_token'] ?? '')));
+        $_SESSION['force_logout'] = time(); redirect('post.php?logout');   // one-time flag, no token in the URL (secLogoutAuthorized)
     }
 
     $contact_name = sanitizeInput($_POST['contact_name']);
@@ -629,7 +629,7 @@ if (isset($_POST['edit_contact'])) {
     validateCSRFToken($_POST['csrf_token']);
 
     if ($session_contact_primary == 0 && !$session_contact_is_technical_contact) {
-        redirect("post.php?logout&csrf_token=" . urlencode((string) ($_SESSION['csrf_token'] ?? '')));
+        $_SESSION['force_logout'] = time(); redirect('post.php?logout');   // one-time flag, no token in the URL (secLogoutAuthorized)
     }
 
     $contact_id = intval($_POST['contact_id']);
@@ -709,7 +709,7 @@ if (isset($_POST['edit_contact'])) {
             require_once dirname(__DIR__) . '/includes/security_sessions.php';
             $new_sv = secPortalSessionsRevoke($mysqli, $contact_user_id);
             require_once dirname(__DIR__) . '/includes/security_policy.php';
-            secPortalEntraUnbind($mysqli, $contact_user_id);   // MSP-AUTH-12: same rule as agent/post/contact.php: a new e-mail or sign-in method starts a new Entra binding
+            secPortalEntraUnbind($mysqli, $contact_user_id, (string) $contact_auth_method);   // MSP-AUTH-12: same rule as agent/post/contact.php: a new e-mail or sign-in method starts a new Entra binding
             if ($contact_user_id === (int) $session_user_id) {
                 $_SESSION['portal_sv'] = $new_sv;   // a contact editing their own record keeps this browser
             }
@@ -991,7 +991,7 @@ if (isset($_POST['create_stripe_customer'])) {
     validateCSRFToken($_POST['csrf_token']);
 
     if ($session_contact_primary == 0 && !$session_contact_is_billing_contact) {
-        redirect("post.php?logout&csrf_token=" . urlencode((string) ($_SESSION['csrf_token'] ?? '')));
+        $_SESSION['force_logout'] = time(); redirect('post.php?logout');   // one-time flag, no token in the URL (secLogoutAuthorized)
     }
 
     // Get Stripe provider
@@ -1094,7 +1094,7 @@ if (isset($_GET['create_stripe_checkout'])) {
     }
 
     if ($session_contact_primary == 0 && !$session_contact_is_billing_contact) {
-        redirect("post.php?logout&csrf_token=" . urlencode((string) ($_SESSION['csrf_token'] ?? '')));
+        $_SESSION['force_logout'] = time(); redirect('post.php?logout');   // one-time flag, no token in the URL (secLogoutAuthorized)
     }
 
     // Fetch Stripe provider info
@@ -1203,7 +1203,7 @@ if (isset($_GET['stripe_save_card'])) {
     }
 
     if ($session_contact_primary == 0 && !$session_contact_is_billing_contact) {
-        redirect("post.php?logout&csrf_token=" . urlencode((string) ($_SESSION['csrf_token'] ?? '')));
+        $_SESSION['force_logout'] = time(); redirect('post.php?logout');   // one-time flag, no token in the URL (secLogoutAuthorized)
     }
 
     // Get Stripe provider
@@ -1346,7 +1346,7 @@ if (isset($_GET['delete_saved_payment'])) {
     validateCSRFToken($_GET['csrf_token']);
 
     if ($session_contact_primary == 0 && !$session_contact_is_billing_contact) {
-        redirect("post.php?logout&csrf_token=" . urlencode((string) ($_SESSION['csrf_token'] ?? '')));
+        $_SESSION['force_logout'] = time(); redirect('post.php?logout');   // one-time flag, no token in the URL (secLogoutAuthorized)
     }
 
     $saved_payment_id = intval($_GET['delete_saved_payment']);
@@ -1525,7 +1525,7 @@ if (isset($_POST['client_add_document'])) {
 
     // Permission check - only primary or technical contacts can create documents
     if ($session_contact_primary == 0 && !$session_contact_is_technical_contact) {
-        redirect("post.php?logout&csrf_token=" . urlencode((string) ($_SESSION['csrf_token'] ?? '')));
+        $_SESSION['force_logout'] = time(); redirect('post.php?logout');   // one-time flag, no token in the URL (secLogoutAuthorized)
     }
 
     $document_name = sanitizeInput($_POST['document_name']);
@@ -1574,7 +1574,7 @@ if (isset($_POST['client_upload_document'])) {
 
     // Permission check - only primary or technical contacts can upload documents
     if ($session_contact_primary == 0 && !$session_contact_is_technical_contact) {
-        redirect("post.php?logout&csrf_token=" . urlencode((string) ($_SESSION['csrf_token'] ?? '')));
+        $_SESSION['force_logout'] = time(); redirect('post.php?logout');   // one-time flag, no token in the URL (secLogoutAuthorized)
     }
 
     $document_name = sanitizeInput($_POST['document_name']);

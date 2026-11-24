@@ -71,7 +71,8 @@ function rivetRateLimit(string $bucket, int $limit, int $windowSeconds): array
         return ['allowed' => true, 'remaining' => $limit, 'retry_after' => 0];
     }
     try {
-        return $limiter->hit($bucket, $limit, $windowSeconds);
+        // Round 3: install-scoped like the fail:/claim: keys (two installs on one Redis database no longer share a bucket)
+        return $limiter->hit(rivetFailScope() . $bucket, $limit, $windowSeconds);
     } catch (\Throwable $e) {
         return ['allowed' => true, 'remaining' => $limit, 'retry_after' => 0];
     }
@@ -187,6 +188,18 @@ function rivetFailAdd(string $bucket, int $windowSeconds): ?int
     }
 }
 
+/** Give one count back (never below zero), atomically: a request that was counted up front turned out to be fine. */
+function rivetFailGiveBack(string $bucket): void
+{
+    $c = rivetFailClient();
+    if ($c) {
+        try {
+            $c->eval("local n = tonumber(redis.call('get', KEYS[1]) or '0') if n > 0 then return redis.call('decr', KEYS[1]) end return 0", 1, rivetFailKey($bucket));
+        } catch (\Throwable $e) {
+        }
+    }
+}
+
 function rivetFailClear(string $bucket): void
 {
     $c = rivetFailClient();
@@ -203,12 +216,39 @@ function rivetFailClear(string $bucket): void
  * database treats as that account, accents, case, display name or e-mail, shares ONE bucket), otherwise a folded hash of the typed text ('n<hash>').
  * The two kinds give the same response for the same number of failures, so the gate is no existence oracle.
  */
-function rivetAuthIdentityKey(?int $userId, string $identifier): string
+function rivetAuthIdentityKey(?int $userId, string $identifier, ?\mysqli $db = null): string
 {
     if ($userId !== null && $userId > 0) {
         return 'u' . $userId;
     }
     $t = trim($identifier);
+    // Round 3: with a database, an unknown identifier is folded by the DATABASE's own collation (the one users.user_email / user_name use), so every spelling the
+    // database would have matched to an account (full-width letters, the German sharp s, accents ...) lands in the same bucket whether or not the account exists. A
+    // PHP-side fold can never equal a collation exactly, and any difference between the two tells accounts from non-accounts.
+    if ($db !== null) {
+        static $coll = null;
+        try {
+            if ($coll === null) {
+                $r = @mysqli_query($db, "SELECT COLLATION_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'users' AND COLUMN_NAME = 'user_email' LIMIT 1");
+                $c = $r ? (string) (mysqli_fetch_row($r)[0] ?? '') : '';
+                $coll = preg_match('/^[a-z0-9_]+$/D', $c) ? $c : '';
+            }
+            if ($coll !== '') {
+                $st = $db->prepare("SELECT HEX(WEIGHT_STRING(CONVERT(? USING utf8mb4) COLLATE $coll))");
+                if ($st) {
+                    $st->bind_param('s', $t);
+                    $st->execute();
+                    $w = $st->get_result()->fetch_row();
+                    $st->close();
+                    if (is_array($w) && (string) $w[0] !== '') {
+                        return 'n' . hash('sha256', 'dbfold|' . $coll . '|' . $w[0]);
+                    }
+                }
+            }
+        } catch (\Throwable $e) {
+            // fall through to the PHP fold
+        }
+    }
     $t = function_exists('mb_strtolower') ? mb_strtolower($t, 'UTF-8') : strtolower($t);
     if (class_exists('Normalizer')) {
         $d = \Normalizer::normalize($t, \Normalizer::FORM_KD);
@@ -218,16 +258,34 @@ function rivetAuthIdentityKey(?int $userId, string $identifier): string
     return 'n' . hash('sha256', $t);
 }
 
-/** The two password-guess bucket names for one identity (rivetAuthIdentityKey) on one channel from one address. */
+/**
+ * Round 3: the address aggregate the ACCOUNT-wide contribution is counted on: the address for IPv4, the /48 for IPv6 (a customer or a VPS holds a /48 or
+ * a /56 of 65 536 or 256 different /64s; counting per /64 let one host reach the account ceiling alone). The per-address attempt limit stays per /64.
+ */
+function rivetIpAggregateKey(string $ip): string
+{
+    $k = rivetIpKey($ip);
+    if (!str_ends_with($k, '/64')) {
+        return $k;
+    }
+
+    return substr($k, 0, 12) . '/48';   // the first 12 hex digits of the /64 key are the /48
+}
+
+/** The three password-guess bucket names for one identity (rivetAuthIdentityKey) on one channel from one address. */
 function rivetAuthFailBuckets(string $channel, string $identityKey, string $ip): array
 {
-    return ['aip' => $channel . ':aip:' . $identityKey . ':' . rivetIpKey($ip), 'acct' => $channel . ':acct:' . $identityKey];
+    return ['aip' => $channel . ':aip:' . $identityKey . ':' . rivetIpKey($ip), 'acct' => $channel . ':acct:' . $identityKey, 'agg' => $channel . ':agg:' . $identityKey . ':' . rivetIpAggregateKey($ip)];
 }
 
 /**
  * Reserve ONE password attempt, atomically (one Lua script, so parallel guesses cannot overshoot a ceiling). Refused when this address has used its
  * $perAddress attempts, or the account has had $perAccount attempts from anywhere (not checked when $skipAccount). An address adds to the account-wide count
- * only for its first $accountShare attempts, so reaching the account ceiling takes ceil($perAccount / $accountShare) different addresses, not a handful.
+ * only for its first $accountShare attempts, so reaching the account ceiling takes ceil($perAccount / $accountShare) different address aggregates (IPv4
+ * address or IPv6 /48, round 3), not a handful. ACCEPTED, by design: the ceiling is SOFT. Attempts past an address's share are checked but not counted
+ * toward it (that is what keeps a flood from a few addresses from locking the owner out), and the web and API channels keep separate account buckets (API
+ * junk must never touch web sign-in). The real number of password checks per account per 10 minutes is therefore about
+ * (perAccount / accountShare) * perAddress per channel, not perAccount; the per-address and per-/48 limits and the 30-per-5-minute address limiter bound it further.
  * A correct password then calls rivetAuthFailRefund(); a wrong one needs nothing more. Open (allowed, nothing counted) when Redis is down.
  * @return array{wait:int, by:string, contributed:bool} wait seconds (0 = allowed), by = 'addr' | 'acct' | '' , contributed = the account count went up
  */
@@ -244,10 +302,11 @@ function rivetAuthFailReserve(string $channel, string $identityKey, string $ip, 
         . "if a >= pa then return {1, redis.call('ttl', KEYS[1])} end "
         . "if skip == 0 and c >= pc then return {2, redis.call('ttl', KEYS[2])} end "
         . "a = redis.call('incr', KEYS[1]) if a == 1 then redis.call('expire', KEYS[1], ARGV[4]) end "
-        . "local k = 0 if skip == 0 and a <= sh then c = redis.call('incr', KEYS[2]) if c == 1 then redis.call('expire', KEYS[2], ARGV[5]) end k = 1 end "
+        . "local k = 0 if skip == 0 then local g = redis.call('incr', KEYS[3]) if g == 1 then redis.call('expire', KEYS[3], ARGV[4]) end "
+        . "if g <= sh then c = redis.call('incr', KEYS[2]) if c == 1 then redis.call('expire', KEYS[2], ARGV[5]) end k = 1 end end "
         . "return {0, 0, k}";
     try {
-        $r = $c->eval($lua, 2, rivetFailKey($b['aip']), rivetFailKey($b['acct']), (string) $perAddress, (string) $perAccount, (string) $accountShare, '300', '600', $skipAccount ? '1' : '0');
+        $r = $c->eval($lua, 3, rivetFailKey($b['aip']), rivetFailKey($b['acct']), rivetFailKey($b['agg']), (string) $perAddress, (string) $perAccount, (string) $accountShare, '300', '600', $skipAccount ? '1' : '0');
     } catch (\Throwable $e) {
         return $open;
     }
@@ -270,7 +329,9 @@ function rivetAuthFailRefund(string $channel, string $identityKey, string $ip, b
         $c = rivetFailClient();
         if ($c) {
             try {
-                $c->eval("local n = tonumber(redis.call('get', KEYS[1]) or '0') if n > 0 then return redis.call('decr', KEYS[1]) end return 0", 1, rivetFailKey($b['acct']));
+                $dec = "local n = tonumber(redis.call('get', KEYS[1]) or '0') if n > 0 then return redis.call('decr', KEYS[1]) end return 0";
+                $c->eval($dec, 1, rivetFailKey($b['acct']));
+                $c->eval($dec, 1, rivetFailKey($b['agg']));
             } catch (\Throwable $e) {
             }
         }
@@ -300,13 +361,33 @@ function rivetLoginThrottle(string $identityKey, string $ip, ?callable $bypass =
     return $r;
 }
 
-/** Constant-time floor for a FAILED sign-in (MSP-AUTH-7): sleeps until $seconds have passed since $startedAt (microtime(true)). */
-function rivetLoginFailFloor(float $startedAt, float $seconds = 0.4): void
+/**
+ * Constant-time floor for a FAILED sign-in (MSP-AUTH-7): sleeps until $seconds have passed since $startedAt (microtime(true)).
+ * Round 3: 1.0 s, above three legacy bcrypt-12 rows (about 0.8 to 1.0 s under load) which is the most a failure can cost; EVERY refusal that
+ * follows a password check (unknown account, wrong password, portal off, wrong sign-in method) uses it, so a correct password cannot be told
+ * from a wrong one by a faster answer.
+ */
+function rivetLoginFailFloor(float $startedAt, float $seconds = 1.0): void
 {
     $left = $seconds - (microtime(true) - $startedAt);
     if ($left > 0) {
         usleep((int) ($left * 1000000));
     }
+}
+
+/**
+ * Round 3: finish a FAILED sign-in that happened after the password was already checked (a correct password with a refused outcome: the portal is off,
+ * the contact's method is not local). The wrong-password path pads to a fixed number of hashes and then to the floor; this does the same remaining hash work
+ * (only on the password step, where $hashesDone is known) and then the floor, so the refusal takes as long as a wrong password.
+ */
+function rivetLoginFailFinish(float $startedAt, ?int $hashesDone, int $hashBudget, string $password, string $dummyHash): void
+{
+    if ($hashesDone !== null) {
+        for (; $hashesDone < $hashBudget; $hashesDone++) {
+            password_verify($password, $dummyHash);
+        }
+    }
+    rivetLoginFailFloor($startedAt);
 }
 
 /**
@@ -324,4 +405,55 @@ function rivetFailClaim(string $key, int $windowSeconds): ?bool
     } catch (\Throwable $e) {
         return null;
     }
+}
+
+
+/**
+ * Round 3: rows of `logs` that match $where AND come from the same ADDRESS KEY as $ip (rivetIpKey: the address for IPv4, the /64 for IPv6), so a
+ * client that rotates addresses inside one /64 cannot dodge a per-address rule that is meant to be per /64. $where is trusted SQL written by the
+ * caller (no user text). IPv4 is one exact-match COUNT; IPv6 reads the (few) matching rows' addresses and compares their /64 in PHP.
+ * @param int $cap most rows examined for IPv6
+ */
+function rivetLogCountByIpKey(mysqli $mysqli, string $ip, string $where, int $cap = 500): int
+{
+    if (!str_ends_with(rivetIpKey($ip), '/64')) {
+        $e = mysqli_real_escape_string($mysqli, $ip);
+        $r = mysqli_query($mysqli, "SELECT COUNT(log_id) FROM logs WHERE $where AND log_ip = '$e'");
+
+        return (int) (($r ? mysqli_fetch_row($r)[0] : 0) ?? 0);
+    }
+    $key = rivetIpKey($ip);
+    $n = 0;
+    $r = mysqli_query($mysqli, "SELECT log_ip FROM logs WHERE $where AND log_ip LIKE '%:%' ORDER BY log_id DESC LIMIT " . max(1, $cap));
+    while ($r && ($row = mysqli_fetch_row($r))) {
+        if (rivetIpKey((string) $row[0]) === $key) {
+            $n++;
+        }
+    }
+
+    return $n;
+}
+
+/**
+ * Round 3: "may a log row be written for this event key now?": true at most once per $windowSeconds per key. Redis (claim) when available; otherwise
+ * APCu; otherwise one of 256 marker files in the system temp directory (a shard per key hash, so an attacker's key rotation can write at most 256 rows per
+ * window in total and cannot fill the directory). Never false-forever: any failure of the fallbacks answers false (no row), so a refusal stays free of
+ * database writes.
+ */
+function rivetLogOnce(string $key, int $windowSeconds): bool
+{
+    $claim = rivetFailClaim('logonce:' . $key, $windowSeconds);
+    if ($claim !== null) {
+        return $claim;
+    }
+    if (function_exists('apcu_add') && function_exists('apcu_enabled') && apcu_enabled()) {
+        return (bool) @apcu_add('rivet_logonce:' . rivetFailScope() . $key, 1, $windowSeconds);
+    }
+    $file = rtrim(sys_get_temp_dir(), '/') . '/rivet_logonce_' . substr(hash('sha256', rivetFailScope() . $key), 0, 2);
+    $mt = @filemtime($file);
+    if ($mt !== false && time() - $mt < $windowSeconds) {
+        return false;
+    }
+
+    return @touch($file);
 }
