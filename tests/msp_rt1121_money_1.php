@@ -102,7 +102,8 @@ $db->query('DELETE FROM audit_events'); $ok('prune all: a real wipe afterwards i
 
 // entries sealed WHILE the prune runs (a busy install) must not look like "nothing was pruned": as many rows are sealed as are deleted here
 $build(5, 2, 400);
-$busy = function (int $d) use ($db, $add, $chain) { $add(5); $chain(365)->seal(); $db->query("DELETE FROM audit_events WHERE created_at < NOW() - INTERVAL $d DAY"); return ['audit_events' => $db->affected_rows]; };
+$busy = function (int $d) use ($db, $add, $chain) { $add(5); $chain(365)->seal(); if ($d < 1) { return ['audit_events' => 0]; }   // R6: pruneWithFloor() deletes the audit rows itself and calls this with 0 (the other tables): a 0-day DELETE here removed fresh rows whenever the clock ticked a second (1-2 % flake)
+    $db->query("DELETE FROM audit_events WHERE created_at < NOW() - INTERVAL $d DAY"); return ['audit_events' => $db->affected_rows]; };
 $res = $chain(365)->pruneWithFloor($busy, 365);
 $ok('prune: rows sealed during the prune do not hide it (floor moved)', str_contains($res['audit'], 'floor moved'));
 $ok('prune: ...and the chain verifies', $chain(365)->verify()['status'] === 'ok');
