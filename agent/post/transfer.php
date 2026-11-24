@@ -64,6 +64,13 @@ if (isset($_POST['edit_transfer'])) {
     $expense_id = intval($transfer_row['transfer_expense_id']);
     $revenue_id = intval($transfer_row['transfer_revenue_id']);
 
+    // R4: refunds booked against this expense row before refund_of refused transfer rows: its amount cannot go below them
+    $booked_refunds = expenseRefundedSoFar($mysqli, $expense_id);
+    if ($booked_refunds > 0 && moneyToCents($amount) < moneyToCents($booked_refunds)) {
+        flash_alert("The amount cannot be lower than the refunds already booked against this transfer (" . number_format($booked_refunds, 2, '.', '') . ")", 'error');
+        redirect();
+    }
+
     mysqli_query($mysqli,"UPDATE expenses SET expense_date = '$date', expense_amount = $amount, expense_account_id = $account_from WHERE expense_id = $expense_id");
 
     mysqli_query($mysqli,"UPDATE revenues SET revenue_date = '$date', revenue_amount = $amount, revenue_account_id = $account_to WHERE revenue_id = $revenue_id");
@@ -90,6 +97,13 @@ if (isset($_GET['delete_transfer'])) {
     $row = mysqli_fetch_assoc(mysqli_query($mysqli,"SELECT * FROM transfers WHERE transfer_id = $transfer_id"));
     $expense_id = intval($row['transfer_expense_id']);
     $revenue_id = intval($row['transfer_revenue_id']);
+
+    // R4: a transfer whose expense row has refunds booked against it is not deleted (it would leave them as a net negative expense)
+    $booked_refunds = expenseRefundedSoFar($mysqli, $expense_id);
+    if ($booked_refunds > 0) {
+        flash_alert("This transfer has refunds booked against it (" . number_format($booked_refunds, 2, '.', '') . "); delete the refunds first", 'error');
+        redirect();
+    }
 
     mysqli_query($mysqli,"DELETE FROM expenses WHERE expense_id = $expense_id");
 

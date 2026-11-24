@@ -65,7 +65,9 @@ final class ChainedAudit
         if (self::$chainBroken) {
             return null;
         }
-        self::$chainOn ??= PlatformSettings::bool($db, 'audit_chain_seal_enabled');
+        // R4: the switch is a plain database row, so on its own it would let a database writer stop sealing (and the sink copy) with one UPDATE. Once a signed
+        // anchor file exists (the install uses the chain) it no longer turns sealing off; Nightly raises an alert that it is off.
+        self::$chainOn ??= PlatformSettings::bool($db, 'audit_chain_seal_enabled') || (new AuditChain($db))->hasSignedAnchor();
 
         return self::$chainOn ? new AuditChain($db) : null;
     }

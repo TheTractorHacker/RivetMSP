@@ -11,9 +11,10 @@ $fail = 0;
 $ok = function (string $n, bool $c) use (&$fail) { echo ($c ? 'ok   ' : 'FAIL ') . $n . "\n"; $fail += $c ? 0 : 1; };
 $GLOBALS['config_settings_enc_key'] = bin2hex(random_bytes(32));
 $anchor = sys_get_temp_dir() . '/audit_anchor_' . bin2hex(random_bytes(4)) . '.json';
+$GLOBALS['config_audit_anchor_file'] = $anchor;   // R4: the adapter's era hook builds its own AuditChain: it must use the throwaway anchor (and era file), never config/
 $chain = fn (?int $ret = 0) => new AuditChain($db, null, $anchor, $ret);
 $add = function (int $n) use ($db) { for ($i = 0; $i < $n; $i++) { $db->query("INSERT INTO audit_events (event_type, action, summary) VALUES ('test', 'x', 'row')"); } };
-$reset = function () use ($db, $anchor, $chain) { $db->query('DELETE FROM audit_events'); $db->query('DELETE FROM platform_settings'); if (is_dir($anchor)) { @rmdir($anchor); } @unlink($anchor); (function ($c) { if (method_exists($c, 'startFreshChain')) { $c->startFreshChain(); } })($chain()); };   // M4-6: what setup does on a fresh install: the genesis anchor
+$reset = function () use ($db, $anchor, $chain) { $db->query('DELETE FROM audit_events'); $db->query('DELETE FROM platform_settings'); if (is_dir($anchor)) { @rmdir($anchor); } @unlink($anchor); @unlink($anchor . '.era'); (function ($c) { if (method_exists($c, 'startFreshChain')) { $c->startFreshChain(); } })($chain()); };   // M4-6: what setup does on a fresh install: the genesis anchor
 $fresh = function (int $n = 6) use ($reset, $add, $chain) { $reset(); $add($n); $c = $chain(); $c->seal(); $c->record($c->verify()); return $c; };
 $set = fn (string $k, string $v) => PlatformSettings::set($db, $k, $v);
 $get = fn (string $k) => PlatformSettings::get($db, $k, '');

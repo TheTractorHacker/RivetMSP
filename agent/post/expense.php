@@ -19,6 +19,7 @@ if (isset($_POST['add_expense'])) {
     // so two refunds of the same expense cannot both pass the cap.
     $refund_marker = '';
     $refund_tx = false;
+    $refund_currency = '';
     if ($expense_is_refund) {
         beginMoneyTransaction($mysqli);
         $refund_tx = true;
@@ -34,13 +35,14 @@ if (isset($_POST['add_expense'])) {
         $category = intval($refund_orig['expense_category_id']);
         $client_id = intval($refund_orig['expense_client_id']);
         $refund_marker = $refund_binding['marker'];
+        $refund_currency = (string) ($refund_orig['expense_currency_code'] ?? '');   // R4: a refund is booked in the currency of the expense it refunds (the cap compares like with like)
         $description = trim($description . ' ' . $refund_marker);   // the description is TEXT: no cap (R3: it used to be cut to ~376 bytes)
     }
 
     if ($client_id) { enforceClientAccess(); } // MSP-DS-55: internal (no-client) rows have no client to check
 
     // Company currency / document prefixes are admin-entered settings loaded raw from the database: escape before use in SQL.
-    $company_currency_sql = mysqli_real_escape_string($mysqli, (string) $session_company_currency);
+    $company_currency_sql = mysqli_real_escape_string($mysqli, $refund_currency !== '' ? $refund_currency : (string) $session_company_currency);
     mysqli_query($mysqli,"INSERT INTO expenses SET expense_date = '$date', expense_amount = $amount, expense_currency_code = '$company_currency_sql', expense_account_id = $account, expense_vendor_id = $vendor, expense_client_id = $client_id, expense_category_id = $category, expense_description = '$description', expense_reference = '$reference'");
 
     $expense_id = mysqli_insert_id($mysqli);
@@ -151,31 +153,34 @@ if (isset($_POST['edit_expense'])) {
         }
     }
 
-    // Get old receipt
-    $existing_file_name = sanitizeInput(getFieldById('expenses', $expense_id, 'expense_receipt'));
+    mysqli_query($mysqli,"UPDATE expenses SET expense_date = '$date', expense_amount = $amount, expense_account_id = $account, expense_vendor_id = $vendor, expense_client_id = $client_id, expense_category_id = $category, expense_description = '$description', expense_reference = '$reference' WHERE expense_id = $expense_id");
+    if (!empty($booked)) {
+        // R4: the refunds booked against this expense keep its account, vendor, category and client
+        expenseCascadeToRefunds($mysqli, $expense_id, ['expense_account_id' => $account, 'expense_vendor_id' => $vendor, 'expense_category_id' => $category, 'expense_client_id' => $client_id]);
+    }
+    mysqli_commit($mysqli);
 
-    // Check for and process attachment
+    // R4: the receipt file is replaced only AFTER the row is saved and committed: a refused save (bad date, lock timeout, deadlock) rolls back and must not have
+    // deleted the old file or left a new one nobody points at. The old file goes last, once the row names the new one.
     $extended_alert_description = '';
     if (isset($_FILES['file']['tmp_name'])) {
         if ($new_file_name = checkImageUpload($_FILES['file'], array('jpg', 'jpeg', 'gif', 'png', 'webp', 'pdf'))) {
 
+            $existing_file_name = sanitizeInput(getFieldById('expenses', $expense_id, 'expense_receipt'));
             $file_tmp_path = $_FILES['file']['tmp_name'];
 
             // directory in which the uploaded file will be moved
             $upload_file_dir = "../uploads/expenses/";
             $dest_path = $upload_file_dir . $new_file_name;
-            move_uploaded_file($file_tmp_path, $dest_path);
-
-            //Delete old file
-            unlink("../uploads/expenses/$existing_file_name");
-
-            mysqli_query($mysqli,"UPDATE expenses SET expense_receipt = '$new_file_name' WHERE expense_id = $expense_id");
-            $extended_alert_description = '. File successfully uploaded.';
+            if (move_uploaded_file($file_tmp_path, $dest_path)) {
+                mysqli_query($mysqli,"UPDATE expenses SET expense_receipt = '$new_file_name' WHERE expense_id = $expense_id");
+                if ($existing_file_name !== '' && $existing_file_name !== $new_file_name && is_file("../uploads/expenses/$existing_file_name")) {
+                    unlink("../uploads/expenses/$existing_file_name");
+                }
+                $extended_alert_description = '. File successfully uploaded.';
+            }
         }
     }
-
-    mysqli_query($mysqli,"UPDATE expenses SET expense_date = '$date', expense_amount = $amount, expense_account_id = $account, expense_vendor_id = $vendor, expense_client_id = $client_id, expense_category_id = $category, expense_description = '$description', expense_reference = '$reference' WHERE expense_id = $expense_id");
-    mysqli_commit($mysqli);
 
     logAction("Expense", "Edit", "$session_name edited expense $description", $client_id, $expense_id);
 
@@ -193,17 +198,33 @@ if (isset($_GET['delete_expense'])) {
 
     $expense_id = intval($_GET['delete_expense']);
 
-    $sql = mysqli_query($mysqli,"SELECT * FROM expenses WHERE expense_id = $expense_id");
+    // R4: the row is locked while the booked refunds are looked at (a refund being added locks the original too), and an expense that has refunds booked against
+    // it is not deleted: that would leave the refunds as a net negative expense. Delete the refunds first.
+    beginMoneyTransaction($mysqli);
+    $sql = mysqli_query($mysqli,"SELECT * FROM expenses WHERE expense_id = $expense_id FOR UPDATE");
     $row = mysqli_fetch_assoc($sql);
+    if (!$row) {
+        mysqli_rollback($mysqli);
+        flash_alert("Expense not found", 'error');
+        redirect();
+    }
     $expense_receipt = sanitizeInput($row['expense_receipt']);
     $expense_description = sanitizeInput($row['expense_description']);
     $client_id = intval($row['expense_client_id']);
 
     if ($client_id) { enforceClientAccess(); } // MSP-DS-55: internal (no-client) rows have no client to check
 
-    unlink("../uploads/expenses/$expense_receipt");
+    if (moneyToCents($row['expense_amount']) > 0 && ($booked_refunds = expenseRefundedSoFar($mysqli, $expense_id)) > 0) {
+        mysqli_rollback($mysqli);
+        flash_alert("This expense has refunds booked against it (" . number_format($booked_refunds, 2, '.', '') . "); delete the refunds first", 'error');
+        redirect();
+    }
 
     mysqli_query($mysqli,"DELETE FROM expenses WHERE expense_id = $expense_id");
+    mysqli_commit($mysqli);
+    if ($expense_receipt !== '' && is_file("../uploads/expenses/$expense_receipt")) {
+        unlink("../uploads/expenses/$expense_receipt");
+    }
 
     logAction("Expense", "Delete", "$session_name deleted expense $expense_description", $client_id);
 
@@ -229,19 +250,30 @@ if (isset($_POST['bulk_edit_expense_category'])) {
 
         // Get Selected Count
         $count = count($_POST['expense_ids']);
+        $skipped_refunds = 0;
 
         foreach($_POST['expense_ids'] as $expense_id) {
             $expense_id = intval($expense_id);
 
             // Get Expense Details for Logging
-            $sql = mysqli_query($mysqli,"SELECT expense_description, expense_client_id FROM expenses WHERE expense_id = $expense_id");
+            $sql = mysqli_query($mysqli,"SELECT expense_description, expense_client_id, expense_amount FROM expenses WHERE expense_id = $expense_id");
             $row = mysqli_fetch_assoc($sql);
+            if (!$row) {
+                continue;
+            }
             $expense_description = sanitizeInput($row['expense_description']);
             $client_id = intval($row['expense_client_id']);
 
             if ($client_id) { enforceClientAccess(); } // MSP-DS-55: internal (no-client) rows have no client to check
 
+            // R4: a refund keeps the category of the expense it refunds (it moves with the original, below); it is not re-classified on its own
+            if (moneyToCents($row['expense_amount']) < 0) {
+                $skipped_refunds++;
+                continue;
+            }
+
             mysqli_query($mysqli,"UPDATE expenses SET expense_category_id = $category_id WHERE expense_id = $expense_id");
+            expenseCascadeToRefunds($mysqli, $expense_id, ['expense_category_id' => $category_id]);
 
             logAction("Expense", "Edit", "$session_name assigned expense $expense_description to category $category_name", $client_id, $expense_id);
 
@@ -249,7 +281,7 @@ if (isset($_POST['bulk_edit_expense_category'])) {
 
         logAction("Expense", "Bulk Edit", "$session_name assigned $count expenses to category $category_name");
 
-        flash_alert("You assigned expense category <strong>$category_name</strong> to <strong>$count</strong> expense(s)");
+        flash_alert("You assigned expense category <strong>$category_name</strong> to <strong>" . ($count - $skipped_refunds) . "</strong> expense(s)" . ($skipped_refunds ? "; <strong>$skipped_refunds</strong> refund(s) skipped (a refund keeps the category of the expense it refunds)" : ''));
     }
 
     redirect();
@@ -272,19 +304,30 @@ if (isset($_POST['bulk_edit_expense_account'])) {
 
         // Get Selected Contacts Count
         $count = count($_POST['expense_ids']);
+        $skipped_refunds = 0;
 
         foreach($_POST['expense_ids'] as $expense_id) {
             $expense_id = intval($expense_id);
 
             // Get Expense Details for Logging
-            $sql = mysqli_query($mysqli,"SELECT expense_description, expense_client_id FROM expenses WHERE expense_id = $expense_id");
+            $sql = mysqli_query($mysqli,"SELECT expense_description, expense_client_id, expense_amount FROM expenses WHERE expense_id = $expense_id");
             $row = mysqli_fetch_assoc($sql);
+            if (!$row) {
+                continue;
+            }
             $expense_description = sanitizeInput($row['expense_description']);
             $client_id = intval($row['expense_client_id']);
 
             if ($client_id) { enforceClientAccess(); } // MSP-DS-55: internal (no-client) rows have no client to check
 
+            // R4: a refund keeps the account of the expense it refunds (it moves with the original, below)
+            if (moneyToCents($row['expense_amount']) < 0) {
+                $skipped_refunds++;
+                continue;
+            }
+
             mysqli_query($mysqli,"UPDATE expenses SET expense_account_id = $account_id WHERE expense_id = $expense_id");
+            expenseCascadeToRefunds($mysqli, $expense_id, ['expense_account_id' => $account_id]);
 
             logAction("Expense", "Edit", "$session_name assigned expense $expense_description to account $account_name", $client_id, $expense_id);
 
@@ -292,7 +335,7 @@ if (isset($_POST['bulk_edit_expense_account'])) {
 
         logAction("Expense", "Bulk Edit", "$session_name assigned $count expense(s) to account $account_name");
 
-        flash_alert("You assigned account <strong>$account_name</strong> to <strong>$count</strong> expense(s)");
+        flash_alert("You assigned account <strong>$account_name</strong> to <strong>" . ($count - $skipped_refunds) . "</strong> expense(s)" . ($skipped_refunds ? "; <strong>$skipped_refunds</strong> refund(s) skipped (a refund keeps the account of the expense it refunds)" : ''));
     }
 
     redirect();
@@ -318,24 +361,37 @@ if (isset($_POST['bulk_edit_expense_client'])) {
 
         // Get Selected Count
         $count = count($_POST['expense_ids']);
+        $expense_count = 0;
+        $skipped_refunds = 0;
 
         foreach($_POST['expense_ids'] as $expense_id) {
             $expense_id = intval($expense_id);
 
             // Get Expense Details for Logging, and confirm access to the expense's current client
-            $sql = mysqli_query($mysqli, "SELECT expense_description, expense_client_id FROM expenses WHERE expense_id = $expense_id");
+            $sql = mysqli_query($mysqli, "SELECT expense_description, expense_client_id, expense_amount FROM expenses WHERE expense_id = $expense_id");
             $row = mysqli_fetch_assoc($sql);
+            if (!$row) {
+                continue;
+            }
             $expense_description = sanitizeInput($row['expense_description']);
             $source_client_id = intval($row['expense_client_id']);
             if ($source_client_id) { enforceClientAccess($source_client_id); }
 
+            // R4: a refund keeps the client of the expense it refunds (it moves with the original, below)
+            if (moneyToCents($row['expense_amount']) < 0) {
+                $skipped_refunds++;
+                continue;
+            }
+
             mysqli_query($mysqli,"UPDATE expenses SET expense_client_id = $client_id WHERE expense_id = $expense_id");
+            expenseCascadeToRefunds($mysqli, $expense_id, ['expense_client_id' => $client_id]);
+            $expense_count++;
 
             logAction("Expense", "Edit", "$session_name assigned expense $expense_description to client $client_name", $client_id, $expense_id);
 
         } // End Assign Loop
 
-       flash_alert("You assigned Client <b>$client_name</b> to <b>$expense_count</b> expenses");
+       flash_alert("You assigned Client <b>$client_name</b> to <b>$expense_count</b> expenses" . ($skipped_refunds ? "; <b>$skipped_refunds</b> refund(s) skipped (a refund keeps the client of the expense it refunds)" : ''));
     }
 
     redirect();
@@ -352,31 +408,48 @@ if (isset($_POST['bulk_delete_expenses'])) {
 
         // Get Selected Count
         $count = count($_POST['expense_ids']);
+        $deleted = 0;
+        $kept = 0;
 
         // Cycle through array and delete each expense
         foreach ($_POST['expense_ids'] as $expense_id) {
 
             $expense_id = intval($expense_id);
 
-            $sql = mysqli_query($mysqli,"SELECT * FROM expenses WHERE expense_id = $expense_id");
+            // R4: one transaction per row; an expense with refunds booked against it stays (delete the refunds first, or select them together)
+            beginMoneyTransaction($mysqli);
+            $sql = mysqli_query($mysqli,"SELECT * FROM expenses WHERE expense_id = $expense_id FOR UPDATE");
             $row = mysqli_fetch_assoc($sql);
+            if (!$row) {
+                mysqli_rollback($mysqli);
+                continue;
+            }
             $expense_description = sanitizeInput($row['expense_description']);
             $expense_receipt = sanitizeInput($row['expense_receipt']);
             $client_id = intval($row['expense_client_id']);
 
             if ($client_id) { enforceClientAccess(); } // MSP-DS-55: internal (no-client) rows have no client to check
 
-            unlink("../uploads/expenses/$expense_receipt");
+            if (moneyToCents($row['expense_amount']) > 0 && expenseRefundedSoFar($mysqli, $expense_id) > 0) {
+                mysqli_rollback($mysqli);
+                $kept++;
+                continue;
+            }
 
             mysqli_query($mysqli, "DELETE FROM expenses WHERE expense_id = $expense_id");
+            mysqli_commit($mysqli);
+            if ($expense_receipt !== '' && is_file("../uploads/expenses/$expense_receipt")) {
+                unlink("../uploads/expenses/$expense_receipt");
+            }
+            $deleted++;
 
             logAction("Expense", "Delete", "$session_name deleted expense $expense_description", $client_id);
 
         }
 
-        logAction("Expense", "Bulk Delete", "$session_name deleted $count expense(s)");
+        logAction("Expense", "Bulk Delete", "$session_name deleted $deleted expense(s)" . ($kept ? " ($kept kept: refunds are booked against them)" : ''));
 
-        flash_alert("Deleted <strong>$count</strong> expense(s)", 'error');
+        flash_alert("Deleted <strong>$deleted</strong> expense(s)" . ($kept ? "; <strong>$kept</strong> kept because refunds are booked against them (delete the refunds first)" : ''), 'error');
 
     }
 

@@ -263,9 +263,7 @@ if ($locked_state !== null) {
     $invoice_amount = $locked_state['invoice_amount'];
     $balance_before_cents = $locked_state['balance_before_cents'];
 }
-if ($locked_state !== null && $locked_state['overpaid_cents'] > 0) {
-    invoiceHistoryOnce($mysqli, $invoice_id, 'Payment overpaid', "Invoice is now overpaid by " . ($locked_state['overpaid_cents'] / 100) . " after Stripe payment. PaymentIntent", $pi_id);
-}
+// R4: the 'Payment overpaid' history row is written once, by stripePaymentFinalStatus() below (it used to be written here too, in other words)
 if (moneyToCents($pi_amount_paid) !== $balance_before_cents && invoiceHistoryOnce($mysqli, $invoice_id, 'Payment amount differs', "Stripe paid $pi_currency $pi_amount_paid, balance was " . ($balance_before_cents / 100) . ". PaymentIntent", $pi_id)) {
     appNotify("Invoice Payment Needs Review", "Stripe payment $pi_id for invoice $invoice_prefix$invoice_number was $pi_currency $pi_amount_paid but the balance was " . ($balance_before_cents / 100) . ". It was recorded; check for an over- or under-payment.", "/agent/invoice.php?invoice_id=$invoice_id", $client_id);
 }
@@ -280,17 +278,22 @@ if ($provider_expense_vendor > 0 && $provider_expense_category > 0) {
     mysqli_query($mysqli, "INSERT INTO expenses SET expense_date = '$pi_date', expense_amount = $gateway_fee, expense_currency_code = '$invoice_currency_code', expense_account_id = $provider_account_id, expense_vendor_id = $provider_expense_vendor, expense_client_id = $client_id, expense_category_id = $provider_expense_category, expense_description = 'Stripe Transaction for Invoice $invoice_prefix$invoice_number In the Amount of $pi_amount_paid', expense_reference = 'Stripe - $pi_id $extended_log_desc'");
 }
 
-// Notify + log
-appNotify("Invoice Paid", "Invoice $invoice_prefix$invoice_number has been paid by $client_name ($provider_display webhook)", "/agent/invoice.php?invoice_id=$invoice_id", $client_id);
+// Notify + log. R4: money that landed on an invoice that was no longer payable is recorded and billing was told ('Needs Review' above): no "Invoice Paid" notice, event or receipt for it
+$payment_needs_review = stripePaymentNeedsReview();
+if (!$payment_needs_review) {
+    appNotify("Invoice Paid", "Invoice $invoice_prefix$invoice_number has been paid by $client_name ($provider_display webhook)", "/agent/invoice.php?invoice_id=$invoice_id", $client_id);
+}
 // R2 MONEY-2: through logAction so the payment is in the audit chain too (amount, currency, PaymentIntent, invoice), not only in the logs table
 $session_ip = $ip ?? '';
 logAction('Payment', 'Create', "$provider_display_safe webhook payment of $pi_currency $pi_amount_paid against invoice $invoice_prefix$invoice_number - $pi_id $extended_log_desc", $client_id, intval($webhook_recorded), [
     'amount' => (float) $pi_amount_paid, 'currency' => $pi_currency, 'pi_id' => $pi_id, 'invoice_id' => $invoice_id, 'source' => 'webhook',
 ]);
-customAction('invoice_pay', $invoice_id);
+if (!$payment_needs_review) {
+    customAction('invoice_pay', $invoice_id);
+}
 
 // Receipt email (mirrors the redirect handler; covers the dropped-redirect case)
-if (!empty($config_smtp_host)) {
+if (!empty($config_smtp_host) && !$payment_needs_review) {
     $subject = "Payment Received - Invoice $invoice_prefix$invoice_number";
     $body = "Hello $contact_name,<br><br>We have received online payment for the amount of " . numfmt_format_currency($currency_format, $pi_amount_paid, $invoice_currency_code) . " for invoice <a href='https://$config_base_url/guest/guest_view_invoice.php?invoice_id=$invoice_id&url_key=$invoice_url_key'>$invoice_prefix$invoice_number</a>. Please keep this email as a receipt for your records.<br><br>Amount: " . numfmt_format_currency($currency_format, $pi_amount_paid, $invoice_currency_code) . "<br><br>Thank you for your business!<br><br><br>~<br>$company_name - Billing<br>$config_invoice_from_email<br>$company_phone";
 

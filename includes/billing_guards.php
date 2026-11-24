@@ -235,6 +235,14 @@ function stripePaymentLockedState(): ?array
     return $GLOBALS['__stripe_payment_state'] ?? null;
 }
 
+/** R4: did the payment insertStripePaymentOnce() just recorded land on an invoice that was no longer payable? Then the caller sends no "Invoice Paid" notice, event or receipt. */
+function stripePaymentNeedsReview(): bool
+{
+    $st = stripePaymentLockedState();
+
+    return $st !== null && !invoiceStatusAcceptsPayment($st['status_before']);
+}
+
 /**
  * R2 MONEY-4: the status an invoice has after a gateway payment that insertStripePaymentOnce() just recorded, derived from the total and payments as they
  * were under the invoice lock (not from the copy the caller read before the Stripe call); flags an over-payment once. The status is written only when the
@@ -255,7 +263,7 @@ function stripePaymentFinalStatus($mysqli, $invoice_id, string $pi_id): string
     if (!invoiceStatusAcceptsPayment($st['status_before'])) {
         // the invoice was cancelled / put back to Draft / made Non-Billable after the caller's payable check: the money is recorded, the status is left alone and billing is told
         $row = mysqli_fetch_assoc(mysqli_query($mysqli, 'SELECT invoice_prefix, invoice_number, invoice_client_id FROM invoices WHERE invoice_id = ' . intval($invoice_id))) ?: [];
-        if (invoiceHistoryOnce($mysqli, intval($invoice_id), 'Payment unrecorded', 'Stripe payment recorded on an invoice that is no longer payable (' . preg_replace('/[^A-Za-z \-]/', '', (string) $st['status_before']) . '); refund or credit needed. Stripe PaymentIntent', $pi_id) && function_exists('appNotify')) {
+        if (invoiceHistoryOnce($mysqli, intval($invoice_id), 'Payment needs review', 'Stripe payment recorded on an invoice that is no longer payable (' . preg_replace('/[^A-Za-z \-]/', '', (string) $st['status_before']) . '); refund or credit needed. Stripe PaymentIntent', $pi_id) && function_exists('appNotify')) {
             try {
                 appNotify('Invoice Payment Needs Review', 'Stripe payment ' . $pi_id . ' for invoice ' . ($row['invoice_prefix'] ?? '') . ($row['invoice_number'] ?? '') . ' arrived after the invoice stopped being payable (' . $st['status_before'] . '). It was recorded and the status was left as it is: refund or credit it.', '/agent/invoice.php?invoice_id=' . intval($invoice_id), intval($row['invoice_client_id'] ?? 0));
             } catch (\Throwable $e) {
@@ -541,28 +549,76 @@ function userMayAccessClient(int $client_id): bool
     return (bool) ($hit && mysqli_num_rows($hit) > 0);
 }
 
-/** R3 M3: the refund marker. It is only ever written by the server (a posted description has every marker removed), and always at the end of the description. */
-const EXPENSE_REFUND_MARKER_PATTERN = '/\s*\[refund of expense #\d+\]/';
+/**
+ * R3 M3: the refund marker. It is only ever written by the server (a posted description has every marker removed), and always at the end of the description.
+ * R4: the strip is case-insensitive and tolerant of spaces and an accented e (and repeated until nothing changes, so a marker nested inside another one cannot
+ * reassemble), and the sum below counts only the exact server-written (lower-case, binary) marker at the end of the description: a look-alike a collation
+ * would fold ("[Refund Of Expense #5]", "[réfund ...]") neither survives the strip nor counts against another expense.
+ */
+const EXPENSE_REFUND_MARKER_PATTERN = '/\s*\[\s*r[eé]fund\s+of\s+expense\s*#\s*\d+\s*\]/iu';
 
 /** Remove every refund marker from a description (posted text is never trusted to carry one: a marker for another expense would count against it). */
 function expenseStripRefundMarkers(string $description): string
 {
-    return trim((string) preg_replace(EXPENSE_REFUND_MARKER_PATTERN, '', $description));
+    for ($i = 0; $i < 20; $i++) {
+        $next = preg_replace(EXPENSE_REFUND_MARKER_PATTERN, '', $description);
+        if ($next === null || $next === $description) {
+            break;
+        }
+        $description = $next;
+    }
+
+    return trim($description);
 }
 
-/** The expense id a STORED refund description names (0 when it carries no marker). */
+/** R4: the longest description a posted expense may carry (the column is TEXT, 65,535 bytes: the marker is appended to the posted text and must never be cut off). */
+const EXPENSE_DESCRIPTION_MAX_BYTES = 60000;
+
+/** The expense id a STORED refund description names (0 when it does not end with a server-written marker). */
 function expenseRefundMarkerId(string $description): int
 {
-    return preg_match('/\[refund of expense #(\d+)\]\s*$/', $description, $m) === 1 ? (int) $m[1] : (preg_match('/\[refund of expense #(\d+)\]/', $description, $m) === 1 ? (int) $m[1] : 0);
+    return preg_match('/\[refund of expense #(\d+)\]$/D', $description, $m) === 1 ? (int) $m[1] : 0;
 }
 
 /** What is already refunded against an expense (positive number), leaving $exclude_id (the refund being edited) out. */
 function expenseRefundedSoFar($mysqli, int $original_id, int $exclude_id = 0): float
 {
     $marker = '[refund of expense #' . intval($original_id) . ']';
-    $r = mysqli_query($mysqli, "SELECT COALESCE(SUM(-expense_amount), 0) FROM expenses WHERE expense_amount < 0 AND expense_id <> " . intval($exclude_id) . " AND expense_description LIKE '%" . mysqli_real_escape_string($mysqli, str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $marker)) . "%'");
+    $r = mysqli_query($mysqli, "SELECT COALESCE(SUM(-expense_amount), 0) FROM expenses WHERE expense_amount < 0 AND expense_id <> " . intval($exclude_id) . " AND expense_description LIKE BINARY '%" . mysqli_real_escape_string($mysqli, str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $marker)) . "'");
 
     return $r ? (float) (mysqli_fetch_row($r)[0] ?? 0) : 0.0;
+}
+
+/** R4: is this expense row the money side of an account transfer? (A transfer is not an expense that can be refunded, and its amount is not edited as one.) */
+function expenseIsTransferRow($mysqli, int $expense_id): bool
+{
+    $r = mysqli_query($mysqli, 'SELECT 1 FROM transfers WHERE transfer_expense_id = ' . intval($expense_id) . ' LIMIT 1');
+
+    return (bool) ($r && mysqli_num_rows($r) > 0);
+}
+
+/**
+ * R4: copy the account, vendor, category and client of an expense onto the refunds booked against it, so a bulk or single edit of the ORIGINAL moves its refunds
+ * with it (a refund keeps the attributes of the expense it refunds). $cols maps column => value (integers only).
+ *
+ * @param array<string,int> $cols
+ */
+function expenseCascadeToRefunds($mysqli, int $original_id, array $cols): int
+{
+    $allowed = ['expense_account_id', 'expense_vendor_id', 'expense_category_id', 'expense_client_id'];
+    $set = [];
+    foreach ($cols as $c => $v) {
+        if (in_array($c, $allowed, true)) {
+            $set[] = $c . ' = ' . intval($v);
+        }
+    }
+    if ($set === []) {
+        return 0;
+    }
+    $marker = '[refund of expense #' . intval($original_id) . ']';
+    mysqli_query($mysqli, 'UPDATE expenses SET ' . implode(', ', $set) . " WHERE expense_amount < 0 AND expense_description LIKE BINARY '%" . mysqli_real_escape_string($mysqli, str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $marker)) . "'");
+
+    return max(0, (int) mysqli_affected_rows($mysqli));
 }
 
 /**
@@ -583,8 +639,8 @@ function expenseRefundBinding($mysqli, int $original_id, float $refund_amount, i
     if (!$orig || (intval($orig['expense_client_id']) > 0 && !userMayAccessClient(intval($orig['expense_client_id'])))) {
         return ['error' => 'Expense not found'];
     }
-    if (moneyToCents($orig['expense_amount']) <= 0) {
-        return ['error' => 'Only a normal (positive) expense can be refunded'];
+    if (moneyToCents($orig['expense_amount']) <= 0 || expenseIsTransferRow($mysqli, $original_id)) {
+        return ['error' => 'Only a normal (positive) expense can be refunded'];   // R4: the expense row of an account transfer is not one
     }
     $marker = '[refund of expense #' . intval($original_id) . ']';
     $earlier = expenseRefundedSoFar($mysqli, $original_id, $exclude_id);

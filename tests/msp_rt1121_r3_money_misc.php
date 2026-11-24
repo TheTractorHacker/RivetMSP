@@ -82,7 +82,7 @@ $st20 = (string) $one('SELECT invoice_status FROM invoices WHERE invoice_id = 20
 $ok('insertStripePaymentOnce leaves a Cancelled invoice Cancelled and settles a Sent one as Paid', $st20 === 'Cancelled' && $st21 === 'Paid');
 $GLOBALS['__stripe_payment_state'] = null; insertStripePaymentOnce($m, '2026-11-23', 10, 'USD', 1, 'Stripe', 'pi_r3_20b', 20);
 $final = stripePaymentFinalStatus($m, 20, 'pi_r3_20b');
-$ok('stripePaymentFinalStatus on a late payment to a Cancelled invoice: status stays Cancelled, billing gets a review row', $final === 'Cancelled' && $one('SELECT invoice_status FROM invoices WHERE invoice_id = 20') === 'Cancelled' && (int) $one("SELECT COUNT(*) FROM history WHERE history_invoice_id = 20 AND history_status = 'Payment unrecorded'") === 1);
+$ok('stripePaymentFinalStatus on a late payment to a Cancelled invoice: status stays Cancelled, billing gets a review row', $final === 'Cancelled' && $one('SELECT invoice_status FROM invoices WHERE invoice_id = 20') === 'Cancelled' && (int) $one("SELECT COUNT(*) FROM history WHERE history_invoice_id = 20 AND history_status = 'Payment needs review'") === 1);   // R4: the label (the money IS recorded)
 $m->query("UPDATE invoices SET invoice_status = 'Partial' WHERE invoice_id = 21");   // a concurrent locked edit sets Partial after the commit
 $GLOBALS['__stripe_payment_state'] = ['status' => 'Paid', 'status_before' => 'Sent', 'overpaid_cents' => 0] + ($GLOBALS['__stripe_payment_state'] ?? []);
 $stripe_final = stripePaymentFinalStatus($m, 21, 'pi_r3_21');
