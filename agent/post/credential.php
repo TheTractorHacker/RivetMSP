@@ -64,8 +64,12 @@ if (isset($_POST['edit_credential'])) {
     // MSP-TENANT-1 (r2): without module_support the asset select is empty (value 0), so a plain save would unlink the credential from its asset.
     // Keep the stored link for such a role; for a role that can see assets, the posted asset must belong to this client.
     require_once dirname(__DIR__, 2) . '/includes/same_client.php';
-    if (lookupUserPermission('module_support') < 1) {
-        $asset_id = intval(getFieldById('credentials', $credential_id, 'credential_asset_id'));
+    // MSP-TENANT-1 (r3): also keep it when the form did not send the field at all (the modal omits it for such a role) or the stored asset is archived
+    // (the picker lists live assets only, so the form posted 0 for it).
+    $stored_asset_id = intval(getFieldById('credentials', $credential_id, 'credential_asset_id'));
+    $stored_asset_live = $stored_asset_id > 0 && mysqli_num_rows(mysqli_query($mysqli, "SELECT asset_id FROM assets WHERE asset_id = $stored_asset_id AND asset_archived_at IS NULL")) === 1;
+    if (lookupUserPermission('module_support') < 1 || !isset($_POST['asset']) || ($asset_id === 0 && $stored_asset_id > 0 && !$stored_asset_live)) {
+        $asset_id = $stored_asset_id;
     } else {
         assertSameClient('asset', [$asset_id], $client_id);
     }

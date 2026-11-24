@@ -220,6 +220,7 @@ ob_start();
                     </div>
                 </div>
 
+<?php if (lookupUserPermission('module_support') >= 1) { // a role without module_support gets no asset field at all, so a save cannot touch the stored link ?>
                 <div class="form-group">
                     <label>Asset</label>
                     <div class="input-group">
@@ -248,6 +249,7 @@ ob_start();
                         </select>
                     </div>
                 </div>
+<?php } ?>
 
             </div>
 

@@ -819,7 +819,7 @@ if (isset($_POST['link_asset_to_credential'])) {
     validateCSRFToken($_POST['csrf_token']);
 
     enforceUserPermission('module_support', 2);
-    enforceUserPermission('module_credential', 1); // MSP-TENANT-1 (r2): linking credentials needs the credential module, as the pop-up does
+    enforceUserPermission('module_credential', 2); // MSP-TENANT-1 (r3): linking writes credential_asset_id, so write level
 
     $credential_id = intval($_POST['credential_id']);
     $asset_id = intval($_POST['asset_id']);
@@ -847,7 +847,7 @@ if (isset($_POST['link_asset_to_credential'])) {
 
     logAction("Credential", "Link", "$session_name linked credential $credential_name to asset $asset_name", $client_id, $credential_id);
 
-    flash_alert("Asset <strong>$asset_name</strong> linked with credential <strong>$crdential_name</strong>");
+    flash_alert("Asset <strong>$asset_name</strong> linked with credential <strong>$credential_name</strong>");
 
     redirect();
 
@@ -858,7 +858,7 @@ if (isset($_GET['unlink_credential_from_asset'])) {
     validateCSRFToken($_GET['csrf_token']);
 
     enforceUserPermission('module_support', 2);
-    enforceUserPermission('module_credential', 1); // MSP-TENANT-1 (r2): linking credentials needs the credential module, as the pop-up does
+    enforceUserPermission('module_credential', 2); // MSP-TENANT-1 (r3): linking writes credential_asset_id, so write level
 
     $asset_id = intval($_GET['asset_id']);
     $credential_id = intval($_GET['credential_id']);
@@ -881,7 +881,7 @@ if (isset($_GET['unlink_credential_from_asset'])) {
 
     logAction("Credential", "Unlink", "$session_name unlinked asset $asset_name from credential $credential_name", $client_id, $credential_id);
 
-    flash_alert("Credential <strong>$credential_name</strong> unlinked from Asset <strong>$asset_name</strong>", 'errpr');
+    flash_alert("Credential <strong>$credential_name</strong> unlinked from Asset <strong>$asset_name</strong>", 'error');
 
     redirect();
 

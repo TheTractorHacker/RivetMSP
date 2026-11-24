@@ -18,7 +18,7 @@ if (isset($_POST['add_opportunity'])) {
     $amount = floatval($_POST['amount'] ?? 0);
     $probability = intval($_POST['probability'] ?? 0);
     $close_date = sanitizeInput($_POST['close_date'] ?? '');
-    $owner = intval($_POST['owner'] ?? 0);
+    $owner = staffUserIdOrZero($mysqli, intval($_POST['owner'] ?? 0));
     $notes = sanitizeInput($_POST['notes'] ?? '');
 
     // Only enforce client access when the opportunity is tied to a client
@@ -37,7 +37,7 @@ if (isset($_POST['add_opportunity'])) {
                 exit;
             }
         } else {
-            flash_alert("Pick a client before choosing a contact (the contact was not saved).", 'error');
+            flash_alert("Pick a client before choosing a contact. Nothing was saved.", 'error');
             redirect();
             exit;
         }
@@ -105,7 +105,7 @@ if (isset($_POST['edit_opportunity'])) {
     $amount = floatval($_POST['amount'] ?? 0);
     $probability = intval($_POST['probability'] ?? 0);
     $close_date = sanitizeInput($_POST['close_date'] ?? '');
-    $owner = intval($_POST['owner'] ?? 0);
+    $owner = staffUserIdOrZero($mysqli, intval($_POST['owner'] ?? 0));
     $notes = sanitizeInput($_POST['notes'] ?? '');
 
     if ($client_id) {
@@ -122,8 +122,13 @@ if (isset($_POST['edit_opportunity'])) {
                 redirect();
                 exit;
             }
+        } elseif ($contact_id === intval(getFieldById('opportunities', $opportunity_id, 'opportunity_contact_id'))) {
+            // Older data: a contact but no client. The pop-up keeps that contact selected, so refusing it would make the opportunity impossible to save
+            // (even a rename). Drop the orphan contact, save everything else, and say so.
+            $contact_id = 0;
+            flash_alert("This opportunity has no client, so its contact was cleared. Pick a client to attach a contact.", 'warning');
         } else {
-            flash_alert("Pick a client before choosing a contact (the contact was not saved).", 'error');
+            flash_alert("Pick a client before choosing a contact. Nothing was saved.", 'error');
             redirect();
             exit;
         }

@@ -28,7 +28,7 @@ ob_start();
                 <div class="input-group-prepend">
                     <span class="input-group-text"><i class="fa fa-fw fa-balance-scale"></i></span>
                 </div>
-                <input type="text" inputmode="numeric" pattern="[0-9]*" class="form-control" name="qty" placeholder="Units to add" required>
+                <input type="number" min="1" max="1000000" step="1" inputmode="numeric" class="form-control" name="qty" placeholder="Units to add" required>
             </div>
         </div>
 

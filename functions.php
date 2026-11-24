@@ -4555,10 +4555,26 @@ function getCompanyNameAndPhone(): array {
 // sites that have them wired up and can reassign from here - this is only
 // the fallback used at INSERT time, one tier below an explicit pick and one
 // tier above staying unassigned.
+// MSP-TENANT-2 (r3): the staff pickers only list active staff (user_type 1), but a handler used to trust whatever id was posted, so a crafted
+// request could make a client portal login (user_type 2, another tenant's contact) the assignee or owner and have the ticket e-mailed to them.
+// Returns $user_id when it is a staff account that is not archived, otherwise 0. 0 stays 0 (nothing chosen).
+function staffUserIdOrZero($mysqli, int $user_id): int {
+    $user_id = intval($user_id);
+    if ($user_id <= 0 || !$mysqli) {
+        return 0;
+    }
+    $res = mysqli_query($mysqli, "SELECT user_id FROM users WHERE user_id = $user_id AND user_type = 1 AND user_archived_at IS NULL LIMIT 1");
+    return ($res && mysqli_num_rows($res) > 0) ? $user_id : 0;
+}
+
 function resolveTicketAssignee(int $explicit_assigned_to, int $client_id = 0): int {
     global $config_ticket_default_technician_id, $mysqli;
     if ($explicit_assigned_to > 0) {
-        return $explicit_assigned_to;
+        // An explicit id must be an active staff account; anything else (a portal login, an archived or unknown id) falls through to the default technician / unassigned.
+        $staff = staffUserIdOrZero($mysqli, $explicit_assigned_to);
+        if ($staff > 0) {
+            return $staff;
+        }
     }
     $default_tech = intval($config_ticket_default_technician_id ?? 0);
     if ($default_tech > 0) {

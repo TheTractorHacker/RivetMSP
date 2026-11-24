@@ -1,5 +1,8 @@
 <?php
 
+// MSP-TENANT-1 (r3): declared before the layout include so a role without the module gets a real HTTP 403, not a 200 page after the header
+$page_required_module = 'module_support';
+
 // If client_id is in URI then show client Side Bar and client header
 if (isset($_GET['client_id'])) {
     require_once "includes/inc_all_client.php";
@@ -415,8 +418,8 @@ while ($row = mysqli_fetch_assoc($sql)) {
             $sql_ts = mysqli_query($mysqli, "SELECT ts.schedule_id, ts.schedule_start, ts.schedule_end,
                 t.ticket_id, t.ticket_prefix, t.ticket_number, t.ticket_subject,
                 st.ticket_status_name, u.user_name, u.user_color
-            FROM clients c
-            LEFT JOIN tickets t ON t.ticket_client_id = c.client_id
+            FROM clients
+            LEFT JOIN tickets t ON t.ticket_client_id = clients.client_id
             LEFT JOIN ticket_schedules ts ON ts.schedule_ticket_id = t.ticket_id
             LEFT JOIN ticket_statuses st ON t.ticket_status = st.ticket_status_id
             LEFT JOIN users u ON u.user_id = ts.schedule_tech_id
