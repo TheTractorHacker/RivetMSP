@@ -47,6 +47,8 @@ if (
 require_once "includes/inc_set_timezone.php";
 
 $session_ip = sanitizeInput(getIP());
+// Round 5: ONE refusal body for every 'wrong password' outcome (indentation differences used to tell a correct password for a portal-off / SSO account apart by length)
+$login_refusal_html = "\n              <div class='alert alert-danger'>\n                Incorrect username or password.\n              </div>";
 $session_user_agent = sanitizeInput($_SERVER['HTTP_USER_AGENT'] ?? '');
 
 // IMPORTANT (Option B support): ensure this exists in this scope so logAction() can use it
@@ -290,10 +292,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (isset($_POST['login']) || isset($_
             // MSP-AUTH-10/-7 (round 2): no 0.4 s pad here. Nothing is looked up on this path, so there is no timing to hide, and a pad only
             // let an unthrottled caller hold a PHP worker per request. It returns at once, as it did before the floor existed.
             header("HTTP/1.1 401 Unauthorized");
-            $response = "
-              <div class='alert alert-danger'>
-                Incorrect username or password.
-              </div>";
+            $response = $login_refusal_html;
         } else {
             // Password-guessing throttle (Redis through RivetCore; open if Redis is unavailable). MSP-AUTH-8: per address (IPv6: its /64) and per ACCOUNT,
             // keyed on the resolved account so every spelling of the e-mail shares one bucket; an attempt is reserved atomically here and given back
@@ -475,10 +474,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (isset($_POST['login']) || isset($_
             rivetLoginFailFloor($login_t0);   // MSP-AUTH-7: a wrong password takes the same time whichever hash it was checked against (1.0 s floor, round 3)
             header("HTTP/1.1 401 Unauthorized");
 
-            $response = "
-              <div class='alert alert-danger'>
-                Incorrect username or password.
-              </div>";
+            $response = $login_refusal_html;
         } else {
 
             if ($is_login_step) {
@@ -912,10 +908,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (isset($_POST['login']) || isset($_
                         rivetLoginFailFinish($login_t0, $is_login_step ? $login_hashes_done : null, $login_hash_budget, $password ?? '', $login_dummy_hash);
                         header("HTTP/1.1 401 Unauthorized");
 
-                        $response = "
-                          <div class='alert alert-danger'>
-                            Incorrect username or password.
-                          </div>";
+                        $response = $login_refusal_html;
                     } else {
 
                         // Client login user id can be clobbered by SELECT users.*, contacts.*, clients.* collisions.
@@ -970,10 +963,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (isset($_POST['login']) || isset($_
                             rivetLoginFailFinish($login_t0, $is_login_step ? $login_hashes_done : null, $login_hash_budget, $password ?? '', $login_dummy_hash);   // round 4: after the log row, so the floor covers it
 
                             header("HTTP/1.1 401 Unauthorized");
-                            $response = "
-                              <div class='alert alert-danger'>
-                                Incorrect username or password.
-                              </div>";
+                            $response = $login_refusal_html;
                         }
                     }
                 }

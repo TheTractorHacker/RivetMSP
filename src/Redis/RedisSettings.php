@@ -188,8 +188,8 @@ final class RedisSettings
             $scope = rivetFailScope();
         }
         if ($scope !== '') {
-            // round 4: the MCP tool limiter's buckets ('mcp:u<id>') are named by the vendored pipeline and cannot carry the scope, so they are listed explicitly (clearing them on one install also resets the same-named buckets of another one: harmless, it only forgets counts)
-            $def['rate_limits']['patterns'] = ['rivetmsp:rl:' . $scope . '*', 'rivetmsp:rl:mcp:*', 'api_rl:' . $scope . '*', 'rivetmsp:fail:' . $scope . '*', 'rivetmsp:claim:' . $scope . '*'];
+            // round 5: the MCP tool limiter (src/Mcp/McpPipeline.php) now carries the scope in its key prefix ('rivetmsp:<scope>rl:mcp:u<id>'), so this install's buckets are cleared and no other install's
+            $def['rate_limits']['patterns'] = ['rivetmsp:rl:' . $scope . '*', 'rivetmsp:' . $scope . 'rl:*', 'api_rl:' . $scope . '*', 'rivetmsp:fail:' . $scope . '*', 'rivetmsp:claim:' . $scope . '*'];
         }
 
         return $def;

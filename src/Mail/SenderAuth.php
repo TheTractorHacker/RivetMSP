@@ -63,7 +63,9 @@ final class SenderAuth
         // are not trusted on all of them. A mailbox without its own list uses the global one, as before.
         $all = MailSettings::all($db);
         $ids = (string) ($all['sender_auth_authserv_ids_mb_' . $mailboxId] ?? '');
-        if (trim($ids) === '') {
+        if (strtolower(trim($ids)) === 'none') {
+            $ids = '';   // round 5: the word "none" opts this mailbox OUT of the global list (only the built-in provider ids apply)
+        } elseif (trim($ids) === '') {
             $ids = (string) ($all['sender_auth_authserv_ids'] ?? '');
         }
         $r = self::assess((array) ($norm['headers'] ?? []), $type, $ids, $fromEmail);
@@ -240,6 +242,11 @@ final class SenderAuth
             if ($c === '"' && $depth > 0) {
                 // Round 4: a quoted string INSIDE a comment (a provider echoing the envelope sender, google.com: domain of "a b"@x designates ...) is read as a quoted
                 // run: a ')' inside it does not close the comment, so what it hides stays hidden (never mis-read as another method). Unbalanced: refused below.
+                // Round 5: a quoted run in a comment is only an envelope local-part: its closing quote must be followed directly by '@'. Anything else (a provider that
+                // un-escapes the local-part could otherwise close the run and the comment early and have text injected at depth 0 parsed as a result) is refused.
+                if ($cQuote && ($s[$i + 1] ?? '') !== '@') {
+                    return null;
+                }
                 $cQuote = !$cQuote;
                 continue;
             }
@@ -284,7 +291,25 @@ final class SenderAuth
         'com.br' => 1, 'net.br' => 1, 'org.br' => 1, 'com.mx' => 1, 'com.ar' => 1, 'com.cn' => 1, 'net.cn' => 1, 'org.cn' => 1,
         'com.tr' => 1, 'com.sg' => 1, 'com.hk' => 1, 'co.kr' => 1, 'or.kr' => 1, 'co.il' => 1, 'com.pl' => 1, 'co.id' => 1,
         'github.io' => 1, 'herokuapp.com' => 1, 'appspot.com' => 1, 'blogspot.com' => 1, 'azurewebsites.net' => 1,
+        'pages.dev' => 1, 'workers.dev' => 1, 'onmicrosoft.com' => 1, 'vercel.app' => 1, 'netlify.app' => 1, 'web.app' => 1, 'firebaseapp.com' => 1,
+        'cloudfront.net' => 1, 'amazonaws.com' => 1, 'azureedge.net' => 1, 'cloudapp.net' => 1, 'trafficmanager.net' => 1, 'sharepoint.com' => 1,
+        'googleusercontent.com' => 1, 'gitlab.io' => 1, 'fly.dev' => 1, 'onrender.com' => 1, 'repl.co' => 1, 'glitch.me' => 1, 'surge.sh' => 1,
     ];
+
+    /**
+     * Round 5: is $d a public suffix (never an organisational domain)? The built-in list plus a pattern for the generic second-level registries of country
+     * domains (co.xx, com.xx, ac.xx, gov.xx ... under any two-letter ccTLD, e.g. ac.jp, co.ke, gov.pl) and for shared-hosting / tenant domains an attacker can
+     * register a name under (pages.dev, onmicrosoft.com ...). The full public suffix list is not shipped; a suffix this misses only widens alignment between
+     * two domains that already share an authenticated parent.
+     */
+    private static function isPublicSuffix(string $d): bool
+    {
+        if (isset(self::PUBLIC_SUFFIXES[$d])) {
+            return true;
+        }
+
+        return preg_match('/^(com?|org?|net|gov|gob|gouv|edu|ac|ne|or|go|mil|sch|ltd|plc|nom)\.[a-z]{2}$/', $d) === 1;
+    }
 
     private static function idTrusted(string $id, array $trusted): bool
     {
@@ -315,7 +340,7 @@ final class SenderAuth
             return true;
         }
         // Round 4: a parent that is a PUBLIC SUFFIX (co.uk, com.au ...) is not an organisational domain: "co.uk" is not aligned with "victim.co.uk".
-        if (isset(self::PUBLIC_SUFFIXES[$a]) || isset(self::PUBLIC_SUFFIXES[$b])) {
+        if (self::isPublicSuffix($a) || self::isPublicSuffix($b)) {
             return false;
         }
         return str_ends_with($a, '.' . $b) || str_ends_with($b, '.' . $a);

@@ -228,7 +228,7 @@ if (!$api_user_id && $legacy_key_raw !== null) {
     // per address and window (without Redis: one per address per minute through APCu, or 1 in 50).
     require_once $DOCUMENT_ROOT . '/includes/redis_guards.php';
     $legacy_ip  = (string) getIP();
-    $legacy_ipk = rivetIpKey($legacy_ip);
+    $legacy_ipk = rivetIpAggregateKey($legacy_ip);   // round 5: counted and logged per IPv6 /48 (IPv4: the address), so rotating /64s cannot write a row per request or reset the count
     if ($legacy_key_in_url_or_body) {
         header('Deprecation: true');   // keys in a URL or a request body end up in access logs and proxies: send X-Api-Key instead
     }

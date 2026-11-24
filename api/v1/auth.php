@@ -289,7 +289,7 @@ if (!$user || !$password_ok) {
     // each also an auth.login_failed audit event (webhooks, event rules and the audit chain), which the type-separation had silently cut off.
     if (rivetLogOnce('api-login-failed:' . rivetIpKey($api_ip) . ':' . $api_identity, 300)
         && (rivetFailAdd('api-login-failed-n:' . rivetIpAggregateKey($api_ip), 300) ?? 1) <= 5) {
-        $session_user_id = $user ? (int) $user['user_id'] : 0;
+        $session_user_id = 0;   // round 5: the actor of a failed sign-in is nobody (as on the web path); the targeted account is the ENTITY id below, never the actor
         logAction('API', 'Login Failed', 'Failed mobile API sign-in for ' . substr(preg_replace('/[^\x20-\x7e]/', '?', $username), 0, 80), 0, $user ? (int) $user['user_id'] : 0);
         $session_user_id = 0;
     }

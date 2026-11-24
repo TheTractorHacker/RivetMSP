@@ -210,7 +210,7 @@ ob_start();
         <div class="form-group">
             <label>Trusted authserv-id(s) for this mailbox</label>
             <input type="text" class="form-control" name="sender_auth_authserv_ids_mb" maxlength="250" value="<?= nullable_htmlentities((string) ($mb_sa_all['sender_auth_authserv_ids_mb_' . $mailbox_id] ?? '')) ?>" placeholder="Blank: use the list in Mail intake settings">
-            <small class="form-text text-muted">Replaces the global list for this mailbox only (the built-in Google and Microsoft ids still apply).</small>
+            <small class="form-text text-muted">Replaces the global list for this mailbox only (the built-in Google and Microsoft ids still apply). Enter <code>none</code> to ignore the global list for this mailbox.</small>
         </div>
 
         <div class="form-group">
