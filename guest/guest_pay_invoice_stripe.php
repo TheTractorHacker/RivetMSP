@@ -328,12 +328,8 @@ if (isset($_GET['invoice_id'], $_GET['url_key']) && !isset($_GET['payment_intent
         mysqli_query($mysqli, "INSERT INTO expenses SET expense_date = '$pi_date', expense_amount = $gateway_fee, expense_currency_code = '$invoice_currency_code', expense_account_id = $stripe_account, expense_vendor_id = $stripe_expense_vendor, expense_client_id = $client_id, expense_category_id = $stripe_expense_category, expense_description = 'Stripe Transaction for Invoice $invoice_prefix$invoice_number In the Amount of $balance_to_pay', expense_reference = 'Stripe - $pi_id'");
     }
 
-    // Recompute invoice status from total payments, rather than assuming this
-    // single PaymentIntent covers the invoice in full - matches guest/payment_webhook.php.
-    $paid_row = mysqli_fetch_assoc(mysqli_query($mysqli, "SELECT SUM(payment_amount) AS amount_paid FROM payments WHERE payment_invoice_id = $invoice_id"));
-    $total_paid = floatval($paid_row['amount_paid']);
-    $invoice_status = invoiceStatusAfterPayment($invoice_amount, $total_paid);
-    mysqli_query($mysqli, "UPDATE invoices SET invoice_status = '$invoice_status' WHERE invoice_id = $invoice_id");
+    // R3: the status was written under the invoice lock by insertStripePaymentOnce(); this only reads it (and tells billing when the invoice stopped being payable meanwhile)
+    $invoice_status = stripePaymentFinalStatus($mysqli, $invoice_id, $pi_id);
     mysqli_query($mysqli, "INSERT INTO history SET history_status = '$invoice_status', history_description = 'Online Payment added (client) - $ip - $os - $browser', history_invoice_id = $invoice_id");
 
     // Notify

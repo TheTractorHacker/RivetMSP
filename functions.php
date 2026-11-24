@@ -4034,10 +4034,10 @@ function clientActivityLogFilterSql() {
         'module_support'    => ['Ticket', 'Ticket Reply', 'Ticket View', 'Recurring Ticket', 'Recurring_Ticket', 'Asset', 'Asset Interface', 'Document', 'Document Version', 'File', 'Folder',
                                 'Network', 'Network Drive', 'Domain', 'Certificate', 'Software', 'Project', 'Task', 'Service', 'Vendor', 'Vendor Contact', 'Location', 'Rack', 'Printer',
                                 'Structured Documentation', 'Structured Doc', 'Mail Request', 'Worksheet', 'Outtake', 'Calendar Event', 'Calendar', 'RMM', 'Endpoint Agent', 'Support', 'Email', 'Mail', 'Mailbox', 'Tag', 'Category', 'Automation',
-                                'Compliance', 'Client Portal', 'Integration', 'Onboarding Template', 'Ticket Template', 'Project Template', 'Pax8'],
+                                'Compliance', 'Client Portal', 'Integration', 'Onboarding Template', 'Ticket Template', 'Project Template'],
         'module_credential' => ['Credential', 'Crednetial'],
         'module_kb'         => ['Knowledge Base'],
-        'module_sales'      => ['Invoice', 'Quote', 'Recurring Invoice', 'Contract', 'Opportunity', 'Product'],
+        'module_sales'      => ['Invoice', 'Quote', 'Recurring Invoice', 'Contract', 'Opportunity', 'Product', 'Pax8'],   // R3: Pax8 rows carry recurring-invoice quantities and sell prices
         'module_financial'  => ['Payment', 'Payments', 'Expense', 'Recurring Expense', 'Revenue', 'Trip', 'Credit', 'Account Transfer'],
     ];
     $shown = [];

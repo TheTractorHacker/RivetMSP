@@ -349,13 +349,11 @@ final class AuditChain
         $max = (int) ($x[0] ?? 1);
         $v = PlatformSettings::get($this->db, 'audit_utc_era_from', '');
         if ($v === '') {
-            // The first sealing after the upgrade. The row being sealed right now (ChainedAudit seals each row as it writes it) is already UTC, so the era
-            // starts after the newest SEALED row; an old unsealed backlog (older than any zone offset, 20 h) is local time and stays below it.
-            $r = $this->db->query('SELECT COALESCE(MAX(audit_id), 0) FROM audit_events WHERE row_hash IS NOT NULL');
-            $sealedMax = (int) ($r ? ($r->fetch_row()[0] ?? 0) : 0);
-            $r = $this->db->query('SELECT COALESCE(MAX(audit_id), 0) FROM audit_events WHERE row_hash IS NULL AND created_at < (UTC_TIMESTAMP() - INTERVAL 20 HOUR)');
-            $backlogMax = (int) ($r ? ($r->fetch_row()[0] ?? 0) : 0);
-            $era = min($max, max($sealedMax, $backlogMax) + 1);
+            // The first sealing after the upgrade: everything that exists is older than the UTC writer (era = MAX+1), except the rows written in the last few minutes,
+            // which are the ones ChainedAudit is sealing right now (it seals each row as it writes it): those are UTC already and belong to the era.
+            $r = $this->db->query('SELECT MIN(audit_id) FROM audit_events WHERE row_hash IS NULL AND created_at BETWEEN (UTC_TIMESTAMP() - INTERVAL 5 MINUTE) AND (UTC_TIMESTAMP() + INTERVAL 5 MINUTE)');
+            $fresh = $r ? (int) ($r->fetch_row()[0] ?? 0) : 0;
+            $era = $fresh > 0 ? $fresh : $max;
             PlatformSettings::set($this->db, 'audit_utc_era_from', $this->signEra($era));
             error_log('AUDIT CHAIN: UTC era initialised at audit id #' . $era);
 
@@ -952,7 +950,7 @@ final class AuditChain
         // R2 MONEY: a floorless (version 1) anchor and an oldest row retention cannot explain: warn (the first record() will not adopt it as the floor)
         if ($file !== null && !self::hasFloor($file) && $out['checked'] > 0 && !$this->cutPlausible([(int) $out['first_id'], (string) $out['first_prev']])) {
             $out['warning'] = 'unexplained_cut';
-            $out['warning_text'] = 'The oldest audit entry (#' . (int) $out['first_id'] . ') does not start the chain and its age is not explained by the retention period. It was not adopted as the signed floor. If you know old entries were removed on purpose, use Re-anchor on Administration > Audit trail; otherwise treat it as tampering.';
+            $out['warning_text'] = 'The oldest audit entry (#' . (int) $out['first_id'] . ') does not start the chain and its age is not explained by the retention period. It was not adopted as the signed floor. This is also what a long quiet spell (a shutdown, the audit module switched off for a while) or a raised retention period looks like. If you know why the oldest entries are missing, use Re-anchor on Administration > Audit trail to accept them as they are; if you do not, check who can write to the database.';
         }
 
         return $out;
@@ -1044,10 +1042,8 @@ final class AuditChain
             $x = $this->db->query("SELECT (SELECT MAX(audit_id) FROM audit_events WHERE created_at < $cut), (SELECT MIN(audit_id) FROM audit_events WHERE created_at >= $cut)")->fetch_row();
             $maxOld = $x[0] === null ? 0 : (int) $x[0];
             $minYoung = $x[1] === null ? PHP_INT_MAX : (int) $x[1];
-            // R3: audit_events.created_at is UTC since R2 while the cron session (and RetentionService's NOW()) run in the company zone, which deleted rows up to
-            // 14 h early east of UTC: the cut-off above is UTC_TIMESTAMP() and the audit rows are ALWAYS deleted here by audit_id prefix, never by the service.
-            $byId = true;
-            $limit = $minYoung < $maxOld ? $minYoung : $maxOld + 1;   // rows with audit_id < $limit are the ones this prune removes
+            $byId = $minYoung < $maxOld;
+            $limit = $byId ? $minYoung : $maxOld + 1;   // rows with audit_id < $limit are the ones this prune removes
             // the exact boundary: the newest SEALED row that will be deleted (its hash is what the new oldest row must carry as prev_hash)
             $b = $this->db->query("SELECT audit_id, row_hash FROM audit_events WHERE row_hash IS NOT NULL AND audit_id < $limit ORDER BY audit_id DESC LIMIT 1");
             $boundary = $b ? $b->fetch_assoc() : null;
@@ -1064,13 +1060,15 @@ final class AuditChain
             if ($byId) {
                 $n = 0;
                 do {
-                    $this->db->query("DELETE FROM audit_events WHERE audit_id < $limit ORDER BY audit_id LIMIT 1000");
+                    $this->db->query("DELETE FROM audit_events WHERE audit_id < $minYoung ORDER BY audit_id LIMIT 1000");
                     $d = max(0, $this->db->affected_rows);
                     $n += $d;
                 } while ($d >= 1000);
                 $pruned = $prune(0) + ['audit_events' => $n];
             } else {
-                $pruned = $prune($retentionDays);
+                // R3: audit_events.created_at is UTC since R2 but the cron session (and RetentionService's SELECT NOW()) run in the company zone, which deleted rows up to 14 h
+                // before the retention period east of UTC. The cut-off above is UTC_TIMESTAMP(); the service runs under a UTC session too (its other tables are written by Core in UTC).
+                $pruned = $this->underUtcSession(fn () => $prune($retentionDays));
             }
             [$nid, $nprev] = $this->oldestSealedFloor();
             if ($nid === $oldId || $oldId === 0) {
@@ -1103,6 +1101,35 @@ final class AuditChain
             return ['pruned' => $pruned, 'audit' => 'pruned ' . (int) ($pruned['audit_events'] ?? 0) . ' entries; floor moved to #' . $floor[0]];
         } finally {
             $this->dropFloorLock($took);
+        }
+    }
+
+    /** R3: run $fn with the database session in UTC, restoring the zone afterwards (also when $fn throws). */
+    private function underUtcSession(callable $fn): mixed
+    {
+        $prev = null;
+        try {
+            $r = $this->db->query('SELECT @@session.time_zone');
+            $x = $r ? $r->fetch_row() : null;
+            $prev = $x ? (string) $x[0] : null;
+            if ($prev !== null && $prev !== '+00:00') {
+                $this->db->query("SET time_zone = '+00:00'");
+            } else {
+                $prev = null;
+            }
+        } catch (\Throwable) {
+            $prev = null;
+        }
+        try {
+            return $fn();
+        } finally {
+            if ($prev !== null) {
+                try {
+                    $this->db->query("SET time_zone = '" . $this->db->real_escape_string($prev) . "'");
+                } catch (\Throwable) {
+                    // the connection is going away anyway
+                }
+            }
         }
     }
 

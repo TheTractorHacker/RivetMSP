@@ -33,7 +33,7 @@ if (isset($_POST['add_payment'])) {
 
     // Recomputed server-side under a row lock - the submitted $_POST['balance'] is client-controlled, and
     // two simultaneous submits must not both pass the balance check.
-    mysqli_begin_transaction($mysqli);
+    beginMoneyTransaction($mysqli);   // R3: READ COMMITTED (see billing_guards.php)
     $balance_row = mysqli_fetch_assoc(mysqli_query($mysqli,
         "SELECT invoice_status, invoice_currency_code, invoice_amount - IFNULL((SELECT SUM(payment_amount) FROM payments WHERE payment_invoice_id = invoice_id), 0) AS balance
          FROM invoices WHERE invoice_id = $invoice_id LIMIT 1 FOR UPDATE"));
@@ -265,7 +265,7 @@ if (isset($_POST['edit_payment'])) {
 
     // MSP-MONEY-4: the invoice row is locked (as add_payment does) so an edit_invoice / item edit / second payment cannot slip between the balance
     // check and the UPDATE; the invoice and the payment are read again under the lock.
-    mysqli_begin_transaction($mysqli);
+    beginMoneyTransaction($mysqli);   // R3: READ COMMITTED (see billing_guards.php)
     $payment_row = mysqli_fetch_assoc(mysqli_query($mysqli,
         "SELECT payment_invoice_id, payment_amount, payment_date, payment_account_id, payment_method, payment_reference, invoice_client_id, invoice_amount, invoice_status
          FROM invoices LEFT JOIN payments ON payment_invoice_id = invoice_id AND payment_id = $payment_id
@@ -925,7 +925,7 @@ if (isset($_POST['add_bulk_payment'])) {
 
     // The balance field submitted by the form is client-controlled and never trusted: balances are recomputed here under
     // row locks, so two simultaneous submits cannot both spend the same balance.
-    mysqli_begin_transaction($mysqli);
+    beginMoneyTransaction($mysqli);   // R3: READ COMMITTED (see billing_guards.php)
 
     // Only invoices open for payment (not Draft, Paid, Cancelled or Non-Billable), balance computed in SQL
     $result_invoices = mysqli_query($mysqli,
@@ -1099,7 +1099,7 @@ if (isset($_GET['delete_payment'])) {
     enforceClientAccess();
 
     // MSP-MONEY-4: serialise with add_payment / edit_invoice on the invoice row, and read the payment again under the lock
-    mysqli_begin_transaction($mysqli);
+    beginMoneyTransaction($mysqli);   // R3: READ COMMITTED (see billing_guards.php)
     mysqli_query($mysqli, "SELECT invoice_id FROM invoices WHERE invoice_id = $invoice_id FOR UPDATE");
     $again = mysqli_fetch_assoc(mysqli_query($mysqli, "SELECT payment_amount, payment_date, payment_account_id FROM payments WHERE payment_id = $payment_id"));
     if (!$again) {

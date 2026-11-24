@@ -139,7 +139,7 @@ if (isset($_POST['add_quote_to_invoice'])) {
     $date = sanitizeInput($_POST['date']);
 
     // The transaction + row lock makes the check-then-invoice atomic: a double submit cannot create two invoices
-    mysqli_begin_transaction($mysqli);
+    beginMoneyTransaction($mysqli);   // R3: READ COMMITTED (see billing_guards.php)
     $sql = mysqli_query($mysqli,"SELECT * FROM clients, quotes WHERE client_id = quote_client_id AND quote_id = $quote_id FOR UPDATE");
     $row = mysqli_fetch_assoc($sql);
     if (!$row) {
