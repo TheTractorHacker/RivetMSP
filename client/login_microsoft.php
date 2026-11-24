@@ -171,7 +171,7 @@ if ($ms_state_ok) {
             // administrator changes the contact's e-mail or sign-in method. It uses users.user_oidc_issuer / user_oidc_subject ('entra:<tid>' / oid).
             $entra_bind = $user_auth_method == 'azure' ? secPortalEntraBind($mysqli, $user_id, $entra_tid, (string) $msgraph_response['id']) : true;
             if ($user_auth_method == 'azure' && !$entra_bind) {
-                logAction("Client Login", "Failed", "Entra sign-in for $upn refused: the directory/identity does not match the one this portal account (or this client) is bound to", $client_id, $user_id);
+                logAction("Client Login", "Failed", "Entra sign-in for $upn refused: the directory/identity does not match the one this portal account is bound to (or the one its client is bound to)", $client_id, $user_id);
                 header('Location: /login.php?sso_error=entra');   // login.php shows a fixed message for this flag ($_SESSION['login_message'] is not read there)
                 exit;
             }
