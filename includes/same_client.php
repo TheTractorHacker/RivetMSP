@@ -81,6 +81,15 @@ function assertSameClientUnlessUnchanged(string $kind, int $id, int $stored_id, 
 }
 
 /**
+ * R7: list variant of the above (additional assets). Ids already stored on the record (legacy) stay saveable; only newly added ids are checked.
+ */
+function assertSameClientListUnlessUnchanged(string $kind, $ids, array $stored_ids, int $client_id): void
+{
+    $stored = array_map('intval', $stored_ids);
+    assertSameClient($kind, array_values(array_diff(array_map('intval', (array) $ids), $stored)), $client_id);
+}
+
+/**
  * MSP-TENANT-2 (r4): LINK handler guard. Call right after enforceClientAccess() and BEFORE any name lookup. The record being linked
  * must exist and belong to the same client as the record it is linked to. The refusal is generic: it never echoes a name.
  */

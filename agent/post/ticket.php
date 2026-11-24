@@ -67,13 +67,18 @@ if (isset($_POST['add_ticket'])) {
 
     enforceClientAccess();
 
-    // Every linked object must belong to the ticket's client (MSP-DS-11)
-    assertSameClient('contact', $contact_id, $client_id);
-    assertSameClient('asset', $asset_id, $client_id);
-    assertSameClient('asset', $_POST['additional_assets'] ?? [], $client_id);
-    assertSameClient('vendor', $vendor_id, $client_id);
-    assertSameClient('location', $location_id, $client_id);
-    assertSameClient('project', $project_id, $client_id);
+    // Every linked object must belong to the ticket's client (MSP-DS-11).
+    // R7: a value unchanged from what the ticket already stores (a legacy cross-client link) stays saveable; only a changed/added one is checked
+    $stored_ticket_links = mysqli_fetch_assoc(mysqli_query($mysqli, "SELECT ticket_contact_id, ticket_asset_id, ticket_vendor_id, ticket_location_id, ticket_project_id FROM tickets WHERE ticket_id = $ticket_id LIMIT 1")) ?: [];
+    $stored_extra_assets = [];
+    $se = mysqli_query($mysqli, "SELECT asset_id FROM ticket_assets WHERE ticket_id = $ticket_id");
+    while ($se && ($sr = mysqli_fetch_row($se))) { $stored_extra_assets[] = (int) $sr[0]; }
+    assertSameClientUnlessUnchanged('contact', $contact_id, intval($stored_ticket_links['ticket_contact_id'] ?? 0), $client_id);
+    assertSameClientUnlessUnchanged('asset', $asset_id, intval($stored_ticket_links['ticket_asset_id'] ?? 0), $client_id);
+    assertSameClientListUnlessUnchanged('asset', $_POST['additional_assets'] ?? [], $stored_extra_assets, $client_id);
+    assertSameClientUnlessUnchanged('vendor', $vendor_id, intval($stored_ticket_links['ticket_vendor_id'] ?? 0), $client_id);
+    assertSameClientUnlessUnchanged('location', $location_id, intval($stored_ticket_links['ticket_location_id'] ?? 0), $client_id);
+    assertSameClientUnlessUnchanged('project', $project_id, intval($stored_ticket_links['ticket_project_id'] ?? 0), $client_id);
 
     // Add the primary contact as the ticket contact if "Use primary contact" is checked
     if ($use_primary_contact == 1) {
@@ -333,13 +338,18 @@ if (isset($_POST['edit_ticket'])) {
         enforceClientAccess();
     }
 
-    // Every linked object must belong to the ticket's client (MSP-DS-11)
-    assertSameClient('contact', $contact_id, $client_id);
-    assertSameClient('asset', $asset_id, $client_id);
-    assertSameClient('asset', $_POST['additional_assets'] ?? [], $client_id);
-    assertSameClient('vendor', $vendor_id, $client_id);
-    assertSameClient('location', $location_id, $client_id);
-    assertSameClient('project', $project_id, $client_id);
+    // Every linked object must belong to the ticket's client (MSP-DS-11).
+    // R7: a value unchanged from what the ticket already stores (a legacy cross-client link) stays saveable; only a changed/added one is checked
+    $stored_ticket_links = mysqli_fetch_assoc(mysqli_query($mysqli, "SELECT ticket_contact_id, ticket_asset_id, ticket_vendor_id, ticket_location_id, ticket_project_id FROM tickets WHERE ticket_id = $ticket_id LIMIT 1")) ?: [];
+    $stored_extra_assets = [];
+    $se = mysqli_query($mysqli, "SELECT asset_id FROM ticket_assets WHERE ticket_id = $ticket_id");
+    while ($se && ($sr = mysqli_fetch_row($se))) { $stored_extra_assets[] = (int) $sr[0]; }
+    assertSameClientUnlessUnchanged('contact', $contact_id, intval($stored_ticket_links['ticket_contact_id'] ?? 0), $client_id);
+    assertSameClientUnlessUnchanged('asset', $asset_id, intval($stored_ticket_links['ticket_asset_id'] ?? 0), $client_id);
+    assertSameClientListUnlessUnchanged('asset', $_POST['additional_assets'] ?? [], $stored_extra_assets, $client_id);
+    assertSameClientUnlessUnchanged('vendor', $vendor_id, intval($stored_ticket_links['ticket_vendor_id'] ?? 0), $client_id);
+    assertSameClientUnlessUnchanged('location', $location_id, intval($stored_ticket_links['ticket_location_id'] ?? 0), $client_id);
+    assertSameClientUnlessUnchanged('project', $project_id, intval($stored_ticket_links['ticket_project_id'] ?? 0), $client_id);
 
     // Round 5: a CHANGED assignee must be staff who may work this client (an unchanged one is left alone)
     if ($assigned_to > 0 && $assigned_to !== intval(getFieldById('tickets', $ticket_id, 'ticket_assigned_to')) && !staffMayWorkClient($mysqli, $assigned_to, $client_id)) {
@@ -916,15 +926,23 @@ if (isset($_GET['delete_ticket_watcher'])) {
     $client_id = intval($row['ticket_client_id']);
     $ticket_id = intval($row['ticket_id']);
 
+    // R7: an unknown watcher id (LEFT JOIN gives no ticket) must not write history/log rows for ticket 0
+    if (!$row || $ticket_id < 1) {
+        flash_alert('No such link; nothing was changed.', 'error');
+        redirect();
+    }
+
     // Don't Enforce Client Access if Ticket doesn't have an assigned client
     if ($client_id) {
         enforceClientAccess();
     }
 
     mysqli_query($mysqli, "DELETE FROM ticket_watchers WHERE watcher_id = $watcher_id");
-    if (mysqli_affected_rows($mysqli) > 0 && $ticket_id) {
-        ticketRotateGuestKey($mysqli, $ticket_id);   // MSP-DS-134: the removed watcher's emailed link stops working
+    if (mysqli_affected_rows($mysqli) < 1) {
+        flash_alert('No such link; nothing was changed.', 'error');
+        redirect();
     }
+    ticketRotateGuestKey($mysqli, $ticket_id);   // MSP-DS-134: the removed watcher's emailed link stops working
 
     // History
     mysqli_query($mysqli, "INSERT INTO ticket_history SET ticket_history_status = '$ticket_status_name', ticket_history_description = '$session_name removed ticket $watcher_email as a watcher', ticket_history_ticket_id = $ticket_id");
@@ -946,18 +964,21 @@ if (isset($_GET['delete_ticket_additional_asset'])) {
     $asset_id = intval($_GET['delete_ticket_additional_asset']);
     $ticket_id = intval($_GET['ticket_id']);
 
-    // Get ticket / asset details for logging
-    $sql = mysqli_query($mysqli, "SELECT asset_name, ticket_prefix, ticket_number, ticket_status_name, ticket_client_id FROM assets
-        JOIN tickets ON ticket_id = $ticket_id
-        JOIN ticket_statuses ON ticket_status = ticket_status_id
-        WHERE asset_id = $asset_id"
+    // R7 (MSP-TENANT-2): read the TICKET first (not via a JOIN on any asset id), so a bogus/foreign asset id can neither name another client's
+    // asset nor write history/log rows onto a ticket of another tenant.
+    $sql = mysqli_query($mysqli, "SELECT ticket_prefix, ticket_number, ticket_status_name, ticket_client_id FROM tickets
+        LEFT JOIN ticket_statuses ON ticket_status = ticket_status_id
+        WHERE ticket_id = $ticket_id"
     );
     $row = mysqli_fetch_assoc($sql);
+    if (!$row) {
+        flash_alert('Ticket not found; nothing was changed.', 'error');
+        redirect();
+    }
 
     $ticket_prefix = sanitizeInput($row['ticket_prefix']);
     $ticket_number = intval($row['ticket_number']);
     $ticket_status_name = sanitizeInput($row['ticket_status_name']);
-    $asset_name = sanitizeInput($row['asset_name']);
     $client_id = intval($row['ticket_client_id']);
 
     // Don't Enforce Client Access if Ticket doesn't have an assigned client
@@ -965,7 +986,15 @@ if (isset($_GET['delete_ticket_additional_asset'])) {
         enforceClientAccess();
     }
 
+    // An unlink of a legacy cross-client link keeps working, but a record of another client is only ever shown as "#<id>"
+    require_once dirname(__DIR__, 2) . '/includes/same_client.php';
+    $asset_name = sanitizeInput(linkChildLabel($mysqli, 'asset', $asset_id, $client_id));
+
     mysqli_query($mysqli, "DELETE FROM ticket_assets WHERE ticket_id = $ticket_id AND asset_id = $asset_id");
+    if (mysqli_affected_rows($mysqli) < 1) {
+        flash_alert('No such link; nothing was changed.', 'error');
+        redirect();
+    }
 
     // History
     mysqli_query($mysqli, "INSERT INTO ticket_history SET ticket_history_status = '$ticket_status_name', ticket_history_description = '$session_name removed additional asset $asset_name', ticket_history_ticket_id = $ticket_id");
@@ -994,8 +1023,12 @@ if (isset($_POST['edit_ticket_asset'])) {
         enforceClientAccess();
     }
 
-    assertSameClient('asset', $asset_id, $client_id);
-    assertSameClient('asset', $_POST['additional_assets'] ?? [], $client_id);
+    // R7: unchanged legacy links stay saveable; only a changed primary asset / newly added additional assets must belong to the client
+    $stored_extra_assets = [];
+    $se = mysqli_query($mysqli, "SELECT asset_id FROM ticket_assets WHERE ticket_id = $ticket_id");
+    while ($se && ($sr = mysqli_fetch_row($se))) { $stored_extra_assets[] = (int) $sr[0]; }
+    assertSameClientUnlessUnchanged('asset', $asset_id, intval(getFieldById('tickets', $ticket_id, 'ticket_asset_id')), $client_id);
+    assertSameClientListUnlessUnchanged('asset', $_POST['additional_assets'] ?? [], $stored_extra_assets, $client_id);
 
     mysqli_query($mysqli, "UPDATE tickets SET ticket_asset_id = $asset_id WHERE ticket_id = $ticket_id");
 
@@ -1277,7 +1310,7 @@ if (isset($_POST['assign_ticket'])) {
     $ticket_status = intval($_POST['ticket_status']);
 
     // New > Open as assigned
-    if ($ticket_status == 1 && $assign_to !== 0) {   // RT1121-R6: was the undefined $assigned_to (always true, so even an unassign moved New to Open)
+    if ($ticket_status == 1 && $assigned_to !== 0) {   // R7: $assigned_to is this handler's variable ($assign_to exists only in bulk_assign_ticket); an unassign keeps a New ticket New
         $ticket_status = 2;
     }
 
@@ -1540,7 +1573,7 @@ if (isset($_POST['bulk_assign_ticket'])) {
                 continue;
             }
 
-            if ($ticket_status == 1 && $assign_to !== 0) {   // RT1121-R6: was the undefined $assigned_to (always true, so even an unassign moved New to Open)
+            if ($ticket_status == 1 && $assigned_to !== 0) {   // R7: $assigned_to is this handler's variable ($assign_to exists only in bulk_assign_ticket); an unassign keeps a New ticket New
                 $ticket_status = 2;
             }
 
@@ -4321,6 +4354,10 @@ if (isset($_GET['delete_ticket_tech'])) {
     if ($client_id) enforceClientAccess();
 
     mysqli_query($mysqli, "DELETE FROM ticket_techs WHERE tech_id = $tech_id AND tech_ticket_id = $ticket_id");
+    if (mysqli_affected_rows($mysqli) < 1) {   // R7: nothing removed => no log row, no success flash
+        flash_alert('No such link; nothing was changed.', 'error');
+        redirect("ticket.php?ticket_id=$ticket_id");
+    }
 
     logAction("Ticket", "Edit", "Removed technician from ticket #$ticket_id", $client_id, $ticket_id);
     flash_alert("Technician removed", 'error');

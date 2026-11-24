@@ -82,7 +82,7 @@ if (isset($_POST['edit_rack'])) {
     // MSP-TENANT-2 (r5): linked records must belong to this client, checked BEFORE the write.
     // R6: an unchanged legacy link stays saveable (a rename must not be refused), only a changed value is checked
     require_once dirname(__DIR__, 2) . '/includes/same_client.php';
-    assertSameClientUnlessUnchanged('location', $location, intval(getFieldById('racks', $rack_id, 'rack_location_id')), $client_id);   // RT1121-R6: an unchanged legacy link stays saveable
+    assertSameClientUnlessUnchanged('location', $location, $stored_location, $client_id);   // RT1121-R6: an unchanged legacy link stays saveable
 
     mysqli_query($mysqli,"UPDATE racks SET rack_name = '$name', rack_description = '$description', rack_type = '$type', rack_model = '$model', rack_depth = '$depth', rack_units = $units, rack_location_id = $location, rack_physical_location = '$physical_location', rack_notes = '$notes' WHERE rack_id = $rack_id");
 
@@ -265,13 +265,20 @@ if (isset($_POST['edit_rack_unit'])) {
     $rack_name = sanitizeInput($row['rack_name']);
     $client_id = intval($row['rack_client_id']);
     $su = mysqli_query($mysqli, "SELECT unit_asset_id FROM rack_units WHERE unit_id = $unit_id AND unit_rack_id = $rack_id");
-    $stored_asset = $su ? intval((mysqli_fetch_row($su) ?: [0])[0]) : 0;
+    $su_row = $su ? mysqli_fetch_row($su) : null;
+    $stored_asset = $su_row ? intval($su_row[0]) : 0;
 
     enforceClientAccess();
 
+    // R7: the unit must be in this rack (an id from another rack/tenant matched nothing yet was logged as an edit)
+    if (!$su_row) {
+        flash_alert('Rack unit not found; nothing was changed.', 'error');
+        redirect();
+    }
+
     // MSP-TENANT-2 (r5): linked records must belong to this client, checked BEFORE the write (R6: an unchanged legacy asset stays saveable)
     require_once dirname(__DIR__, 2) . '/includes/same_client.php';
-    assertSameClientUnlessUnchanged('asset', $asset, intval(getFieldById('rack_units', $unit_id, 'unit_asset_id')), $client_id);   // RT1121-R6: an unchanged legacy link stays saveable
+    assertSameClientUnlessUnchanged('asset', $asset, $stored_asset, $client_id);   // RT1121-R6: an unchanged legacy link stays saveable
 
     mysqli_query($mysqli,"UPDATE rack_units SET unit_device = '$name', unit_asset_id = $asset, unit_start_number = $unit_start, unit_end_number = $unit_end WHERE unit_id = $unit_id AND unit_rack_id = $rack_id");
 

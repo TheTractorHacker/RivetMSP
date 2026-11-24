@@ -121,7 +121,11 @@ if (isset($_POST['edit_service'])) {
     $svc_cred_ok = lookupUserPermission('module_credential') >= 1;
     foreach (['contact' => 'contacts', 'vendor' => 'vendors', 'document' => 'documents', 'asset' => 'assets', 'credential' => 'credentials', 'domain' => 'domains', 'certificate' => 'certificates'] as $svc_kind => $svc_field) {
         if ($svc_kind === 'credential' && !$svc_cred_ok) { continue; }
-        assertSameClient($svc_kind, $_POST[$svc_field] ?? [], $client_id);
+        // R7: links already stored on the service (legacy cross-client) stay saveable; only newly added ids are checked
+        $stored_svc = [];
+        $ss = mysqli_query($mysqli, "SELECT {$svc_kind}_id FROM service_$svc_field WHERE service_id = $service_id");
+        while ($ss && ($sr = mysqli_fetch_row($ss))) { $stored_svc[] = (int) $sr[0]; }
+        assertSameClientListUnlessUnchanged($svc_kind, $_POST[$svc_field] ?? [], $stored_svc, $client_id);
     }
 
     // Update main service details
