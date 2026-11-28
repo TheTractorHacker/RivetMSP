@@ -52,7 +52,7 @@ final class RecoveryWatch
             return 'ok';
         }
         $what = $h === null ? 'The restore drill is enabled but has never run' : "The restore drill has not run for $h hours";
-        RecoveryAlerts::raise($db, 'restore_drill.stale', $what, "$what. Check that the restore_drill.php cron job is installed (Admin > Cron Manager).",
+        RecoveryAlerts::raise($db, 'restore_drill.stale', $what, "$what. Check that the drill is switched on and set up (Admin > Backup > Restore drill) and that the application's scheduler (cron.php) is running (Admin > Cron Manager).",
             'restore_drill.failed', ['status' => 'stale', 'hours' => $h]);
 
         return 'stale';

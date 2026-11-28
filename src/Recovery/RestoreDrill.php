@@ -128,6 +128,41 @@ final class RestoreDrill
         return ['configured' => $problems === [], 'enabled' => RecoverySettings::get($this->live, 'drill_enabled') === '1', 'problems' => $problems];
     }
 
+    /** Has a drill (any trigger) already started today, in database time? A failed drill counts: it is retried tomorrow, not every hour. */
+    public static function ranToday(\mysqli $db): bool
+    {
+        $r = @mysqli_query($db, "SELECT COUNT(*) FROM restore_drill_log WHERE drill_started_at >= CURDATE()");
+        $row = $r ? mysqli_fetch_row($r) : null;
+
+        return $row !== null && (int) $row[0] > 0;
+    }
+
+    /**
+     * The nightly schedule, run by the application's own scheduler (cron/cron.php, the same hourly job that takes the automatic backup), so an admin
+     * switches the drill on in the UI and never edits a server file. Starts a detached drill when it is enabled, set up, has not run today and the
+     * database clock has reached the chosen hour. Returns what it did: 'off', 'not-set-up', 'not-yet', 'done-today', 'no-php' or 'started'.
+     */
+    public static function runIfDue(\mysqli $db, string $appRoot): string
+    {
+        if (RecoverySettings::get($db, 'drill_enabled') !== '1') {
+            return 'off';
+        }
+        $hour = max(0, min(23, (int) RecoverySettings::get($db, 'drill_hour')));
+        $r = @mysqli_query($db, 'SELECT HOUR(NOW())');
+        $row = $r ? mysqli_fetch_row($r) : null;
+        if ($row === null || (int) $row[0] < $hour) {
+            return 'not-yet';
+        }
+        if (self::ranToday($db)) {
+            return 'done-today';
+        }
+        if (!(new self($db, $appRoot, ['trigger' => 'cron']))->configuration()['configured']) {
+            return 'not-set-up';   // the "restore drill stopped running" alert (RecoveryWatch) says so after 48 hours
+        }
+
+        return self::spawn($appRoot, 'cron') ? 'started' : 'no-php';
+    }
+
     /** Start a detached CLI drill (the "Run drill now" button). Returns false if the CLI could not be started. */
     public static function spawn(string $appRoot, string $trigger = 'manual'): bool
     {

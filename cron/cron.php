@@ -1404,6 +1404,19 @@ if ($config_backup_auto_enabled) {
 }
 
 /*
+ * NIGHTLY RESTORE DRILL: started from here, by the same hourly job that takes the automatic backup, so switching it on in Admin > Backup is all an
+ * administrator does (no server cron line to add). One drill per day, from the chosen hour (Admin > Backup > Restore drill), detached.
+ */
+try {
+    $drill_now = \RivetMSP\Recovery\RestoreDrill::runIfDue($mysqli, dirname(__DIR__));
+    if ($drill_now === 'started') {
+        echo gmdate('Y-m-d\TH:i:s\Z') . " cron: restore drill started\n";
+    }
+} catch (\Throwable $e) {
+    logApp("Cron", "error", "Restore drill scheduling failed: " . $e->getMessage());
+}
+
+/*
  * ###############################################################################################################
  *  RECOVERY WATCH
  *  Alerts (in-app, email, event) for a stale or failed backup, a failing or stalled integration sync (RMM, UniFi)
