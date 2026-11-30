@@ -9,6 +9,7 @@
  */
 
 require_once __DIR__ . '/rmm_ui.php';
+require_once __DIR__ . '/rmm_exec_ui.php';   // 1.0.0-rc.80: execution context selector and labels
 // RMM Phase 2 and 3 sections of the asset page (RivetCore 1.0.0-rc.10). Each file defines the section hooks used by rivetRmmUiTabs() below.
 foreach (['rmm_pol_ui.php', 'rmm_scr_ui.php', 'rmm_alr_ui.php', 'rmm_rem_ui.php', 'rmm_log_ui.php', 'rmm_patch_ui.php', 'rmm_software_ui.php', 'rmm_change_ui.php'] as $__rmm_p23) {
     if (is_file(__DIR__ . '/' . $__rmm_p23)) {
@@ -849,7 +850,7 @@ function rivetRmmUiJobs(array $vm, array $userNames): string
 {
     $perm = $vm['perm'];
     $states = ['succeeded' => ['ok', 'Succeeded'], 'failed' => ['crit', 'Failed'], 'timed_out' => ['warn', 'Timed out'], 'cancelled' => ['off', 'Cancelled'], 'expired' => ['off', 'Expired'],
-        'running' => ['info', 'Running'], 'queued' => ['info', 'Queued']];
+        'running' => ['info', 'Running'], 'queued' => ['info', 'Queued'], 'refused' => ['crit', 'Refused']];
     $rows = '';
     foreach ($vm['jobs'] as $j) {
         $s = $states[$j['state']] ?? ['off', ucfirst((string) $j['state'])];
@@ -865,7 +866,7 @@ function rivetRmmUiJobs(array $vm, array $userNames): string
         }
         $rows .= '<tr><td class="ps-3">' . rmmH(rivetRmmUiJobLabel((string) $j['type'])) . ($j['destructive'] ? ' ' . rivetRmmUiPill('warn', 'Destructive') : '')
             . '<div class="ifm-mono text-muted small">' . rmmH(substr((string) $j['job_id'], 0, 8)) . '</div></td>'
-            . '<td>' . rivetRmmUiPill($s[0], $s[1]) . ($j['state'] === 'queued' ? '<div class="small text-muted">waiting for the device</div>' : '') . ($j['reason'] ? '<div class="small text-muted">' . rmmH($j['reason']) . '</div>' : '') . '</td>'
+            . '<td>' . rivetRmmUiPill($s[0], $s[1]) . ($j['state'] === 'queued' ? '<div class="small text-muted">waiting for the device</div>' : '') . ($j['reason'] ? '<div class="small text-muted">' . rmmH(rivetRmmExecReasonLabel((string) $j['reason'])) . '</div>' : '') . rivetRmmExecJobContext($j) . '</td>'
             . '<td class="text-nowrap">' . rivetRmmUiTime($j['started_at'] ?: $j['created_at']) . '</td><td>' . rmmH($took) . '</td><td>' . rmmH($by) . '</td>'
             . '<td>' . ($j['exit_code'] === null ? '<span class="text-muted">none</span>' : (int) $j['exit_code']) . '</td><td class="text-end pe-2 text-nowrap">' . $acts . '</td></tr>';
         if ($perm['run_saved'] && $done) {
@@ -881,7 +882,7 @@ function rivetRmmUiJobs(array $vm, array $userNames): string
     $note = $perm['run_saved'] ? 'Last 15 jobs. Output has secrets redacted and is size-capped.' : 'Last 15 jobs. Job output is visible to roles that may run jobs.';
     $head = '<span class="small text-muted">' . rmmH($note) . '</span>';
 
-    return rivetRmmUiCard('Jobs and scripts', 'tasks', $table, '', $head, true, 'rmm-jobs-card');
+    return rivetRmmExecDeviceBanner((int) ($vm['device_id'] ?? 0)) . rivetRmmUiCard('Jobs and scripts', 'tasks', $table, '', $head, true, 'rmm-jobs-card');
 }
 
 /**
@@ -960,6 +961,7 @@ function rivetRmmUiDialogs(array $vm, string $csrf = ''): string
             . rivetRmmScrDialogPane($vm, $csrf, $opts === [])
             . ($opts === [] ? '' : '<form id="rmm-run-form" data-run-pane="other" data-text-type="' . rmmH($textType !== '' ? $textType : 'powershell') . '" data-synced-link="' . (int) ($run['synced']['link_id'] ?? 0) . '">'
             . '<div class="modal-body"><div class="row g-2">'
+            . '<div class="col-md-6 d-none" id="rmm-run-ctx-wrap">' . rivetRmmExecContextField('rmm-run', rivetRmmExecOfferedHere((int) $vm['device_id']), 'system', '', 'execution_context', 'Run as', 'col-12') . '</div>'
             . '<div class="col-md-6 d-none" id="rmm-run-timeout-wrap"><label class="form-label" for="rmm-run-timeout">Timeout, seconds</label><input class="form-control" type="number" min="5" max="3600" value="300" id="rmm-run-timeout" name="timeout_s"></div>'
             . '<div class="col-12" id="rmm-run-saved-wrap"><label class="form-label" for="rmm-run-saved">Saved script</label><select class="form-select" id="rmm-run-saved" name="script_id">' . $saved . '</select></div>'
             . '<div class="col-12 d-none" id="rmm-run-synced-wrap"><label class="form-label" for="rmm-run-synced">Script synced from ' . rmmH((string) ($run['synced']['provider'] ?? '')) . '</label><select class="form-select" id="rmm-run-synced" name="synced_script_id">' . $synced . '</select>'
@@ -1174,8 +1176,8 @@ function rivetRmmUiFleetPage(array $f, string $csrf, ?array $installer = null, ?
     foreach ($f['failures'] as $j) {
         $fRows .= '<li class="list-group-item d-flex align-items-center gap-2"><div class="me-auto min-w-0">'
             . ($j['asset_id'] ? '<a class="fw-bold" href="/agent/asset_details.php?asset_id=' . (int) $j['asset_id'] . '#rmm-jobs">' . rmmH($j['hostname']) . '</a>' : '<span class="fw-bold">' . rmmH($j['hostname']) . '</span>')
-            . '<div class="text-muted small">' . rmmH(rivetRmmUiJobLabel($j['type'])) . ($j['exit_code'] !== null ? ' &middot; exit ' . (int) $j['exit_code'] : '') . ($j['reason'] ? ' &middot; ' . rmmH($j['reason']) : '') . '</div></div>'
-            . rivetRmmUiPill($j['state'] === 'timed_out' ? 'warn' : 'crit', $j['state'] === 'timed_out' ? 'Timed out' : 'Failed') . '<span class="text-muted small text-nowrap">' . rivetRmmUiTime($j['at'], $now) . '</span></li>';
+            . '<div class="text-muted small">' . rmmH(rivetRmmUiJobLabel($j['type'])) . ($j['exit_code'] !== null ? ' &middot; exit ' . (int) $j['exit_code'] : '') . ($j['reason'] ? ' &middot; ' . rmmH(rivetRmmExecReasonLabel((string) $j['reason'])) : '') . '</div></div>'
+            . rivetRmmUiPill($j['state'] === 'timed_out' ? 'warn' : 'crit', $j['state'] === 'timed_out' ? 'Timed out' : ($j['state'] === 'refused' ? 'Refused' : 'Failed')) . '<span class="text-muted small text-nowrap">' . rivetRmmUiTime($j['at'], $now) . '</span></li>';
     }
     $fCard = '<section class="card card-dark mb-3" style="border-top:3px solid var(--tblr-red)"><div class="card-header py-2"><h6 class="mb-0"><i class="fas fa-tasks me-2 text-danger" aria-hidden="true"></i>Recent job failures</h6></div><ul class="list-group list-group-flush">'
         . ($fRows ?: '<li class="list-group-item text-muted small"><i class="fas fa-check-circle text-success me-1" aria-hidden="true"></i>No failed jobs.</li>') . '</ul></section>';

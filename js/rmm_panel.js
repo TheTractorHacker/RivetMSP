@@ -108,6 +108,7 @@
             show('rmm-run-saved-wrap', t === 'saved');
             show('rmm-run-synced-wrap', t === 'synced');
             show('rmm-run-text-wrap', isText);
+            show('rmm-run-ctx-wrap', t === 'saved' || isText);
             show('rmm-run-timeout-wrap', t === 'saved' || isText);
             show('rmm-run-destructive-wrap', t === 'saved' || isText);
             show('rmm-run-confirm-wrap', (t === 'saved' || isText) && !!destr && destr.checked);
@@ -142,6 +143,11 @@
             var textType = runForm.getAttribute('data-text-type') || 'powershell';
             var data = { type: t === 'saved' ? 'powershell' : textType, timeout_s: document.getElementById('rmm-run-timeout').value, destructive: destr && destr.checked ? '1' : '', confirm: destr && destr.checked && cbox.checked ? '1' : '' };
             if (t === 'saved') { data.script_id = document.getElementById('rmm-run-saved').value; } else { data.script = document.getElementById('rmm-run-text').value; }
+            // 1.0.0-rc.80: the execution context (System unless the person picked another one the device offers) and the Current User session
+            var ctxEl = runForm.querySelector('[name="execution_context"]');
+            if (ctxEl && ctxEl.value) { data.execution_context = ctxEl.value; }
+            var sessEl = runForm.querySelector('[name="user_session"]');
+            if (sessEl && ctxEl && ctxEl.value === 'current_user') { data.user_session = sessEl.value; }
             runBusy(true);
             post('submit_job', data).then(function (d) { hideModal('rmmRunModal'); afterQueued(d, 'Script job'); runBusy(false); })
                 .catch(function () { hideModal('rmmRunModal'); say('Network error.', false); runBusy(false); });
