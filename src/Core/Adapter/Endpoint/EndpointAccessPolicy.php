@@ -9,7 +9,7 @@ use RivetCore\Database\DatabaseInterface;
 use RivetCore\Rmm\Authz\RmmAbility;
 
 /**
- * Maps the eighteen rmm.* abilities onto RivetMSP's role model: the permission level of a role for a module (user_role_permissions joined to
+ * Maps the rmm.* abilities onto RivetMSP's role model: the permission level of a role for a module (user_role_permissions joined to
  * modules, the lookup lookupUserPermission() does for the signed-in user, here keyed by user id) and the administrator flag
  * (user_roles.role_is_admin). Same matrix as RivetIT minus module-only logins, which RivetMSP does not have:
  *
@@ -40,6 +40,10 @@ use RivetCore\Rmm\Authz\RmmAbility;
  *                                            installers may be downloaded from, and LOWERING a package's two-person flag, stay rmm.admin (administrators only).
  *   rmm.change.view (RMM change monitoring)   view + module_rmm_scripts >= 2 (the same as rmm.job.run_saved): a change record can hold configuration text
  *   rmm.change.manage (RMM change monitoring) view + module_rmm >= 2 (the same as rmm.alert.manage): presets, custom watches and rules. The change_monitor switch and the caps stay rmm.admin.
+ *   rmm.script.run_system (rc.80)            like rmm.job.run_saved: view + module_rmm_scripts >= 2. Asked only while exec_approval_enforcement is on; the legacy run abilities still gate the same actions.
+ *   rmm.script.run_restricted (rc.80)        view + module_rmm_scripts >= 2 (a technician who runs saved scripts).
+ *   rmm.script.run_current_user (rc.80)      view + module_rmm_scripts >= 3 (the context acts inside a user's session: the bar of an ad hoc script).
+ *   rmm.script.approve_final, rmm.exec.suspend, rmm.audit.read (rc.80)   role_is_admin only. RivetMSP has no separate role module for them (RivetIT has two): a technician never holds them.
  *
  * An administrator holds every module at full access (as lookupUserPermission() does). Only active agents (staff, users.user_type 1) hold
  * anything: a client-portal contact, a disabled or an archived account is denied every ability, whatever role row it carries. The client
@@ -90,7 +94,11 @@ final class EndpointAccessPolicy implements AccessPolicyInterface
 
         return match ($ability) {
             RmmAbility::DEVICE_VIEW => true,
-            RmmAbility::JOB_RUN_SCRIPT => $this->level($roleId, 'module_rmm_scripts') >= 3,
+            RmmAbility::JOB_RUN_SCRIPT, RmmAbility::SCRIPT_RUN_CURRENT_USER => $this->level($roleId, 'module_rmm_scripts') >= 3,
+            // RivetCore rc.80 execution contexts: System (asked only while exec_approval_enforcement is on) and Restricted are like run_saved, Current User (it acts inside a
+            // user's session) has the bar of an ad hoc script. rmm.script.approve_final, rmm.exec.suspend and rmm.audit.read are NOT mapped for a technician: they fall to
+            // `default => false`, and the administrator early return above gives an administrator all six.
+            RmmAbility::SCRIPT_RUN_SYSTEM, RmmAbility::SCRIPT_RUN_RESTRICTED,
             RmmAbility::JOB_RUN_SAVED, RmmAbility::JOB_REBOOT => $this->level($roleId, 'module_rmm_scripts') >= 2,
             RmmAbility::REMOTE_LAUNCH => $this->level($roleId, 'module_rmm_remote_connect') >= 1,
             RmmAbility::ALERT_MANAGE => $this->level($roleId, 'module_rmm') >= 2,

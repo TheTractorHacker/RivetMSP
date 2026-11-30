@@ -88,6 +88,11 @@ function rivetRmmModule($mysqli = null): RmmModule
         // calls it; without it a due step would stay due and never be recorded as sent.
         'escalation' => new EndpointEscalation($mysqli),
     ];
+    // RivetCore 1.0.0-rc.80: the rmm.exec.* audit rows (requests, approvals, refusals, suspensions, outcomes) go through the edition's audit writer so they carry the request
+    // facts and fan out to the event bus; it writes to the module's own database (the execution audit reader and the outcome reconciliation read audit_events there).
+    if (class_exists(\RivetCore\Audit\AuditService::class)) {
+        $options['audit_service'] = \RivetMSP\Core\CoreBridge::execAuditService($mysqli);
+    }
     if (defined('EA_BINARY_MAX_BYTES')) {
         $options['max_upload_bytes'] = (int) EA_BINARY_MAX_BYTES;
     }
