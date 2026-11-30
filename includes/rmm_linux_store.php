@@ -464,8 +464,8 @@ final class LinuxStore
     public static function credentialsForToken(\mysqli $mysqli, string $token, array $files): array|string
     {
         $parts = explode('.', $token);
-        if (count($parts) !== 3 || $parts[0] !== \RivetCore\Rmm\RmmProtocol::ENROLL_TOKEN_PREFIX || preg_match(\RivetCore\Rmm\RmmProtocol::ENROLL_TOKEN_SELECTOR_RE, $parts[1]) !== 1
-            || preg_match(\RivetCore\Rmm\RmmProtocol::ENROLL_TOKEN_SECRET_RE, $parts[2]) !== 1) {
+        if (count($parts) !== 3 || $parts[0] !== \RivetCore\Rmm\RmmProtocol::ENROLL_TOKEN_PREFIX || preg_match(\RivetCore\Rmm\RmmProtocol::ENROLL_TOKEN_SELECTOR_RE . 'D', $parts[1]) !== 1
+            || preg_match(\RivetCore\Rmm\RmmProtocol::ENROLL_TOKEN_SECRET_RE . 'D', $parts[2]) !== 1) {
             return 'The enrollment token is not well formed.';
         }
         $q = mysqli_query($mysqli, "SELECT token_hash, expires_at, revoked_at FROM endpoint_agent_enrollment_tokens WHERE token_selector = '" . mysqli_real_escape_string($mysqli, $parts[1]) . "'");

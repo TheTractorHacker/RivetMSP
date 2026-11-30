@@ -252,7 +252,7 @@ function rivetRmmPolBuildSettings(array $in, array $catalog): array
         if ($key === '' && $type === '' && trim((string) ($row['interval_s'] ?? '')) === '') {
             continue;   // an untouched blank row
         }
-        if (preg_match(RmmProtocol::CHECK_KEY_RE, $key) !== 1) {
+        if (preg_match(RmmProtocol::CHECK_KEY_RE . 'D', $key) !== 1) {
             $errors[] = 'A check key is 1 to 100 letters, digits or _ . : - (' . ($key === '' ? 'one is empty' : '"' . mb_substr($key, 0, 40) . '"') . ').';
             continue;
         }
