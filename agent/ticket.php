@@ -636,17 +636,12 @@ if (isset($_GET['ticket_id'])) {
                         <small class="text-muted" title="Email notifications are off for this ticket"><i class="fas fa-envelope fa-sm"></i> No email</small>
                         <?php } ?>
 
-                        <?php if (lookupUserPermission("module_support") >= 2 && empty($ticket_closed_at)) { ?>
-                        <a class="ajax-modal" href="#" data-modal-url="modals/ticket/ticket_status.php?id=<?= $ticket_id ?>" title="Change Status">
-                            <span class="badge rounded-pill tkt-pill-badge <?= tagTextClass($ticket_status_color) ?>" style="background-color:<?= $ticket_status_color ?>;">
-                                <?= $ticket_status_name ?> <i class="fas fa-pen ms-1" style="font-size:.6rem;opacity:.75;"></i>
-                            </span>
-                        </a>
-                        <?php } else { ?>
-                        <span class="badge rounded-pill tkt-pill-badge <?= tagTextClass($ticket_status_color) ?>" style="background-color:<?= $ticket_status_color ?>;">
-                            <?= $ticket_status_name ?>
-                        </span>
-                        <?php } ?>
+                        <?php
+                        require_once __DIR__ . '/includes/ticket_quickset_detail.php';
+                        $dt_quick = ticketDetailQuickData($mysqli);
+                        $dt_can_edit = lookupUserPermission("module_support") >= 2 && empty($ticket_closed_at);
+                        echo ticketDetailStatusMenu($dt_quick, (int) $ticket_id, (int) $ticket_status_id, (string) $ticket_status_name, (string) $ticket_status_color, $dt_can_edit);
+                        ?>
 
                         <?php if ($ticket_flags_ready) {
                             $flags_can_edit = lookupUserPermission("module_support") >= 2;
@@ -753,7 +748,7 @@ if (isset($_GET['ticket_id'])) {
 
                     <!-- Category -->
                     <div class="text-muted">
-                        <i class="fas fa-fw fa-folder me-1"></i><?= $ticket_category_display ?: "No category" ?>
+                        <?= ticketDetailCategoryMenu($dt_quick, (int) $ticket_id, (int) $ticket_category, (string) $ticket_category_display, $dt_can_edit) ?>
                     </div>
 
                     <!-- Delivery Method -->
@@ -2698,6 +2693,7 @@ document.addEventListener('click', function (e) {
 });
 </script>
 <?php
+echo ticketDetailQuickSetScript($csp_nonce ?? '');
 require_once "../includes/footer.php";
 
 ?>

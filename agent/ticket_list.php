@@ -293,7 +293,7 @@ foreach ($_cat_subs as $_pid => $_subs) {
                                 <!-- Ticket Number -->
                                 <td>
                                     <a href="ticket.php?ticket_id=<?= "$ticket_id$has_client" ?>">
-                                        <span class="badge rounded-pill text-bg-dark p-2"><?php echo "$ticket_prefix$ticket_number"; ?></span>
+                                        <span class="tk-num"><?php echo "$ticket_prefix$ticket_number"; ?></span>
                                     </a>
                                 </td>
 
@@ -333,15 +333,15 @@ foreach ($_cat_subs as $_pid => $_subs) {
                                     $cat_label = $ticket_category_name ?: 'Uncategorized';
                                     if (lookupUserPermission("module_support") >= 2 && empty($ticket_closed_at)) { ?>
                                     <div class="dropdown">
-                                        <span class="badge rounded-pill tkt-pill-badge dropdown-toggle <?= tagTextClass($cat_color) ?>" data-bs-toggle="dropdown" data-boundary="window"
-                                             style="background:<?= htmlspecialchars($cat_color) ?>;cursor:pointer;">
-                                            <?= htmlspecialchars($cat_label) ?>
+                                        <span class="badge tkt-pill-badge tk-dot dropdown-toggle" data-bs-toggle="dropdown" data-boundary="window"
+                                             style="--pill:<?= htmlspecialchars(ticketPillColor($cat_color)) ?>;cursor:pointer;">
+                                            <?= $cat_label ?>
                                         </span>
                                         <div class="dropdown-menu shadow-sm" style="min-width:180px;max-height:280px;overflow-y:auto;">
                                             <h6 class="dropdown-header">Set Category</h6>
                                             <a class="dropdown-item quick-cat-item <?= !$ticket_category_id ? 'active' : '' ?>"
                                                href="#" data-ticket-id="<?= $ticket_id ?>" data-cat-id="0" data-cat-name="Uncategorized" data-cat-color="#6c757d">
-                                               <span class="badge rounded-pill me-2" style="background:#6c757d;color:#fff;">None</span>Uncategorized
+                                               <span class="tk-swatch" style="--sw:#6c757d"></span>Uncategorized
                                             </a>
                                             <div class="dropdown-divider"></div>
                                             <?php foreach ($_cat_groups as $_g) {
@@ -353,21 +353,21 @@ foreach ($_cat_subs as $_pid => $_subs) {
                                                     foreach ($_cat_subs[$_gid] as $_s) {
                                                         $active = intval($_s['category_id']) === $ticket_category_id ? ' active' : '';
                                                         echo '<a class="dropdown-item quick-cat-item' . $active . '" href="#" data-ticket-id="' . $ticket_id . '" data-cat-id="' . intval($_s['category_id']) . '" data-cat-name="' . nullable_htmlentities($_s['category_name']) . '" data-cat-color="' . htmlspecialchars($_gcolor) . '">'
-                                                           . '<span class="badge rounded-pill me-2" style="background:' . htmlspecialchars($_gcolor) . ';color:#fff;">&nbsp;</span>' . nullable_htmlentities($_s['category_name'])
+                                                           . '<span class="tk-swatch" style="--sw:' . htmlspecialchars($_gcolor) . '"></span>' . nullable_htmlentities($_s['category_name'])
                                                            . '</a>';
                                                     }
                                                 } else {
                                                     $active = $_gid === $ticket_category_id ? ' active' : '';
                                                     echo '<a class="dropdown-item quick-cat-item' . $active . '" href="#" data-ticket-id="' . $ticket_id . '" data-cat-id="' . $_gid . '" data-cat-name="' . $_gname . '" data-cat-color="' . htmlspecialchars($_gcolor) . '">'
-                                                       . '<span class="badge rounded-pill me-2" style="background:' . htmlspecialchars($_gcolor) . ';color:#fff;">&nbsp;</span>' . $_gname
+                                                       . '<span class="tk-swatch" style="--sw:' . htmlspecialchars($_gcolor) . '"></span>' . $_gname
                                                        . '</a>';
                                                 }
                                             } ?>
                                         </div>
                                     </div>
                                     <?php } else { ?>
-                                    <span class="badge rounded-pill tkt-pill-badge <?= tagTextClass($cat_color) ?>" style="background:<?= htmlspecialchars($cat_color) ?>;">
-                                        <?= htmlspecialchars($cat_label) ?>
+                                    <span class="badge tkt-pill-badge tk-dot" style="--pill:<?= htmlspecialchars(ticketPillColor($cat_color)) ?>;">
+                                        <?= $cat_label ?>
                                     </span>
                                     <?php } ?>
                                 </td>
@@ -407,10 +407,11 @@ foreach ($_cat_subs as $_pid => $_subs) {
 
                                 <!-- Priority -->
                                 <td>
+                                    <?php $_prio_hex = ['danger' => '#d63939', 'warning' => '#f59f00', 'info' => '#2f8fe6'][$ticket_priority_color] ?? '#6c757d'; ?>
                                     <?php if (lookupUserPermission("module_support") >= 2 && empty($ticket_closed_at)) { ?>
                                     <div class="dropdown">
-                                        <span class="badge rounded-pill tkt-pill-badge badge-<?= $ticket_priority_color ?> dropdown-toggle"
-                                              data-bs-toggle="dropdown" data-boundary="window" style="cursor:pointer;">
+                                        <span class="badge tkt-pill-badge tk-dot dropdown-toggle"
+                                              data-bs-toggle="dropdown" data-boundary="window" style="--pill:<?= $_prio_hex ?>;cursor:pointer;">
                                             <?= $ticket_priority ?>
                                         </span>
                                         <div class="dropdown-menu shadow-sm" style="min-width:120px;">
@@ -418,13 +419,13 @@ foreach ($_cat_subs as $_pid => $_subs) {
                                             <?php foreach (['Low'=>'info','Medium'=>'warning','High'=>'danger'] as $_p=>$_pc) {
                                                 $active = $ticket_priority === $_p ? ' active' : '';
                                                 echo '<a class="dropdown-item quick-priority-item' . $active . '" href="#" data-ticket-id="' . $ticket_id . '" data-priority="' . $_p . '" data-color="' . $_pc . '">'
-                                                   . '<span class="badge rounded-pill badge-' . $_pc . ' me-2">&nbsp;</span>' . $_p
+                                                   . '<span class="tk-swatch" style="--sw:' . (['danger' => '#d63939', 'warning' => '#f59f00', 'info' => '#2f8fe6'][$_pc] ?? '#6c757d') . '"></span>' . $_p
                                                    . '</a>';
                                             } ?>
                                         </div>
                                     </div>
                                     <?php } else { ?>
-                                    <span class="badge rounded-pill tkt-pill-badge badge-<?= $ticket_priority_color ?>">
+                                    <span class="badge tkt-pill-badge tk-dot" style="--pill:<?= $_prio_hex ?>;">
                                         <?= $ticket_priority ?>
                                     </span>
                                     <?php } ?>
@@ -460,8 +461,8 @@ foreach ($_cat_subs as $_pid => $_subs) {
                                 <td>
                                     <?php if (lookupUserPermission("module_support") >= 2 && empty($ticket_closed_at)) { ?>
                                     <div class="dropdown">
-                                        <span class="badge rounded-pill tkt-pill-badge <?= tagTextClass($ticket_status_color) ?> dropdown-toggle"
-                                              style="background-color:<?= tagSafeBg($ticket_status_color) ?>;cursor:pointer;"
+                                        <span class="badge rounded-pill tkt-pill-badge tk-pill dropdown-toggle"
+                                              style="--pill:<?= ticketPillColor($ticket_status_color) ?>;cursor:pointer;"
                                               data-bs-toggle="dropdown" data-boundary="window">
                                             <?= $ticket_status_name ?>
                                         </span>
@@ -470,13 +471,13 @@ foreach ($_cat_subs as $_pid => $_subs) {
                                             <?php foreach ($_statuses_list as $_st) {
                                                 $active = intval($_st['ticket_status_id']) === $ticket_status_id ? ' active' : '';
                                                 echo '<a class="dropdown-item quick-status-item' . $active . '" href="#" data-ticket-id="' . $ticket_id . '" data-status-id="' . intval($_st['ticket_status_id']) . '" data-status-name="' . nullable_htmlentities($_st['ticket_status_name']) . '" data-status-color="' . htmlspecialchars($_st['ticket_status_color']) . '">'
-                                                   . '<span class="badge rounded-pill me-2" style="background:' . htmlspecialchars($_st['ticket_status_color']) . ';color:#fff;">&nbsp;</span>' . nullable_htmlentities($_st['ticket_status_name'])
+                                                   . '<span class="tk-swatch" style="--sw:' . htmlspecialchars($_st['ticket_status_color']) . '"></span>' . nullable_htmlentities($_st['ticket_status_name'])
                                                    . '</a>';
                                             } ?>
                                         </div>
                                     </div>
                                     <?php } else { ?>
-                                    <span class="badge rounded-pill tkt-pill-badge <?= tagTextClass($ticket_status_color) ?>" style="background-color:<?= tagSafeBg($ticket_status_color) ?>">
+                                    <span class="badge rounded-pill tkt-pill-badge tk-pill" style="--pill:<?= ticketPillColor($ticket_status_color) ?>">
                                         <?= $ticket_status_name ?>
                                     </span>
                                     <?php } ?>
@@ -492,15 +493,15 @@ foreach ($_cat_subs as $_pid => $_subs) {
                                     $agent_color = $ticket_assigned_to ? $agent_colors[$ticket_assigned_to % count($agent_colors)] : '#adb5bd';
                                     if (lookupUserPermission("module_support") >= 2 && empty($ticket_closed_at)) { ?>
                                     <div class="dropdown">
-                                        <span class="badge rounded-pill tkt-pill-badge dropdown-toggle <?= tagTextClass($agent_color) ?>" data-bs-toggle="dropdown" data-boundary="window"
-                                             style="background:<?= $agent_color ?>;cursor:pointer;">
-                                            <?= htmlspecialchars($agent_label) ?>
+                                        <span class="badge tkt-pill-badge tk-person dropdown-toggle" data-bs-toggle="dropdown" data-boundary="window"
+                                             style="--pill:<?= $agent_color ?>;cursor:pointer;">
+                                            <span class="tk-av" aria-hidden="true"><?= $agent_name_raw ? nullable_htmlentities(initials($agent_name_raw)) : '&ndash;' ?></span><span class="tk-name"><?= $agent_label ?></span>
                                         </span>
                                         <div class="dropdown-menu shadow-sm" style="min-width:160px;">
                                             <h6 class="dropdown-header">Assign To</h6>
                                             <a class="dropdown-item quick-assign-item <?= !$ticket_assigned_to ? 'active' : '' ?>"
                                                href="#" data-ticket-id="<?= $ticket_id ?>" data-user-id="0" data-user-name="Unassigned" data-user-color="#adb5bd">
-                                               <span class="badge rounded-pill me-2" style="background:#adb5bd;color:#fff;">&nbsp;</span>Unassigned
+                                               <span class="tk-swatch" style="--sw:#adb5bd"></span>Unassigned
                                             </a>
                                             <div class="dropdown-divider"></div>
                                             <?php foreach ($_techs_list as $_t) {
@@ -509,14 +510,14 @@ foreach ($_cat_subs as $_pid => $_subs) {
                                                 $_ucolor = $agent_colors[$_uid % count($agent_colors)];
                                                 $active = $_uid === $ticket_assigned_to ? ' active' : '';
                                                 echo '<a class="dropdown-item quick-assign-item' . $active . '" href="#" data-ticket-id="' . $ticket_id . '" data-user-id="' . $_uid . '" data-user-name="' . $_uname . '" data-user-color="' . $_ucolor . '">'
-                                                   . '<span class="badge rounded-pill me-2" style="background:' . $_ucolor . ';color:#fff;">&nbsp;</span>' . $_uname
+                                                   . '<span class="tk-swatch" style="--sw:' . $_ucolor . '"></span>' . $_uname
                                                    . '</a>';
                                             } ?>
                                         </div>
                                     </div>
                                     <?php } else { ?>
-                                    <span class="badge rounded-pill tkt-pill-badge <?= tagTextClass($agent_color) ?>" style="background:<?= $agent_color ?>;">
-                                        <?= htmlspecialchars($agent_label) ?>
+                                    <span class="badge tkt-pill-badge tk-person" style="--pill:<?= $agent_color ?>;">
+                                        <span class="tk-av" aria-hidden="true"><?= $agent_name_raw ? nullable_htmlentities(initials($agent_name_raw)) : '&ndash;' ?></span><span class="tk-name"><?= $agent_label ?></span>
                                     </span>
                                     <?php } ?>
                                 </td>
@@ -559,9 +560,16 @@ foreach ($_cat_subs as $_pid => $_subs) {
 
 <style>
 .tkt-pill-badge {
-    font-size: 13px; font-weight: 600; padding: 6px 14px;
+    font-size: 12px; font-weight: 600; padding: 4px 10px;
     white-space: nowrap; cursor: pointer; user-select: none;
+    max-width: 8rem; overflow: hidden; text-overflow: ellipsis; vertical-align: middle;
 }
+.table.table-tight > tbody > tr > td { vertical-align: middle; padding-top: .4rem; padding-bottom: .4rem; }
+.table-tight .ticket-subject-cell { min-width: 180px; }
+.table.table-tight > tbody > tr > td, .table.table-tight > thead > tr > th { padding-left: .25rem; padding-right: .25rem; }
+.table-tight .tk-num { white-space: nowrap; }
+.table-tight td, .table-tight th { overflow-wrap: normal; }
+.table-tight .tk-num { font-size: 12px; padding: 5px 9px; }
 .tkt-pill-badge.dropdown-toggle::after { display: none; }
 .ticket-group-header td { border: none !important; }
 .ticket-group-header { background: var(--if-bg, #eef2f2); }
@@ -614,7 +622,7 @@ $(document).on('click', '.quick-cat-item', function(e) {
     $pill.css('opacity', '0.5');
     $.post('post.php', { quick_categorize_ticket: 1, ticket_id: ticketId, category_id: catId, csrf_token: csrf }, function(res) {
         if (res.ok) {
-            $pill.css({'opacity':'1', 'background': catColor}).text(catName);
+            $pill.css('opacity','1')[0].style.setProperty('--pill', catColor); $pill.text(catName);
             $item.closest('.dropdown-menu').find('.active').removeClass('active');
             $item.addClass('active');
             setTimeout(function() { location.reload(); }, 600);
@@ -635,7 +643,7 @@ $(document).on('click', '.quick-priority-item', function(e) {
     $pill.css('opacity', '0.5');
     $.post('post.php', { quick_priority_ticket: 1, ticket_id: ticketId, priority: priority, csrf_token: csrf }, function(res) {
         if (res.ok) {
-            $pill.css('opacity','1').removeClass('text-bg-info text-bg-warning text-bg-danger').addClass('badge-' + color).text(priority);
+            $pill.css('opacity','1')[0].style.setProperty('--pill', {info:'#2f8fe6', warning:'#f59f00', danger:'#d63939'}[color] || '#6c757d'); $pill.text(priority);
             $item.closest('.dropdown-menu').find('.active').removeClass('active');
             $item.addClass('active');
         }
@@ -656,7 +664,7 @@ $(document).on('click', '.quick-status-item', function(e) {
     $pill.css('opacity', '0.5');
     $.post('post.php', { quick_status_ticket: 1, ticket_id: ticketId, ticket_status_id: statusId, csrf_token: csrf }, function(res) {
         if (res.ok) {
-            $pill.css({'opacity':'1', 'background-color': statusColor}).text(statusName);
+            $pill.css('opacity','1')[0].style.setProperty('--pill', statusColor); $pill.text(statusName);
             $item.closest('.dropdown-menu').find('.active').removeClass('active');
             $item.addClass('active');
         }
@@ -677,7 +685,8 @@ $(document).on('click', '.quick-assign-item', function(e) {
     $pill.css('opacity', '0.5');
     $.post('post.php', { quick_assign_ticket: 1, ticket_id: ticketId, assigned_to: userId, csrf_token: csrf }, function(res) {
         if (res.ok) {
-            $pill.css({'opacity':'1', 'background': userColor}).text(userName);
+            $pill.css('opacity','1')[0].style.setProperty('--pill', userColor);
+            $pill.empty().append($('<span class="tk-av" aria-hidden="true"></span>').text(userId ? String(userName).split(' ').map(function (w) { return w.charAt(0); }).join('').slice(0, 2).toUpperCase() : '\u2013')).append($('<span class="tk-name"></span>').text(userName));
             $item.closest('.dropdown-menu').find('.active').removeClass('active');
             $item.addClass('active');
         }
