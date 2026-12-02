@@ -4,6 +4,7 @@ This file documents all notable changes made to ITFlow.
 
 ## [Unreleased]
 
+- Managed devices menu: Approvals (script and schedule runs waiting for a second person) now sits in the Devices group instead of under Automation, so people who approve find it with the devices.
 - **RivetCore 1.0.0-rc.61 -> 1.0.0-rc.79** (red-team and deep-scan hardening, agent fixes, Rivet Console, per-client remote session policy, Mesh node verify, inbound monitoring contracts). DB 2.6.143 runs Core migrations 0050-0055 (all additive and idempotent; every new feature is off by default). Shared UI assets re-installed (command_palette.js, webhook_wizard.js). Run Administration > Updates after deploying.
 
 ## [26.10.53] - 2026-11-15
