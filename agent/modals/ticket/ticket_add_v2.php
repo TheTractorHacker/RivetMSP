@@ -241,7 +241,6 @@ ob_start();
             <?php } ?>
 
             <div class="tab-pane fade" id="pills-add-relationships">
-                To-do: project, etc.
 
                 <div class="form-group">
                     <label>Asset</label>

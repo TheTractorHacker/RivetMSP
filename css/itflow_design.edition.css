@@ -432,3 +432,6 @@ pre.bg-body-tertiary, pre.bg-body-secondary, pre.bg-light, pre.bg-body { color: 
 .wan-seen-diff { background: rgba(245,159,0,.14); border-color: rgba(245,159,0,.45); }
 .wan-seen-diff i { color: #d98200; }
 .wan-seen-use { padding: .1rem .55rem; font-size: .75rem; line-height: 1.4; }
+
+/* New ticket > Asset & vendor: the open list needs room inside the modal body */
+#pills-add-relationships { min-height: 22rem; }

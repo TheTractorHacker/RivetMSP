@@ -104,7 +104,9 @@ function populateAssetsDropdown(client_id) {
 
             refreshDynamicDropdown(assetSelectDropdown, '- Asset -', assets.map(asset => ({
                 value: asset.asset_id,
-                text: asset.contact_name !== null ? asset.asset_name + " - " + asset.contact_name : asset.asset_name
+                text: asset.asset_name
+                    + ([asset.asset_type, [asset.asset_make, asset.asset_model].filter(Boolean).join(' ')].filter(Boolean).join(', ') ? " (" + [asset.asset_type, [asset.asset_make, asset.asset_model].filter(Boolean).join(' ')].filter(Boolean).join(', ') + ")" : "")
+                    + (asset.contact_name !== null ? " - " + asset.contact_name : "")
             })));
 
         }
