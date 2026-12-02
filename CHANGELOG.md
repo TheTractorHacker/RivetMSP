@@ -5,6 +5,7 @@ This file documents all notable changes made to ITFlow.
 ## [Unreleased]
 
 ### Changed
+- Projects: the Hours and Budget bars now sit inside the project summary card (no separate Budget & Effort card) and the Tasks column is wider.
 - **Relationships** are no longer a card at the bottom of every details page: they are a Relationships button in the Edit pop-up of assets, contacts, domains, certificates, documents, vendors and KB articles. The asset page has a Network card with the public (WAN) IP (copy button, source, whether it matches the location's WAN IP) and the LAN IP.
 
 ### Added
