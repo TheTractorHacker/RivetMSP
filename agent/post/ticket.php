@@ -1784,7 +1784,15 @@ if (isset($_POST['bulk_merge_tickets'])) {
                 mysqli_query($mysqli, "UPDATE tickets SET ticket_status = '5', ticket_resolved_at = NOW(), ticket_closed_at = NOW(), ticket_closed_by = $session_user_id, ticket_merged_into_id = $merge_into_ticket_id WHERE ticket_id = $ticket_id") or die(mysqli_error($mysqli));
 
                 // Update new parent ticket
-                mysqli_query($mysqli, "INSERT INTO ticket_replies SET ticket_reply = 'Ticket $ticket_prefix$ticket_number was bulk merged into this ticket with comment: $merge_comment.<br><br><b>$ticket_subject</b><br>$ticket_details', ticket_reply_time_worked = '00:01:00', ticket_reply_type = 'System', ticket_reply_by = $session_user_id, ticket_reply_ticket_id = $merge_into_ticket_id");
+                // Customer's words go under the contact who submitted them (see the single merge below).
+                $source_contact_id = intval($row['ticket_contact_id']);
+                $source_created_at = sanitizeInput($row['ticket_created_at']);
+                if ($source_contact_id > 0) {
+                    mysqli_query($mysqli, "INSERT INTO ticket_replies SET ticket_reply = 'Ticket $ticket_prefix$ticket_number was bulk merged into this ticket with comment: $merge_comment.', ticket_reply_time_worked = '00:01:00', ticket_reply_type = 'System', ticket_reply_by = $session_user_id, ticket_reply_ticket_id = $merge_into_ticket_id");
+                    mysqli_query($mysqli, "INSERT INTO ticket_replies SET ticket_reply = '<b>$ticket_subject</b><br>$ticket_details', ticket_reply_time_worked = '00:00:00', ticket_reply_type = 'Client', ticket_reply_by = $source_contact_id, ticket_reply_created_at = '$source_created_at', ticket_reply_ticket_id = $merge_into_ticket_id");
+                } else {
+                    mysqli_query($mysqli, "INSERT INTO ticket_replies SET ticket_reply = 'Ticket $ticket_prefix$ticket_number was bulk merged into this ticket with comment: $merge_comment.<br><br><b>$ticket_subject</b><br>$ticket_details', ticket_reply_time_worked = '00:01:00', ticket_reply_type = 'System', ticket_reply_by = $session_user_id, ticket_reply_ticket_id = $merge_into_ticket_id");
+                }
 
                 logAction("Ticket", "Merged", "$session_name Merged ticket $ticket_prefix$ticket_number into $ticket_prefix$merge_into_ticket_number", $client_id, $ticket_id);
 
@@ -2782,7 +2790,7 @@ if (isset($_POST['merge_ticket'])) {
     $ticket_reply_type = 'System'; // Default all auto-generated merge notes to System
 
     // Get current ticket details
-    $sql = mysqli_query($mysqli, "SELECT ticket_prefix, ticket_number, ticket_subject, ticket_details, ticket_first_response_at, ticket_client_id FROM tickets WHERE ticket_id = $ticket_id");
+    $sql = mysqli_query($mysqli, "SELECT ticket_prefix, ticket_number, ticket_subject, ticket_details, ticket_first_response_at, ticket_client_id, ticket_contact_id, ticket_created_at FROM tickets WHERE ticket_id = $ticket_id");
     if (mysqli_num_rows($sql) == 0) {
         flash_alert("No ticket with that ID found.", 'error');
         redirect();
@@ -2794,6 +2802,8 @@ if (isset($_POST['merge_ticket'])) {
     $ticket_subject = sanitizeInput($row['ticket_subject']);
     $ticket_details = mysqli_escape_string($mysqli, $row['ticket_details']);
     $ticket_first_response_at = sanitizeInput($row['ticket_first_response_at']);
+    $source_contact_id = intval($row['ticket_contact_id']);
+    $source_created_at = sanitizeInput($row['ticket_created_at']);
 
     // Confirm access to the SOURCE ticket's client - checking only the
     // destination below let an attacker merge (and force-close) any other
@@ -2853,7 +2863,15 @@ if (isset($_POST['merge_ticket'])) {
     mysqli_query($mysqli, "UPDATE tickets SET ticket_status = '5', ticket_resolved_at = NOW(), ticket_closed_at = NOW(), ticket_closed_by = $session_user_id, ticket_merged_into_id = $merge_into_ticket_id WHERE ticket_id = $ticket_id") or die(mysqli_error($mysqli));
 
     //Update new parent ticket
+    // The merged-in text is the CUSTOMER's words, so it goes under the contact who submitted it (a Client reply, dated when they
+    // submitted it) - not under whichever tech clicked Merge. The tech only authors the short System note. A ticket with no
+    // contact (e.g. an unmatched email) keeps the old single System note.
+    if ($source_contact_id > 0) {
+        mysqli_query($mysqli, "INSERT INTO ticket_replies SET ticket_reply = 'Ticket $ticket_prefix$ticket_number was merged into this ticket with comment: $merge_comment.', ticket_reply_time_worked = '00:01:00', ticket_reply_type = '$ticket_reply_type', ticket_reply_by = $session_user_id, ticket_reply_ticket_id = $merge_into_ticket_id");
+        mysqli_query($mysqli, "INSERT INTO ticket_replies SET ticket_reply = '<b>$ticket_subject</b><br>$ticket_details', ticket_reply_time_worked = '00:00:00', ticket_reply_type = 'Client', ticket_reply_by = $source_contact_id, ticket_reply_created_at = '$source_created_at', ticket_reply_ticket_id = $merge_into_ticket_id");
+    } else {
     mysqli_query($mysqli, "INSERT INTO ticket_replies SET ticket_reply = 'Ticket $ticket_prefix$ticket_number was merged into this ticket with comment: $merge_comment.<br><br><b>$ticket_subject</b><br>$ticket_details', ticket_reply_time_worked = '00:01:00', ticket_reply_type = '$ticket_reply_type', ticket_reply_by = $session_user_id, ticket_reply_ticket_id = $merge_into_ticket_id");
+    }
 
     mysqli_query($mysqli, "UPDATE tickets SET ticket_updated_at = NOW() WHERE ticket_id = $merge_into_ticket_id");
 
