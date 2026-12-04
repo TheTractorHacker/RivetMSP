@@ -18,9 +18,9 @@ $section_pages = [
     'work'          => ['projects.php', 'project_details.php', 'calendar.php'],
     'billing'       => ['quotes.php', 'quote.php', 'invoices.php', 'invoice.php', 'recurring_invoices.php', 'recurring_invoice.php', 'revenues.php', 'products.php'],
     'finance'       => ['payments.php', 'vendors.php', 'expenses.php', 'recurring_expenses.php', 'accounts.php', 'transfers.php', 'trips.php'],
-    'endpoint'      => ['rmm_dashboard.php', 'rmm_fleet.php', 'rmm_add_device.php', 'rmm_assets.php', 'rmm_asset.php', 'rmm_alerts.php', 'rmm_scripts.php', 'rmm_checks.php', 'network.php', 'firewalls.php',
+    'endpoint'      => ['rmm_dashboard.php', 'rmm_fleet.php', 'rmm_add_device.php', 'rmm_groups.php', 'rmm_device_approvals.php', 'rmm_assets.php', 'rmm_asset.php', 'rmm_alerts.php', 'rmm_scripts.php', 'rmm_checks.php', 'network.php', 'firewalls.php',
         // RMM Phase 2 and 3 pages (shown only while the module and the sub-switch are on)
-        'rmm_policies.php', 'rmm_script_library.php', 'rmm_script_run.php', 'rmm_starter_pack.php', 'rmm_schedules.php', 'rmm_approvals.php', 'rmm_fields.php', 'rmm_agent_alerts.php', 'rmm_maintenance.php', 'rmm_escalations.php',
+        'rmm_policies.php', 'rmm_script_library.php', 'rmm_script_run.php', 'rmm_starter_pack.php', 'rmm_schedules.php', 'rmm_approvals.php', 'rmm_exec_control.php', 'rmm_exec_audit.php', 'rmm_fields.php', 'rmm_agent_alerts.php', 'rmm_maintenance.php', 'rmm_escalations.php',
         // RMM Phase 8 (sub-switch `logs`)
         'rmm_logs.php', 'rmm_log_rules.php'],
     'backups'       => ['backups.php'],
@@ -357,10 +357,13 @@ foreach ($section_pages as $key => $pages) {
                         if ($rmm_nav_agent) {
                             $nav_add('overview', '/agent/rmm_fleet.php', 'Agent Fleet', 'fa-satellite', ['rmm_fleet.php']);
                             if (!empty($session_is_admin)) { $nav_add('devices', '/agent/rmm_add_device.php', 'Add device', 'fa-plus-circle', ['rmm_add_device.php']); }
+                            $nav_add('devices', '/agent/rmm_groups.php', 'Device groups', 'fa-layer-group', ['rmm_groups.php']);
+                            $nav_add('devices', '/agent/rmm_device_approvals.php', 'Device approvals', 'fa-user-clock', ['rmm_device_approvals.php']);   // no count badge: the count is not in the state file and the menu is built on every page
                             $nav_group_of = ['policies' => 'automation', 'scripts' => 'automation', 'alerting' => 'automation', 'logs' => 'automation', 'patching' => 'patching', 'software' => 'patching', 'hypervisor' => 'devices'];
                             foreach (rivetRmmAutoNav((int) $session_user_id) as $nav_auto) { // policies / scripts / alerting / patching / software / hypervisor sub-switches (state file; no query)
                                 $g = $nav_group_of[$nav_auto['group']] ?? 'automation';
                                 if ($nav_auto['href'] === '/agent/rmm_fields.php' || $nav_auto['href'] === '/agent/rmm_logs.php') { $g = 'settings'; }
+                                if ($nav_auto['href'] === '/agent/rmm_approvals.php') { $g = 'devices'; } // the queue people with approval rights work from sits with the devices, not buried under Automation
                                 $nav_add($g, $nav_auto['href'], $nav_auto['label'], $nav_auto['icon'], $nav_auto['pages']);
                             }
                         }

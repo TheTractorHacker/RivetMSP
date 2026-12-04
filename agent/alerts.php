@@ -66,7 +66,7 @@ if ($filter_source === 'all' || $filter_source === 'rmm') {
 }
 
 // ── Backup alerts ───────────────────────────────────────────────────────────
-if ($filter_source === 'all' || $filter_source === 'backup') {
+if (!empty($config_comet_enabled) && ($filter_source === 'all' || $filter_source === 'backup')) {
     $where = "1=1";
     if ($filter_status && $filter_status !== 'all') {
         $where .= " AND a.alert_status='" . mysqli_real_escape_string($mysqli, $filter_status) . "'";
@@ -175,9 +175,9 @@ $backup_scope_clause = ($client_access_string && !$session_is_admin) ? " AND ale
 $rmm_cnt = mysqli_fetch_assoc(mysqli_query($mysqli,
     "SELECT SUM(status='new') new_cnt, SUM(status='acknowledged') ack_cnt, SUM(status='resolved') res_cnt FROM rmm_alerts WHERE 1=1$rmm_scope_clause"
 ));
-$backup_cnt = mysqli_fetch_assoc(mysqli_query($mysqli,
+$backup_cnt = !empty($config_comet_enabled) ? mysqli_fetch_assoc(mysqli_query($mysqli,
     "SELECT SUM(alert_status='new') new_cnt, SUM(alert_status='acknowledged') ack_cnt, SUM(alert_status='resolved') res_cnt FROM comet_backup_alerts WHERE 1=1$backup_scope_clause"
-));
+)) : ['new_cnt' => 0, 'ack_cnt' => 0, 'res_cnt' => 0];
 $cnt = [
     'new_cnt' => intval($rmm_cnt['new_cnt']) + intval($backup_cnt['new_cnt']),
     'ack_cnt' => intval($rmm_cnt['ack_cnt']) + intval($backup_cnt['ack_cnt']),
@@ -189,7 +189,7 @@ $sql_clients = mysqli_query($mysqli,
     "SELECT DISTINCT c.client_id, c.client_name FROM clients c
      WHERE c.client_archived_at IS NULL
        AND (c.client_id IN (SELECT client_id FROM rmm_alerts WHERE client_id IS NOT NULL)
-            OR c.client_id IN (SELECT alert_client_id FROM comet_backup_alerts WHERE alert_client_id IS NOT NULL))"
+            " . (!empty($config_comet_enabled) ? "OR c.client_id IN (SELECT alert_client_id FROM comet_backup_alerts WHERE alert_client_id IS NOT NULL)" : "") . ")"
      . ($client_access_string && !$session_is_admin ? " AND c.client_id IN ($client_access_string)" : '') . "
      ORDER BY c.client_name"
 );

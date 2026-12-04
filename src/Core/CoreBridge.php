@@ -79,6 +79,16 @@ final class CoreBridge
         };
     }
 
+    /**
+     * RivetCore's bare AuditService (this edition's request facts and event-bus fan-out) over the given connection, for the RMM module's `audit_service` option
+     * (RivetCore rc.80): the rmm.exec.* rows then carry the request context. It writes the row only; the hash chain seals it at the next ChainedAudit write or
+     * in the nightly cron (src/Audit/AuditChain.php), the same as any row another path inserted.
+     */
+    public static function execAuditService(\mysqli $mysqli): AuditService
+    {
+        return new AuditService(new MysqliDatabaseAdapter($mysqli), new ServerRequestContext(), self::auditListener());
+    }
+
     /** Maps the legacy Login log entries onto RivetCore audit events (names match RivetIT). */
     public static function recordLogin(string $logType, string $logAction, string $description, int $userId): void
     {

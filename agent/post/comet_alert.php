@@ -23,6 +23,11 @@ if (!$alert_id) {
     exit;
 }
 
+if (empty($config_comet_enabled)) {
+    echo json_encode(['success' => false, 'error' => 'Comet Backup integration is not enabled']);
+    exit;
+}
+
 $alert = mysqli_fetch_assoc(mysqli_query($mysqli, "SELECT * FROM comet_backup_alerts WHERE alert_id=$alert_id"));
 if (!$alert) {
     echo json_encode(['success' => false, 'error' => 'Alert not found']);

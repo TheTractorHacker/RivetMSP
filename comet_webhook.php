@@ -31,6 +31,12 @@ if (empty($config_comet_webhook_secret) || !hash_equals($config_comet_webhook_se
     exit;
 }
 
+// Integration switched off: acknowledge but do nothing (authenticated callers only, so state is not disclosed).
+if (empty($config_comet_enabled)) {
+    echo json_encode(['ok' => true, 'note' => 'Comet integration disabled']);
+    exit;
+}
+
 $body = json_decode(file_get_contents('php://input'), true);
 if (!$body) {
     http_response_code(400);

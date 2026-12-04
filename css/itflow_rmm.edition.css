@@ -78,9 +78,7 @@
 .rmm-page .small, .rmm-page small, .rmm-page .form-text, .rmm-page .text-break { font-size: max(12px, .875em); }
 .rmm-page .fs-6 { font-size: 12px !important; }
 
-/* WCAG AA: white on the success green is 2.7:1, white on the grey secondary badge 2.5:1, light text on the info blue 2.6:1, and the primary blue outline button is 3.2 to 3.6:1 on the dark page. */
-.rmm-page .badge.bg-success, .rmm-page .badge.bg-info { color: #000 !important; }
-[data-bs-theme="dark"] .rmm-page .badge.bg-secondary { color: #0d1417 !important; }
+/* WCAG AA (badge fills are set globally in itflow_design.edition.css): the primary blue outline button is 3.2 to 3.6:1 on the dark page. */
 [data-bs-theme="dark"] .rmm-page .btn-outline-primary { color: #8fb2ff; border-color: #8fb2ff; }
 [data-bs-theme="dark"] .rmm-page .btn-outline-primary:hover { color: #0d1417; background: #8fb2ff; }
 .rmm-page .info-box .info-box-text, .rmm-page .info-box-text { font-size: 12px !important; }

@@ -195,7 +195,17 @@ if (class_exists(\RivetCore\Retention\RetentionService::class)) {
         // documented convention) is left alone: SecurityBaseline::auditRetentionDays() has no such escape hatch
         // (effective() clamps unconditionally) and would otherwise turn "keep forever" into "keep >= 90 days".
         $audit_retention_days_floored = $audit_retention_days;   // already floored by AuditChain::retentionFromSettings()
-        (new \RivetCore\Retention\RetentionService(new \RivetMSP\Core\Adapter\Database\MysqliDatabaseAdapter($mysqli)))->prune($log_retention_days, $audit_retention_days_floored);
+        $retention_service = new \RivetCore\Retention\RetentionService(new \RivetMSP\Core\Adapter\Database\MysqliDatabaseAdapter($mysqli));
+        // RivetCore 1.0.0-rc.80: the execution audit trail must outlive the job and approval rows it replaces, so the audit horizon never drops below its floor.
+        if (method_exists($retention_service, 'withAuditFloor')) {
+            try {
+                require_once dirname(__DIR__) . '/includes/rmm_bootstrap.php';
+                $retention_service = $retention_service->withAuditFloor(rivetRmmModule($mysqli)->execAuditRetentionDays());
+            } catch (\Throwable $e) {
+                error_log('RivetCore execution audit floor not applied: ' . $e->getMessage());
+            }
+        }
+        $retention_service->prune($log_retention_days, $audit_retention_days_floored);
     } catch (\Throwable $e) {
         error_log('RivetCore retention skipped: ' . $e->getMessage());
     }
@@ -1969,8 +1979,8 @@ require_once dirname(__DIR__) . '/cron/mcp_actions_expire.php';
 // Fire due CRM follow-up reminders (activity_reminder_at) to the activity owner.
 require_once dirname(__DIR__) . '/cron/crm_reminders.php';
 
-// Send Alert to inform Cron was run
-appNotify("Cron", "Cron successfully executed", "/admin/audit_log.php");
+// No notification per run: a successful run is recorded in app_logs below (the Cron Manager
+// and server status read it from there). Notifications are for things a person has to act on.
 
 // Logging
 logApp("Cron", "info", "Cron executed successfully");

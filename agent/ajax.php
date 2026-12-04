@@ -1198,6 +1198,9 @@ if (isset($_GET['ai_reword'])) {
     ];
 
     // Centralised call: gains timeout, input cap and max_tokens for free.
+    // A model call can take up to the AI timeout; nothing below writes the session, so free its lock first - otherwise every other
+    // request from this login (the department-change modal's contact list, navigation) queues behind this one and sits on "Loading...".
+    if (session_status() === PHP_SESSION_ACTIVE) { session_write_close(); }
     $ai = aiChat($messages, 'General', ['temperature' => 0.5, 'client_id' => $reword_client_id]);
 
     if ($ai['ok']) {
@@ -1255,6 +1258,9 @@ if (isset($_GET['ai_create_document_template'])) {
     ];
 
     // Centralised call: gains timeout, input cap and max_tokens for free.
+    // A model call can take up to the AI timeout; nothing below writes the session, so free its lock first - otherwise every other
+    // request from this login (the department-change modal's contact list, navigation) queues behind this one and sits on "Loading...".
+    if (session_status() === PHP_SESSION_ACTIVE) { session_write_close(); }
     $ai = aiChat($messages, 'General', ['temperature' => 0.5]);
 
     if ($ai['ok']) {
@@ -1382,6 +1388,9 @@ if (isset($_GET['ai_ticket_summary'])) {
 
         // Centralised call: gains timeout, input cap and max_tokens for free.
         // Pass the ticket's client so the per-client AI opt-out is honoured.
+        // A model call can take up to the AI timeout; nothing below writes the session, so free its lock first - otherwise every other
+        // request from this login (the department-change modal's contact list, navigation) queues behind this one and sits on "Loading...".
+        if (session_status() === PHP_SESSION_ACTIVE) { session_write_close(); }
         $ai = aiChat($messages, 'General', ['temperature' => 0.3, 'client_id' => $client_id]);
 
         if (!empty($ai['ok'])) {
@@ -1613,6 +1622,9 @@ if (isset($_GET['ai_ticket_reply_draft'])) {
     // Pass the ticket's client so the per-client AI opt-out is honoured.
     // Use case 'Reply Draft' falls back to 'General' inside aiChat() if no
     // dedicated model row exists.
+    // A model call can take up to the AI timeout; nothing below writes the session, so free its lock first - otherwise every other
+    // request from this login (the department-change modal's contact list, navigation) queues behind this one and sits on "Loading...".
+    if (session_status() === PHP_SESSION_ACTIVE) { session_write_close(); }
     $ai = aiChat($messages, 'Reply Draft', [
         'temperature' => 0.4,
         'client_id'   => $client_id,
