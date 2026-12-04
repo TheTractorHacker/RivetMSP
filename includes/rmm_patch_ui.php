@@ -314,11 +314,11 @@ function rivetRmmPatchPanelHtml(array $pv): string
     // (b) filter
     $f = $pv['filters'];
     $o .= '<form method="get" action="/agent/asset_details.php#rmm-patches" class="row g-2 align-items-end mb-2"><input type="hidden" name="asset_id" value="' . (int) $pv['asset_id'] . '">';
-    $o .= '<div class="col-sm-6 col-md-3"><label class="form-label small" for="pt_status">Show</label><select class="form-select form-select-sm" id="pt_status" name="pt_status">';
+    $o .= '<div class="col-sm-6 col-md-3"><label class="form-label small" for="pt_status">Show</label><select class="form-select form-select-sm select2" id="pt_status" name="pt_status">';
     foreach (['missing' => 'Everything missing', 'available' => 'Waiting for a decision', 'approved' => 'Approved', 'failed' => 'Failed', 'declined' => 'Declined', 'installed' => 'Installed (recent)'] as $k => $w) {
         $o .= '<option value="' . $k . '"' . ($f['status'] === $k ? ' selected' : '') . '>' . rmmH($w) . '</option>';
     }
-    $o .= '</select></div><div class="col-sm-6 col-md-3"><label class="form-label small" for="pt_kind">Kind</label><select class="form-select form-select-sm" id="pt_kind" name="pt_kind"><option value="">All kinds</option>';
+    $o .= '</select></div><div class="col-sm-6 col-md-3"><label class="form-label small" for="pt_kind">Kind</label><select class="form-select form-select-sm select2" id="pt_kind" name="pt_kind"><option value="">All kinds</option>';
     foreach (RIVET_RMM_PATCH_KINDS as $k) {
         $o .= '<option value="' . $k . '"' . ($f['kind'] === $k ? ' selected' : '') . '>' . rmmH(rivetRmmPatchKindWords($k)[1]) . '</option>';
     }
@@ -464,15 +464,15 @@ function rivetRmmPatchCompliancePage(array $vm): string
         . ' <a class="btn btn-sm btn-outline-secondary" href="/agent/rmm_patch_policies.php"><i class="fas fa-calendar-check me-1" aria-hidden="true"></i>Policies</a>',
         'A device is out of compliance when a critical or security update has been missing for longer than the limit. A device that was never scanned, or whose last good scan is old, is counted apart: no answer is not the same as compliant.');
     $o .= '<form method="get" action="/agent/rmm_patch_compliance.php" class="card card-dark mb-3"><div class="card-body"><div class="row g-2 align-items-end">'
-        . '<div class="col-md-3"><label class="form-label" for="pc_client">Client</label><select class="form-select" id="pc_client" name="client_id"><option value="0">All clients</option>';
+        . '<div class="col-md-3"><label class="form-label" for="pc_client">Client</label><select class="form-select select2" id="pc_client" name="client_id"><option value="0">All clients</option>';
     foreach ($vm['clients'] as $id => $n) {
         $o .= '<option value="' . (int) $id . '"' . ($vm['client_id'] === $id ? ' selected' : '') . '>' . rmmH($n) . '</option>';
     }
-    $o .= '</select></div><div class="col-md-2"><label class="form-label" for="pc_by">Group by</label><select class="form-select" id="pc_by" name="group_by">';
+    $o .= '</select></div><div class="col-md-2"><label class="form-label" for="pc_by">Group by</label><select class="form-select select2" id="pc_by" name="group_by">';
     foreach (['client' => 'Client', 'site' => 'Site', 'group' => 'Group'] as $k => $w) {
         $o .= '<option value="' . $k . '"' . ($vm['group_by'] === $k ? ' selected' : '') . '>' . $w . '</option>';
     }
-    $o .= '</select></div><div class="col-md-2"><label class="form-label" for="pc_os">System</label><select class="form-select" id="pc_os" name="os"><option value="">Any</option><option value="windows"' . ($vm['os'] === 'windows' ? ' selected' : '')
+    $o .= '</select></div><div class="col-md-2"><label class="form-label" for="pc_os">System</label><select class="form-select select2" id="pc_os" name="os"><option value="">Any</option><option value="windows"' . ($vm['os'] === 'windows' ? ' selected' : '')
         . '>Windows</option><option value="linux"' . ($vm['os'] === 'linux' ? ' selected' : '') . '>Linux</option></select></div>'
         . '<div class="col-md-3"><label class="form-label" for="pc_days">Overdue after (days)</label><input class="form-control" type="number" min="0" max="365" id="pc_days" name="overdue_days" value="' . ($vm['overdue_days'] === null ? '' : (int) $vm['overdue_days']) . '" placeholder="Default"></div>'
         . '<div class="col-md-2"><button class="btn btn-outline-primary w-100" type="submit">Apply</button></div></div></div></form>';
@@ -572,11 +572,11 @@ function rivetRmmPatchApprovalsPage(array $vm, array $ctx): string
         $o .= '<div class="alert alert-warning" role="status"><i class="fas fa-user-check me-2" aria-hidden="true"></i><strong>' . (int) $vm['pending_second'] . ' approval' . ($vm['pending_second'] === 1 ? '' : 's')
             . ' waiting for a second person.</strong> <a href="/agent/rmm_approvals.php?state=pending_approval&amp;kind=patch">Open the approvals queue</a></div>';
     }
-    $o .= '<form method="get" action="' . $self . '" class="card card-dark mb-3"><div class="card-body"><div class="row g-2 align-items-end"><div class="col-md-3"><label class="form-label" for="pa_status">State</label><select class="form-select" id="pa_status" name="status">';
+    $o .= '<form method="get" action="' . $self . '" class="card card-dark mb-3"><div class="card-body"><div class="row g-2 align-items-end"><div class="col-md-3"><label class="form-label" for="pa_status">State</label><select class="form-select select2" id="pa_status" name="status">';
     foreach (['available' => 'Waiting for a decision', 'approved' => 'Approved', 'failed' => 'Failed', 'declined' => 'Declined', 'installed' => 'Installed'] as $k => $w) {
         $o .= '<option value="' . $k . '"' . ($vm['status'] === $k ? ' selected' : '') . '>' . rmmH($w) . '</option>';
     }
-    $o .= '</select></div><div class="col-md-4"><label class="form-label" for="pa_client">Client</label><select class="form-select" id="pa_client" name="client_id"><option value="0">All clients you can see</option>';
+    $o .= '</select></div><div class="col-md-4"><label class="form-label" for="pa_client">Client</label><select class="form-select select2" id="pa_client" name="client_id"><option value="0">All clients you can see</option>';
     foreach ($vm['clients'] as $id => $n) {
         $o .= '<option value="' . (int) $id . '"' . ($vm['client_id'] === $id ? ' selected' : '') . '>' . rmmH($n) . '</option>';
     }
@@ -695,7 +695,7 @@ function rivetRmmPatchSet(array $settings, string $key): string
 /** @param array<string,string> $options value => word */
 function rivetRmmPatchSelect(string $id, string $name, array $options, string $current, string $blank = ''): string
 {
-    $o = '<select class="form-select" id="' . rmmH($id) . '" name="' . rmmH($name) . '">';
+    $o = '<select class="form-select select2" id="' . rmmH($id) . '" name="' . rmmH($name) . '">';
     if ($blank !== '') {
         $o .= '<option value=""' . ($current === '' ? ' selected' : '') . '>' . rmmH($blank) . '</option>';
     }
