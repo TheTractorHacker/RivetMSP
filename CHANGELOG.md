@@ -22,6 +22,11 @@ This file documents all notable changes made to ITFlow.
 - **RivetCore 1.0.0-rc.61 -> 1.0.0-rc.79** (red-team and deep-scan hardening, agent fixes, Rivet Console, per-client remote session policy, Mesh node verify, inbound monitoring contracts). DB 2.6.143 runs Core migrations 0050-0055 (all additive and idempotent; every new feature is off by default). Shared UI assets re-installed (command_palette.js, webhook_wizard.js). Run Administration > Updates after deploying.
 ### Changed
 - **Update page: "Back up first".** Same as RivetIT: a switch (on by default) that saves a full backup to the server (and remote storage when set up) before Update App or Update Database runs, and stops the update if the backup fails. The old red "do not update without a backup" box and the "Take a backup now" button are replaced by it, with the last-backup age. Update App now also checks it can fast-forward before touching any file (a diverged checkout is refused with nothing changed), and is rate limited. The confirmation pop-up says what will happen (with or without the backup). When the root update helper is installed it still does its own backup.
+### Changed
+- **Relationships** are no longer a card at the bottom of every details page: they are a Relationships button in the Edit pop-up of assets, contacts, domains, certificates, documents, vendors and KB articles. The asset page has a Network card with the public (WAN) IP (copy button, source, whether it matches the location's WAN IP) and the LAN IP.
+
+### Added
+- **WAN IP on locations, and the public IP of devices.** A WAN IP field (one or more public IPs, comma separated, for example a primary and a backup line) in the Add and Edit Location forms and as a column on the Locations list. The RMM sync now saves the public IP Tactical reports for each device, the asset page shows it under Interfaces, and the Locations list flags an address its devices report that nobody entered ("Seen: x") with a Use button that adds it. A RivetMSP agent device counts by the address its last check-in came from. Private and reserved addresses are ignored. Needs database update 2.6.143.
 
 ## [26.10.53] - 2026-11-15
 
