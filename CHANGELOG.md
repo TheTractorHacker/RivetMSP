@@ -4,6 +4,10 @@ This file documents all notable changes made to ITFlow.
 
 ## [Unreleased]
 
+- **Device groups page** (no database change). Endpoints > Devices > Device groups lists the groups of RMM devices (name, description, device count, the tags a group follows), creates, renames and deletes them (with a confirmation), opens a group to show its members, adds devices found by name or serial and removes the members that were added by hand. A member that joins through a tag is marked "By tag". Everything runs through RivetCore as the signed-in user, so only an administrator can change groups; Core's refusal text is shown. Editing the tags a group follows is not on the page yet. The "None exist yet" line of the policy and script scope pickers now links to the page.
+- **RMM Assets: multi-select with bulk Add to group, Remove from group and Assign policy.** A checkbox column with select-all (this page) and a Bulk Action bar. Add to group takes an existing group or a new name; Assign policy makes one device-scope assignment per computer (priority 100, not enforced) and skips computers that already have it. Each computer gets its own result line; computers without a RivetMSP agent are skipped; at most 200 at a time; nothing destructive is offered in bulk.
+- **Device approvals page** (no database change). Endpoints > Devices > Device approvals lists the enrolled devices waiting for approval with why each waits, and approves (link to a chosen asset, or a new asset) or rejects each one, or "Approve selected" (one matching asset: linked; none: new asset; several: left to be chosen). Decisions are RivetCore's own, as the signed-in user, with its audit. No count badge in the menu (the count is not in the state file).
+
 - **RivetCore 1.0.0-rc.61 -> 1.0.0-rc.79** (red-team and deep-scan hardening, agent fixes, Rivet Console, per-client remote session policy, Mesh node verify, inbound monitoring contracts). DB 2.6.143 runs Core migrations 0050-0055 (all additive and idempotent; every new feature is off by default). Shared UI assets re-installed (command_palette.js, webhook_wizard.js). Run Administration > Updates after deploying.
 
 ## [26.10.53] - 2026-11-15
