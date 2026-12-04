@@ -8905,6 +8905,16 @@ if (version_compare(LATEST_DATABASE_VERSION, CURRENT_DATABASE_VERSION, '>')) {
         mysqli_query($mysqli, "UPDATE `settings` SET `config_current_database_version` = '2.6.146'");
     }
 
+    if ($rivetit_db_version() == '2.6.146') {
+        // DB 2.6.147: subnet, default gateway and DNS servers on a network interface (asset_interfaces), filled by hand or by an RMM that reports them.
+        mysqli_query($mysqli, "ALTER TABLE `asset_interfaces`
+            ADD COLUMN IF NOT EXISTS `interface_subnet` varchar(64) DEFAULT NULL AFTER `interface_ipv6`,
+            ADD COLUMN IF NOT EXISTS `interface_gateway` varchar(200) DEFAULT NULL AFTER `interface_subnet`,
+            ADD COLUMN IF NOT EXISTS `interface_dns` varchar(255) DEFAULT NULL AFTER `interface_gateway`");
+
+        mysqli_query($mysqli, "UPDATE `settings` SET `config_current_database_version` = '2.6.147'");
+    }
+
 // Core migrations catch-up, on EVERY Update Database run (idempotent: MigrationRunner keeps its own state in rivet_core_migrations). The version steps above run Core's
 // migrations only when their number is reached, so a database that was moved to a newer edition number while the files on disk still had an older RivetCore (an update
 // that stopped half way) would otherwise never get the Core migrations the newer package brings (for example 0048/0049 with RivetCore rc.60).

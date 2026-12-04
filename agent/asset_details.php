@@ -155,6 +155,7 @@ if (isset($_GET['asset_id'])) {
         // Network Interfaces
         $sql_related_interfaces = mysqli_query($mysqli, "
             SELECT
+                ai.*,
                 ai.interface_id,
                 ai.interface_name,
                 ai.interface_description,
@@ -1215,6 +1216,12 @@ if (isset($_GET['asset_id'])) {
                                         <td>
                                             <?= $interface_ip_display; ?>
                                             <div><small class="text-secondary"><?= $interface_ipv6 ?></small></div>
+                                            <?php
+                                            $l3_bits = [];
+                                            if (!empty($row['interface_subnet'])) { $l3_bits[] = 'Mask ' . nullable_htmlentities($row['interface_subnet']); }
+                                            if (!empty($row['interface_gateway'])) { $l3_bits[] = 'GW ' . nullable_htmlentities($row['interface_gateway']); }
+                                            if (!empty($row['interface_dns'])) { $l3_bits[] = 'DNS ' . nullable_htmlentities($row['interface_dns']); }
+                                            if ($l3_bits) { ?><div><small class="text-secondary"><?= implode(' &middot; ', $l3_bits) ?></small></div><?php } ?>
                                         </td>
                                         <td><?= $interface_mac_display; ?></td>
                                         <td><?= $connected_to_display; ?></td>
