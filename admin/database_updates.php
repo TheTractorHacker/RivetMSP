@@ -8873,6 +8873,23 @@ if (version_compare(LATEST_DATABASE_VERSION, CURRENT_DATABASE_VERSION, '>')) {
         mysqli_query($mysqli, "UPDATE `settings` SET `config_current_database_version` = '2.6.143'");
     }
 
+    if ($rivetit_db_version() == '2.6.143') {
+        // DB 2.6.144: RivetCore 1.0.0-rc.80, RMM execution security hardening. One MigrationRunner pass (CoreMigrations::all(), idempotent) BEFORE the new code needs it:
+        // 0056 (execution context columns on endpoint_agent_jobs / rmm_script_versions / rmm_schedules / rmm_approvals, rmm_exec_policy with exec_approval_enforcement
+        // default 0 and its id-0 row) and 0057 (rmm_exec_suspensions). Until 0057 exists Core refuses every script job (409 suspended), so this step must be applied with
+        // the code. Nothing is switched on: with exec_approval_enforcement off a System run behaves as before. No role modules are added (the final approval, the
+        // suspension and the execution audit are administrator abilities in this edition).
+        if (class_exists(\RivetCore\Migration\MigrationRunner::class)) {
+            (new \RivetCore\Migration\MigrationRunner(
+                new \RivetMSP\Core\Adapter\Database\MysqliDatabaseAdapter($mysqli),
+                \RivetCore\Migration\CoreMigrations::all(),
+                new \RivetCore\Support\SystemClock()
+            ))->run();
+        }
+
+        mysqli_query($mysqli, "UPDATE `settings` SET `config_current_database_version` = '2.6.144'");
+    }
+
 // Core migrations catch-up, on EVERY Update Database run (idempotent: MigrationRunner keeps its own state in rivet_core_migrations). The version steps above run Core's
 // migrations only when their number is reached, so a database that was moved to a newer edition number while the files on disk still had an older RivetCore (an update
 // that stopped half way) would otherwise never get the Core migrations the newer package brings (for example 0048/0049 with RivetCore rc.60).

@@ -2039,6 +2039,10 @@ CREATE TABLE `endpoint_agent_jobs` (
   `created_by` int(11) NOT NULL DEFAULT 0,
   `created_at` datetime NOT NULL DEFAULT current_timestamp(),
   `updated_at` datetime DEFAULT NULL ON UPDATE current_timestamp(),
+  `execution_context_requested` varchar(16) NOT NULL DEFAULT 'system',
+  `execution_context_actual` varchar(16) DEFAULT NULL,
+  `context_reason` varchar(40) DEFAULT NULL,
+  `user_session` varchar(64) DEFAULT NULL,
   PRIMARY KEY (`job_id`),
   KEY `idx_device_state` (`device_id`,`state`),
   KEY `idx_state_updated` (`state`,`updated_at`)
@@ -3971,6 +3975,39 @@ CREATE TABLE `rmm_hardening_settings` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 INSERT IGNORE INTO `rmm_hardening_settings` (`id`) VALUES (1);
+--
+-- RivetCore migrations 0056 (execution contexts and the approval chain: the columns above, rmm_exec_policy with its id-0 row, exec_approval_enforcement default 0)
+-- and 0057 (rmm_exec_suspensions), rc.80. RMM execution security hardening; every behaviour behind them is off until an administrator turns it on.
+--
+CREATE TABLE `rmm_exec_policy` (
+  `client_id` int(11) NOT NULL,
+  `restricted_approval` varchar(12) DEFAULT NULL,
+  `current_user_approval` varchar(12) DEFAULT NULL,
+  `allow_admin_self_approval` tinyint(1) NOT NULL DEFAULT 0,
+  `updated_by` int(11) NOT NULL DEFAULT 0,
+  `updated_at` datetime DEFAULT NULL,
+  `exec_approval_enforcement` tinyint(1) NOT NULL DEFAULT 0,
+  PRIMARY KEY (`client_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+INSERT IGNORE INTO `rmm_exec_policy` (client_id, restricted_approval, current_user_approval, allow_admin_self_approval, updated_by, exec_approval_enforcement) VALUES (0, 'none', 'none', 0, 0, 0);
+CREATE TABLE `rmm_exec_suspensions` (
+  `suspension_id` int(11) NOT NULL AUTO_INCREMENT,
+  `scope_type` varchar(10) NOT NULL,
+  `scope_id` int(11) NOT NULL DEFAULT 0,
+  `client_id` int(11) NOT NULL DEFAULT 0,
+  `active_scope` varchar(40) DEFAULT NULL,
+  `reason` varchar(500) NOT NULL,
+  `created_by` int(11) NOT NULL DEFAULT 0,
+  `created_at` datetime NOT NULL,
+  `cancelled_jobs` int(11) NOT NULL DEFAULT 0,
+  `lifted_by` int(11) DEFAULT NULL,
+  `lifted_at` datetime DEFAULT NULL,
+  `lift_reason` varchar(500) DEFAULT NULL,
+  PRIMARY KEY (`suspension_id`),
+  UNIQUE KEY `uniq_active_scope` (`active_scope`),
+  KEY `idx_client_created` (`client_id`,`created_at`),
+  KEY `idx_scope` (`scope_type`,`scope_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 DROP TABLE IF EXISTS `rmm_alert_meta`;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!40101 SET character_set_client = utf8mb4 */;
@@ -4081,6 +4118,10 @@ CREATE TABLE `rmm_approvals` (
   `decided_at` datetime DEFAULT NULL,
   `decision_note` varchar(300) NOT NULL DEFAULT '',
   `result_json` text DEFAULT NULL,
+  `execution_context` varchar(16) NOT NULL DEFAULT 'system',
+  `chain` varchar(16) NOT NULL DEFAULT 'single',
+  `stage` tinyint(4) NOT NULL DEFAULT 0,
+  `steps_json` text DEFAULT NULL,
   PRIMARY KEY (`approval_id`),
   KEY `idx_state` (`state`,`expires_at`),
   KEY `idx_requested` (`requested_at`)
@@ -5127,6 +5168,8 @@ CREATE TABLE `rmm_schedules` (
   `created_by` int(11) NOT NULL DEFAULT 0,
   `created_at` datetime NOT NULL DEFAULT current_timestamp(),
   `updated_at` datetime NOT NULL DEFAULT current_timestamp(),
+  `execution_context` varchar(16) NOT NULL DEFAULT 'system',
+  `user_session` varchar(64) DEFAULT NULL,
   PRIMARY KEY (`schedule_id`),
   UNIQUE KEY `uniq_name` (`name`),
   KEY `idx_due` (`enabled`,`next_run_at`)
@@ -5164,6 +5207,7 @@ CREATE TABLE `rmm_script_versions` (
   `note` varchar(200) NOT NULL DEFAULT '',
   `created_by` int(11) NOT NULL DEFAULT 0,
   `created_at` datetime NOT NULL DEFAULT current_timestamp(),
+  `execution_context` varchar(16) NOT NULL DEFAULT 'system',
   PRIMARY KEY (`script_id`,`version`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
