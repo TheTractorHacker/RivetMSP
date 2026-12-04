@@ -18,6 +18,7 @@ This file documents all notable changes made to ITFlow.
 No database version change (DB stays 2.6.137). Update Database now also catches up pending RivetCore migrations (0048/0049) on every run.
 
 ### Fixed
+- **Ticket "Change to another department": the New Contact list can no longer sit on "Loading..." forever.** The contact request now has a 15 second timeout and, on a timeout or error, shows "Could not load contacts - select this to retry" instead; a quick department change can no longer be overwritten by a slower earlier answer. The cause that could be reproduced: every request from one login is serialised by the PHP session lock, and the AI actions (reword, ticket summary, reply draft) held that lock for the whole model call, so the dialog (and its contact list) queued behind them; they now release it before calling the model. No database change.
 - **Update App refused with "the app files are not owned by the web server user".** 26.10.52 only trusted a checkout owned by the web user; the usual shared layout (checkout owned by the administrator, web user in its group) works again. The page only refuses when its own write checks fail.
 - **Update page:** a "Take a backup now" button (opens Backups) and a last-backup line.
 - **Update Database** applies RivetCore migrations a half-finished earlier update skipped (it could mark the edition database 2.6.137 while the files on disk still had RivetCore rc.55).
