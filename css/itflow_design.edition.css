@@ -513,3 +513,10 @@ pre.bg-body-tertiary, pre.bg-body-secondary, pre.bg-light, pre.bg-body { color: 
 .kanban-column .panel-title .badge-warning { --stg: var(--tblr-warning, #f59f00); }
 .kanban-column .panel-title .badge-info    { --stg: var(--tblr-info, #4299e1); }
 :root[data-bs-theme="dark"] .kanban-column .panel-title .badge { color: color-mix(in srgb, var(--stg) 55%, #fff) !important; }
+
+/* RMM confirm dialog: label/value facts instead of one long sentence */
+#rmmAutoConfirm .rmm-confirm-facts { display: grid; grid-template-columns: max-content 1fr; gap: .55rem 1.25rem; margin: 0 0 1rem; }
+#rmmAutoConfirm .rmm-confirm-facts dt { font-size: .72rem; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--tblr-secondary-color, #667085); align-self: center; margin: 0; }
+#rmmAutoConfirm .rmm-confirm-facts dd { margin: 0; font-weight: 600; word-break: break-word; }
+#rmmAutoConfirm .rmm-confirm-note { font-size: .9rem; line-height: 1.5; color: var(--tblr-secondary-color, #667085); padding-top: .85rem; border-top: 1px solid var(--tblr-border-color, rgba(127,127,127,.25)); }
+#rmmAutoConfirm .modal-body { padding: 1.25rem 1.5rem; }
