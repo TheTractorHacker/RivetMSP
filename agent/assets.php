@@ -90,6 +90,21 @@ if (isset($_GET['tags']) && is_array($_GET['tags']) && !empty($_GET['tags'])) {
     $tag_query = '';
 }
 
+// More filters: status, make, operating system, who it is assigned to, and whether an RMM monitors it
+$status_filter = isset($_GET['status']) ? trim((string) $_GET['status']) : '';
+$make_filter   = isset($_GET['make']) ? trim((string) $_GET['make']) : '';
+$os_filter     = isset($_GET['os']) ? trim((string) $_GET['os']) : '';
+$contact_filter = isset($_GET['contact']) ? intval($_GET['contact']) : 0;
+$rmm_filter    = isset($_GET['rmm']) && in_array($_GET['rmm'], ['monitored', 'unmonitored', 'offline'], true) ? $_GET['rmm'] : '';
+$extra_query = '';
+if ($status_filter !== '') { $extra_query .= " AND asset_status = '" . mysqli_real_escape_string($mysqli, $status_filter) . "'"; }
+if ($make_filter !== '')   { $extra_query .= " AND asset_make = '" . mysqli_real_escape_string($mysqli, $make_filter) . "'"; }
+if ($os_filter !== '')     { $extra_query .= " AND asset_os = '" . mysqli_real_escape_string($mysqli, $os_filter) . "'"; }
+if ($contact_filter > 0)   { $extra_query .= " AND asset_contact_id = $contact_filter"; }
+if ($rmm_filter === 'monitored')        { $extra_query .= " AND EXISTS (SELECT 1 FROM asset_rmm_links x WHERE x.asset_id = assets.asset_id)"; }
+elseif ($rmm_filter === 'unmonitored')  { $extra_query .= " AND NOT EXISTS (SELECT 1 FROM asset_rmm_links x WHERE x.asset_id = assets.asset_id)"; }
+elseif ($rmm_filter === 'offline')      { $extra_query .= " AND EXISTS (SELECT 1 FROM asset_rmm_links x WHERE x.asset_id = assets.asset_id AND x.rmm_status = 'offline')"; }
+
 //Get Asset Counts
 $row = mysqli_fetch_assoc(mysqli_query($mysqli, "
     SELECT
@@ -151,6 +166,7 @@ $sql = mysqli_query(
     $access_permission_query
     $location_query
     $client_query
+    $extra_query
     GROUP BY asset_id
     ORDER BY $sort $order LIMIT $record_from, $record_to"
 );
@@ -464,6 +480,54 @@ $can_rmm_remote_connect = lookupUserPermission('module_rmm_remote_connect') >= 1
                     </div>
                 </div>
 
+            </div>
+            <?php
+            $fq = ($client_url ? "asset_client_id = " . intval($client_id) . " AND " : '') . $archive_query . " $access_permission_query";
+            $distinct = function ($col) use ($mysqli, $fq) {
+                $out = [];
+                $r = mysqli_query($mysqli, "SELECT DISTINCT $col AS v FROM assets LEFT JOIN clients ON asset_client_id = client_id WHERE $fq AND $col IS NOT NULL AND $col <> '' ORDER BY $col LIMIT 200");
+                while ($r && ($x = mysqli_fetch_assoc($r))) { $out[] = $x['v']; }
+                return $out;
+            };
+            $contacts_f = [];
+            $rc = mysqli_query($mysqli, "SELECT DISTINCT contact_id, contact_name FROM assets JOIN contacts ON asset_contact_id = contact_id LEFT JOIN clients ON asset_client_id = client_id WHERE $fq ORDER BY contact_name LIMIT 200");
+            while ($rc && ($x = mysqli_fetch_assoc($rc))) { $contacts_f[(int) $x['contact_id']] = $x['contact_name']; }
+            ?>
+            <div class="row mt-3 g-2 asset-extra-filters">
+                <div class="col-md-2">
+                    <select class="form-control select2 auto-submit-select" name="status" data-searchable="0">
+                        <option value="">- Any Status -</option>
+                        <?php foreach ($distinct('asset_status') as $v) { ?><option value="<?= nullable_htmlentities($v) ?>" <?= $status_filter === $v ? 'selected' : '' ?>><?= nullable_htmlentities($v) ?></option><?php } ?>
+                    </select>
+                </div>
+                <div class="col-md-2">
+                    <select class="form-control select2 auto-submit-select" name="make">
+                        <option value="">- Any Make -</option>
+                        <?php foreach ($distinct('asset_make') as $v) { ?><option value="<?= nullable_htmlentities($v) ?>" <?= $make_filter === $v ? 'selected' : '' ?>><?= nullable_htmlentities($v) ?></option><?php } ?>
+                    </select>
+                </div>
+                <div class="col-md-3">
+                    <select class="form-control select2 auto-submit-select" name="os">
+                        <option value="">- Any Operating System -</option>
+                        <?php foreach ($distinct('asset_os') as $v) { ?><option value="<?= nullable_htmlentities($v) ?>" <?= $os_filter === $v ? 'selected' : '' ?>><?= nullable_htmlentities($v) ?></option><?php } ?>
+                    </select>
+                </div>
+                <div class="col-md-3">
+                    <select class="form-control select2 auto-submit-select" name="contact">
+                        <option value="">- Anyone Assigned -</option>
+                        <?php foreach ($contacts_f as $cid => $cn) { ?><option value="<?= $cid ?>" <?= $contact_filter === $cid ? 'selected' : '' ?>><?= nullable_htmlentities($cn) ?></option><?php } ?>
+                    </select>
+                </div>
+                <?php if ($config_module_enable_rmm) { ?>
+                <div class="col-md-2">
+                    <select class="form-control select2 auto-submit-select" name="rmm" data-searchable="0">
+                        <option value="">- Any Monitoring -</option>
+                        <option value="monitored" <?= $rmm_filter === 'monitored' ? 'selected' : '' ?>>Monitored by RMM</option>
+                        <option value="unmonitored" <?= $rmm_filter === 'unmonitored' ? 'selected' : '' ?>>Not monitored</option>
+                        <option value="offline" <?= $rmm_filter === 'offline' ? 'selected' : '' ?>>RMM offline</option>
+                    </select>
+                </div>
+                <?php } ?>
             </div>
         </form>
         <hr>
