@@ -38,7 +38,7 @@ function rivetChecksSimpleCard(array $st, bool $isDefault, string $savedJson, ar
 
     // how often
     $every = (int) $st['every'];
-    $o .= '<div class="row g-3 mb-3"><div class="col-md-5"><label class="form-label" for="cs_every">How often to check</label><select class="form-select" id="cs_every" name="cs[every]" data-cs-every>';
+    $o .= '<div class="row g-3 mb-3"><div class="col-md-5"><label class="form-label" for="cs_every">How often to check</label><select class="form-select select2" id="cs_every" name="cs[every]" data-cs-every>';
     $opts = RivetChecksSimple::EVERY_MAIN;
     if (!in_array($every, $opts, true)) {
         $opts[] = $every;
@@ -54,7 +54,7 @@ function rivetChecksSimpleCard(array $st, bool $isDefault, string $savedJson, ar
     $o .= '<div class="row g-3 mb-3"><div class="col-lg-6"><div class="card h-100"><div class="card-body">'
         . '<div class="form-check form-switch"><input class="form-check-input" type="checkbox" role="switch" id="cs_disk_on" name="cs[disk_on]" value="1" data-cs-count="1"' . ($st['disk']['on'] ? ' checked' : '') . '><label class="form-check-label fw-semibold" for="cs_disk_on">Low disk space</label></div>'
         . '<div class="form-text mb-2">Warns when a disk is nearly full. It turns critical at half that amount.</div>'
-        . '<label class="form-label small mb-1" for="cs_disk_free">Warn me when free space falls below</label><select class="form-select form-select-sm" id="cs_disk_free" name="cs[disk_free]">';
+        . '<label class="form-label small mb-1" for="cs_disk_free">Warn me when free space falls below</label><select class="form-select form-select-sm select2" id="cs_disk_free" name="cs[disk_free]">';
     foreach (RivetChecksSimple::DISK_FREE as $v => $l) {
         $o .= '<option value="' . (int) $v . '"' . ((int) $st['disk']['free'] === $v ? ' selected' : '') . '>' . $e($l) . ' free</option>';
     }
@@ -88,7 +88,7 @@ function rivetChecksSimpleCard(array $st, bool $isDefault, string $savedJson, ar
     $newOs = isset($st['extra_os']) && isset(RivetChecksSimple::OS_CHOICES[$st['extra_os']]) ? $st['extra_os'] : 'windows';
     $o .= '</div><label class="form-label small mt-2 mb-1" for="cs_svc_extra">Add another service (one name per line)</label>'
         . '<textarea class="form-control form-control-sm" rows="2" id="cs_svc_extra" name="cs[svc_extra]" maxlength="4000" placeholder="For example: MSSQLSERVER" data-cs-extra>' . $e($extraText) . '</textarea>'
-        . '<div class="row g-2 mt-1"><div class="col-sm-6 col-lg-4"><label class="form-label small mb-1" for="cs_svc_extra_os">A new name added here is a service on</label><select class="form-select form-select-sm" id="cs_svc_extra_os" name="cs[svc_extra_os]" data-cs-extra-os>';
+        . '<div class="row g-2 mt-1"><div class="col-sm-6 col-lg-4"><label class="form-label small mb-1" for="cs_svc_extra_os">A new name added here is a service on</label><select class="form-select form-select-sm select2" id="cs_svc_extra_os" name="cs[svc_extra_os]" data-cs-extra-os>';
     foreach (RivetChecksSimple::OS_CHOICES as $v => $l) {
         $o .= '<option value="' . $e($v) . '"' . ($v === $newOs ? ' selected' : '') . '>' . $e($l) . '</option>';
     }
@@ -139,7 +139,7 @@ function rivetChecksSimpleScriptRow(string $i, array $s): string
     $id = 'cs_sc' . $i;
     $o = '<div class="border rounded p-2 mb-2" data-cs-script-row><div class="row g-2">'
         . '<div class="col-md-6"><label class="form-label small mb-1" for="' . $id . '_n">Name</label><input type="text" class="form-control form-control-sm" id="' . $id . '_n" name="' . $nm . '[name]" maxlength="100" value="' . $e($s['name'] ?? '') . '" placeholder="Backup finished today"></div>'
-        . '<div class="col-md-4"><label class="form-label small mb-1" for="' . $id . '_t">Stop it after</label><select class="form-select form-select-sm" id="' . $id . '_t" name="' . $nm . '[timeout]">';
+        . '<div class="col-md-4"><label class="form-label small mb-1" for="' . $id . '_t">Stop it after</label><select class="form-select form-select-sm select2" id="' . $id . '_t" name="' . $nm . '[timeout]">';
     $to = (int) ($s['timeout'] ?? 30);
     $opts = RivetChecksSimple::SCRIPT_TIMEOUTS;
     if (!isset($opts[$to])) {
