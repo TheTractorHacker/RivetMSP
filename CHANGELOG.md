@@ -20,6 +20,8 @@ This file documents all notable changes made to ITFlow.
 - **Device approvals page** (no database change). Endpoints > Devices > Device approvals lists the enrolled devices waiting for approval with why each waits, and approves (link to a chosen asset, or a new asset) or rejects each one, or "Approve selected" (one matching asset: linked; none: new asset; several: left to be chosen). Decisions are RivetCore's own, as the signed-in user, with its audit. No count badge in the menu (the count is not in the state file).
 
 - **RivetCore 1.0.0-rc.61 -> 1.0.0-rc.79** (red-team and deep-scan hardening, agent fixes, Rivet Console, per-client remote session policy, Mesh node verify, inbound monitoring contracts). DB 2.6.143 runs Core migrations 0050-0055 (all additive and idempotent; every new feature is off by default). Shared UI assets re-installed (command_palette.js, webhook_wizard.js). Run Administration > Updates after deploying.
+### Changed
+- **Update page: "Back up first".** Same as RivetIT: a switch (on by default) that saves a full backup to the server (and remote storage when set up) before Update App or Update Database runs, and stops the update if the backup fails. The old red "do not update without a backup" box and the "Take a backup now" button are replaced by it, with the last-backup age. Update App now also checks it can fast-forward before touching any file (a diverged checkout is refused with nothing changed), and is rate limited. The confirmation pop-up says what will happen (with or without the backup). When the root update helper is installed it still does its own backup.
 
 ## [26.10.53] - 2026-11-15
 
