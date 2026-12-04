@@ -506,3 +506,10 @@ pre.bg-body-tertiary, pre.bg-body-secondary, pre.bg-light, pre.bg-body { color: 
 #pipeline-board .task .badge.text-bg-success { background-color: color-mix(in srgb, var(--tblr-success, #2fb344) 16%, transparent) !important; color: color-mix(in srgb, var(--tblr-success, #2fb344) 70%, #000) !important; border: 1px solid color-mix(in srgb, var(--tblr-success, #2fb344) 35%, transparent); font-weight: 600; }
 #pipeline-board .task .badge.text-bg-light { background-color: color-mix(in srgb, currentColor 8%, transparent) !important; color: var(--tblr-body-color, inherit) !important; border: 1px solid var(--tblr-border-color, rgba(127,127,127,.25)); font-weight: 500; }
 :root[data-bs-theme="dark"] #pipeline-board .task .badge.text-bg-success { color: color-mix(in srgb, var(--tblr-success, #2fb344) 55%, #fff) !important; }
+/* CRM stage headers: solid saturated fills with fixed dark/white text were hard to read - same tinted pill as the rest of the app */
+.kanban-column .panel-title .badge { --stg: var(--tblr-secondary, #667085); background-color: color-mix(in srgb, var(--stg) 16%, transparent) !important; color: color-mix(in srgb, var(--stg) 72%, #000) !important; border: 1px solid color-mix(in srgb, var(--stg) 38%, transparent); font-weight: 600; }
+.kanban-column .panel-title .badge-success { --stg: var(--tblr-success, #2fb344); }
+.kanban-column .panel-title .badge-danger  { --stg: var(--tblr-danger, #d63939); }
+.kanban-column .panel-title .badge-warning { --stg: var(--tblr-warning, #f59f00); }
+.kanban-column .panel-title .badge-info    { --stg: var(--tblr-info, #4299e1); }
+:root[data-bs-theme="dark"] .kanban-column .panel-title .badge { color: color-mix(in srgb, var(--stg) 55%, #fff) !important; }
