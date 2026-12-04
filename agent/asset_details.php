@@ -651,6 +651,14 @@ if (isset($_GET['asset_id'])) {
                             </a>
                         </div>
                     </div>
+                    <?php
+                    // Archive / Unarchive, Delete, Retire device, Revoke device (includes/rmm_asset_lifecycle.php; the post handler decides again).
+                    if (lookupUserPermission('module_support') >= 2) {
+                        require_once dirname(__DIR__) . '/includes/rmm_asset_lifecycle.php';
+                        echo rivetAssetLcControl($mysqli, $asset_id, ['edit' => lookupUserPermission('module_support') >= 2, 'delete' => lookupUserPermission('module_support') >= 3],
+                            rivetRmmEnabled($mysqli) ? rivetRmmModule($mysqli) : null, (int) $session_user_id, $rmm_agent_ui === null, '', 'ms-2');
+                    }
+                    ?>
                 </div>
 
                 <?php
