@@ -501,3 +501,8 @@ pre.bg-body-tertiary, pre.bg-body-secondary, pre.bg-light, pre.bg-body { color: 
 /* Ticket quick-set menus (category / priority / status / assign): a small round colour dot (pill badges holding a space got squeezed into tall ovals). */
 .tk-swatch { display: inline-block; flex: 0 0 .85rem; width: .85rem; min-width: .85rem; height: .85rem; border-radius: 50%; background: var(--sw, #6c757d); margin-right: .6rem; vertical-align: -.1rem; }
 .dropdown-item.active .tk-swatch, .dropdown-item:active .tk-swatch { box-shadow: 0 0 0 2px rgba(255,255,255,.55); }
+
+/* ---- CRM pipeline cards: the amount was white-on-bright-green and the probability a near-white chip (vanishes in dark mode) ---- */
+#pipeline-board .task .badge.text-bg-success { background-color: color-mix(in srgb, var(--tblr-success, #2fb344) 16%, transparent) !important; color: color-mix(in srgb, var(--tblr-success, #2fb344) 70%, #000) !important; border: 1px solid color-mix(in srgb, var(--tblr-success, #2fb344) 35%, transparent); font-weight: 600; }
+#pipeline-board .task .badge.text-bg-light { background-color: color-mix(in srgb, currentColor 8%, transparent) !important; color: var(--tblr-body-color, inherit) !important; border: 1px solid var(--tblr-border-color, rgba(127,127,127,.25)); font-weight: 500; }
+:root[data-bs-theme="dark"] #pipeline-board .task .badge.text-bg-success { color: color-mix(in srgb, var(--tblr-success, #2fb344) 55%, #fff) !important; }
