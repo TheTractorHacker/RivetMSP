@@ -5,6 +5,7 @@ This file documents all notable changes made to ITFlow.
 ## [Unreleased]
 
 ### Changed
+- Pills/badges: success, info, danger, secondary and primary pills now use white text on darker fills that meet WCAG AA (4.5:1) in light and dark mode, replacing the black-on-mid-tone text that was hard to read. Warning stays amber with dark text.
 - Settings > Integrations > Backups: the Comet on/off switch is now its own card with its own Save button, separate from the credentials form. Turning it off dims the credentials and also switches off the Backups page, backup alerts, the cron poll and the webhook; saved credentials and mappings are kept.
 
 - **RivetCore 1.0.0-rc.61 -> 1.0.0-rc.79** (red-team and deep-scan hardening, agent fixes, Rivet Console, per-client remote session policy, Mesh node verify, inbound monitoring contracts). DB 2.6.143 runs Core migrations 0050-0055 (all additive and idempotent; every new feature is off by default). Shared UI assets re-installed (command_palette.js, webhook_wizard.js). Run Administration > Updates after deploying.
