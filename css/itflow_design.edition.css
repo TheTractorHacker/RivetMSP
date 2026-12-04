@@ -187,8 +187,17 @@
    its dropdown), otherwise they escape the clip and make the whole page scroll sideways on phones (quote view at 360px). */
 .table-responsive { position: relative; }
 
-/* White on the success green is 2.9:1; black is 7:1 (same treatment the BS4 shim gives .badge-success). */
-.badge.text-bg-success, .badge.badge-success { color: #000 !important; }
+/* Solid pills: WHITE text on a fill chosen to reach WCAG AA (>= 4.5:1) for success, primary, info, danger and secondary, in
+   light and dark mode. Only the badge fill changes (the theme --tblr-* variables are untouched, so buttons, alerts and
+   progress bars keep their colours). Warning stays amber with dark text because that fill is legitimately light.
+   Covers Bootstrap 5 text-bg-* / bg-*, and the legacy BS4 badge-* names. */
+.badge.text-bg-success, .badge.bg-success, .badge.badge-success { background-color: #15803d !important; color: #fff !important; }
+.badge.text-bg-info,    .badge.bg-info,    .badge.badge-info    { background-color: #1d68ad !important; color: #fff !important; }
+.badge.text-bg-danger,  .badge.bg-danger,  .badge.badge-danger  { background-color: #c42b2b !important; color: #fff !important; }
+.badge.text-bg-secondary, .badge.bg-secondary, .badge.badge-secondary { background-color: #5f6875 !important; color: #fff !important; }
+.badge.text-bg-primary, .badge.bg-primary, .badge.badge-primary { background-color: color-mix(in srgb, var(--if-primary, var(--tblr-primary, #0d9488)) 68%, #000) !important; color: #fff !important; }
+:root[data-bs-theme="dark"] .badge.text-bg-primary, :root[data-bs-theme="dark"] .badge.bg-primary, :root[data-bs-theme="dark"] .badge.badge-primary { background-color: color-mix(in srgb, var(--if-primary, var(--tblr-primary, #2dd4bf)) 52%, #000) !important; }
+.badge.text-bg-warning, .badge.bg-warning, .badge.badge-warning { color: #000 !important; }
 
 /* ---- Client portal (body.client-portal) ---- */
 /* Core's `.table td { color: ... !important }` flattened .text-danger/.text-warning in light mode, so overdue and
@@ -222,7 +231,6 @@ body.client-portal.dark-mode .btn-outline-primary:hover { color: #fff; backgroun
 .portal-doc-preview { max-height: 600px; width: auto; max-width: 100%; }
 .portal-kpis > .col-lg { max-width: 25%; } @media (max-width: 991.98px) { .portal-kpis > .col-lg { max-width: none; } }
 
-.badge.bg-success { color: #000 !important; }
 /* Links inside the pale info alert were 2.8:1. */
 .alert-info .alert-link, .alert-info a:not(.btn) { color: #0b4a8f; }
 :root[data-bs-theme="dark"] .alert-info .alert-link, :root[data-bs-theme="dark"] .alert-info a:not(.btn) { color: inherit; text-decoration: underline; }
@@ -238,7 +246,6 @@ body.client-portal.dark-mode .btn-outline-primary:hover { color: #fff; backgroun
 thead th > .form-check, thead td > .form-check { margin-bottom: 0; }
 /* Dark mode contrast: outline-primary text, secondary and warning badges. */
 :root[data-bs-theme="dark"] .btn-outline-primary:not(:hover) { color: #7aa7ff; }
-:root[data-bs-theme="dark"] .badge.bg-secondary { color: #0d1417 !important; }
 .badge.bg-warning { color: #000 !important; }
 /* Links inside alerts are told apart from the text by more than colour; breadcrumbs and card text links follow the plain ITFlow look (no underline). */
 .alert a:not(.btn) { text-decoration: underline; }
@@ -270,8 +277,7 @@ main .upd-tile-value a { color: inherit; }
 
 /* Dark mode: the secondary grey is light (#93a6ab) so white text on it is 2.5:1, and .text-dark is remapped to a light colour,
    which left badges on light/green fills unreadable. Pin dark ink on those fills. */
-:root[data-bs-theme="dark"] .badge.badge-secondary,
-:root[data-bs-theme="dark"] .bg-secondary.text-white { color: #0d1417 !important; }
+:root[data-bs-theme="dark"] .bg-secondary.text-white:not(.badge) { color: #0d1417 !important; }
 :root[data-bs-theme="dark"] .badge.text-dark { color: #0d1417 !important; }
 
 /* Light theme: Tabler's warning/info text colours are 2.1:1 and 3:1 on white. Darker shades for text elements only (icons keep the brand colour). */
@@ -283,7 +289,6 @@ main .upd-tile-value a { color: inherit; }
 
 /* UI sweep (admin/chrome): white on the success green fails WCAG AA for badges that
    use bg-success without the text-bg-* helper; inline code inside small/muted text stays readable (was 10.5px). */
-.badge.bg-success { color: #000 !important; }
 code, kbd, samp { font-size: max(.875em, 11.5px); }
 
 /* Event rules: Core styles .er-recipes as the card grid, but the edition markup wraps heading + blurb + .er-recipe-grid in it, which
@@ -293,7 +298,6 @@ code, kbd, samp { font-size: max(.875em, 11.5px); }
 /* Dark theme contrast: yellow badges keep black text (text-dark flips light in dark mode), the pale grey secondary badge takes black
    text, and outline-primary / directory "+ New" links use a lighter blue (#2563eb is 3.2:1 on the dark surfaces). */
 .badge.bg-warning, .badge.text-bg-warning { color: #000 !important; }
-[data-bs-theme="dark"] .badge.bg-secondary, [data-bs-theme="dark"] .badge.text-bg-secondary { color: #000 !important; }
 [data-bs-theme="dark"] .btn-outline-primary:not(:hover):not(:focus):not(.active),
 [data-bs-theme="dark"] .admin-directory__add { color: #8db3ff; border-color: #8db3ff; }
 
@@ -402,7 +406,7 @@ pre.bg-body-tertiary, pre.bg-body-secondary, pre.bg-light, pre.bg-body { color: 
 .table .badge, .card .badge.rounded-pill { font-size: .8rem; padding: .4em .85em; }
 .btn .badge, .nav-link .badge, .dropdown-item .badge { font-size: .72rem; padding: .3em .6em; }
 .navbar-vertical .badge, .app-sidebar .badge { font-size: .72rem; padding: .3em .6em; }
-.badge.text-bg-info, .badge.bg-info { color: #06222f !important; }
+
 
 /* ---- Project details: header + one summary panel ---- */
 .project-header-card { margin-bottom: 0 !important; border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
