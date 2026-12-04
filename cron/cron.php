@@ -1965,6 +1965,13 @@ require_once dirname(__DIR__) . '/cron/mcp_actions_expire.php';
 // Fire due CRM follow-up reminders (activity_reminder_at) to the activity owner.
 require_once dirname(__DIR__) . '/cron/crm_reminders.php';
 
+// Asset Trash: retire the device of an asset archived for 30 days; revoke the device of, then delete, an asset in the Trash for 30 days (fail closed, retried daily).
+try {
+    require_once dirname(__DIR__) . '/cron/asset_trash.php';
+} catch (\Throwable $e) {
+    cronSectionFailed('asset_trash', $e);
+}
+
 // No notification per run: a successful run is recorded in app_logs below (the Cron Manager
 // and server status read it from there). Notifications are for things a person has to act on.
 

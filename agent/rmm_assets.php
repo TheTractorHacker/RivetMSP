@@ -51,6 +51,7 @@ if ($filter_seen !== '') {
 }
 // Client-restricted techs should only see assets for clients they have access to
 if ($client_access_string && !$session_is_admin) { $where_base .= " AND a.asset_client_id IN ($client_access_string)"; }
+$where_base .= " AND a.asset_trashed_at IS NULL";   // assets in the Trash are only listed on the Trash page
 $where = $where_base . ($filter_status ? " AND arl.rmm_status='" . $esc($filter_status) . "'" : '');
 
 $sql_links = mysqli_query($mysqli,
