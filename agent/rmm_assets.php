@@ -114,6 +114,31 @@ $integrations_list = [];
 while ($ii = mysqli_fetch_assoc($sql_integrations)) { $integrations_list[] = $ii; }
 $has_own_agent = (bool) mysqli_fetch_row(mysqli_query($mysqli, "SELECT 1 FROM rmm_integrations WHERE type='rivetit_agent' LIMIT 1"));
 
+// Bulk "Add to group / Remove from group / Assign policy" (device groups): shown only to the roles Core lets do them (administrators); agent/post/rmm_assets_bulk.php re-checks, and Core decides per device.
+require_once dirname(__DIR__) . '/includes/rmm_grp_ui.php';
+$can_bulk_group = false;
+$can_bulk_policy = false;
+$bulk_groups = [];
+$bulk_policies = [];
+try {
+    if (rivetRmmEnabled($mysqli)) {
+        $bulk_perm = rivetRmmAutoPerm($mysqli, (int) $session_user_id);
+        $can_bulk_group = $bulk_perm['manage'];
+        $can_bulk_policy = $bulk_perm['admin'] && rivetRmmFeatureOn('policies', $mysqli);
+        if ($can_bulk_group) {
+            $bg = rivetRmmAutoApi($mysqli, (int) $session_user_id, (string) $session_name, 'GET', ['groups']);
+            $bulk_groups = $bg['ok'] ? array_values((array) ($bg['data']['data'] ?? [])) : [];
+        }
+        if ($can_bulk_policy) {
+            $bp = rivetRmmAutoApi($mysqli, (int) $session_user_id, (string) $session_name, 'GET', ['policies']);
+            $bulk_policies = $bp['ok'] ? array_values((array) ($bp['data']['data'] ?? [])) : [];
+        }
+    }
+} catch (\Throwable $e) {
+    $can_bulk_group = $can_bulk_policy = false;
+}
+$can_bulk_any = $can_bulk_group || $can_bulk_policy;
+
 // Tile / reset links keep the other filters
 $keep = array_filter(['q' => $filter_q, 'client_id' => $filter_client_id ?: null, 'integration_id' => $filter_intg_id ?: null, 'source' => $filter_source, 'os' => $filter_os, 'seen' => $filter_seen, 'per_page' => $per_page !== 50 ? $per_page : null], static fn ($v) => $v !== null && $v !== '');
 $tile_url = static fn (array $over = []): string => '?' . http_build_query(array_merge($keep, $over));
@@ -244,9 +269,67 @@ $sync_target_name_js = json_encode($sync_target_name, JSON_HEX_TAG);
         </form>
     </div>
 </div>
+<?php if ($can_bulk_any): ?>
+<style nonce="<?= htmlspecialchars($csp_nonce ?? '') ?>">
+    .rmm-bulk-row { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+    .rmm-bulk-row[hidden] { display: none; }
+</style>
+<!-- Bulk actions bar: hidden until at least one row is ticked (js/bulk_actions.js toggles #bulkActionButton by its id) -->
+<div class="card card-dark mb-2" id="bulkActionButton" hidden>
+    <div class="card-body py-2 d-flex flex-wrap align-items-center gap-2">
+        <div class="dropdown">
+            <button class="btn btn-sm btn-secondary dropdown-toggle" type="button" data-bs-toggle="dropdown">
+                <i class="fas fa-fw fa-layer-group me-2"></i>Bulk Action (<span id="selectedCount">0</span>)
+            </button>
+            <div class="dropdown-menu">
+                <?php if ($can_bulk_group): ?>
+                <a class="dropdown-item" href="#" id="bulkGroupAddOpen"><i class="fas fa-fw fa-layer-group me-2"></i>Add to group...</a>
+                <a class="dropdown-item" href="#" id="bulkGroupRemoveOpen"><i class="fas fa-fw fa-minus-circle me-2"></i>Remove from group...</a>
+                <?php endif; ?>
+                <?php if ($can_bulk_policy): ?>
+                <a class="dropdown-item" href="#" id="bulkPolicyOpen"><i class="fas fa-fw fa-sliders-h me-2"></i>Assign policy...</a>
+                <?php endif; ?>
+            </div>
+        </div>
+        <?php if ($can_bulk_group): ?>
+        <span id="bulkGroupAddRow" class="rmm-bulk-row" hidden>
+            <select class="form-control form-control-sm w-auto" id="bulkGroupAddSel" aria-label="Group to add to">
+                <option value="">Choose a group...</option>
+                <?php foreach ($bulk_groups as $bgrp): ?><option value="<?= intval($bgrp['group_id']) ?>"><?= nullable_htmlentities($bgrp['name']) ?></option><?php endforeach; ?>
+                <option value="new">New group...</option>
+            </select>
+            <input class="form-control form-control-sm w-auto" id="bulkGroupNewName" maxlength="100" placeholder="New group name" aria-label="New group name" hidden>
+            <button type="button" class="btn btn-sm btn-primary" id="bulkGroupAddGo" disabled>Add selected</button>
+        </span>
+        <span id="bulkGroupRemoveRow" class="rmm-bulk-row" hidden>
+            <select class="form-control form-control-sm w-auto" id="bulkGroupRemoveSel" aria-label="Group to remove from">
+                <option value="">Choose a group...</option>
+                <?php foreach ($bulk_groups as $bgrp): ?><option value="<?= intval($bgrp['group_id']) ?>"><?= nullable_htmlentities($bgrp['name']) ?></option><?php endforeach; ?>
+            </select>
+            <button type="button" class="btn btn-sm btn-primary" id="bulkGroupRemoveGo" disabled>Remove selected</button>
+        </span>
+        <?php endif; ?>
+        <?php if ($can_bulk_policy): ?>
+        <span id="bulkPolicyRow" class="rmm-bulk-row" hidden>
+            <select class="form-control form-control-sm w-auto" id="bulkPolicySel" aria-label="Policy to assign">
+                <option value="">Choose a policy...</option>
+                <?php foreach ($bulk_policies as $bpol): ?><option value="<?= intval($bpol['policy_id']) ?>"><?= nullable_htmlentities($bpol['name']) ?></option><?php endforeach; ?>
+            </select>
+            <button type="button" class="btn btn-sm btn-primary" id="bulkPolicyGo" disabled>Assign to selected</button>
+            <span class="small text-muted">One device assignment each (priority 100); devices that already have it are skipped.</span>
+        </span>
+        <?php endif; ?>
+    </div>
+</div>
+<div class="alert alert-info d-none mb-2" id="bulkGroupResult" role="status" aria-live="polite"></div>
+<?php endif; ?>
+
+<style nonce="<?= htmlspecialchars($csp_nonce ?? '') ?>">
+    #rmm-assets-table { min-width: 900px; }   /* the card scrolls sideways on a phone instead of squeezing nine columns */
+</style>
 <!-- Asset table -->
 <div class="card card-dark">
-    <div class="card-body p-0">
+    <div class="card-body p-0 table-responsive">
         <?php if (count($rmm_link_rows) === 0): ?>
             <div class="text-center text-muted py-5">
                 <i class="fas fa-desktop fa-3x mb-3"></i>
@@ -256,7 +339,8 @@ $sync_target_name_js = json_encode($sync_target_name, JSON_HEX_TAG);
         <table class="table table-hover table-sm mb-0" id="rmm-assets-table">
             <thead class="text-muted small border-bottom" style="font-size:11px;text-transform:uppercase;letter-spacing:.4px;">
                 <tr>
-                    <th class="ps-3">Status</th>
+                    <?php if ($can_bulk_any): ?><th class="ps-3 checkbox-column"><div class="form-check"><input class="form-check-input" id="selectAllCheckbox" type="checkbox" aria-label="Select all devices on this page"></div></th><?php endif; ?>
+                    <th<?= $can_bulk_any ? '' : ' class="ps-3"' ?>>Status</th>
                     <th>Hostname</th>
                     <th>Source</th>
                     <th>Client</th>
@@ -274,7 +358,8 @@ $sync_target_name_js = json_encode($sync_target_name, JSON_HEX_TAG);
                 $icon      = $status === 'online' ? 'fa-circle text-success' : ($status === 'offline' ? 'fa-circle text-danger' : 'fa-question-circle text-muted');
             ?>
             <tr>
-                <td class="ps-3">
+                <?php if ($can_bulk_any): ?><td class="ps-3 checkbox-column"><div class="form-check"><input class="form-check-input bulk-select" type="checkbox" name="asset_ids[]" value="<?= intval($row['asset_id']) ?>" data-hostname="<?= nullable_htmlentities($row['hostname']) ?>" aria-label="Select <?= nullable_htmlentities($row['hostname']) ?>"></div></td><?php endif; ?>
+                <td<?= $can_bulk_any ? '' : ' class="ps-3"' ?>>
                     <i class="fas <?= $icon ?>" data-bs-toggle="tooltip" title="<?= ucfirst($status) ?>"></i>
                 </td>
                 <td>
@@ -414,5 +499,77 @@ document.querySelectorAll('.assign-client-select').forEach(function (sel) {
     });
 });
 </script>
+
+<?php if ($can_bulk_any): ?><script src="../js/bulk_actions.js"></script><?php endif; ?>
+
+<?php if ($can_bulk_group || $can_bulk_policy): ?>
+<script nonce="<?= htmlspecialchars($csp_nonce ?? '') ?>">
+// Bulk "Add to group / Remove from group / Assign policy". One request to agent/post/rmm_assets_bulk.php; Core decides per device and the answer lists every device. The answer is written
+// with textContent only. getBulkCheckboxes() is js/bulk_actions.js's helper.
+(function () {
+    var MAX = <?= (int) RIVET_RMM_GRP_BULK_MAX ?>;
+    var CSRF = <?= json_encode((string) ($_SESSION['csrf_token'] ?? ''), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
+    var box = document.getElementById('bulkGroupResult');
+    var rowsIds = ['bulkGroupAddRow', 'bulkGroupRemoveRow', 'bulkPolicyRow'];
+    function show(lines, kind, details) {
+        if (!box) { return; }
+        box.textContent = '';
+        lines.forEach(function (t) { var p = document.createElement('div'); p.textContent = t; box.appendChild(p); });
+        if (details && details.length) {
+            var d = document.createElement('details'); var sm = document.createElement('summary'); sm.textContent = 'Per device (' + details.length + ')'; d.appendChild(sm);
+            var ul = document.createElement('ul'); ul.className = 'mb-0 small';
+            details.forEach(function (r) { var li = document.createElement('li'); li.textContent = r.hostname + ': ' + r.status + ' - ' + r.message; ul.appendChild(li); });
+            d.appendChild(ul); box.appendChild(d);
+        }
+        box.className = 'alert alert-' + kind + ' mb-2';
+    }
+    function openRow(id) {
+        rowsIds.forEach(function (r) { var el = document.getElementById(r); if (el) { el.hidden = (r !== id); } });
+    }
+    function wire(openId, rowId) {
+        var a = document.getElementById(openId);
+        if (a) { a.addEventListener('click', function (e) { e.preventDefault(); openRow(rowId); }); }
+    }
+    wire('bulkGroupAddOpen', 'bulkGroupAddRow'); wire('bulkGroupRemoveOpen', 'bulkGroupRemoveRow'); wire('bulkPolicyOpen', 'bulkPolicyRow');
+    var addSel = document.getElementById('bulkGroupAddSel'), newName = document.getElementById('bulkGroupNewName'), addGo = document.getElementById('bulkGroupAddGo');
+    function addReady() { if (!addSel) { return; } var isNew = addSel.value === 'new'; newName.hidden = !isNew; addGo.disabled = !(addSel.value && (!isNew || newName.value.trim() !== '')); }
+    if (addSel) { addSel.addEventListener('change', addReady); newName.addEventListener('input', addReady); }
+    [['bulkGroupRemoveSel', 'bulkGroupRemoveGo'], ['bulkPolicySel', 'bulkPolicyGo']].forEach(function (p) {
+        var s = document.getElementById(p[0]), g = document.getElementById(p[1]);
+        if (s && g) { s.addEventListener('change', function () { g.disabled = !s.value; }); }
+    });
+    function run(action, body, goBtn, confirmText, okText) {
+        var rows = getBulkCheckboxes().filter(function (cb) { return cb.checked; });
+        if (rows.length === 0) { return; }
+        if (rows.length > MAX) { show(['Select at most ' + MAX + ' devices at a time (you selected ' + rows.length + ').'], 'warning'); return; }
+        RivetDialog.confirm(confirmText.replace('%n', rows.length), { title: okText, okText: okText }).then(function (yes) {
+            if (!yes) { return; }
+            body.set('csrf_token', CSRF); body.set('action', action);
+            rows.forEach(function (cb) { body.append('asset_ids[]', cb.value); });
+            goBtn.disabled = true;
+            fetch('/agent/post/rmm_assets_bulk.php', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: body.toString() })
+                .then(function (r) { return r.json(); })
+                .then(function (d) {
+                    goBtn.disabled = false;
+                    if (!d.counts) { show([d.error || 'Nothing was changed.'], 'danger'); return; }
+                    var line = d.counts.done + ' done, ' + d.counts.skipped + ' skipped, ' + d.counts.failed + ' failed.' + (d.group_name ? ' Group: ' + d.group_name + (d.group_created ? ' (created).' : '.') : '');
+                    show([line], d.counts.failed > 0 ? 'warning' : 'success', d.results);
+                    if (d.group_created && addSel) { var o = document.createElement('option'); o.value = d.group_id; o.textContent = d.group_name; addSel.insertBefore(o, addSel.querySelector('option[value="new"]')); addSel.value = String(d.group_id); addReady(); }
+                })
+                .catch(function () { goBtn.disabled = false; show(['Network error. Nothing was confirmed.'], 'danger'); });
+        });
+    }
+    var g1 = document.getElementById('bulkGroupAddGo');
+    if (g1) { g1.addEventListener('click', function () { var b = new URLSearchParams(); if (addSel.value === 'new') { b.set('new_name', newName.value.trim()); } else { b.set('group_id', addSel.value); }
+        run('group_add', b, g1, 'Add the %n selected computers to this group? Computers without a RivetIT agent are skipped.', 'Add to group'); }); }
+    var g2 = document.getElementById('bulkGroupRemoveGo'), s2 = document.getElementById('bulkGroupRemoveSel');
+    if (g2) { g2.addEventListener('click', function () { var b = new URLSearchParams(); b.set('group_id', s2.value);
+        run('group_remove', b, g2, 'Remove the %n selected computers from this group? Only members added by hand can be removed; a member that joins through a tag stays.', 'Remove from group'); }); }
+    var g3 = document.getElementById('bulkPolicyGo'), s3 = document.getElementById('bulkPolicySel');
+    if (g3) { g3.addEventListener('click', function () { var b = new URLSearchParams(); b.set('policy_id', s3.value);
+        run('policy_assign', b, g3, 'Assign this policy to the %n selected computers, one assignment per computer? It changes how those computers behave.', 'Assign policy'); }); }
+})();
+</script>
+<?php endif; ?>
 
 <?php require_once "../includes/footer.php"; ?>
