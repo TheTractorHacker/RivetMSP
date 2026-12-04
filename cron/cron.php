@@ -1965,8 +1965,8 @@ require_once dirname(__DIR__) . '/cron/mcp_actions_expire.php';
 // Fire due CRM follow-up reminders (activity_reminder_at) to the activity owner.
 require_once dirname(__DIR__) . '/cron/crm_reminders.php';
 
-// Send Alert to inform Cron was run
-appNotify("Cron", "Cron successfully executed", "/admin/audit_log.php");
+// No notification per run: a successful run is recorded in app_logs below (the Cron Manager
+// and server status read it from there). Notifications are for things a person has to act on.
 
 // Logging
 logApp("Cron", "info", "Cron executed successfully");

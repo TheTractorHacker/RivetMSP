@@ -8890,6 +8890,13 @@ if (version_compare(LATEST_DATABASE_VERSION, CURRENT_DATABASE_VERSION, '>')) {
         mysqli_query($mysqli, "UPDATE `settings` SET `config_current_database_version` = '2.6.144'");
     }
 
+    if ($rivetit_db_version() == '2.6.144') {
+        // Cron runs and mail-queue messages are recorded in app_logs; the per-run
+        // "Cron successfully executed" notice only cluttered every person's feed.
+        mysqli_query($mysqli, "DELETE FROM `notifications` WHERE `notification_type` IN ('Cron', 'Cron-Mail-Queue')");
+        mysqli_query($mysqli, "UPDATE `settings` SET `config_current_database_version` = '2.6.145'");
+    }
+
 // Core migrations catch-up, on EVERY Update Database run (idempotent: MigrationRunner keeps its own state in rivet_core_migrations). The version steps above run Core's
 // migrations only when their number is reached, so a database that was moved to a newer edition number while the files on disk still had an older RivetCore (an update
 // that stopped half way) would otherwise never get the Core migrations the newer package brings (for example 0048/0049 with RivetCore rc.60).
