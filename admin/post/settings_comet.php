@@ -14,39 +14,50 @@ if (isset($_POST['save_comet_module_settings'])) {
 
 if (isset($_POST['save_comet_settings'])) {
     validateCSRFToken($_POST['csrf_token']);
-    $url        = sanitizeInput($_POST['config_comet_server_url']);
-    $user       = sanitizeInput($_POST['config_comet_admin_user']);
-    $auto_ticket= isset($_POST['config_comet_auto_ticket']) ? 1 : 0;
-    $verify_ssl = isset($_POST['config_comet_verify_ssl']) ? 1 : 0;
+    // The connection fields sit in a fieldset that is disabled while the integration is off, and a disabled control is not submitted.
+    // Saving then must not blank the saved URL, user, webhook secret and TLS setting, so only fields that were actually posted are written.
+    $set_parts = [];
+    if (isset($_POST['config_comet_server_url'])) {
+        $url = sanitizeInput($_POST['config_comet_server_url']);
+        // RT1121-R2 (MSP-DATA-2): a NEW server address must be a public host unless this integration is switched to allow a private (LAN) one;
+        // an unchanged stored address is kept as is. The response body is never echoed back (includes/comet.php).
+        $comet_url = trim($url);
+        if ($comet_url !== '' && !preg_match('#^https?://#i', $comet_url)) {
+            $comet_url = 'http://' . $comet_url;
+        }
+        $comet_problem = rivetOutboundUrlProblem($mysqli, 'comet', $comet_url, rivetOutboundNormalizeUrl($url) === rivetOutboundNormalizeUrl((string) ($config_comet_server_url ?? '')) ? $comet_url : (string) ($config_comet_server_url ?? ''), false, rivetOutboundPostedToggle($mysqli, 'comet'));
+        if ($comet_problem !== null) {
+            flash_alert(nullable_htmlentities($comet_problem), 'error');
+            redirect();
+        }
+        rivetOutboundSavePostedToggle($mysqli, 'comet');
 
-    // RT1121-R2 (MSP-DATA-2): a NEW server address must be a public host unless this integration is switched to allow a private (LAN) one;
-    // an unchanged stored address is kept as is. The response body is never echoed back (includes/comet.php).
-    $comet_url = trim($url);
-    if ($comet_url !== '' && !preg_match('#^https?://#i', $comet_url)) {
-        $comet_url = 'http://' . $comet_url;
+        $set_parts[] = "config_comet_server_url='" . $url . "'";
     }
-    $comet_problem = rivetOutboundUrlProblem($mysqli, 'comet', $comet_url, rivetOutboundNormalizeUrl($url) === rivetOutboundNormalizeUrl((string) ($config_comet_server_url ?? '')) ? $comet_url : (string) ($config_comet_server_url ?? ''), false, rivetOutboundPostedToggle($mysqli, 'comet'));
-    if ($comet_problem !== null) {
-        flash_alert(nullable_htmlentities($comet_problem), 'error');
+    if (isset($_POST['config_comet_admin_user'])) {
+        $set_parts[] = "config_comet_admin_user='" . sanitizeInput($_POST['config_comet_admin_user']) . "'";
+    }
+    if (isset($_POST['config_comet_server_url'])) {
+        // checkboxes: unchecked is simply absent, so they are only trusted when the rest of the connection form was submitted too
+        $set_parts[] = 'config_comet_auto_ticket=' . (isset($_POST['config_comet_auto_ticket']) ? 1 : 0);
+        $set_parts[] = 'config_comet_verify_ssl=' . (isset($_POST['config_comet_verify_ssl']) ? 1 : 0);
+    }
+    if (isset($_POST['config_comet_webhook_secret'])) {
+        // Webhook secret is shown/edited as plain text (the admin needs to copy it into Comet Server's webhook config), so it's always saved as
+        // submitted - encrypted at rest, unlike password/TOTP which are write-only (blank = keep existing).
+        $set_parts[] = "config_comet_webhook_secret='" . mysqli_real_escape_string($mysqli, encryptSetting(sanitizeInput($_POST['config_comet_webhook_secret']))) . "'";
+    }
+
+    if (!empty(trim($_POST['config_comet_admin_pass'] ?? ''))) {
+        $set_parts[] = "config_comet_admin_pass='" . mysqli_real_escape_string($mysqli, encryptSetting(trim($_POST['config_comet_admin_pass']))) . "'";
+    }
+    if (!empty(trim($_POST['config_comet_totp_secret'] ?? ''))) {
+        $set_parts[] = "config_comet_totp_secret='" . mysqli_real_escape_string($mysqli, encryptSetting(trim($_POST['config_comet_totp_secret']))) . "'";
+    }
+    $set = implode(', ', $set_parts);
+    if ($set === '') {
+        flash_alert('Nothing to save: turn the integration on to edit its connection settings', 'warning');
         redirect();
-    }
-    rivetOutboundSavePostedToggle($mysqli, 'comet');
-
-    // Webhook secret is shown/edited as plain text (the admin needs to copy it into
-    // Comet Server's webhook config), so it's always saved as submitted - encrypted
-    // at rest, unlike password/TOTP which are write-only (blank = keep existing).
-    $webhook_secret = mysqli_real_escape_string($mysqli, encryptSetting(sanitizeInput($_POST['config_comet_webhook_secret'] ?? '')));
-
-    // Build SET clause — only update password/totp if provided (blank = keep existing)
-    $set = "config_comet_server_url='$url', config_comet_admin_user='$user', config_comet_auto_ticket=$auto_ticket, config_comet_verify_ssl=$verify_ssl, config_comet_webhook_secret='$webhook_secret'";
-
-    if (!empty(trim($_POST['config_comet_admin_pass']))) {
-        $pass = mysqli_real_escape_string($mysqli, encryptSetting(trim($_POST['config_comet_admin_pass'])));
-        $set .= ", config_comet_admin_pass='$pass'";
-    }
-    if (!empty(trim($_POST['config_comet_totp_secret']))) {
-        $totp = mysqli_real_escape_string($mysqli, encryptSetting(trim($_POST['config_comet_totp_secret'])));
-        $set .= ", config_comet_totp_secret='$totp'";
     }
     mysqli_query($mysqli, "UPDATE settings SET $set WHERE company_id=1");
     // Clear cached session key so it's re-fetched with new credentials
