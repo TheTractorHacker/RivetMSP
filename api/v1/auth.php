@@ -261,6 +261,11 @@ $api_trusted = static fn (bool $net = false): bool => rivetTrustHas('api', $api_
 [$api_n48, $api_w48] = rivetIp48Add('api', $api_ip);
 if ($api_n48 > 60 && !$api_trusted(true)) {
     rivetIp48Refund('api', $api_ip);   // round 6: a request this bucket refuses never reached a password check, so it is not counted
+    // Round 7: ONE admin-visible event per trip (the bucket counts attempts that did not end in a sign-in, so a shared address or /48 trips it only after 60 FAILED attempts in 5 minutes)
+    if (rivetLogOnce('api-ip48-trip:' . rivetIpAggregateKey($api_ip), 300)) {
+        $session_user_id = 0;
+        logAction('API', 'Network Throttled', 'Mobile sign-in from devices not previously signed in on ' . sanitizeInput(rivetIpAggregateKey($api_ip)) . ' is paused for a few minutes: more than 60 failed attempts from that network');
+    }
     $api_res = ['wait' => $api_w48, 'by' => 'agg', 'contributed' => false, 'agg_added' => false];
 } else {
     $api_res = rivetAuthFailReserve('api', $api_identity, $api_ip, 5, 40, 3);
