@@ -477,7 +477,7 @@ function rivetLoginThrottle(string $identityKey, string $ip, ?callable $bypass =
     // account ceiling). A bypass callable may still return a bool (true = 2).
     $level = null;
     $trustLevel = static function () use (&$level, $bypass): int {
-        return $level ??= ($bypass === null ? 0 : (int) $bypass());
+        return $level ??= ($bypass === null ? 0 : (($v = $bypass()) === true ? 2 : (int) $v));   // a bool true is level 2, as documented
     };
     // Round 5: failure-only bucket per IPv6 /48, independent of the identity (a /48 rotating /64s and identities sprayed unlimited accounts).
     [$n48, $w48] = rivetIp48Add('login', $ip);
@@ -630,7 +630,11 @@ function rivetLogOnce(string $key, int $windowSeconds): bool
         return false;
     }
     if (!@touch($file)) {
-        error_log('rivetLogOnce: cannot write ' . $file);
+        static $touchWarned = false;   // round 7: once per process (a failing directory used to write an error_log line per call)
+        if (!$touchWarned) {
+            $touchWarned = true;
+            error_log('rivetLogOnce: cannot write ' . $file);
+        }
 
         return false;
     }

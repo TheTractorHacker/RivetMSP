@@ -91,7 +91,7 @@ $ok('HTTP API: 3 typos then 8 correct sign-ins from one address are never 429 ('
 $lg = $f('login.php'); $au = $f('api/v1/auth.php'); $rg = $f('includes/redis_guards.php');
 $ok("Throttled rows: the claim and the cap use the /48 key for 'agg' and 'acct' refusals", str_contains($lg, "in_array(\$login_res['by'], ['agg', 'acct'], true) ? rivetIpAggregateKey(\$login_ip)") && str_contains($lg, "'login-throttled-n:' . \$throttle_key"));
 $ok('mobile API: the failure-row cap is per /48', str_contains($au, "'api-login-failed-n:' . rivetIpAggregateKey(\$api_ip)"));
-$ok('trusted-client scan: stops at the first match (stopAt 1)', str_contains($lg, 'AND log_created_at > (NOW() - INTERVAL 30 DAY)", 200, 1) > 0'));
+$ok('trusted-client check (r7): rivetTrustHas is a marker lookup, no log-table scan in login.php', str_contains($rg, 'function rivetTrustHas(') && !str_contains($lg, 'AND log_created_at > (NOW() - INTERVAL 30 DAY)'));
 $ok('web success: the refund passes agg_added', str_contains($lg, "!empty(\$login_res['agg_added'])"));
 $ok("Lua: the /48 ceiling returns code 3 (by 'agg')", str_contains($rg, "return {3, redis.call('ttl', KEYS[3])}") && str_contains($rg, "3 => 'agg'"));
 echo $fail ? "\n$fail FAILED\n" : "\nall ok\n";

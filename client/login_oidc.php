@@ -175,9 +175,9 @@ try {
         || $error instanceof UnexpectedValueException || $error instanceof DomainException)
         ? substr(preg_replace('/[^A-Za-z0-9 .,:_()\/-]/', '', $error->getMessage()), 0, 200) : '';
     // Round 7: its OWN action ('SSO Failed'): this callback runs for ANY unauthenticated GET and needs no password, so a row counted toward the per-address sign-in
-    // lockout ('Failed') let a page or an e-mailed image lock every visitor of an address out. At most one row per address key per minute (Redis, APCu or marker file).
+    // lockout ('Failed') let a page or an e-mailed image lock every visitor of an address out. At most one row per network (the /48 aggregate for IPv6) per minute (Redis, APCu or marker file).
     require_once __DIR__ . '/../includes/redis_guards.php';
-    if (rivetLogOnce('sso-failed:' . rivetIpKey((string) getIP()), 60)) {
+    if (rivetLogOnce('sso-failed:' . rivetIpAggregateKey((string) getIP()), 60)) {
         logAction('Client Login', 'SSO Failed', 'OpenID Connect sign-in failed: '
             . (in_array($reason, $safeReasons, true) || strpos($reason, 'account_ineligible: ') === 0 ? $reason
                 : 'provider_or_validation_error' . ($detail !== '' ? " ($detail)" : '')));

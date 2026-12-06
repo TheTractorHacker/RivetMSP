@@ -563,12 +563,26 @@ if (!function_exists('secSessionLimits')) {
                 $op = explode(':', (string) ($om[0] ?? ''));
                 if (count($op) >= 5 && preg_match('/^[0-9a-f]{64}$/', $op[4])) {
                     $old_esc = mysqli_real_escape_string($mysqli, $op[4]);
-                    $nres = mysqli_query($mysqli, "SELECT remember_token_token FROM remember_tokens WHERE remember_token_user_id = $uid_hint AND remember_token_token LIKE 'used:%:succ:%:$old_esc'");
-                    while ($nres && ($nr = mysqli_fetch_row($nres))) {
-                        $np = explode(':', (string) $nr[0]);
-                        if (count($np) >= 5 && preg_match('/^[0-9a-f]{64}$/', $np[3]) && $np[3] !== $hash) {
+                    // Round 8: walk FORWARD from each recovery successor through its succ markers to every live descendant (a holder who rotated the recovered token once
+                    // or more still holds a live token). Every hash on the path is deleted and the sessions begun with it revoked. $scoped is set only when a live token was
+                    // really deleted; when nothing was, the whole account is revoked (fail closed).
+                    $todo = [$old_esc];
+                    $visited = [];
+                    $first_hop = true;
+                    while ($todo !== [] && count($visited) < 64) {
+                        $cur = array_shift($todo);
+                        $nres = mysqli_query($mysqli, "SELECT remember_token_token FROM remember_tokens WHERE remember_token_user_id = $uid_hint AND remember_token_token LIKE 'used:%:succ:%:$cur'");
+                        while ($nres && ($nr = mysqli_fetch_row($nres))) {
+                            $np = explode(':', (string) $nr[0]);
+                            if (count($np) < 5 || !preg_match('/^[0-9a-f]{64}$/', $np[3]) || $np[3] === $hash || isset($visited[$np[3]])) {
+                                continue;
+                            }
+                            $visited[$np[3]] = true;
                             $n_esc = mysqli_real_escape_string($mysqli, $np[3]);
                             mysqli_query($mysqli, "DELETE FROM remember_tokens WHERE remember_token_user_id = $uid_hint AND remember_token_token = '$n_esc'");
+                            if (mysqli_affected_rows($mysqli) > 0) {
+                                $scoped = true;
+                            }
                             $sres = mysqli_query($mysqli, "SELECT remember_token_token FROM remember_tokens WHERE remember_token_user_id = $uid_hint AND remember_token_token LIKE 'used:%:sess:%:$n_esc'");
                             while ($sres && ($sr = mysqli_fetch_row($sres))) {
                                 $sp2 = explode(':', (string) $sr[0]);
@@ -576,7 +590,7 @@ if (!function_exists('secSessionLimits')) {
                                     secSessionRevoke($mysqli, $uid_hint, (int) $sp2[3], 'remember_me_reuse');
                                 }
                             }
-                            $scoped = true;
+                            $todo[] = $n_esc;
                         }
                     }
                 }
