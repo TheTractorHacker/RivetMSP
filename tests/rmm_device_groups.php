@@ -93,6 +93,12 @@ if (getenv('RIVETIT_TEST_DB_NAME')) {
     dsF_ok(array_column($m['devices'], 'hostname') === ['in-A-host'], 'mapping: only the visible asset with an agent becomes a device');
     dsF_ok($m['unknown'] === [9002, 99], 'mapping: an asset in another department and a missing one are both "unknown" (never says which)');
     dsF_ok(array_column($m['no_agent'], 'asset_id') === [9003, 9004], 'mapping: an asset with no agent (or only a retired one) is reported as no-agent');
+    $db->query("INSERT INTO assets SET asset_id = 9005, asset_name = 'unassigned', asset_client_id = 0");
+    $db->query("INSERT INTO endpoint_agent_devices SET install_id = 'tgrp-5', asset_id = 9005, client_id = 0, hostname = 'unassigned-host'");
+    $m = rivetRmmGrpAssetDevices($db, [9005], '1', false);
+    dsF_ok($m['devices'] === [] && $m['unknown'] === [9005], 'mapping: a client-restricted technician cannot target an unassigned (client 0) asset');
+    $m = rivetRmmGrpAssetDevices($db, [9005], '1', true);
+    dsF_ok(count($m['devices']) === 1, 'mapping: an administrator still can');
     $m = rivetRmmGrpAssetDevices($db, [9001, 9002], '1', true);
     dsF_ok(count($m['devices']) === 2, 'mapping: an administrator sees every department');
     dsF_ok(rivetRmmGrpAssetDevices($db, [], '1', false) === ['devices' => [], 'no_agent' => [], 'unknown' => []], 'mapping: nothing selected, nothing returned');
