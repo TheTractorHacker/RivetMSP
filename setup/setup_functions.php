@@ -715,8 +715,15 @@ if (!function_exists('setupProvisionRestoreDrill')) {
      * @param ?callable $exec Test seam: fn(string $sql): bool used instead of $mysqli->query for the CREATE USER / GRANT statements.
      * @return array{ok:bool,enabled:bool,message:string}
      */
-    function setupProvisionRestoreDrill(mysqli $mysqli, string $dbHost, ?callable $exec = null, string $user = 'rivet_drill'): array {
+    function setupProvisionRestoreDrill(mysqli $mysqli, string $dbHost, ?callable $exec = null, ?string $user = null): array {
         try {
+            // Round 8: the account name is per install (database name + host), never one shared 'rivet_drill'. Two installs on one database server used to share the name, and
+            // the ALTER USER below reset the OTHER install's password.
+            if ($user === null || $user === '') {
+                $dbRow = $mysqli->query('SELECT DATABASE()');
+                $dbName = $dbRow ? (string) ($dbRow->fetch_row()[0] ?? '') : '';
+                $user = 'rivet_drill_' . substr(hash('sha256', $dbName . '@' . $dbHost), 0, 8);
+            }
             require_once dirname(__DIR__) . '/vendor/autoload.php';
             if (!\RivetMSP\Recovery\RecoverySettings::ready($mysqli)) {
                 return ['ok' => false, 'enabled' => false, 'message' => 'Restore drill not set up: the recovery tables are missing.'];
