@@ -522,6 +522,19 @@ function rivetLoginFailFloor(float $startedAt, float $seconds = 1.0): void
     }
 }
 
+/** Give back a slot taken with rivetFailClaim() (the claim was taken but the action it guards was not done). */
+function rivetFailRelease(string $key): void
+{
+    $c = rivetFailClient();
+    if (!$c) {
+        return;
+    }
+    try {
+        $c->del([rivetRedisKeyPrefix() . 'claim:' . rivetFailScope() . $key]);
+    } catch (\Throwable $e) {
+    }
+}
+
 /**
  * Round 8: a refusal that never reached a password check (the /48 bucket, the account ceiling) is answered with the SAME minimum latency as a wrong password,
  * whether or not the account is trusted, so response time says nothing about trust. To keep that floor from tying up PHP workers, at most $cap floored refusals

@@ -610,6 +610,10 @@ if (!function_exists('secSessionLimits')) {
                             $todo[] = $n_esc;
                         }
                     }
+                    // the walk hit its hard cap with branches left to follow: the lineage is longer than anything legitimate, so fail closed (revoke the whole account below)
+                    if ($todo !== []) {
+                        $scoped = false;
+                    }
                 }
                 if (!$scoped) {
                     mysqli_query($mysqli, "DELETE FROM remember_tokens WHERE remember_token_user_id = $uid_hint");

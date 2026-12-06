@@ -87,6 +87,17 @@ $de = secRememberMeClaim($m, (string) $e1['new_token'], 30);
 $ok("displaced token after the holder rotated once: the descendant token and its session are revoked too (event {$de['event']})",
     $de['event'] === 'reuse' && !empty($esucc['new_token']) && !$has((string) $esucc['new_token']) && !$has((string) $erec['new_token']) && $has('other-device')
     && (int) $m->query("SELECT session_revoked_at IS NOT NULL FROM user_sessions WHERE session_row_id = $descRow")->fetch_row()[0] === 1);
+// Round 8: a lineage longer than the walk's hard cap (70 hops) fails closed: the whole account is revoked, not just the part the walk reached
+$reset(); $as('203.0.113.8', $UA); $put('other-device', 1);
+$H = fn (string $x) => hash('sha256', $x);
+$mk = function (string $newH, string $oldH) use ($m) { $v = $m->real_escape_string('used:' . (time() - 300) . ':succ:' . $newH . ':' . $oldH); $m->query("INSERT INTO remember_tokens SET remember_token_token = '$v', remember_token_user_id = 1, remember_token_created_at = NOW()"); };
+$mk($H('disp'), $H('c0'));
+$dv = $m->real_escape_string('used:' . (time() - 300) . ':displaced:' . $H('disp')); $m->query("INSERT INTO remember_tokens SET remember_token_token = '$dv', remember_token_user_id = 1, remember_token_created_at = NOW()");   // the recovery's tombstone for it                                   // the displaced value (what the device presents) was minted from c0
+for ($i = 0; $i < 70; $i++) { $mk($H('c' . ($i + 1)), $H('c' . $i)); }   // the holder rotated 70 times: c0 -> c1 -> ... -> c70
+$put('c10'); $put('c70');                                // a live token early in the chain (inside the cap, so the walk deletes something) and the holder's newest one beyond it
+$long = secRememberMeClaim($m, 'disp', 30);
+$ok("a 70-hop lineage exceeds the walk cap: fail closed, the whole account is revoked (event {$long['event']}, scoped " . json_encode($long['scoped'] ?? null) . ')',
+    ($long['event'] ?? '') === 'reuse' && empty($long['scoped']) && !$has('c70') && !$has('other-device'));
 $ok("a cookie replay by ANOTHER client after the grace window still revokes the whole account", (function () use ($reset, $as, $put, $m, $live, $age, $UA) {
     $reset(); $as('203.0.113.9', $UA); $put('z0'); $put('z-other', 1);
     secRememberMeClaim($m, 'z0', 30); $age(100);

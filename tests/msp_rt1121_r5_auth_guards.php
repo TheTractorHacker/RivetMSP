@@ -104,5 +104,11 @@ $t = microtime(true); rivetLoginRefusalFloor($t, $ip8, 'login'); $el = microtime
 $ok(sprintf('past the cap the refusal is answered at once (%.3fs) so workers are not tied up', $el), $el < 0.2);
 $ok('and the over-cap call released only its own slot (counter back to 8)', (int) rivetFailClient()->get(rivetFailKey('refuse-inflight:login:' . rivetIpAggregateKey($ip8))) === 8);
 $ok('web and API refusals both use the floor', str_contains($lg, "rivetLoginRefusalFloor(\$login_t0") && str_contains($au, "rivetLoginRefusalFloor(\$api_t0"));
+// Round 8: the owner-alert claim is taken first and given back when the network is over its cap
+$k8 = 'login-agg-alert:u8888';
+$ok('claim taken once', rivetFailClaim($k8, 3600) === true && rivetFailClaim($k8, 3600) === false);
+rivetFailRelease($k8);
+$ok('a released claim can be taken again (an over-cap network does not burn the owner\'s hourly alert)', rivetFailClaim($k8, 3600) === true);
+$ok('login.php claims before it counts the network cap', preg_match("/rivetFailClaim\\(.*?login-agg-alert:.*?rivetFailAdd\\('login-agg-alert-n:.*?rivetFailRelease\\('login-agg-alert:'/s", $lg) === 1);
 echo $fail ? "\n$fail FAILED\n" : "\nall ok\n";
 exit($fail ? 1 : 0);

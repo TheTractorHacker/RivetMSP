@@ -365,9 +365,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (isset($_POST['login']) || isset($_
                 // MSP-AUTH-8 (round 2): the account-wide ceiling tripped (a spread-out guess): tell the account owner, once an hour. Round 7: also when the /48 bucket refused a request
                 // for a KNOWN account (a legitimate user on a new device is told why their correct password does not work).
                 if (in_array($login_res['by'], ['acct', 'agg'], true) && str_starts_with($login_identity, 'u')
-                    // Round 8: for 'agg' the per-network cap is checked BEFORE the per-account claim, so a network already over its cap cannot burn an owner's hourly claim
-                    && ($login_res['by'] === 'acct' || (rivetFailAdd('login-agg-alert-n:' . rivetIpAggregateKey($login_ip), 3600) ?? 99) <= 10)
-                    && rivetFailClaim(($login_res['by'] === 'acct' ? 'login-acct-alert:' : 'login-agg-alert:') . $login_identity, 3600) === true) {   // an 'agg' alert: at most 10 owners per hour per network (a sprayer must not turn this into a mail cannon)
+                    // Round 8: the per-account claim is taken FIRST (repeats against an owner whose claim is taken must not burn the network's 10 alert slots) and given back when the
+                    // network is already over its cap (so a network over its cap cannot burn an owner's hourly claim either)
+                    && rivetFailClaim(($login_res['by'] === 'acct' ? 'login-acct-alert:' : 'login-agg-alert:') . $login_identity, 3600) === true
+                    && ($login_res['by'] === 'acct' || (rivetFailAdd('login-agg-alert-n:' . rivetIpAggregateKey($login_ip), 3600) ?? 99) <= 10 || (rivetFailRelease('login-agg-alert:' . $login_identity) ?? false))) {   // an 'agg' alert: at most 10 owners per hour per network (a sprayer must not turn this into a mail cannon)
                     $session_user_id = (int) substr($login_identity, 1);   // round 3: the row belongs to the owner's activity view (it was stored with user id 0)
                     logAction("Login", "Account Throttled", ($login_res['by'] === 'acct' ? "Sign-in for $email is refused from addresses without a trusted sign-in: too many failed attempts from many addresses" : "Sign-in for $email was refused from a network that is currently paused for unrecognised devices (no attempt against this account was needed)"), 0, (int) substr($login_identity, 1));
                     $session_user_id = 0;
