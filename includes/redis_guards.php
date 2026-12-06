@@ -514,9 +514,41 @@ function rivetLoginAddressRefund(string $ip): void
  */
 function rivetLoginFailFloor(float $startedAt, float $seconds = 1.0): void
 {
+    // Round 8: a small random jitter (0-80 ms) on top of the floor, shared with the uniform refusals below, so a fixed 1.000 s is not itself a signature
+    $seconds += random_int(0, 80) / 1000;
     $left = $seconds - (microtime(true) - $startedAt);
     if ($left > 0) {
         usleep((int) ($left * 1000000));
+    }
+}
+
+/**
+ * Round 8: a refusal that never reached a password check (the /48 bucket, the account ceiling) is answered with the SAME minimum latency as a wrong password,
+ * whether or not the account is trusted, so response time says nothing about trust. To keep that floor from tying up PHP workers, at most $cap floored refusals
+ * per /48 and channel wait at once; past the cap the refusal is answered immediately (that only leaks under attack load). Without Redis there is no bound, so it
+ * never sleeps. The slot is always released.
+ */
+function rivetLoginRefusalFloor(float $startedAt, string $ip, string $channel, int $cap = 8): void
+{
+    $c = rivetFailClient();
+    if (!$c) {
+        return;
+    }
+    $key = rivetFailKey('refuse-inflight:' . $channel . ':' . rivetIpAggregateKey($ip));
+    try {
+        $n = (int) $c->eval("local n = redis.call('incr', KEYS[1]) redis.call('expire', KEYS[1], 10) return n", 1, $key);
+    } catch (\Throwable $e) {
+        return;
+    }
+    try {
+        if ($n <= $cap) {
+            rivetLoginFailFloor($startedAt);
+        }
+    } finally {
+        try {
+            $c->eval("local n = redis.call('decr', KEYS[1]) if n <= 0 then redis.call('del', KEYS[1]) end return n", 1, $key);
+        } catch (\Throwable $e) {
+        }
     }
 }
 

@@ -119,6 +119,23 @@ if (!function_exists('secSessionLimits')) {
                             @mysqli_query($mysqli, "INSERT INTO remember_tokens SET remember_token_token = '$sm', remember_token_user_id = $userId, remember_token_created_at = '$sc'");
                         }
                     }
+                    // Round 8: the COOKIE is the proof of receipt, not the session that minted it. After a multi-tab restore the browser may keep a different session than the one the
+                    // rotation created (which then never makes a second request); any logged-in request that presents a live token which is the successor in a 'succ' marker writes the
+                    // 'seen' marker for it (checked once per session, only for a token that has none yet).
+                    if (empty($_SESSION['rm_cookie_seen']) && !empty($_COOKIE['rememberme']) && is_string($_COOKIE['rememberme'])) {
+                        $_SESSION['rm_cookie_seen'] = 1;
+                        $ch = mysqli_real_escape_string($mysqli, hash('sha256', $_COOKIE['rememberme']));
+                        $live = mysqli_fetch_row(@mysqli_query($mysqli, "SELECT remember_token_created_at FROM remember_tokens WHERE remember_token_user_id = $userId AND remember_token_token = '$ch' LIMIT 1") ?: null);
+                        if ($live) {
+                            $is_succ = mysqli_fetch_row(@mysqli_query($mysqli, "SELECT 1 FROM remember_tokens WHERE remember_token_user_id = $userId AND remember_token_token LIKE 'used:%:succ:$ch:%' LIMIT 1") ?: null);
+                            $has_seen = mysqli_fetch_row(@mysqli_query($mysqli, "SELECT 1 FROM remember_tokens WHERE remember_token_user_id = $userId AND remember_token_token LIKE 'used:%:seen:$ch' LIMIT 1") ?: null);
+                            if ($is_succ && !$has_seen) {
+                                $sm = mysqli_real_escape_string($mysqli, 'used:' . time() . ':seen:' . hash('sha256', $_COOKIE['rememberme']));
+                                $sc = mysqli_real_escape_string($mysqli, (string) $live[0]);
+                                @mysqli_query($mysqli, "INSERT INTO remember_tokens SET remember_token_token = '$sm', remember_token_user_id = $userId, remember_token_created_at = '$sc'");
+                            }
+                        }
+                    }
                     $seen = (int) ($_SESSION['sec_seen_db'] ?? 0);
                     if ($touch && time() - $seen >= 60) {
                         mysqli_query($mysqli, "UPDATE user_sessions SET session_last_seen_at = NOW() WHERE session_row_id = $rowId");

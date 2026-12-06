@@ -383,7 +383,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (isset($_POST['login']) || isset($_
                     }
                 }
                 if ($login_uniform) {
-                    // Round 7: no sleep, see above
+                    // Round 8: the same minimum latency as a wrong password (capped per /48, see rivetLoginRefusalFloor), so timing does not reveal whether the account is trusted
+                    rivetLoginRefusalFloor($login_t0, (string) $login_ip, 'login');
                     header("HTTP/1.1 401 Unauthorized");
                     $response = $login_refusal_html;
                 } else {

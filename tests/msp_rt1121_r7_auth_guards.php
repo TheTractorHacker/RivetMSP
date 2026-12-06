@@ -63,7 +63,7 @@ for ($a = 2; $a <= 9; $a++) { for ($i = 0; $i < 5; $i++) { $login('owner7@scratc
 $t0 = microtime(true);
 $refused = $login('owner7@scratch.test', $PW, '127.0.90.40', [], 'fresh1');
 $dt = microtime(true) - $t0;
-$ok("ceiling refusal for a stranger: HTTP {$refused[0]} (want 401) in " . round($dt, 2) . ' s (want < 0.6: no floor sleep, bcrypt unchanged)', $refused[0] === 401 && $dt < 0.6);
+$ok("ceiling refusal for a stranger: HTTP {$refused[0]} (want 401) in " . round($dt, 2) . ' s (round 8: the same >= 1.0 s floor as a wrong password, no instant answer)', $refused[0] === 401 && $dt >= 0.95 && $dt < 2.5);
 $ok('ceiling refusal: the body is byte-identical to a wrong password\'s', $refused[2] === $wrong[2] && str_contains($refused[2], 'Incorrect username or password') && str_contains($refused[2], 'wait a few minutes'));
 $t0 = microtime(true);
 [$st] = $login('owner7@scratch.test', $PW, '127.0.91.1', [], 'ok2');
@@ -72,8 +72,8 @@ $ok('no logs-table trust fallback remains in login.php', !str_contains($f('login
 
 // ===== /48 trip: refused at once, one admin-visible row (IPv6 sources cannot be simulated through the loopback test server: source level) =====
 $lg = $f('login.php');
-$uni = substr($lg, strpos($lg, 'if ($login_uniform) {'), 400);
-$ok('login.php: the uniform refusal (agg, acct, addr while the /48 is over) has no floor sleep and answers 401 with the wrong-password body', !str_contains($uni, 'rivetLoginFailFloor') && str_contains($uni, 'HTTP/1.1 401 Unauthorized') && str_contains($uni, '$login_refusal_html'));
+$uni = substr($lg, strpos($lg, 'if ($login_uniform) {'), 700);
+$ok('login.php: the uniform refusal (agg, acct, addr while the /48 is over) waits the capped floor (round 8) and answers 401 with the wrong-password body', str_contains($uni, 'rivetLoginRefusalFloor') && str_contains($uni, 'HTTP/1.1 401 Unauthorized') && str_contains($uni, '$login_refusal_html'));
 $ok("login.php: one 'Network Throttled' row per /48 trip (rivetLogOnce), only when the /48 is over", str_contains($lg, '"Network Throttled"') && str_contains($lg, "rivetLogOnce('login-ip48-trip:'") && str_contains($lg, "!empty(\$login_res['over48'])"));
 $ok("login.php: the per-address refusal is uniform only while the /48 is over; 'ip' keeps the 429", str_contains($lg, "\$login_res['by'] === 'addr' && !empty(\$login_res['over48'])"));
 $ok("API: one 'Network Throttled' row per trip", str_contains($f('api/v1/auth.php'), "'API', 'Network Throttled'"));

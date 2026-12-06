@@ -94,5 +94,15 @@ $ok('mobile API: the failure-row cap is per /48', str_contains($au, "'api-login-
 $ok('trusted-client check (r7): rivetTrustHas is a marker lookup, no log-table scan in login.php', str_contains($rg, 'function rivetTrustHas(') && !str_contains($lg, 'AND log_created_at > (NOW() - INTERVAL 30 DAY)'));
 $ok('web success: the refund passes agg_added', str_contains($lg, "!empty(\$login_res['agg_added'])"));
 $ok("Lua: the /48 ceiling returns code 3 (by 'agg')", str_contains($rg, "return {3, redis.call('ttl', KEYS[3])}") && str_contains($rg, "3 => 'agg'"));
+// ===== Round 8: uniform refusals take the same minimum latency as a wrong password, capped per /48 =====
+$ip8 = '2001:db8:8888:1::5';
+$t = microtime(true); rivetLoginRefusalFloor($t, $ip8, 'login'); $el = microtime(true) - $t;
+$ok(sprintf('a refusal waits the floor (%.2fs, >= 1.0 s) like a wrong password', $el), $el >= 0.99 && $el < 1.5);
+$ok('the in-flight slot is released afterwards', (int) rivetFailClient()->get(rivetFailKey('refuse-inflight:login:' . rivetIpAggregateKey($ip8))) === 0);
+rivetFailClient()->set(rivetFailKey('refuse-inflight:login:' . rivetIpAggregateKey($ip8)), 8);   // eight refusals already waiting on this /48
+$t = microtime(true); rivetLoginRefusalFloor($t, $ip8, 'login'); $el = microtime(true) - $t;
+$ok(sprintf('past the cap the refusal is answered at once (%.3fs) so workers are not tied up', $el), $el < 0.2);
+$ok('and the over-cap call released only its own slot (counter back to 8)', (int) rivetFailClient()->get(rivetFailKey('refuse-inflight:login:' . rivetIpAggregateKey($ip8))) === 8);
+$ok('web and API refusals both use the floor', str_contains($lg, "rivetLoginRefusalFloor(\$login_t0") && str_contains($au, "rivetLoginRefusalFloor(\$api_t0"));
 echo $fail ? "\n$fail FAILED\n" : "\nall ok\n";
 exit($fail ? 1 : 0);

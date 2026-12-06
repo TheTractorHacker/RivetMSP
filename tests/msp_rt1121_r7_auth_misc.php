@@ -46,6 +46,21 @@ $ok("the session's second request writes ONE unthrottled 'seen' marker (same req
 $sr = secRememberMeClaim($m, 's0', 30);
 $ok("recovery of s0 is refused as soon as the second request was seen, with last_seen untouched (event {$sr['event']}); the device's token survives", $sr['uid'] === 0 && $sr['event'] === 'refused_grace' && !empty($sr['clear']) && $has((string) $s1['new_token']));
 
+// ---- Round 8: the cookie is the proof of receipt (multi-tab restore: the minting session never makes a second request) ----
+$reset(); $as('203.0.113.7', $UA); $put('m0');
+$m1 = secRememberMeClaim($m, 'm0', 30); $age(120);
+$m->query("INSERT INTO user_sessions (session_user_id, session_hash) VALUES (1, 'tabS2')"); $rowS2 = (int) $m->insert_id;
+$_SESSION = ['sec_row' => $rowS2, 'sec_seen_db' => time(), 'user_id' => 1];   // ANOTHER session (S2): it was never the one that minted the token
+$_SERVER['REQUEST_TIME_FLOAT'] = 2000.5; $_COOKIE['rememberme'] = (string) $m1['new_token'];
+secSessionTrack($m, 1);
+$seenN = (int) $m->query("SELECT COUNT(*) FROM remember_tokens WHERE remember_token_token LIKE 'used:%:seen:" . hash('sha256', (string) $m1['new_token']) . "'")->fetch_row()[0];
+$ok("a request that presents the successor's cookie writes the 'seen' marker even from a session that did not mint it ($seenN)", $seenN === 1);
+$mr = secRememberMeClaim($m, 'm0', 30);
+$ok("recovery of the older value is refused once the device is seen on its cookie (event {$mr['event']})", $mr['uid'] === 0 && $mr['event'] === 'refused_grace');
+secSessionTrack($m, 1); $_SESSION['rm_cookie_seen'] = 1;
+$ok('the marker is written once, not per request', (int) $m->query("SELECT COUNT(*) FROM remember_tokens WHERE remember_token_token LIKE 'used:%:seen:" . hash('sha256', (string) $m1['new_token']) . "'")->fetch_row()[0] === 1);
+unset($_COOKIE['rememberme']);
+
 // ---- displaced token presented: only that lineage ----
 $reset(); $as('203.0.113.8', $UA); $put('d0'); $put('other-device', 1);
 $m->query("INSERT INTO user_sessions (session_user_id, session_hash) VALUES (1, 'other-sess')"); $otherRow = (int) $m->insert_id;

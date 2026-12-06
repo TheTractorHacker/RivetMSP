@@ -277,6 +277,7 @@ if ($api_res['wait'] > 0) {
     // Round 7: a refusal by the /48 bucket or the account ceiling depends on whether this client is trusted for THAT account, so it is answered exactly like a wrong
     // password (401, same body, at once: no sleep, a refused request must not hold a worker). Only the per-address refusals keep the 429.
     if (in_array($api_res['by'], ['agg', 'acct'], true)) {
+        rivetLoginRefusalFloor($api_t0, (string) $api_ip, 'api');   // Round 8: same minimum latency as a wrong password, capped per /48
         api_error(401, 'Invalid credentials');
     }
     api_error(429, 'Too many failed attempts. Try again in 5 minutes.');
