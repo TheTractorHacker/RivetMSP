@@ -300,9 +300,8 @@ function rivetRmmExecLegacyGate(\mysqli $mysqli, int $userId, int $assetId, int 
                 $devRows[] = ['device_id' => (int) $d['device_id'], 'client_id' => (int) $d['client_id'], 'location_id' => (int) $d['location_id']];
             }
         }
-        if ($devRows === []) {
-            $devRows[] = ['device_id' => 0, 'client_id' => $clientId, 'location_id' => $locationId];
-        }
+        // ALWAYS also the asset's own client and site (a device row's client/location can be stale or 0, and a client- or site-scoped suspension must still apply)
+        $devRows[] = ['device_id' => 0, 'client_id' => $clientId, 'location_id' => $locationId];
         $s = null;
         foreach ($devRows as $devRow) {
             $s = $rmm->executionGate()->check($devRow);

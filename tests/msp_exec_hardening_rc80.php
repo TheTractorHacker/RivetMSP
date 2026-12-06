@@ -196,6 +196,10 @@ $api($admin, 'POST', ['suspensions', $dsid, 'resume'], [], ['reason' => 'device 
 $ok($legacy($tech2) === null, 'with both lifted the legacy path runs again');
 $r = $api($admin, 'POST', ['suspensions'], [], ['scope_type' => 'client', 'scope_id' => 9801, 'reason' => 'x80 incident']);
 $sid = (int) ($r['data']['suspension']['suspension_id'] ?? 0);
+// Round 8: a stale device row (client_id 0) must not hide a client-scoped suspension on the asset's own client
+$q("UPDATE endpoint_agent_devices SET client_id = 0, location_id = 0 WHERE device_id = $dev");
+$ok(str_contains((string) $legacy($tech2), 'suspended'), 'a client suspension still stops the legacy path when the device row carries a stale client (client 0)');
+$q("UPDATE endpoint_agent_devices SET client_id = 9801 WHERE device_id = $dev");
 $GLOBALS['session_user_id'] = $admin;
 $b = rivetRmmExecDeviceBanner($dev);
 $ok(str_contains($b, 'suspended') && str_contains($b, 'x80 incident'), 'a device page shows the suspension banner with the reason');

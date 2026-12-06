@@ -722,7 +722,9 @@ if (!function_exists('setupProvisionRestoreDrill')) {
             if ($user === null || $user === '') {
                 $dbRow = $mysqli->query('SELECT DATABASE()');
                 $dbName = $dbRow ? (string) ($dbRow->fetch_row()[0] ?? '') : '';
-                $user = 'rivet_drill_' . substr(hash('sha256', $dbName . '@' . $dbHost), 0, 8);
+                // the host is normalised first (localhost / 127.0.0.1 / ::1 are the same server), so two runs of setup never mint two accounts
+                $hostKey = in_array(strtolower($dbHost), ['localhost', '127.0.0.1', '::1'], true) ? 'localhost' : strtolower($dbHost);
+                $user = 'rivet_drill_' . substr(hash('sha256', $dbName . '@' . $hostKey), 0, 8);
             }
             require_once dirname(__DIR__) . '/vendor/autoload.php';
             if (!\RivetMSP\Recovery\RecoverySettings::ready($mysqli)) {
