@@ -1704,6 +1704,7 @@ final class AuditChain
                 $this->setBacklogTo($this->maxAuditId());
             }
             $sealedBacklog = 0;
+            $guessedHere = $this->eraGuessed;   // R8: reset in the finally below, needed after it
             $t0 = microtime(true);
             $res['backlog_remaining'] = false;
             try {
@@ -1728,6 +1729,11 @@ final class AuditChain
                 $this->eraGuessed = false;
             }
             $res['sealed_backlog'] = $sealedBacklog;
+            // R8: with a guessed era only THIS run's batches are clock-checked; whatever the bounded run left is sealed later by the cron with the guessed era (no clock check),
+            // so say so instead of leaving the first alert's 'clock-checked every entry it sealed' standing for the whole backlog
+            if ($guessedHere && !empty($res['backlog_remaining'])) {
+                $this->raiseEraAlert('Re-anchor stopped before the whole backlog was sealed: the entries it did seal were clock-checked, but the rest are sealed later by the scheduled job WITHOUT a future-date or ordering check, because the UTC-era marker had to be guessed. Run Re-anchor again until it reports no backlog remaining.', 'reanchor-guess-partial');
+            }
             $res['sink_rows'] = [];
             $acc = $this->acceptUnsealedBelowHead();
             $res['accepted_unsealed'] = $acc['ids'];
