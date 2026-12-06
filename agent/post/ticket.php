@@ -75,10 +75,9 @@ if (isset($_POST['add_ticket'])) {
 
     // Every linked object must belong to the ticket's client (MSP-DS-11).
     // R7: a value unchanged from what the ticket already stores (a legacy cross-client link) stays saveable; only a changed/added one is checked
-    $stored_ticket_links = mysqli_fetch_assoc(mysqli_query($mysqli, "SELECT ticket_contact_id, ticket_asset_id, ticket_vendor_id, ticket_location_id, ticket_project_id FROM tickets WHERE ticket_id = $ticket_id LIMIT 1")) ?: [];
+    // A new ticket has no stored links yet, so every submitted link is checked
+    $stored_ticket_links = [];
     $stored_extra_assets = [];
-    $se = mysqli_query($mysqli, "SELECT asset_id FROM ticket_assets WHERE ticket_id = $ticket_id");
-    while ($se && ($sr = mysqli_fetch_row($se))) { $stored_extra_assets[] = (int) $sr[0]; }
     assertSameClientUnlessUnchanged('contact', $contact_id, intval($stored_ticket_links['ticket_contact_id'] ?? 0), $client_id);
     assertSameClientUnlessUnchanged('asset', $asset_id, intval($stored_ticket_links['ticket_asset_id'] ?? 0), $client_id);
     assertSameClientListUnlessUnchanged('asset', $_POST['additional_assets'] ?? [], $stored_extra_assets, $client_id);
