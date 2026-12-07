@@ -435,3 +435,9 @@ pre.bg-body-tertiary, pre.bg-body-secondary, pre.bg-light, pre.bg-body { color: 
 
 /* New ticket > Asset & vendor: the open list needs room inside the modal body */
 #pills-add-relationships { min-height: 22rem; }
+
+/* Single pickers with a typeahead input (contact, asset...): the hidden search input kept its minimum width beside the selected label, so a long label was cut short
+   ("Wilbur Barton — E"). While the picker is not being typed in, the input takes no room; the label fills the box and ends in an ellipsis, clear of the arrow. */
+.ts-wrapper.single:not(.input-active) > .ts-control > input { position: absolute !important; width: 1px !important; min-width: 0 !important; opacity: 0; pointer-events: none; }
+.ts-wrapper.single > .ts-control { padding-right: 2.25rem; }
+.ts-wrapper.single > .ts-control > .item { flex: 1 1 auto; }
