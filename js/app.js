@@ -246,6 +246,7 @@ function initTinyMCEEditors() {
         },
         convert_urls: false,
         plugins: 'link image lists table code codesample fullscreen autoresize',
+        autoresize_bottom_margin: 12,   // the plugin's default 50px left a blank band under the last line
         setup: function (editor) {
             editor.on('init', function() {
                 window.onbeforeunload = function() {
@@ -300,6 +301,7 @@ function initTinyMCEEditors() {
         },
         convert_urls: false,
         plugins: 'link image lists table code codesample fullscreen autoresize',
+        autoresize_bottom_margin: 12,   // the plugin's default 50px left a blank band under the last line
         images_upload_credentials: true,
         // MSP-DS-50: the upload endpoint requires the CSRF token
         images_upload_handler: function (blobInfo) {
@@ -444,6 +446,7 @@ function initTinyMCEEditors() {
         },
         convert_urls: false,
         plugins: 'link image lists table code codesample fullscreen autoresize code',
+        autoresize_bottom_margin: 12,   // the plugin's default 50px left a blank band under the last line
         license_key: 'gpl',
         setup: function(editor) {
             editor.on('init', function() {
@@ -582,6 +585,7 @@ function initTinyMCEEditors() {
         },
         convert_urls: false,
         plugins: 'link image lists table code codesample fullscreen autoresize code',
+        autoresize_bottom_margin: 12,   // the plugin's default 50px left a blank band under the last line
         license_key: 'gpl',
         // Let a pasted screenshot (e.g. clipboard from Win+Shift+S / Cmd+Shift+4) through
         // as a blob instead of being silently dropped - images_upload_handler below then
@@ -819,6 +823,7 @@ function initTinyMCEEditors() {
         },
         convert_urls: false,
         plugins: 'link image lists table code fullscreen autoresize',
+        autoresize_bottom_margin: 12,   // the plugin's default 50px left a blank band under the last line
         license_key: 'gpl',
         setup: function(editor) {
 

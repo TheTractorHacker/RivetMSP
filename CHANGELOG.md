@@ -5,6 +5,7 @@ This file documents all notable changes made to ITFlow.
 ## [Unreleased]
 
 ### Changed
+- Text editors: the blank band under the last line is gone (about 12px instead of 50px).
 - Pickers inside a scrolling table open over the page instead of being cut off by the table.
 - New ticket > Asset & vendor: assets read "name (type, make model) - user". The stray "To-do: project, etc." text is gone.
 - Projects: the Hours and Budget bars now sit inside the project summary card (no separate Budget & Effort card) and the Tasks column is wider.
