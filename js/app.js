@@ -179,6 +179,8 @@ function initSelect2Widgets() {
         };
         var ph = el.getAttribute('data-placeholder');
         if (ph) { opts.placeholder = ph; }
+        // Inside a scrolling table (.table-responsive) the open list would be clipped by the table, so attach it to the page body instead.
+        if (el.closest('.table-responsive') && !el.closest('.modal')) { opts.dropdownParent = 'body'; }
         try { new TomSelect(el, opts); } catch (err) { /* noop */ }
     });
 }
