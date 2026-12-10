@@ -314,7 +314,7 @@ if (isset($_GET['project_id'])) {
                             <i class="fas fa-fw fa-plus me-2"></i>New
                         </button>
                         <div class="dropdown-menu">
-                            <a class="dropdown-item text-dark ajax-modal" href="#" data-modal-url="modals/ticket/ticket_add.php?<?= $client_url ?>&project_id=<?= $project_id ?>" data-modal-size="lg">
+                            <a class="dropdown-item text-dark ajax-modal" href="#" data-modal-url="modals/ticket/ticket_add.php?<?= $client_id ? "client_id=$client_id&" : '' ?>project_id=<?= $project_id ?>" data-modal-size="lg">
                                 <i class="fa fa-fw fa-life-ring me-2"></i>Ticket
                             </a>
                             <a class="dropdown-item text-dark ajax-modal" href="#" data-modal-url="modals/project/milestone_add.php?project_id=<?= $project_id ?>">
