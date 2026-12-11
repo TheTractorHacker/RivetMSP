@@ -330,11 +330,16 @@ if (isset($_GET['asset_id'])) {
             <div class="card-body py-2 px-3">
                 <div class="d-flex align-items-center flex-wrap" style="gap:8px">
                     <div class="mr-auto">
+                        <?php if ($rmm_agent_ui !== null): /* the device header above already shows the name, OS, last seen and gauges; this card is only the linked third-party RMM */ ?>
+                        <strong class="h6 mb-0"><i class="fas fa-link me-2 text-muted" aria-hidden="true"></i>Also managed by <?= nullable_htmlentities($rmm_provider_name) ?></strong>
+                        <?php else: ?>
                         <strong class="h5 mb-0"><?= nullable_htmlentities($rmm_link['hostname'] ?: $asset_name) ?></strong>
+                        <?php endif; ?>
                         <span class="badge <?= $rmm_badge ?> ms-2"><?= ucfirst($rmm_link['rmm_status']) ?></span>
                         <?php if ($rmm_alerts_count > 0): ?>
                             <span class="badge text-bg-danger ms-1"><i class="fas fa-bell me-1"></i><?= $rmm_alerts_count ?> Alert<?= $rmm_alerts_count != 1 ? 's' : '' ?></span>
                         <?php endif; ?>
+                        <?php if ($rmm_agent_ui === null): ?>
                         <div class="text-muted small mt-1">
                             <?php if ($rmm_link['os_name']):
                                 $rmm_os_icon = osBrandIcon($rmm_link['os_name']);
@@ -342,6 +347,7 @@ if (isset($_GET['asset_id'])) {
                             <?php if ($rmm_link['logged_in_user']): ?>&bull;&nbsp;<i class="fas fa-user mx-1"></i><?= nullable_htmlentities($rmm_link['logged_in_user']) ?>&nbsp;<?php endif; ?>
                             <?php if ($rmm_link['last_seen']): ?>&bull;&nbsp;<i class="fas fa-clock mx-1"></i>Last seen <?= nullable_htmlentities(rivetRmmTime($rmm_link['last_seen'], false, true, 'Y-m-d H:i', (string) $rmm_link['last_seen'])) ?><?php endif; ?>
                         </div>
+                        <?php endif; ?>
                         <?php
                         $hcpu = $rmm_link['rmm_cpu_percent']; $hram = $rmm_link['rmm_ram_percent']; $hdisk = $rmm_link['rmm_disk_percent'];
                         $rmm_has_health = (($hcpu !== null && $hcpu !== '') || ($hram !== null && $hram !== '') || ($hdisk !== null && $hdisk !== '')
@@ -352,7 +358,7 @@ if (isset($_GET['asset_id'])) {
                             $col = $val >= 90 ? 'danger' : ($val >= 75 ? 'warning' : 'success');
                             return "<div class='dev-meter dev-meter-$col'><span class='dev-meter-label'>$label</span><span class='dev-meter-val'>$val%</span><span class='dev-meter-bar'><i style='width:$val%'></i></span></div>";
                         };
-                        if ($rmm_has_health): ?>
+                        if ($rmm_has_health && $rmm_agent_ui === null): ?>
                         <div class="dev-health">
                             <?= $rmm_meter('CPU', $hcpu) ?>
                             <?= $rmm_meter('RAM', $hram) ?>
