@@ -1,5 +1,6 @@
 <?php
 require_once "includes/inc_all.php";
+require_once dirname(__DIR__) . '/includes/rmm_display_name.php';
 enforceUserPermission('module_rmm');
 
 // Client-restricted techs should only see RMM data for clients they have access
@@ -72,7 +73,7 @@ function rmm_dedupe_by_asset($mysqli_result, $prefer_tactical, $limit) {
 // Fetches extra rows before deduping so a device with two RMM links doesn't
 // take up two of the final 12 slots.
 $sql_unhealthy_raw = mysqli_query($mysqli,
-    "SELECT arl.hostname, arl.rmm_cpu_percent, arl.rmm_ram_percent, arl.rmm_disk_percent,
+    "SELECT arl.hostname, arl.display_name, arl.rmm_cpu_percent, arl.rmm_ram_percent, arl.rmm_disk_percent,
             arl.rmm_needs_reboot, arl.rmm_maintenance_mode,
             a.asset_name, a.asset_id, a.asset_client_id, c.client_name, i.type AS integration_type
      FROM asset_rmm_links arl
@@ -89,7 +90,7 @@ $unhealthy_rows = rmm_dedupe_by_asset($sql_unhealthy_raw, $config_rmm_prefer_tac
 
 // Devices reporting pending patches
 $sql_patch_pending_raw = mysqli_query($mysqli,
-    "SELECT arl.hostname, a.asset_name, a.asset_id, a.asset_client_id, c.client_name, i.type AS integration_type
+    "SELECT arl.hostname, arl.display_name, a.asset_name, a.asset_id, a.asset_client_id, c.client_name, i.type AS integration_type
      FROM asset_rmm_links arl
      JOIN assets a ON a.asset_id = arl.asset_id
      LEFT JOIN clients c ON c.client_id = a.asset_client_id
@@ -396,7 +397,7 @@ $rmm_entry = rivetRmmInstallerEntry($mysqli, (int) $session_user_id, !empty($ses
                     <tr>
                         <td class="ps-3">
                             <a href="/agent/asset_details.php?client_id=<?= intval($u['asset_client_id']) ?>&asset_id=<?= intval($u['asset_id']) ?>" class="fw-bold">
-                                <?= nullable_htmlentities($u['hostname'] ?: $u['asset_name']) ?>
+                                <?= nullable_htmlentities(rivetRmmDeviceLabel($u, (string) $u['asset_name'])) ?>
                             </a>
                         </td>
                         <td class="text-muted"><?= nullable_htmlentities($u['client_name']) ?></td>
@@ -439,7 +440,7 @@ $rmm_entry = rivetRmmInstallerEntry($mysqli, (int) $session_user_id, !empty($ses
                     <?php foreach ($patch_pending_rows as $pp): ?>
                     <div class="small mb-1">
                         <i class="fas fa-download text-warning me-1"></i>
-                        <a href="/agent/asset_details.php?client_id=<?= intval($pp['asset_client_id']) ?>&asset_id=<?= intval($pp['asset_id']) ?>"><?= nullable_htmlentities($pp['hostname'] ?: $pp['asset_name']) ?></a>
+                        <a href="/agent/asset_details.php?client_id=<?= intval($pp['asset_client_id']) ?>&asset_id=<?= intval($pp['asset_id']) ?>"><?= nullable_htmlentities(rivetRmmDeviceLabel($pp, (string) $pp['asset_name'])) ?></a>
                         <span class="text-muted">— <?= nullable_htmlentities($pp['client_name']) ?></span>
                     </div>
                     <?php endforeach; ?>
@@ -580,7 +581,7 @@ $rmm_entry = rivetRmmInstallerEntry($mysqli, (int) $session_user_id, !empty($ses
                         <td class="ps-3">
                             <i class="fas fa-circle text-danger me-1" style="font-size:8px"></i>
                             <a href="/agent/asset_details.php?client_id=<?= intval($row['asset_client_id']) ?>&asset_id=<?= intval($row['asset_id']) ?>" class="fw-bold">
-                                <?= nullable_htmlentities($row['hostname'] ?: $row['asset_name']) ?>
+                                <?= nullable_htmlentities(rivetRmmDeviceLabel($row, (string) $row['asset_name'])) ?>
                             </a>
                             <?php if ($row['os_name']): ?>
                             <br><small class="text-muted ms-2"><?= nullable_htmlentities(substr($row['os_name'], 0, 30)) ?></small>

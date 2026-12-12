@@ -324,6 +324,10 @@ Tests: `tests/rmm_ui_p16_mesh_push.php` (the Remote tab controls, the handler, t
 * **Policy editor**: the original types use `RivetChecksSimple::legacyFields()` (service, disk, script, restart) rendered by the same field renderer as the newer types; `legacyProblems()` gives the plain-word refusals. **Mesh card**: `mesh_agent_id[<platform>]` and `mesh_install_arg[<platform>]` boxes (`includes/rmm_mesh_admin.php`), Core still validates. **Older check policies** (`agent/rmm_checks.php`): `RivetChecksSimple::policyParams()` builds the stored settings from `pp[...]`.
 * Tests: `tests/rmm_checks_simple.php`, `tests/browser/rmm_checks_simple_smoke.mjs`.
 
+## 6k. Device custom name (DB 2.6.147)
+
+A technician can give an RMM device a friendly name with the pencil beside its name (RMM Assets list, the asset page's RMM panel, the vendor RMM card). It is stored in `asset_rmm_links.display_name` (up to 100 characters), shown in bold with the real hostname in small text under it, searched and sorted on by the RMM Assets list, and used by the RMM dashboard and the ticket asset card. Display only: the computer is not renamed and no sync writes the column. Needs `module_rmm` write (level 2) and access to the asset's department; saved through `agent/post/rmm_display_name.php` and audited as "Device Custom Name". An empty name clears it.
+
 ## 7. Not verified
 
 A real MeshCentral server (only Core's mock and our local TLS stand-in; this includes the optional Mesh agent install of 6e), the Windows agent and installer on a Windows host (including the MSI installer of 6g and the pushed Mesh install on Windows) and the Windows scripts of the starter pack (6f), and a production-sized fleet (see Core's `docs/rmm/CAPACITY.md`). The per-OS self-update of RivetCore rc.30 (section 5): only fixture PE/ELF files over loopback HTTP; no real Linux, Proxmox or Hyper-V host has taken a Linux self-update from this edition, and no rc.30 agent (the one that sends `os=`) has been run against it.

@@ -1,6 +1,9 @@
 <?php
 require_once "includes/inc_all.php";
 enforceUserPermission('module_rmm');
+require_once dirname(__DIR__) . '/includes/rmm_display_name.php';   // the device custom name (display_name)
+$can_edit_device_name = lookupUserPermission('module_rmm') >= 2;
+$rmm_name_scripts = $can_edit_device_name;   // includes/footer.php links js/rmm_display_name.js
 
 // Filter params (all GET, all optional)
 $filter_q         = trim((string) ($_GET['q'] ?? ''));
@@ -27,7 +30,7 @@ if ($filter_source === 'agent') { $where_base .= " AND i.type='rivetit_agent'"; 
 if ($filter_source === 'third') { $where_base .= " AND (i.type IS NULL OR i.type <> 'rivetit_agent')"; }
 if ($filter_q !== '') {
     $like = '%' . $esc(addcslashes($filter_q, '%_\\')) . '%';
-    $where_base .= " AND (arl.hostname LIKE '$like' OR arl.os_name LIKE '$like' OR arl.logged_in_user LIKE '$like' OR a.asset_name LIKE '$like' OR a.asset_make LIKE '$like' OR a.asset_model LIKE '$like' OR c.client_name LIKE '$like')";
+    $where_base .= " AND (arl.hostname LIKE '$like' OR arl.display_name LIKE '$like' OR arl.os_name LIKE '$like' OR arl.logged_in_user LIKE '$like' OR a.asset_name LIKE '$like' OR a.asset_make LIKE '$like' OR a.asset_model LIKE '$like' OR c.client_name LIKE '$like')";
 }
 if ($filter_os !== '') {
     $os_server = "arl.os_name LIKE '%server%'";
@@ -62,7 +65,7 @@ $sql_links = mysqli_query($mysqli,
      LEFT JOIN rmm_integrations i ON i.id = arl.integration_id
      WHERE $where
      ORDER BY arl.rmm_status ASC, arl.hostname ASC"
-);
+);   // re-sorted below by the shown name
 
 // A single physical asset can be linked to more than one RMM integration at
 // once (e.g. both Tactical RMM and Level.io tracking the same device). This
@@ -85,7 +88,7 @@ $rmm_link_rows = array_values($rmm_link_rows);
 usort($rmm_link_rows, function ($a, $b) {
     $status_cmp = strcmp($a['rmm_status'] ?? '', $b['rmm_status'] ?? '');
     if ($status_cmp !== 0) return $status_cmp;
-    return strcasecmp($a['hostname'] ?? '', $b['hostname'] ?? '');
+    return strcasecmp(rivetRmmDeviceLabel($a), rivetRmmDeviceLabel($b));
 });
 
 // Pagination (the list is deduped per asset above, so the total is the deduped count)
@@ -214,7 +217,7 @@ $sync_target_name_js = json_encode($sync_target_name, JSON_HEX_TAG);
             <div class="rmm-assets-filter-grid">
                 <div class="rmm-assets-filter-search">
                     <label class="rmm-assets-filter-label" for="rmmq">Search</label>
-                    <input type="search" id="rmmq" name="q" class="form-control" value="<?= nullable_htmlentities($filter_q) ?>" placeholder="Hostname, user, OS, model or client">
+                    <input type="search" id="rmmq" name="q" class="form-control" value="<?= nullable_htmlentities($filter_q) ?>" placeholder="Name, hostname, user, OS, model or client">
                 </div>
                 <div>
                     <label class="rmm-assets-filter-label" for="rmmsrc">Source</label>
@@ -341,7 +344,7 @@ $sync_target_name_js = json_encode($sync_target_name, JSON_HEX_TAG);
                 <tr>
                     <?php if ($can_bulk_any): ?><th class="ps-3 checkbox-column"><div class="form-check"><input class="form-check-input" id="selectAllCheckbox" type="checkbox" aria-label="Select all devices on this page"></div></th><?php endif; ?>
                     <th<?= $can_bulk_any ? '' : ' class="ps-3"' ?>>Status</th>
-                    <th>Hostname</th>
+                    <th>Name</th>
                     <th>Source</th>
                     <th>Client</th>
                     <th>OS</th>
@@ -358,14 +361,16 @@ $sync_target_name_js = json_encode($sync_target_name, JSON_HEX_TAG);
                 $icon      = $status === 'online' ? 'fa-circle text-success' : ($status === 'offline' ? 'fa-circle text-danger' : 'fa-question-circle text-muted');
             ?>
             <tr>
-                <?php if ($can_bulk_any): ?><td class="ps-3 checkbox-column"><div class="form-check"><input class="form-check-input bulk-select" type="checkbox" name="asset_ids[]" value="<?= intval($row['asset_id']) ?>" data-hostname="<?= nullable_htmlentities($row['hostname']) ?>" aria-label="Select <?= nullable_htmlentities($row['hostname']) ?>"></div></td><?php endif; ?>
+                <?php if ($can_bulk_any): ?><td class="ps-3 checkbox-column"><div class="form-check"><input class="form-check-input bulk-select" type="checkbox" name="asset_ids[]" value="<?= intval($row['asset_id']) ?>" data-hostname="<?= nullable_htmlentities(rivetRmmDeviceLabel($row)) ?>" aria-label="Select <?= nullable_htmlentities(rivetRmmDeviceLabel($row)) ?>"></div></td><?php endif; ?>
                 <td<?= $can_bulk_any ? '' : ' class="ps-3"' ?>>
                     <i class="fas <?= $icon ?>" data-bs-toggle="tooltip" title="<?= ucfirst($status) ?>"></i>
                 </td>
                 <td>
                     <a href="/agent/asset_details.php?client_id=<?= intval($row['asset_client_id']) ?>&asset_id=<?= intval($row['asset_id']) ?>" class="fw-bold">
-                        <?= nullable_htmlentities($row['hostname']) ?>
+                        <?= nullable_htmlentities(rivetRmmDeviceLabel($row)) ?>
                     </a>
+                    <?php if ($can_edit_device_name): ?><button type="button" class="btn btn-link btn-sm p-0 ms-1 text-muted js-rmm-edit-name" data-link-id="<?= intval($row['id']) ?>" data-display-name="<?= nullable_htmlentities((string) ($row['display_name'] ?? '')) ?>" data-hostname="<?= nullable_htmlentities((string) $row['hostname']) ?>" data-csrf="<?= nullable_htmlentities((string) $_SESSION['csrf_token']) ?>" title="Set a custom name" aria-label="Edit the name of <?= nullable_htmlentities(rivetRmmDeviceLabel($row)) ?>"><i class="fas fa-pencil-alt fa-xs" aria-hidden="true"></i></button><?php endif; ?>
+                    <?php if (rivetRmmDeviceSubLabel($row) !== ''): ?><div class="text-muted small"><?= nullable_htmlentities(rivetRmmDeviceSubLabel($row)) ?></div><?php endif; ?>
                 </td>
                 <td class="text-muted small"><?= nullable_htmlentities($row['integration_name'] ?? 'RMM') ?></td>
                 <td>
