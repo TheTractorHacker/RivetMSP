@@ -75,11 +75,29 @@ mysqli_query($mysqli, "
         event_created_at = NOW()
 ");
 if (mysqli_affected_rows($mysqli) === 0) {
-    // Already received this event — acknowledge without reprocessing
-    http_response_code(200);
-    exit('Duplicate event ignored');
+    // R6: a duplicate of an event whose first delivery is still being handled ('received') is NOT acknowledged: that handler can still fail (an invoice lock timeout deletes the
+    // event row and answers 503 on a connection Stripe has already dropped), and Stripe would never retry an event it was told was delivered. Answer 503 so Stripe tries again
+    // (by then the first delivery has settled the row, or deleted it). A 'received' row older than 15 minutes is a handler that died: it is taken over and processed (everything
+    // below is idempotent: one payment per PaymentIntent, one history row per note). Any other status really is a duplicate.
+    $dup = mysqli_fetch_assoc(mysqli_query($mysqli, "SELECT event_id, event_status FROM payment_webhook_events WHERE event_provider_id = $provider_id AND event_provider_ref = '$event_ref_safe' LIMIT 1"));
+    $event_row_id = 0;
+    if ($dup && $dup['event_status'] === 'received') {
+        mysqli_query($mysqli, "UPDATE payment_webhook_events SET event_created_at = NOW() WHERE event_id = " . intval($dup['event_id']) . " AND event_status = 'received' AND event_created_at < NOW() - INTERVAL 15 MINUTE");
+        if (mysqli_affected_rows($mysqli) === 1) {
+            $event_row_id = intval($dup['event_id']);
+        } else {
+            http_response_code(503);
+            exit('Event is being processed, retry later');
+        }
+    }
+    if ($event_row_id === 0) {
+        // Already received and settled this event: acknowledge without reprocessing
+        http_response_code(200);
+        exit('Duplicate event ignored');
+    }
+} else {
+    $event_row_id = intval(mysqli_insert_id($mysqli));
 }
-$event_row_id = intval(mysqli_insert_id($mysqli));
 
 // --- Only successful one-off/autopay payments create a payment record ---
 if (in_array($event_type, ['charge.refunded', 'charge.dispute.created', 'charge.dispute.funds_withdrawn', 'charge.dispute.funds_reinstated', 'charge.dispute.closed'], true)) {
@@ -90,6 +108,10 @@ if (in_array($event_type, ['charge.refunded', 'charge.dispute.created', 'charge.
         $rev_label = $reversal['kind'] === 'dispute' ? 'dispute (chargeback)' : 'refund';
         appNotify("Payment " . ($reversal['kind'] === 'dispute' ? 'Disputed' : 'Refunded'), "Stripe reported a $rev_label ({$reversal['status']}, {$reversal['amount']}) on a payment recorded for invoice ID {$reversal['invoice_id']} - review the payment and invoice", "/agent/invoice.php?invoice_id={$reversal['invoice_id']}", 0);
         logApp("Stripe", "warning", "Stripe event $event_type recorded for payment {$reversal['payment_id']} (invoice {$reversal['invoice_id']})");
+        $session_ip = $ip ?? '';
+        logAction('Refund', ($reversal['kind'] === 'dispute' ? 'Dispute' : 'Refund'), "Stripe event $event_type recorded for payment {$reversal['payment_id']} (invoice {$reversal['invoice_id']}): {$reversal['status']}, {$reversal['amount']}", 0, intval($reversal['payment_id']), [   // R2 MONEY-2: refunds and chargebacks are in the audit chain
+            'event_type' => $event_type, 'invoice_id' => (int) $reversal['invoice_id'], 'status' => (string) $reversal['status'], 'amount' => $reversal['amount'], 'source' => 'webhook',
+        ]);
     }
     mysqli_query($mysqli, "UPDATE payment_webhook_events SET event_status = '" . ($reversal ? 'processed' : 'ignored') . "' WHERE event_id = $event_row_id");
     http_response_code(200);
@@ -199,7 +221,7 @@ if (!stripeIntentMatchesInvoice($pi->metadata, $pi_currency, $client_id, $invoic
     http_response_code(200);
     exit('OK');
 }
-chargeAttemptSettleIntent($mysqli, $pi_id, $invoice_id, moneyToCents($pi_amount_paid), 'succeeded');   // MSP-DS-32: the debit cleared (or a charge whose response was lost)
+// R3: the charge attempt is settled only AFTER the payment is recorded (below): settling it first and then answering 503 on an invoice lock timeout left a settled attempt and no payment, so the same balance could be charged again before Stripe retried
 $client_name           = sanitizeInput($inv['client_name']);
 $contact_name          = sanitizeInput($inv['contact_name']);
 $contact_email         = sanitizeInput($inv['contact_email']);
@@ -236,22 +258,36 @@ $currency_format = numfmt_create($company_locale, NumberFormatter::CURRENCY);
 $balance_before_cents = moneyToCents(invoiceBalanceDue($mysqli, $invoice_id, $invoice_amount));
 
 // --- Record the payment ---
-if (!insertStripePaymentOnce($mysqli, $pi_date, $pi_amount_paid, $pi_currency, $provider_account_id, $provider_display_safe, $pi_id, $invoice_id)) {
+try {
+    $webhook_recorded = insertStripePaymentOnce($mysqli, $pi_date, $pi_amount_paid, $pi_currency, $provider_account_id, $provider_display_safe, $pi_id, $invoice_id);
+} catch (\Throwable $e) {
+    // R2 MONEY: the invoice lock timed out (an edit holds it). Forget the event row so Stripe's retry is processed instead of being dropped as a duplicate.
+    mysqli_query($mysqli, "DELETE FROM payment_webhook_events WHERE event_id = $event_row_id");
+    error_log("Stripe webhook: payment $pi_id for invoice $invoice_id not recorded now: " . $e->getMessage());
+    http_response_code(503);
+    exit('Retry later');
+}
+chargeAttemptSettleIntent($mysqli, $pi_id, $invoice_id, moneyToCents($pi_amount_paid), 'succeeded');   // MSP-DS-32: the debit cleared (or a charge whose response was lost); recorded here or by a concurrent handler
+if (!$webhook_recorded) {
     // A concurrent handler recorded this PaymentIntent between the check above and now
     mysqli_query($mysqli, "UPDATE payment_webhook_events SET event_status = 'ignored' WHERE event_id = $event_row_id");
     http_response_code(200);
     exit('Already recorded');
 }
 
+// R2 MONEY-4: the total and the paid sum as they were UNDER THE LOCK when the payment was recorded (an edit may have lowered the total since the read above)
+$locked_state = stripePaymentLockedState();
+if ($locked_state !== null) {
+    $invoice_amount = $locked_state['invoice_amount'];
+    $balance_before_cents = $locked_state['balance_before_cents'];
+}
+// R4: the 'Payment overpaid' history row is written once, by stripePaymentFinalStatus() below (it used to be written here too, in other words)
 if (moneyToCents($pi_amount_paid) !== $balance_before_cents && invoiceHistoryOnce($mysqli, $invoice_id, 'Payment amount differs', "Stripe paid $pi_currency $pi_amount_paid, balance was " . ($balance_before_cents / 100) . ". PaymentIntent", $pi_id)) {
     appNotify("Invoice Payment Needs Review", "Stripe payment $pi_id for invoice $invoice_prefix$invoice_number was $pi_currency $pi_amount_paid but the balance was " . ($balance_before_cents / 100) . ". It was recorded; check for an over- or under-payment.", "/agent/invoice.php?invoice_id=$invoice_id", $client_id);
 }
 
-// Recompute invoice status from total payments
-$paid_row = mysqli_fetch_assoc(mysqli_query($mysqli, "SELECT SUM(payment_amount) AS amount_paid FROM payments WHERE payment_invoice_id = $invoice_id"));
-$total_paid = floatval($paid_row['amount_paid']);
-$invoice_status = invoiceStatusAfterPayment($invoice_amount, $total_paid);
-mysqli_query($mysqli, "UPDATE invoices SET invoice_status = '$invoice_status' WHERE invoice_id = $invoice_id");
+// R3: the status was written under the invoice lock by insertStripePaymentOnce(); this only reads it (and tells billing when the invoice stopped being payable meanwhile)
+$invoice_status = stripePaymentFinalStatus($mysqli, $invoice_id, $pi_id);
 mysqli_query($mysqli, "INSERT INTO history SET history_status = '$invoice_status', history_description = 'Online Payment added (webhook)', history_invoice_id = $invoice_id");
 
 // Gateway fee expense (if configured)
@@ -260,13 +296,22 @@ if ($provider_expense_vendor > 0 && $provider_expense_category > 0) {
     mysqli_query($mysqli, "INSERT INTO expenses SET expense_date = '$pi_date', expense_amount = $gateway_fee, expense_currency_code = '$invoice_currency_code', expense_account_id = $provider_account_id, expense_vendor_id = $provider_expense_vendor, expense_client_id = $client_id, expense_category_id = $provider_expense_category, expense_description = 'Stripe Transaction for Invoice $invoice_prefix$invoice_number In the Amount of $pi_amount_paid', expense_reference = 'Stripe - $pi_id $extended_log_desc'");
 }
 
-// Notify + log
-appNotify("Invoice Paid", "Invoice $invoice_prefix$invoice_number has been paid by $client_name ($provider_display webhook)", "/agent/invoice.php?invoice_id=$invoice_id", $client_id);
-mysqli_query($mysqli, "INSERT INTO logs SET log_type = 'Payment', log_action = 'Create', log_description = '$provider_display_safe webhook payment of $pi_currency $pi_amount_paid against invoice $invoice_prefix$invoice_number - $pi_id $extended_log_desc', log_ip = '$ip', log_client_id = $client_id");
-customAction('invoice_pay', $invoice_id);
+// Notify + log. R4: money that landed on an invoice that was no longer payable is recorded and billing was told ('Needs Review' above): no "Invoice Paid" notice, event or receipt for it
+$payment_needs_review = stripePaymentNeedsReview();
+if (!$payment_needs_review) {
+    appNotify("Invoice Paid", "Invoice $invoice_prefix$invoice_number has been paid by $client_name ($provider_display webhook)", "/agent/invoice.php?invoice_id=$invoice_id", $client_id);
+}
+// R2 MONEY-2: through logAction so the payment is in the audit chain too (amount, currency, PaymentIntent, invoice), not only in the logs table
+$session_ip = $ip ?? '';
+logAction('Payment', 'Create', "$provider_display_safe webhook payment of $pi_currency $pi_amount_paid against invoice $invoice_prefix$invoice_number - $pi_id $extended_log_desc", $client_id, intval($webhook_recorded), [
+    'amount' => (float) $pi_amount_paid, 'currency' => $pi_currency, 'pi_id' => $pi_id, 'invoice_id' => $invoice_id, 'source' => 'webhook',
+]);
+if (!$payment_needs_review) {
+    customAction('invoice_pay', $invoice_id);
+}
 
 // Receipt email (mirrors the redirect handler; covers the dropped-redirect case)
-if (!empty($config_smtp_host)) {
+if (!empty($config_smtp_host) && !$payment_needs_review) {
     $subject = "Payment Received - Invoice $invoice_prefix$invoice_number";
     $body = "Hello $contact_name,<br><br>We have received online payment for the amount of " . numfmt_format_currency($currency_format, $pi_amount_paid, $invoice_currency_code) . " for invoice <a href='https://$config_base_url/guest/guest_view_invoice.php?invoice_id=$invoice_id&url_key=$invoice_url_key'>$invoice_prefix$invoice_number</a>. Please keep this email as a receipt for your records.<br><br>Amount: " . numfmt_format_currency($currency_format, $pi_amount_paid, $invoice_currency_code) . "<br><br>Thank you for your business!<br><br><br>~<br>$company_name - Billing<br>$config_invoice_from_email<br>$company_phone";
 

@@ -4,10 +4,16 @@
 $sort = "client_accessed_at";
 $order = "DESC";
 
+// RT1121-R5: declared before the layout include so a role without the module gets a real HTTP 403, not a 200 page after the header
+$page_required_module = 'module_client';
+
 require_once "includes/inc_all.php";
 
 // Perms
 enforceUserPermission('module_client');
+// The per-row record counts belong to other modules: show them only to roles that hold the module (counts and links are metadata too).
+$perm_support_count = (int) lookupUserPermission('module_support');
+$perm_credential_count = (int) lookupUserPermission('module_credential');
 
 // Leads Filter
 if (isset($_GET['leads']) && $_GET['leads'] == 1) {
@@ -393,7 +399,7 @@ $num_rows = mysqli_fetch_row(mysqli_query($mysqli, "SELECT FOUND_ROWS()"));
                     }
 
                     // Vendors Count
-                    $row = mysqli_fetch_assoc(mysqli_query($mysqli, "SELECT COUNT('vendor_id') AS num FROM vendors WHERE vendor_client_id = $client_id AND vendor_archived_at IS NULL"));
+                    $row = $perm_support_count >= 1 ? mysqli_fetch_assoc(mysqli_query($mysqli, "SELECT COUNT('vendor_id') AS num FROM vendors WHERE vendor_client_id = $client_id AND vendor_archived_at IS NULL")) : ['num' => 0];
                     $vendor_count = $row['num'];
                     if ($vendor_count) {
                         $vendor_count_display = "<a href='vendors.php?client_id=$client_id'><i class='fas fa-fw fa-building text-dark me-2'></i><strong>$vendor_count</strong> Vendors</a>";
@@ -402,7 +408,7 @@ $num_rows = mysqli_fetch_row(mysqli_query($mysqli, "SELECT FOUND_ROWS()"));
                     }
 
                     // Asset Count
-                    $row = mysqli_fetch_assoc(mysqli_query($mysqli, "SELECT COUNT('asset_id') AS num FROM assets WHERE asset_client_id = $client_id AND asset_archived_at IS NULL"));
+                    $row = $perm_support_count >= 1 ? mysqli_fetch_assoc(mysqli_query($mysqli, "SELECT COUNT('asset_id') AS num FROM assets WHERE asset_client_id = $client_id AND asset_archived_at IS NULL")) : ['num' => 0];
                     $asset_count = $row['num'];
                     if ($asset_count) {
                         $asset_count_display = "<a href='assets.php?client_id=$client_id'><i class='fas fa-fw fa-desktop text-dark me-2'></i><strong>$asset_count</strong> Assets</a>";
@@ -411,7 +417,7 @@ $num_rows = mysqli_fetch_row(mysqli_query($mysqli, "SELECT FOUND_ROWS()"));
                     }
 
                     // Credential Count
-                    $row = mysqli_fetch_assoc(mysqli_query($mysqli, "SELECT COUNT('credential_id') AS num FROM credentials WHERE credential_client_id = $client_id AND credential_archived_at IS NULL"));
+                    $row = $perm_credential_count >= 1 ? mysqli_fetch_assoc(mysqli_query($mysqli, "SELECT COUNT('credential_id') AS num FROM credentials WHERE credential_client_id = $client_id AND credential_archived_at IS NULL")) : ['num' => 0];
                     $credential_count = $row['num'];
                     if ($credential_count) {
                         $credential_count_display = "<a href='credentials.php?client_id=$client_id'><i class='fas fa-fw fa-key text-dark me-2'></i><strong>$credential_count</strong> Credentials</a>";
@@ -420,7 +426,7 @@ $num_rows = mysqli_fetch_row(mysqli_query($mysqli, "SELECT FOUND_ROWS()"));
                     }
 
                     // Software Count
-                    $row = mysqli_fetch_assoc(mysqli_query($mysqli, "SELECT COUNT('software_id') AS num FROM software WHERE software_client_id = $client_id AND software_archived_at IS NULL"));
+                    $row = $perm_support_count >= 1 ? mysqli_fetch_assoc(mysqli_query($mysqli, "SELECT COUNT('software_id') AS num FROM software WHERE software_client_id = $client_id AND software_archived_at IS NULL")) : ['num' => 0];
                     $software_count = $row['num'];
                     if ($software_count) {
                         $software_count_display = "<a href='software.php?client_id=$client_id'><i class='fas fa-fw fa-cube text-dark me-2'></i><strong>$software_count</strong> Software</a>";
@@ -429,7 +435,7 @@ $num_rows = mysqli_fetch_row(mysqli_query($mysqli, "SELECT FOUND_ROWS()"));
                     }
 
                     // Ticket Count
-                    $row = mysqli_fetch_assoc(mysqli_query($mysqli, "SELECT COUNT('ticket_id') AS num FROM tickets WHERE ticket_client_id = $client_id AND ticket_archived_at IS NULL"));
+                    $row = $perm_support_count >= 1 ? mysqli_fetch_assoc(mysqli_query($mysqli, "SELECT COUNT('ticket_id') AS num FROM tickets WHERE ticket_client_id = $client_id AND ticket_archived_at IS NULL")) : ['num' => 0];
                     $ticket_count = $row['num'];
                     if ($ticket_count) {
                         $ticket_count_display = "<a href='tickets.php?client_id=$client_id'><i class='fas fa-fw fa-life-ring text-dark me-2'></i><strong>$ticket_count</strong> Tickets</a>";

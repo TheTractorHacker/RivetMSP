@@ -1,6 +1,27 @@
 # Prevent access to .git, .github, and config.php
 # MSP-DS-4/20: also config/ (Firebase service account), deploy/, docker/, scripts/, tests/ and any dotfile (.env, .env.example)
-RedirectMatch 404 ^/(\.git|\.github|config\.php|config/|deploy/|docker/|docs/|scripts/|tests/|\.env)
+RedirectMatch 404 ^/(\.git|\.github|config\.php|config/|deploy/|docker/|docs/|scripts/|backups/|tests/|\.env)
+# MSP-DATA-4: parity with the nginx rules (deploy/templates/itflow-locations.conf, docker/nginx.conf); tests/msp_rt1121_data_4_htaccess_parity.php checks both.
+# Dotfiles at any depth (the ACME path /.well-known/ stays reachable)
+RedirectMatch 404 /\.(?!well-known/)
+# Source/dev metadata at any depth (db.sql, composer.lock, CHANGELOG.md, docker-compose.yml, *.sh, *.bak, *.dist); uploads/ is user content
+# (its own .htaccess handles it) and api/v1/openapi.yaml is the one public file the API docs link to.
+RedirectMatch 404 "(?i)^(?!/uploads/|/api/v1/openapi\.yaml$).*\.(md|lock|sql|yml|yaml|sh|bak|dist)$"
+RedirectMatch 404 ^/composer\.json$
+# RT1121-R2: nginx refuses api/v1/<resource>/<verb>.php (deploy/templates/itflow-locations.conf: location ~ ^/api/v1/.+/.+\.php$). The legacy
+# per-verb scripts bypass the router's read-only-key gate, so Apache must refuse them too. (RedirectMatch is mod_alias: unlike the RewriteRules
+# it still applies inside api/v1/, whose own .htaccess starts a fresh rewrite set.)
+RedirectMatch 403 ^/api/v1/.+/.+\.php(/|$)
+# RT1121-R2: no directory listings (per-ticket upload dirs have no index file; a listing would defeat the 128-bit upload names) and no
+# MultiViews content negotiation (GET /db would otherwise negotiate to db.sql past the extension rules above).
+# RT1121-R4: Apache honours Options in .htaccess only when the vhost's AllowOverride includes Options (or Options=Indexes,MultiViews); without it every request
+# answers HTTP 500 "Options not allowed here". There is no in-file guard (<IfModule> does not help).
+# RT1121-R5: this file and the other .htaccess files (uploads/, backups/, cron/, scripts/ ...) use Redirect/Header (FileInfo), Require (AuthConfig),
+# Limit and Options (uploads/ also sets -ExecCGI). Use `AllowOverride All`, or exactly `AllowOverride FileInfo Indexes Limit AuthConfig Options`
+# (or list Options=Indexes,MultiViews,ExecCGI instead of plain Options). Leaving out AuthConfig or Options turns requests into HTTP 500.
+# Alternative: delete this line (and the Options line in uploads/.htaccess) and set `Options -Indexes -MultiViews` (and -ExecCGI for uploads/) in the
+# vhost's <Directory> blocks (docs/UPDATING.md, "Apache").
+Options -Indexes -MultiViews
 # MSP-DS-182: PHP under plugins/ is included by the app, never requested by URL
 RedirectMatch 403 ^/plugins/.*\.(php|phtml|phar|phps)(/|$)
 
@@ -8,3 +29,7 @@ RedirectMatch 403 ^/plugins/.*\.(php|phtml|phar|phps)(/|$)
 RewriteEngine On
 RewriteRule ^mcp$ mcp_server/index.php [END]
 RewriteRule ^\.well-known/oauth-protected-resource$ mcp_server/index.php [END]
+# MSP-DATA-4: non-public source trees (nginx: location ~ ^/(tests|vendor|src|includes|odoo_addons|mcp_server|setup/setup_functions\.php) { deny all; }).
+# Done with RewriteRule AFTER the two [END] rules above: [END] stops per-directory rewriting, so the internal hop to mcp_server/index.php
+# is still served while a direct request to /mcp_server/ is refused.
+RewriteRule ^(tests|vendor|src|includes|odoo_addons|mcp_server|setup/setup_functions\.php) - [F]

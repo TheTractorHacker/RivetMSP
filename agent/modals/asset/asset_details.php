@@ -119,7 +119,7 @@ $sql_related_interfaces = mysqli_query($mysqli, "
         connected_assets.asset_type AS connected_asset_type
     FROM asset_interfaces AS ai
     LEFT JOIN networks AS n
-      ON n.network_id = ai.interface_network_id
+      ON n.network_id = ai.interface_network_id AND n.network_client_id = (SELECT asset_client_id FROM assets WHERE asset_id = $asset_id)   /* RT1121-R6: another client's network never shows here */
     LEFT JOIN asset_interface_links AS ail
       ON (ail.interface_a_id = ai.interface_id OR ail.interface_b_id = ai.interface_id)
     LEFT JOIN asset_interfaces AS connected_interfaces
@@ -128,6 +128,7 @@ $sql_related_interfaces = mysqli_query($mysqli, "
           OR
           (ail.interface_b_id = ai.interface_id AND ail.interface_a_id = connected_interfaces.interface_id)
       )
+      AND connected_interfaces.interface_asset_id IN (SELECT asset_id FROM assets WHERE asset_client_id = (SELECT asset_client_id FROM assets WHERE asset_id = $asset_id))   /* RT1121-R6: cabling to another client's asset is not shown */
     LEFT JOIN assets AS connected_assets
       ON connected_assets.asset_id = connected_interfaces.interface_asset_id
     WHERE
@@ -157,6 +158,7 @@ $sql_related_credentials = mysqli_query($mysqli, "
     WHERE credential_asset_id = $asset_id
       AND credential_client_id = (SELECT asset_client_id FROM assets WHERE asset_id = $asset_id)
       AND credential_archived_at IS NULL
+      " . moduleDenySql('module_credential') . "
     GROUP BY credentials.credential_id
     ORDER BY credential_name DESC
 ");
@@ -169,7 +171,8 @@ $sql_related_tickets = mysqli_query($mysqli, "
     LEFT JOIN users ON ticket_assigned_to = user_id
     LEFT JOIN ticket_statuses ON ticket_status_id = ticket_status
     LEFT JOIN ticket_assets ON tickets.ticket_id = ticket_assets.ticket_id
-    WHERE ticket_asset_id = $asset_id OR ticket_assets.asset_id = $asset_id
+    WHERE (ticket_asset_id = $asset_id OR ticket_assets.asset_id = $asset_id)
+      AND ticket_client_id = (SELECT asset_client_id FROM assets WHERE asset_id = $asset_id)   /* RT1121-R6: another client's ticket never lists under this asset */
     GROUP BY tickets.ticket_id
     ORDER BY ticket_number DESC
 ");
@@ -178,7 +181,8 @@ $ticket_count = mysqli_num_rows($sql_related_tickets);
 // Related Recurring Tickets Query
 $sql_related_recurring_tickets = mysqli_query($mysqli, "SELECT * FROM recurring_tickets
     LEFT JOIN recurring_ticket_assets ON recurring_tickets.recurring_ticket_id = recurring_ticket_assets.recurring_ticket_id
-    WHERE recurring_ticket_asset_id = $asset_id OR recurring_ticket_assets.asset_id = $asset_id
+    WHERE (recurring_ticket_asset_id = $asset_id OR recurring_ticket_assets.asset_id = $asset_id)
+      AND recurring_ticket_client_id = (SELECT asset_client_id FROM assets WHERE asset_id = $asset_id)
     GROUP BY recurring_tickets.recurring_ticket_id
     ORDER BY recurring_ticket_next_run DESC"
 );

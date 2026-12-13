@@ -1,6 +1,10 @@
 <?php
 
+$page_required_module = 'module_support';
 require_once "includes/inc_all_client.php";
+
+// MSP-TENANT-1: documents belong to the support module; inc_all_client only enforces module_client
+enforceUserPermission('module_support');
 
 
 //Initialize the HTML Purifier to prevent XSS

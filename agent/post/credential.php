@@ -19,6 +19,14 @@ if (isset($_POST['add_credential'])) {
 
     enforceClientAccess();
 
+    // MSP-TENANT-1 (r2): the asset pick-list is filtered by module_support; a role without it may not link an asset, and a posted asset must be this client's
+    require_once dirname(__DIR__, 2) . '/includes/same_client.php';
+    if (lookupUserPermission('module_support') < 1) {
+        $asset_id = 0;
+    }
+    assertSameClient('asset', [$asset_id], $client_id);
+    assertSameClient('contact', $contact_id, $client_id);   // MSP-TENANT-2 (r5)
+
     mysqli_query($mysqli,"INSERT INTO credentials SET credential_name = '$name', credential_description = '$description', credential_uri = '$uri', credential_uri_2 = '$uri_2', credential_username = '$username', credential_password = '$password', credential_otp_secret = '$otp_secret', credential_note = '$note', credential_favorite = $favorite, credential_rotation_due_at = $rotation_due_at, credential_folder_id = $folder_id, credential_contact_id = $contact_id, credential_asset_id = $asset_id, credential_client_id = $client_id");
 
     $credential_id = mysqli_insert_id($mysqli);
@@ -53,6 +61,22 @@ if (isset($_POST['edit_credential'])) {
     $client_id = intval(getFieldById('credentials', $credential_id, 'credential_client_id'));
 
     enforceClientAccess();
+
+    // MSP-TENANT-1 (r2): without module_support the asset select is empty (value 0), so a plain save would unlink the credential from its asset.
+    // Keep the stored link for such a role; for a role that can see assets, the posted asset must belong to this client.
+    require_once dirname(__DIR__, 2) . '/includes/same_client.php';
+    // MSP-TENANT-1 (r3): also keep it when the form did not send the field at all (the modal omits it for such a role).
+    // RT1121-R4: the modal now lists the linked asset even when it is archived, so a posted 0 always means "detach" (the r3 archived-asset special case made it impossible).
+    $stored_asset_id = intval(getFieldById('credentials', $credential_id, 'credential_asset_id'));
+    if (lookupUserPermission('module_support') < 1 || !isset($_POST['asset'])) {
+        $asset_id = $stored_asset_id;
+    } else {
+        assertSameClient('asset', [$asset_id], $client_id);
+    }
+    // MSP-TENANT-2 (r5): a changed contact must belong to this client (an unchanged legacy link may be saved back)
+    if ($contact_id !== intval(getFieldById('credentials', $credential_id, 'credential_contact_id'))) {
+        assertSameClient('contact', $contact_id, $client_id);
+    }
 
     // Snapshot old values before update (for history tracking)
     $old_row = mysqli_fetch_assoc(mysqli_query($mysqli, "SELECT credential_name, credential_description, credential_uri, credential_username, credential_password, credential_note, credential_rotation_due_at FROM credentials WHERE credential_id = $credential_id"));
@@ -422,7 +446,7 @@ if (isset($_POST['bulk_unfavorite_credentials'])) {
 
         }
 
-        logAction("Crednetial", "Bulk Edit", "$session_name unfavorited $count credentials", $client_id);
+        logAction("Credential", "Bulk Edit", "$session_name unfavorited $count credentials", $client_id);
 
         flash_alert("Unfavorited <strong>$count</strong> credential(s)");
 

@@ -21,7 +21,7 @@ if (!$token || strlen($token) < 32) {
 // MSP-DS-49: per-user random token (hashed in the database); the old HMAC links work only inside their grace period
 require_once dirname(__DIR__) . '/includes/calendar_feed_token.php';
 $resolved  = calendarFeedTokenResolve($mysqli, $token, (string) $installation_id);
-$user_id   = $resolved ? $resolved['user_id'] : 0;
+$user_id   = $resolved ? (int) $resolved['user_id'] : 0;
 $user_name = $resolved ? $resolved['user_name'] : '';
 
 if (!$user_id) {
@@ -45,6 +45,11 @@ $result = mysqli_query($mysqli,
        AND t.ticket_schedule >= '$cutoff'
        AND t.ticket_assigned_to = $user_id
        AND t.ticket_archived_at IS NULL
+       -- R7: the same client scoping as enforceClientAccess(): an internal ticket, an unrestricted user, an admin role, or a client on the user's permission list
+       AND (t.ticket_client_id = 0
+            OR NOT EXISTS (SELECT 1 FROM user_client_permissions ucp_all WHERE ucp_all.user_id = $user_id)
+            OR EXISTS (SELECT 1 FROM user_client_permissions ucp_this WHERE ucp_this.user_id = $user_id AND ucp_this.client_id = t.ticket_client_id)
+            OR EXISTS (SELECT 1 FROM users ua JOIN user_roles ur ON ur.role_id = ua.user_role_id WHERE ua.user_id = $user_id AND ur.role_is_admin = 1))
      ORDER BY t.ticket_schedule ASC"
 );
 

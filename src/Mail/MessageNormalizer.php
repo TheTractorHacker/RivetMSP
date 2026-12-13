@@ -90,6 +90,20 @@ final class MessageNormalizer
     public static function fromGraph(array $msg, string $rawEml, array $attachments): array
     {
         $headers = RawHeaders::parse($rawEml);
+        // MSP-DATA-1: Graph's own internetMessageHeaders (when selected) is what the provider stored; its Authentication-Results wins
+        // over whatever the raw MIME carries.
+        if (!empty($msg['internetMessageHeaders']) && is_array($msg['internetMessageHeaders'])) {
+            $block = '';
+            foreach ($msg['internetMessageHeaders'] as $h) {
+                if (is_array($h) && isset($h['name'], $h['value']) && is_string($h['name']) && is_string($h['value'])) {
+                    $block .= str_replace(["\r", "\n"], ' ', $h['name']) . ': ' . str_replace(["\r", "\n"], ' ', $h['value']) . "\r\n";
+                }
+            }
+            $graphHeaders = RawHeaders::parse($block . "\r\n\r\n");
+            if (!empty($graphHeaders['authentication-results'])) {
+                $headers['authentication-results'] = $graphHeaders['authentication-results'];
+            }
+        }
         $ccs = [];
         foreach (($msg['ccRecipients'] ?? []) as $cc) {
             if (!empty($cc['emailAddress']['address'])) {

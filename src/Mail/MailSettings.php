@@ -22,6 +22,11 @@ final class MailSettings
         'mailbox_fail_threshold'     => '3',     // consecutive failed polls before an alert
         'poller_silent_minutes'      => '15',
         'outbound_rate_per_min'      => '120',
+        // MSP-DATA-1: what to do with mail whose sender the provider's Authentication-Results header does not vouch for.
+        // off = ignore it, warn = file as before but mark/skip watchers on a positive failure, enforce = hold for review.
+        // A mailbox can override the mode with sender_auth_mode_mb_<mailbox id> (off|warn|enforce).
+        'sender_auth_mode'           => 'warn',
+        'sender_auth_authserv_ids'   => '',      // trusted Authentication-Results authserv-ids (blank: the provider default per mailbox type)
     ];
 
     /** Keys that hold whole numbers, with inclusive bounds, for validation of admin input. */
@@ -47,7 +52,7 @@ final class MailSettings
             $res = $db->query('SELECT setting_key, setting_value FROM mail_intake_settings');
             if ($res) {
                 while ($row = $res->fetch_assoc()) {
-                    if (array_key_exists($row['setting_key'], self::DEFAULTS)) {
+                    if (array_key_exists($row['setting_key'], self::DEFAULTS) || self::isMailboxModeKey((string) $row['setting_key']) || self::isMailboxAuthservKey((string) $row['setting_key'])) {
                         $values[$row['setting_key']] = (string) $row['setting_value'];
                     }
                 }
@@ -70,14 +75,49 @@ final class MailSettings
         return (int) self::get($db, $key);
     }
 
+    public static function isMailboxModeKey(string $key): bool
+    {
+        return (bool) preg_match('/^sender_auth_mode_mb_\d{1,10}$/', $key);
+    }
+
+    /** RT1121-R4: a mailbox may carry its own trusted authserv-id list (replaces the global list for that mailbox; the provider defaults still apply). */
+    public static function isMailboxAuthservKey(string $key): bool
+    {
+        return (bool) preg_match('/^sender_auth_authserv_ids_mb_\d{1,10}$/', $key);
+    }
+
     /** Validate and store; returns the stored value. Throws \InvalidArgumentException for an unknown key or bad number. */
+    /** RT1121-R5: validate-only form of the authserv-id list check (callers validate before they write anything else). @throws \InvalidArgumentException */
+    public static function normaliseAuthservIds(string $value, bool $perMailbox = false): string
+    {
+        $ids = preg_split('/[\s,;]+/', strtolower(trim($value)), -1, PREG_SPLIT_NO_EMPTY) ?: [];
+        // Round 6: "none" is not a server name. As the WHOLE value of one mailbox's list it means "ignore the global list for this mailbox"; anywhere else it would make
+        // a forged 'Authentication-Results: none; dmarc=pass ...' header trusted, so it is refused in the global list and when combined with other ids.
+        if (in_array('none', $ids, true) && !($perMailbox && count($ids) === 1)) {
+            throw new \InvalidArgumentException('"none" is not a server name: it can only be the whole value of one mailbox\'s list (to ignore the global list)');
+        }
+        foreach ($ids as $id) {
+            if (!preg_match('/^(\*\.)?[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$/', $id)) {
+                throw new \InvalidArgumentException("Invalid authserv-id: $id");
+            }
+        }
+        return implode(',', $ids);
+    }
+
     public static function set(\mysqli $db, string $key, string $value): string
     {
-        if (!array_key_exists($key, self::DEFAULTS)) {
+        if (!array_key_exists($key, self::DEFAULTS) && !self::isMailboxModeKey($key) && !self::isMailboxAuthservKey($key)) {
             throw new \InvalidArgumentException("Unknown mail intake setting: $key");
         }
         $value = trim($value);
-        if (isset(self::NUMERIC[$key])) {
+        if ($key === 'sender_auth_mode' || self::isMailboxModeKey($key)) {
+            $value = strtolower($value);
+            if (!in_array($value, ['off', 'warn', 'enforce'], true)) {
+                throw new \InvalidArgumentException('Sender verification must be off, warn or enforce');
+            }
+        } elseif ($key === 'sender_auth_authserv_ids' || self::isMailboxAuthservKey($key)) {
+            $value = self::normaliseAuthservIds($value, self::isMailboxAuthservKey($key));
+        } elseif (isset(self::NUMERIC[$key])) {
             if (!preg_match('/^\d+$/', $value)) {
                 throw new \InvalidArgumentException("$key must be a whole number");
             }

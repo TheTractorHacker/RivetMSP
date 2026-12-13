@@ -49,10 +49,11 @@ function kbMediaFail(int $status, string $message): void
 /**
  * The one true shape of a stored KB media filename.
  *
- * Deliberately the PERMISSIVE form, matching functions.php::checkFileUpload(),
- * which names files md5(contents) . randomString(2) . '.' . ext, and randomString()
- * is base64url - so '-' and '_' genuinely occur in the stored name. The SERVE path
- * must be permissive or it would refuse to hand back files it already accepted.
+ * Deliberately the PERMISSIVE form. functions.php::checkFileUpload() now names new files
+ * bin2hex(random_bytes(16)) . '.' . ext (hex only), but files stored before that keep
+ * their legacy md5(contents) . randomString(2) . '.' . ext names, and randomString() is
+ * base64url - so '-' and '_' genuinely occur in those names. The SERVE path must stay
+ * permissive or it would refuse to hand back files it already accepted.
  * There is no article-id component in this pattern; the article id is a separate,
  * already-validated integer that the caller joins onto the path itself.
  */

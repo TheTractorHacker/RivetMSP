@@ -106,6 +106,7 @@ if (isset($_GET['global_search_live'])) {
     require_once dirname(__DIR__) . '/includes/search_scope.php';
     $gs_deny_sales = searchModuleDeny(lookupUserPermission('module_sales'));
     $gs_deny_support = searchModuleDeny(lookupUserPermission('module_support'));
+    $gs_deny_client = searchModuleDeny(lookupUserPermission('module_client')); // MSP-TENANT-5 (r4)
 
     $groups = [];
 
@@ -114,6 +115,7 @@ if (isset($_GET['global_search_live'])) {
         FROM clients
         WHERE client_archived_at IS NULL
             AND (client_name LIKE '%$query%' OR client_abbreviation LIKE '%$query%')
+            $gs_deny_client
             $access_permission_query
         ORDER BY client_id DESC LIMIT 5"
     );
@@ -137,6 +139,7 @@ if (isset($_GET['global_search_live'])) {
             OR contact_email LIKE '%$query%'
             OR contact_phone LIKE '%$phone_query%'
             OR contact_mobile LIKE '%$phone_query%')
+            $gs_deny_client
             $access_permission_query
         ORDER BY contact_id DESC LIMIT 5"
     );
@@ -239,6 +242,7 @@ if (isset($_GET['global_search_live'])) {
         LEFT JOIN asset_interfaces ON interface_asset_id = asset_id AND interface_primary = 1
         WHERE asset_archived_at IS NULL
             AND (asset_name LIKE '%$query%' OR asset_description LIKE '%$query%' OR asset_type LIKE '%$query%' OR asset_make LIKE '%$query%' OR asset_model LIKE '%$query%' OR asset_serial LIKE '%$query%' OR asset_os LIKE '%$query%' OR interface_ip LIKE '%$query%' OR interface_nat_ip LIKE '%$query%' OR interface_mac LIKE '%$query%' OR asset_status LIKE '%$query%')
+            $gs_deny_support
             $access_permission_query
         ORDER BY asset_name DESC LIMIT 5"
     );
@@ -620,7 +624,7 @@ if (isset($_GET['get_client_contacts'])) {
  * Returns ordered list of active assets for a specified client
  */
 if (isset($_GET['get_client_assets'])) {
-    enforceUserPermission('module_client');
+    enforceUserPermission('module_support');
 
     $client_id = intval($_GET['client_id']);
 
@@ -634,8 +638,15 @@ if (isset($_GET['get_client_assets'])) {
         ORDER BY asset_favorite DESC, asset_name"
     );
 
+    // RT1121-R6 (MSP-TENANT-5): the linked contact's name is client data; a role without module_client gets no contact names
+    require_once dirname(__DIR__) . '/includes/search_scope.php';
+    $ga_hide_contacts = searchModuleDeny(lookupUserPermission('module_client')) !== '';
+
     $response = ['assets' => []];
     while ($row = mysqli_fetch_assoc($asset_sql)) {
+        if ($ga_hide_contacts) {
+            $row['contact_name'] = '';
+        }
         $response['assets'][] = $row;
     }
 
@@ -646,7 +657,7 @@ if (isset($_GET['get_client_assets'])) {
  * Returns locations for a specified client
  */
 if (isset($_GET['get_client_locations'])) {
-    enforceUserPermission('module_client');
+    enforceUserPermission('module_support');
 
     $client_id = intval($_GET['client_id']);
 
@@ -671,7 +682,7 @@ if (isset($_GET['get_client_locations'])) {
  * Returns ordered list of vendors for a specified client
  */
 if (isset($_GET['get_client_vendors'])) {
-    enforceUserPermission('module_client');
+    enforceUserPermission('module_support');
 
     $client_id = intval($_GET['client_id']);
 

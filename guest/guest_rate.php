@@ -39,7 +39,7 @@ $rating = intval($_GET['rating'] ?? 0);
 $landing_url = "guest_view_ticket.php?ticket_id=" . $ticket_id . "&url_key=" . urlencode($_GET['url_key'] ?? '');
 
 if ($ticket_id && $url_key && $rating >= 1 && $rating <= 5 && !empty($config_ticket_csat_enable)) {
-    $sql = mysqli_query($mysqli, "SELECT ticket_id FROM tickets WHERE ticket_id = $ticket_id AND ticket_url_key = '$url_key' AND ticket_closed_at IS NOT NULL");
+    $sql = mysqli_query($mysqli, "SELECT ticket_id FROM tickets WHERE ticket_id = $ticket_id AND ticket_url_key = BINARY '$url_key' AND ticket_closed_at IS NOT NULL");
 
     if (mysqli_num_rows($sql) == 1) {
         applyCsatRating($mysqli, $ticket_id, $rating, '', 'a guest', $config_ticket_csat_low_rating_threshold);

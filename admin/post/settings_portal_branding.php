@@ -25,7 +25,7 @@ if (isset($_POST['edit_portal_branding_settings'])) {
     $existing_file_name = sanitizeInput($row['config_portal_logo'] ?? '');
 
     if (isset($_FILES['file']['tmp_name']) && $_FILES['file']['tmp_name'] !== '') {
-        if ($new_file_name = checkFileUpload($_FILES['file'], array('jpg', 'jpeg', 'png'))) {
+        if ($new_file_name = checkImageUpload($_FILES['file'], array('jpg', 'jpeg', 'png'))) {
             $upload_file_dir = "../uploads/settings/";
             move_uploaded_file($_FILES['file']['tmp_name'], $upload_file_dir . $new_file_name);
 

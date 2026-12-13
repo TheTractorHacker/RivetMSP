@@ -1,5 +1,8 @@
 <?php
 
+// MSP-TENANT-1 (r4): declared before the layout include so a role without the module gets a real HTTP 403, not a 200 page after the header
+$page_required_module = 'module_support';
+
 require_once "includes/inc_all.php";
 require_once "../includes/core_module_gates.php";
 
@@ -16,7 +19,7 @@ $problem = mysqli_fetch_assoc(mysqli_query(
     "SELECT problems.*, u.user_name AS created_by_name, c.title AS change_title, c.status AS change_status
      FROM problems
      LEFT JOIN users u ON u.user_id = problems.created_by
-     LEFT JOIN changes c ON c.change_id = problems.change_problem_id
+     LEFT JOIN changes c ON c.change_id = problems.change_problem_id" . clientScopeSql('c.client_id', true) . "
      WHERE problems.problem_id = $problem_id"
 ));
 
@@ -163,8 +166,12 @@ $available_changes = mysqli_query(
             </div>
             <div class="card-body">
                 <?php if ($problem['change_problem_id']) { ?>
+                    <?php if ($problem['change_title'] !== null) { ?>
                     <p><a href="change_details.php?id=<?= intval($problem['change_problem_id']) ?>"><?= nullable_htmlentities($problem['change_title']) ?></a></p>
-                    <p class="text-muted small">Status: <?= ucwords(str_replace('_', ' ', $problem['change_status'])) ?></p>
+                    <p class="text-muted small">Status: <?= ucwords(str_replace('_', ' ', (string) $problem['change_status'])) ?></p>
+                    <?php } else { ?>
+                    <p class="text-muted">A change for a client you cannot access is linked.</p>
+                    <?php } ?>
                     <form action="post.php" method="post">
                         <input type="hidden" name="csrf_token" value="<?= $_SESSION['csrf_token'] ?>">
                         <input type="hidden" name="problem_id" value="<?= $problem_id ?>">

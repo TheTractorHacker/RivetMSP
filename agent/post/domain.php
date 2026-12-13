@@ -18,6 +18,10 @@ if (isset($_POST['add_domain'])) {
 
     enforceClientAccess();
 
+    // MSP-TENANT-2 (r5): linked records must belong to this client, checked BEFORE the write
+    require_once dirname(__DIR__, 2) . '/includes/same_client.php';
+    foreach ([$registrar, $dnshost, $webhost, $mailhost] as $dom_vendor) { assertSameClient('vendor', $dom_vendor, $client_id); }
+
     // A public mailbox provider is nobody's client domain (inbound mail from it must never be routed to one client, MSP-DS-33)
     require_once dirname(__DIR__, 2) . '/includes/inbound_routing.php';
     if (inboundIsFreemailDomain($name)) {
@@ -87,6 +91,14 @@ if (isset($_POST['edit_domain'])) {
     $client_id = intval(getFieldById('domains', $domain_id, 'domain_client_id'));
 
     enforceClientAccess();
+
+    // MSP-TENANT-2 (r5): linked records must belong to this client, checked BEFORE the write
+    require_once dirname(__DIR__, 2) . '/includes/same_client.php';
+    $dom_old = mysqli_fetch_assoc(mysqli_query($mysqli, "SELECT domain_registrar, domain_dnshost, domain_webhost, domain_mailhost FROM domains WHERE domain_id = $domain_id"));
+    assertSameClientUnlessUnchanged('vendor', $registrar, intval($dom_old['domain_registrar'] ?? 0), $client_id);
+    assertSameClientUnlessUnchanged('vendor', $dnshost, intval($dom_old['domain_dnshost'] ?? 0), $client_id);
+    assertSameClientUnlessUnchanged('vendor', $webhost, intval($dom_old['domain_webhost'] ?? 0), $client_id);
+    assertSameClientUnlessUnchanged('vendor', $mailhost, intval($dom_old['domain_mailhost'] ?? 0), $client_id);
 
     // Renaming a domain to a public mailbox provider is refused as on add (MSP-DS-33); an untouched legacy name still saves
     require_once dirname(__DIR__, 2) . '/includes/inbound_routing.php';

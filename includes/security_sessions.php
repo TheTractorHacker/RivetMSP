@@ -244,12 +244,427 @@ if (!function_exists('secSessionLimits')) {
     }
 
     /**
+     * MSP-AUTH-14: a logout is a state change, so it needs the session's CSRF token: a POST carrying csrf_token (the Sign out button), or a GET
+     * that carries it (links the server builds itself, e.g. post.php?logout&csrf_token=...). A bare GET (a cross-site image or link) is not enough.
+     */
+    function secLogoutAuthorized(): bool
+    {
+        // Round 3: a logout the SERVER decided on (a password or e-mail change, a revoked session) sets a one-time flag in the session and redirects to
+        // ?logout; the flag is consumed here, lives 60 seconds, and nothing secret is put in a URL (it used to be the CSRF token in the query string).
+        if (isset($_SESSION['force_logout'])) {
+            $fresh = time() - (int) $_SESSION['force_logout'] <= 60;
+            unset($_SESSION['force_logout']);
+            if ($fresh) {
+                return true;
+            }
+        }
+        $t = ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' ? ($_POST['csrf_token'] ?? null) : ($_GET['csrf_token'] ?? null);
+
+        return is_string($t) && is_string($_SESSION['csrf_token'] ?? null) && $_SESSION['csrf_token'] !== '' && hash_equals($_SESSION['csrf_token'], $t);
+    }
+
+    /** MSP-AUTH-14: what a bare GET .../post.php?logout gets: a confirm page whose button POSTs the logout with the token. Ends the request. */
+    function secLogoutConfirmPage(): void
+    {
+        if (empty($_SESSION['csrf_token'])) {
+            header('Location: /login.php');   // no session to end
+            exit;
+        }
+        header('Content-Type: text/html; charset=utf-8');
+        header('X-Frame-Options: DENY');
+        $action = htmlspecialchars((string) ($_SERVER['SCRIPT_NAME'] ?? ''), ENT_QUOTES);
+        $tok = htmlspecialchars((string) $_SESSION['csrf_token'], ENT_QUOTES);
+        echo '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="robots" content="noindex"><title>Sign out</title>'
+            . '<link rel="stylesheet" href="/plugins/tabler/css/tabler.min.css"></head><body class="d-flex flex-column"><div class="page page-center min-vh-100"><div class="container container-tight py-4"><div class="card card-md"><div class="card-body text-center">'
+            . '<div class="h3 mb-3">Sign out?</div><form method="post" action="' . $action . '"><input type="hidden" name="csrf_token" value="' . $tok . '">'
+            . '<button type="submit" name="logout" value="1" class="btn btn-primary">Sign out</button></form></div></div></div></div></body></html>';
+        exit;
+    }
+
+    /** Seconds after a remember-me rotation during which the OLD cookie is still honoured (the browser's other in-flight requests). */
+    define('SEC_REMEMBER_GRACE_SECONDS', 10);
+    /**
+     * Seconds during which the SAME client (address /64 + User-Agent) that rotated a cookie may present the old value again, ONCE: the rotated cookie never
+     * reached it (dropped connection). Round 4: back to an hour (five minutes turned an ordinary lost response plus a later return into a full "theft" revoke
+     * of every session of the account). The old value still cannot become an unlimited supply of tokens: a recovery REPLACES the chain's live token (exactly
+     * one stays live), is refused once the chain has been signed out (no live token left), and logout also deletes the chain's "used" markers.
+     */
+    define('SEC_REMEMBER_RECOVER_SECONDS', 3600);
+
+    /** MSP-AUTH-9 (round 2): a short fingerprint of the calling client (address, IPv6 reduced to its /64, plus User-Agent), stored in the "used" marker. */
+    function secRememberClientFingerprint(): string
+    {
+        $ip = (string) ($_SERVER['REMOTE_ADDR'] ?? '');
+        if (function_exists('getIP')) {
+            $ip = (string) getIP();
+        }
+        if (strpos($ip, ':') !== false && ($bin = @inet_pton($ip)) !== false && strlen($bin) === 16) {
+            $ip = bin2hex(substr($bin, 0, 8));
+        }
+
+        return substr(hash('sha256', $ip . '|' . (string) ($_SERVER['HTTP_USER_AGENT'] ?? '')), 0, 16);
+    }
+
+    /**
+     * Round 4: sign-out of one remember-me chain: deletes the live token row for $cookieRaw AND the chain's "used:" markers, so an older rotated value can no
+     * longer be recovered into a fresh token after the user signed out.
+     * Round 6: $sessionUserId (the user who is signing out) bounds the action: a cookie value that belongs to ANOTHER user is ignored (a signed-in account could
+     * otherwise post somebody else's old cookie value to its own logout and delete that user's live tokens), and only THIS lineage's markers are deleted (walked
+     * back through the "succ" markers from the live token), never another device's markers that share the issue second; the issue-second sweep remains only for
+     * markers that no successor marker links (rotated before round 5).
+     */
+    function secRememberMeSignOut(mysqli $mysqli, string $cookieRaw, ?int $sessionUserId = null): void
+    {
+        $esc = mysqli_real_escape_string($mysqli, hash('sha256', $cookieRaw));
+        $row = mysqli_fetch_assoc(mysqli_query($mysqli, "SELECT remember_token_user_id, remember_token_created_at FROM remember_tokens WHERE remember_token_token = '$esc' LIMIT 1"));
+        if ($row) {
+            $uid = (int) $row['remember_token_user_id'];
+            if ($sessionUserId !== null && $uid !== $sessionUserId) {
+                return;
+            }
+            mysqli_query($mysqli, "DELETE FROM remember_tokens WHERE remember_token_token = '$esc'");
+            mysqli_query($mysqli, "DELETE FROM remember_tokens WHERE remember_token_user_id = $uid AND remember_token_token LIKE 'used:%:sess:%:$esc'");
+            // this lineage: walk back from the live hash through its "succ" markers to every predecessor and delete the predecessors' markers
+            $cur = $esc;
+            $seen = [];
+            for ($i = 0; $i < 12 && $cur !== '' && !isset($seen[$cur]); $i++) {
+                $seen[$cur] = true;
+                $prev = '';
+                $mr = mysqli_query($mysqli, "SELECT remember_token_token FROM remember_tokens WHERE remember_token_user_id = $uid AND remember_token_token LIKE 'used:%:succ:$cur:%' ORDER BY remember_token_id DESC LIMIT 5");
+                while ($mr && ($m = mysqli_fetch_row($mr))) {
+                    $p = explode(':', (string) $m[0]);
+                    if ($prev === '' && count($p) >= 5 && $p[2] === 'succ' && $p[3] === $cur && preg_match('/^[0-9a-f]{64}$/', $p[4])) {
+                        $prev = $p[4];
+                    }
+                }
+                if ($prev !== '') {
+                    mysqli_query($mysqli, "DELETE FROM remember_tokens WHERE remember_token_user_id = $uid AND remember_token_token LIKE 'used:%:$prev'");
+                    mysqli_query($mysqli, "DELETE FROM remember_tokens WHERE remember_token_user_id = $uid AND remember_token_token LIKE 'used:%:displaced:$prev'");
+                }
+                $cur = $prev;
+            }
+            // markers of this issue time that no successor marker links (rotated before round 5): the old issue-second sweep
+            $cr  = mysqli_real_escape_string($mysqli, (string) $row['remember_token_created_at']);
+            $mk = mysqli_query($mysqli, "SELECT remember_token_id, remember_token_token FROM remember_tokens WHERE remember_token_user_id = $uid AND remember_token_created_at = '$cr' AND remember_token_token LIKE 'used:%'");
+            $rows = [];
+            $linked = [];
+            while ($mk && ($m = mysqli_fetch_row($mk))) {
+                $p = explode(':', (string) $m[1]);
+                $last = (string) end($p);
+                $rows[] = [(int) $m[0], $p, $last];
+                if (count($p) >= 5 && $p[2] === 'succ') {
+                    $linked[$p[4]] = true;   // a predecessor that a successor marker points at belongs to a (possibly other) linked lineage
+                    $linked[$p[3]] = true;
+                }
+            }
+            foreach ($rows as [$mid, $p, $last]) {
+                if (!isset($linked[$last]) && !(count($p) >= 5 && $p[2] === 'succ')) {
+                    mysqli_query($mysqli, "DELETE FROM remember_tokens WHERE remember_token_id = $mid");
+                }
+            }
+
+            return;
+        }
+        // Round 5: the browser signs out holding a ROTATED-AWAY value (the rotation response was lost and a grace request gave it a session). That value is a "used:"
+        // marker now: follow its successor markers to the chain's live token(s) and delete them, then the value's own markers, so the stale cookie cannot be recovered
+        // after Sign out. Only the markers of THIS cookie lineage are followed, never another device's tokens that share the issue second.
+        $cur = $esc;
+        $seen = [];
+        for ($i = 0; $i < 8 && $cur !== '' && !isset($seen[$cur]); $i++) {
+            $seen[$cur] = true;
+            $next = '';
+            $uid = 0;
+            $mr = mysqli_query($mysqli, "SELECT remember_token_user_id, remember_token_token FROM remember_tokens WHERE remember_token_token LIKE 'used:%:$cur' ORDER BY remember_token_id ASC LIMIT 20");
+            while ($mr && ($m = mysqli_fetch_row($mr))) {
+                $uid = (int) $m[0];
+                $p = explode(':', (string) $m[1]);
+                if (count($p) >= 5 && $p[2] === 'succ' && preg_match('/^[0-9a-f]{64}$/', $p[3])) {
+                    $next = $p[3];   // the latest successor wins (ORDER BY id ASC)
+                }
+            }
+            if ($uid > 0 && $sessionUserId !== null && $uid !== $sessionUserId) {
+                return;   // round 6: somebody else's chain
+            }
+            if ($uid > 0) {
+                mysqli_query($mysqli, "DELETE FROM remember_tokens WHERE remember_token_user_id = $uid AND remember_token_token LIKE 'used:%:$cur'");
+            }
+            if ($next !== '') {
+                $n = mysqli_real_escape_string($mysqli, $next);
+                mysqli_query($mysqli, "DELETE FROM remember_tokens WHERE remember_token_user_id = $uid AND remember_token_token = '$n'");
+            }
+            $cur = $next !== '' ? mysqli_real_escape_string($mysqli, $next) : '';
+        }
+    }
+
+    /**
+     * Round 6: remember which browser session was minted with a rotated/recovered token (a "used:<time>:sess:<session row>:<token hash>" marker with the chain's issue
+     * time), so a later recovery of an OLDER value can tell that the response did arrive (the session has made requests since). Best effort; called by auth_check.php.
+     */
+    function secRememberMeNoteSession(mysqli $mysqli, int $userId, string $created, string $tokenHash, int $sessionRow): void
+    {
+        if ($userId <= 0 || $sessionRow <= 0 || !preg_match('/^[0-9a-f]{64}$/', $tokenHash) || $created === '') {
+            return;
+        }
+        $m = mysqli_real_escape_string($mysqli, 'used:' . time() . ':sess:' . $sessionRow . ':' . $tokenHash);
+        $c = mysqli_real_escape_string($mysqli, $created);
+        @mysqli_query($mysqli, "INSERT INTO remember_tokens SET remember_token_token = '$m', remember_token_user_id = $userId, remember_token_created_at = '$c'");
+    }
+
+    /**
+     * Does this raw remember-me cookie belong to a live (unexpired, not rotated away) token of one of these users? Read only: nothing is rotated or claimed.
+     * Used by the sign-in form (MFA skip, and the trusted-client exemption from the account-wide failure ceiling).
+     * @param int[] $userIds
+     */
+    function secRememberMeValidFor(mysqli $mysqli, array $userIds, string $cookieRaw, int $expireDays): bool
+    {
+        $ids = array_values(array_filter(array_map('intval', $userIds), static fn ($i) => $i > 0));
+        if ($ids === [] || $cookieRaw === '') {
+            return false;
+        }
+        $hash = mysqli_real_escape_string($mysqli, hash('sha256', $cookieRaw));
+        $in   = implode(',', $ids);
+        $days = max(1, $expireDays);
+        $r = mysqli_fetch_row(mysqli_query($mysqli, "SELECT COUNT(*) FROM remember_tokens WHERE remember_token_user_id IN ($in) AND remember_token_token = '$hash' AND remember_token_created_at > (NOW() - INTERVAL $days DAY)"));
+
+        return (int) ($r[0] ?? 0) > 0;
+    }
+
+    /**
+     * MSP-AUTH-9: claim a remember-me cookie ATOMICALLY and detect reuse. The token row is rotated with one conditional UPDATE
+     * (WHERE token = old); only the request that changed a row gets a session and the new cookie. The old value is kept as a "used:<time>:<hash>"
+     * row (same user, original issue time, so it expires with the token). Presenting a used value
+     *   - within SEC_REMEMBER_GRACE_SECONDS, from the client that rotated it (address /64 + User-Agent, kept in the marker), is the same browser's
+     *     parallel request: it gets a session but no rotation and nothing is revoked;
+     *   - from the same client up to SEC_REMEMBER_RECOVER_SECONDS later is a lost response (the rotated cookie never arrived): ONE fresh token
+     *     (single-use: a later presentation of the same old value is reuse), nothing revoked, the caller logs it;
+     *   - from ANOTHER client inside the grace window is, most likely, the same browser's parallel request over a second address (dual stack, a
+     *     multi-egress proxy, iCloud Private Relay): it is refused (no session) but nothing is revoked ('refused_grace');
+     *   - from another client after the grace window, or from anyone after the recovery window, is a replay of a stolen cookie: every remember-me
+     *     token AND every session of the account is revoked and the event is logged and audited.
+     * Returns ['uid' => int (0 = no session), 'new_token' => ?string raw cookie value to set, 'event' => 'ok'|'grace'|'recovered'|'reuse'|'refused'|'refused_grace'|'none'].
+     * 'refused' = a valid token whose user may not skip the second factor (the cookie is kept and nothing is rotated, as before).
+     */
+    function secRememberMeClaim(mysqli $mysqli, string $cookieRaw, int $expireDays): array
+    {
+        $none = ['uid' => 0, 'new_token' => null, 'event' => 'none'];
+        $expireDays = max(1, $expireDays);
+        $fp = secRememberClientFingerprint();
+        $hash = hash('sha256', $cookieRaw);
+        $esc = mysqli_real_escape_string($mysqli, $hash);
+        $eligible = static function (int $uid) use ($mysqli): bool {
+            $r = mysqli_fetch_row(mysqli_query($mysqli, "SELECT COUNT(*) FROM users WHERE user_id = $uid AND user_status = 1 AND user_archived_at IS NULL AND user_type = 1"));
+            if ((int) ($r[0] ?? 0) < 1) {
+                return false;
+            }
+            $has_mfa = mysqli_fetch_row(mysqli_query($mysqli, "SELECT COUNT(*) FROM users WHERE user_id = $uid AND user_token IS NOT NULL AND user_token <> ''"));
+
+            // a remember-me cookie never stands in for the second factor of an administrator or vault user unless the setting allows it
+            return !((int) ($has_mfa[0] ?? 0) > 0 && !secRememberMeMaySkipMfa($mysqli, $uid));
+        };
+
+        $row = mysqli_fetch_assoc(mysqli_query($mysqli, "
+            SELECT rt.remember_token_id, rt.remember_token_user_id, rt.remember_token_created_at
+            FROM remember_tokens rt
+            INNER JOIN users u ON u.user_id = rt.remember_token_user_id
+            WHERE rt.remember_token_token = '$esc'
+              AND rt.remember_token_created_at > (NOW() - INTERVAL $expireDays DAY)
+              AND u.user_status = 1
+              AND u.user_archived_at IS NULL
+              AND u.user_type = 1
+            LIMIT 1"));
+        if ($row) {
+            $uid = (int) $row['remember_token_user_id'];
+            if (!$eligible($uid)) {
+                return ['uid' => 0, 'new_token' => null, 'event' => 'refused'];
+            }
+            $new_raw = bin2hex(random_bytes(64));
+            $new_hash = mysqli_real_escape_string($mysqli, hash('sha256', $new_raw));
+            // The "used" marker is written BEFORE the rotation, so a parallel request that loses the race always finds it (grace) instead of a gap
+            // in which the value looks unknown. A loser leaves a duplicate marker behind, which is harmless.
+            $used = mysqli_real_escape_string($mysqli, 'used:' . time() . ':' . $fp . ':' . $hash);   // time, the rotating client, the old value
+            $created = mysqli_real_escape_string($mysqli, (string) $row['remember_token_created_at']);   // the original issue time: the marker expires with the token
+            mysqli_query($mysqli, "INSERT INTO remember_tokens SET remember_token_token = '$used', remember_token_user_id = $uid, remember_token_created_at = '$created'");
+            mysqli_query($mysqli, "UPDATE remember_tokens SET remember_token_token = '$new_hash' WHERE remember_token_id = " . (int) $row['remember_token_id'] . " AND remember_token_token = '$esc'");
+            if (mysqli_affected_rows($mysqli) === 1) {
+                // Round 5: tie the old value to the token minted from it, so a later recovery / sign-out acts on THIS lineage only (not on every row of the user with the same issue second)
+                $succ = mysqli_real_escape_string($mysqli, 'used:' . time() . ':succ:' . hash('sha256', $new_raw) . ':' . $hash);
+                mysqli_query($mysqli, "INSERT INTO remember_tokens SET remember_token_token = '$succ', remember_token_user_id = $uid, remember_token_created_at = '$created'");
+
+                return ['uid' => $uid, 'new_token' => $new_raw, 'event' => 'ok', 'created' => (string) $row['remember_token_created_at'], 'new_hash' => hash('sha256', $new_raw)];
+            }
+            // another request rotated it between the SELECT and the UPDATE: this one is now a "used" value, handled below
+        }
+
+        // Every "used" marker of this value: the first one defines the time, and each carries the fingerprint of the client that used it.
+        $used_res = mysqli_query($mysqli, "
+            SELECT remember_token_user_id, remember_token_token, remember_token_created_at FROM remember_tokens
+            WHERE remember_token_token LIKE 'used:%:$esc' AND remember_token_created_at > (NOW() - INTERVAL $expireDays DAY) ORDER BY remember_token_id ASC LIMIT 20");
+        $used_row = null;
+        $fps = [];
+        $created_at = null;
+        $recovered_at = null;   // round 3: when this old value was exchanged for a fresh token (single use)
+        $recover_times = [];
+        $succ_hash = null;
+        $displaced = false;
+        $uid_hint = 0;
+        while ($used_res && ($ur = mysqli_fetch_assoc($used_res))) {
+            $p = explode(':', (string) $ur['remember_token_token']);
+            if (count($p) >= 4 && $p[2] === 'recover') {
+                $recovered_at = $recovered_at === null ? (int) $p[1] : min($recovered_at, (int) $p[1]);
+                $recover_times[] = (int) $p[1];
+                continue;
+            }
+            if (count($p) >= 5 && $p[2] === 'succ' && preg_match('/^[0-9a-f]{64}$/', $p[3])) {
+                $succ_hash = $p[3];   // the token minted from this value (the latest marker wins: ORDER BY id ASC)
+                $created_at ??= (string) $ur['remember_token_created_at'];
+                $uid_hint = (int) $ur['remember_token_user_id'];
+                continue;
+            }
+            if (count($p) >= 4 && $p[2] === 'sess') {
+                continue;   // round 6: the session row minted with a token (see secRememberMeNoteSession), never a client fingerprint
+            }
+            if (count($p) >= 4 && $p[2] === 'displaced') {
+                $displaced = true;   // this very token was replaced by a recovery
+                $uid_hint = (int) $ur['remember_token_user_id'];
+                continue;
+            }
+            $used_row ??= $ur;
+            $created_at ??= (string) $ur['remember_token_created_at'];
+            if (count($p) >= 4 && preg_match('/^[0-9a-f]{16}$/', $p[2])) {
+                $fps[$p[2]] = true;
+            }
+        }
+        if (!$used_row) {
+            // Round 5: a token that a recovery replaced (the real browser's own, when a holder of an older cookie exchanged it first) is told apart from an unknown one:
+            // it is refused and logged (refused_grace), nothing is revoked.
+            if ($displaced && $uid_hint > 0) {
+                // Round 6: the token a recovery replaced is being presented, so two parties hold one lineage (the holder of an older cookie exchanged it first): that is reuse,
+                // not an unknown value. Everything of the account is revoked and the event is logged and audited with the account (the owner sees it).
+                mysqli_query($mysqli, "DELETE FROM remember_tokens WHERE remember_token_user_id = $uid_hint");
+                secSessionRevokeAll($mysqli, $uid_hint, null, 'remember_me_reuse');
+
+                return ['uid' => 0, 'new_token' => null, 'event' => 'reuse', 'reuse_uid' => $uid_hint];
+            }
+
+            return $none;
+        }
+        $uid = (int) $used_row['remember_token_user_id'];
+        $first = explode(':', (string) $used_row['remember_token_token']);
+        $used_at = (int) ($first[1] ?? 0);
+        $age = time() - $used_at;
+        // another client (address /64 or User-Agent) has presented this value, or this one is not the client that rotated it
+        $other_client = count($fps) > 1 || ($fps !== [] && !isset($fps[$fp]));
+        if (!$other_client && $age >= 0 && $age <= SEC_REMEMBER_GRACE_SECONDS) {
+            return $eligible($uid) ? ['uid' => $uid, 'new_token' => null, 'event' => 'grace'] : ['uid' => 0, 'new_token' => null, 'event' => 'refused'];
+        }
+        if ($other_client && $age >= 0 && $age <= SEC_REMEMBER_GRACE_SECONDS && $recovered_at === null) {
+            // Round 3: inside the grace window a second address is far more likely the browser's own parallel request than a thief that already holds a
+            // value that was rotated seconds ago. Refuse it and keep everything; the same value presented from elsewhere AFTER the window is still reuse.
+            return ['uid' => 0, 'new_token' => null, 'event' => 'refused_grace', 'hint_uid' => $uid];
+        }
+        if (!$other_client && $recovered_at !== null && time() - $recovered_at >= 0 && time() - $recovered_at <= SEC_REMEMBER_GRACE_SECONDS && isset($fps[$fp])) {
+            // the recovery request's own parallel request: a session, no second token
+            return $eligible($uid) ? ['uid' => $uid, 'new_token' => null, 'event' => 'grace'] : ['uid' => 0, 'new_token' => null, 'event' => 'refused'];
+        }
+        if (!$other_client && $fps !== [] && $age >= 0 && $age <= SEC_REMEMBER_RECOVER_SECONDS && isset($fps[$fp])) {
+            // the SAME client that rotated this value presents it again after the grace window: the rotated cookie never reached it (a dropped
+            // connection, the very outage this feature exists for). Not theft: the account's tokens are kept and this client is given a fresh one.
+            if (!$eligible($uid)) {
+                return ['uid' => 0, 'new_token' => null, 'event' => 'refused'];
+            }
+            $created  = mysqli_real_escape_string($mysqli, (string) $created_at);
+            // Round 5: recover only when the token minted from THIS value is still live (it was never presented, so the browser never got it). When it was rotated again
+            // (the browser holds a newer one) or deleted (sign-out, revoke), the old value is refused and the legitimate device's token is never evicted. A value
+            // with no successor marker (rotated before this version) keeps the round-4 rule: the chain must still have a live token. At most 3 recoveries per value.
+            $past_recoveries = 0;
+            foreach ($recover_times as $rt) {
+                $past_recoveries += (time() - $rt > SEC_REMEMBER_GRACE_SECONDS) ? 1 : 0;
+            }
+            if ($past_recoveries >= 3) {
+                return ['uid' => 0, 'new_token' => null, 'event' => 'refused_grace', 'hint_uid' => $uid, 'clear' => true];
+            }
+            $succ_esc = $succ_hash !== null ? mysqli_real_escape_string($mysqli, $succ_hash) : null;
+            if ($succ_esc !== null) {
+                $live = mysqli_fetch_row(mysqli_query($mysqli, "SELECT COUNT(*) FROM remember_tokens WHERE remember_token_user_id = $uid AND remember_token_token = '$succ_esc'"));
+            } else {
+                $live = mysqli_fetch_row(mysqli_query($mysqli, "SELECT COUNT(*) FROM remember_tokens WHERE remember_token_user_id = $uid AND remember_token_created_at = '$created' AND remember_token_token NOT LIKE 'used:%'"));
+            }
+            if ((int) ($live[0] ?? 0) < 1) {
+                return ['uid' => 0, 'new_token' => null, 'event' => 'refused_grace', 'hint_uid' => $uid, 'clear' => true];
+            }
+            // Round 6: 'the successor is still live' is not proof that the browser never received it (a browser that got it has a session and does not present the cookie).
+            // The session minted with the successor says: once it has made requests after the rotation, the response arrived, and this older value is refused instead of
+            // evicting the device's current token.
+            if ($succ_esc !== null) {
+                $sm = mysqli_fetch_row(mysqli_query($mysqli, "SELECT remember_token_token FROM remember_tokens WHERE remember_token_user_id = $uid AND remember_token_token LIKE 'used:%:sess:%:$succ_esc' ORDER BY remember_token_id DESC LIMIT 1"));
+                $sp = explode(':', (string) ($sm[0] ?? ''));
+                $srow = (int) ($sp[3] ?? 0);
+                if ($srow > 0) {
+                    $sr = @mysqli_query($mysqli, "SELECT COUNT(*) FROM user_sessions WHERE session_row_id = $srow AND session_user_id = $uid AND session_last_seen_at > session_created_at");
+                    if ($sr && (int) (mysqli_fetch_row($sr)[0] ?? 0) > 0) {
+                        return ['uid' => 0, 'new_token' => null, 'event' => 'refused_grace', 'hint_uid' => $uid, 'clear' => true];
+                    }
+                }
+            }
+            // parallel recoveries: the marker is written first; of the markers written within the last grace window only the lowest id mints a token
+            $rmark = mysqli_real_escape_string($mysqli, 'used:' . time() . ':recover:' . $hash);
+            mysqli_query($mysqli, "INSERT INTO remember_tokens SET remember_token_token = '$rmark', remember_token_user_id = $uid, remember_token_created_at = '$created'");
+            $rmark_id = (int) mysqli_insert_id($mysqli);
+            $first_id = 0;
+            $mres = mysqli_query($mysqli, "SELECT remember_token_id, remember_token_token FROM remember_tokens WHERE remember_token_token LIKE 'used:%:recover:$esc' ORDER BY remember_token_id ASC");
+            while ($mres && ($mr = mysqli_fetch_row($mres))) {
+                $mp = explode(':', (string) $mr[1]);
+                if (time() - (int) ($mp[1] ?? 0) <= SEC_REMEMBER_GRACE_SECONDS) {
+                    $first_id = (int) $mr[0];
+                    break;
+                }
+            }
+            if ($rmark_id <= 0 || $first_id !== $rmark_id) {
+                return ['uid' => $uid, 'new_token' => null, 'event' => 'grace'];
+            }
+            // exactly ONE live token per chain: the successor whose cookie never arrived is replaced, not added to. Round 5: only THAT token (a tombstone marker lets its
+            // holder be told apart from an unknown value), never another device's token that shares the issue second.
+            if ($succ_esc !== null) {
+                mysqli_query($mysqli, "DELETE FROM remember_tokens WHERE remember_token_user_id = $uid AND remember_token_token = '$succ_esc'");
+                $tomb = mysqli_real_escape_string($mysqli, 'used:' . time() . ':displaced:' . $succ_hash);
+                mysqli_query($mysqli, "INSERT INTO remember_tokens SET remember_token_token = '$tomb', remember_token_user_id = $uid, remember_token_created_at = '$created'");
+            } else {
+                mysqli_query($mysqli, "DELETE FROM remember_tokens WHERE remember_token_user_id = $uid AND remember_token_created_at = '$created' AND remember_token_token NOT LIKE 'used:%'");
+            }
+            $new_raw  = bin2hex(random_bytes(64));
+            $new_hash = mysqli_real_escape_string($mysqli, hash('sha256', $new_raw));
+            mysqli_query($mysqli, "INSERT INTO remember_tokens SET remember_token_token = '$new_hash', remember_token_user_id = $uid, remember_token_created_at = '$created'");
+            $succ2 = mysqli_real_escape_string($mysqli, 'used:' . time() . ':succ:' . $new_hash . ':' . $hash);
+            mysqli_query($mysqli, "INSERT INTO remember_tokens SET remember_token_token = '$succ2', remember_token_user_id = $uid, remember_token_created_at = '$created'");
+
+            return ['uid' => $uid, 'new_token' => $new_raw, 'event' => 'recovered', 'created' => (string) $created_at, 'new_hash' => hash('sha256', $new_raw)];
+        }
+        // Round 4: the same client presenting the value after the recovery window is NOT proof of theft (a long outage); another client is
+        if (!$other_client && $fps !== [] && isset($fps[$fp])) {
+            return ['uid' => 0, 'new_token' => null, 'event' => 'refused_grace', 'hint_uid' => $uid, 'clear' => true];
+        }
+        // a value that was already rotated, presented again by another client or too late: treat the cookie as stolen. The account's remember-me
+        // tokens go, and so does every session it has (the thief may already hold one begun from this cookie).
+        mysqli_query($mysqli, "DELETE FROM remember_tokens WHERE remember_token_user_id = $uid");
+        secSessionRevokeAll($mysqli, $uid, null, 'remember_me_reuse');
+
+        return ['uid' => 0, 'new_token' => null, 'event' => 'reuse', 'reuse_uid' => $uid];
+    }
+
+    /**
      * After a password change: every other session is signed out and remember-me cookies stop working.
      * $keepRowId = the browser that made the change (null when an admin changed someone else's password).
      */
     function secSessionsOnPasswordChange(mysqli $mysqli, int $userId, ?int $keepRowId = null): int
     {
         mysqli_query($mysqli, "DELETE FROM remember_tokens WHERE remember_token_user_id = $userId");
+        // Round 6: the "signed in from here before" trust markers (web and API) of the account go with its credentials
+        if (!function_exists('rivetTrustClearForUser') && is_file(__DIR__ . '/redis_guards.php')) {
+            require_once __DIR__ . '/redis_guards.php';
+        }
+        if (function_exists('rivetTrustClearForUser')) {
+            rivetTrustClearForUser($userId);
+        }
         // MSP-DS-140: a passkey is a password-less way back in, so it must not outlive the password change that was meant to lock an intruder out
         secPasskeysRevoke($mysqli, $userId);
 
@@ -355,7 +770,8 @@ if (!function_exists('secSessionLimits')) {
     function secPortalSessionsRevoke(mysqli $mysqli, int $userId): int
     {
         try {
-            mysqli_query($mysqli, "UPDATE users SET user_session_version = user_session_version + 1 WHERE user_id = $userId AND user_type = 2");
+            // MSP-AUTH-3 (hardening): a password, email or login-method change also kills any unused reset link of the account
+            mysqli_query($mysqli, "UPDATE users SET user_session_version = user_session_version + 1, user_password_reset_token = NULL, user_password_reset_token_expire = NULL WHERE user_id = $userId AND user_type = 2");
         } catch (\Throwable $e) {
             return 0;
         }

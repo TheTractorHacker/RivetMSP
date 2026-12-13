@@ -39,6 +39,19 @@ if (isset($_POST['save_unifi_integration'])) {
 
     $kind = $type === 'cloud' ? 'Cloud connection' : 'Controller';
 
+    // MSP-DATA-2: a new or changed controller address must be a public host unless this integration may use a private (LAN) one; an unchanged
+    // stored host:port is not re-judged (existing LAN controllers keep working).
+    if ($type === 'local') {
+        $unifi_prev = $integration_id > 0 ? mysqli_fetch_assoc(mysqli_query($mysqli, "SELECT host, port FROM unifi_integrations WHERE id=$integration_id LIMIT 1")) : null;
+        $unifi_prev_url = $unifi_prev ? 'https://' . $unifi_prev['host'] . ':' . intval($unifi_prev['port']) : null;
+        $unifi_problem = rivetOutboundUrlProblem($mysqli, 'unifi', 'https://' . $host . ':' . $port, $unifi_prev_url, true, rivetOutboundPostedToggle($mysqli, 'unifi'));
+        if ($unifi_problem !== null) {
+            flash_alert(nullable_htmlentities($unifi_problem), 'warning');
+            redirect();
+        }
+        rivetOutboundSavePostedToggle($mysqli, 'unifi');
+    }
+
     if ($integration_id > 0) {
         $set = "name='$name', type='$type_esc', host='$host_esc', port=$port, verify_ssl=$verify_ssl, enabled=$enabled";
         if (!empty($api_key)) {
@@ -168,8 +181,8 @@ if (isset($_POST['test_unifi_connection'])) {
             : new UnifiClient($integration_id);
         $ok = $client->testConnection();
         echo json_encode(['success' => $ok]);
-    } catch (RuntimeException $e) {
-        echo json_encode(['success' => false, 'error' => $e->getMessage()]);
+    } catch (\Throwable $e) {
+        echo json_encode(['success' => false, 'error' => rivetSafeIntegrationError($e)]);   // MSP-DATA-2: fixed text, details go to the log
     }
     exit;
 }
@@ -192,8 +205,8 @@ if (isset($_POST['load_unifi_sites'])) {
         $sites  = $mapper->syncSiteMappings($client->getSites());
 
         echo json_encode(['success' => true, 'sites' => $sites]);
-    } catch (RuntimeException $e) {
-        echo json_encode(['success' => false, 'error' => $e->getMessage()]);
+    } catch (\Throwable $e) {
+        echo json_encode(['success' => false, 'error' => rivetSafeIntegrationError($e)]);   // MSP-DATA-2
     }
     exit;
 }
@@ -305,11 +318,12 @@ if (isset($_POST['sync_unifi_now'])) {
 
         echo json_encode(['success' => true] + $stats);
     } catch (RuntimeException $e) {
+        $safe_error = rivetSafeIntegrationError($e);   // MSP-DATA-2: fixed text on screen and in the sync log; the details go to the server log
         if (isset($log_id)) {
             mysqli_query($mysqli, "UPDATE unifi_sync_log SET finished_at=NOW(), status='failed', errors='" .
-                mysqli_real_escape_string($mysqli, $e->getMessage()) . "' WHERE id=$log_id");
+                mysqli_real_escape_string($mysqli, $safe_error) . "' WHERE id=$log_id");
         }
-        echo json_encode(['success' => false, 'error' => $e->getMessage()]);
+        echo json_encode(['success' => false, 'error' => $safe_error]);
     }
     exit;
 }

@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/lib/scratch_app.php';   // RT1121-R6: scratchFreePort() (below the ephemeral range, per checkout and process)
 // MSP-DS-182: the shipped nginx rules (deploy/templates/itflow-locations.conf and docker/nginx.conf) run no PHP under /plugins and serve nothing
 // from /deploy, /docker, /docs, dotfiles or md/sql/yml files at any depth. Runs the REAL deploy template in a throwaway nginx on a loopback port.
 // Run: php tests/msp_ds2_182.php   (needs the nginx binary; skipped with exit 0 and a note when it is missing)
@@ -23,7 +24,7 @@ $files = ['plugins/x/a.php' => '<?php echo 1;', 'plugins/x/b.phtml' => 'x', 'plu
 foreach ($files as $p => $c) { file_put_contents("$web/$p", $c); }
 file_put_contents("$conf/snippets/fastcgi-php.conf", "fastcgi_param SCRIPT_FILENAME \$document_root\$fastcgi_script_name;\ninclude /dev/null;\n");
 file_put_contents("$conf/snippets/itflow-locations.conf", str_replace('fastcgi_pass unix:/run/php/php8.4-fpm.sock;', 'fastcgi_pass unix:' . $d . '/none.sock;', $tpl));
-$port = 20000 + random_int(0, 9000);
+$port = scratchFreePort();
 file_put_contents("$conf/nginx.conf", "pid $d/nginx.pid; error_log $d/logs/error.log; worker_processes 1; events {}\nhttp { access_log off; client_body_temp_path $d/t1; proxy_temp_path $d/t2; fastcgi_temp_path $d/t3; uwsgi_temp_path $d/t4; scgi_temp_path $d/t5;\n"
     . "  limit_req_zone \$binary_remote_addr zone=itflow_login:1m rate=100r/s;\n  server { listen 127.0.0.1:$port; root $web; index index.php index.html; include snippets/itflow-locations.conf; } }\n");
 $test = shell_exec("$nginx -t -c $conf/nginx.conf -p $d/ 2>&1");

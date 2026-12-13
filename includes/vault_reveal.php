@@ -198,8 +198,14 @@ if (!function_exists('vaultReveal')) {
             if ($pw === '') {
                 return ['status' => 401, 'body' => ['ok' => false, 'error' => 'stepup_required', 'stepup' => true]];
             }
-            $own = mysqli_fetch_assoc(mysqli_query($mysqli, "SELECT user_password FROM users WHERE user_id = $userId"));
-            if (!$own || !password_verify($pw, (string) $own['user_password'])) {
+            // MSP-AUTH-11: the password check goes through the account's counted re-authentication (5 per 5 minutes per ACCOUNT, in the database,
+            // audited), not only a counter inside this PHP session that a second session or a new login resets. The session lock stays alongside.
+            require_once __DIR__ . '/security_policy.php';
+            $reauth = secReauthPasswordResult($mysqli, $userId, $pw, 1);
+            if ($reauth === 'locked') {
+                return ['status' => 429, 'body' => ['ok' => false, 'error' => 'stepup_locked']];
+            }
+            if ($reauth !== 'ok') {
                 $session['vault_stepup_fail'] = (int) ($session['vault_stepup_fail'] ?? 0) + 1;
                 if ($session['vault_stepup_fail'] >= VAULT_STEPUP_MAX_FAILURES) {
                     $session['vault_stepup_locked_until'] = $now + VAULT_STEPUP_LOCK_SECONDS;

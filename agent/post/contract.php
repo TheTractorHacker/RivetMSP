@@ -167,6 +167,7 @@ if (isset($_POST['upload_contract_document'])) {
 
     $upload_dir = $_SERVER['DOCUMENT_ROOT'] . "/uploads/contracts/$contract_id";
     if (!is_dir($upload_dir)) mkdir($upload_dir, 0750, true);
+    if (is_dir($upload_dir) && !is_file("$upload_dir/index.php")) @file_put_contents("$upload_dir/index.php", "<?php\nhttp_response_code(403);\n");
 
     // Safe stored filename: doc_id will come from insert, use timestamp for now
     // The stored extension comes from the sniffed MIME type, never from the client-supplied name
@@ -177,7 +178,7 @@ if (isset($_POST['upload_contract_document'])) {
         'image/png' => 'png', 'image/jpeg' => 'jpg', 'text/plain' => 'txt',
     ];
     $ext      = $ext_by_mime[$mime];
-    $stored   = time() . '_' . bin2hex(random_bytes(8)) . '.' . $ext;
+    $stored   = bin2hex(random_bytes(16)) . '.' . $ext;   // R2: 128 random bits, no guessable timestamp
     $dest     = "$upload_dir/$stored";
 
     if (!move_uploaded_file($file['tmp_name'], $dest)) {

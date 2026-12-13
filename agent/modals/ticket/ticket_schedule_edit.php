@@ -36,7 +36,7 @@ if ($row['schedule_start'] && $row['schedule_end']) {
     $existing_duration = (strtotime($row['schedule_end']) - strtotime($row['schedule_start'])) / 60;
 }
 
-$sql_users = mysqli_query($mysqli, "SELECT user_id, user_name FROM users WHERE user_role_id > 1 AND user_type = 1 AND user_status = 1 AND user_archived_at IS NULL ORDER BY user_name ASC");
+$sql_users = mysqli_query($mysqli, "SELECT user_id, user_name FROM users WHERE user_role_id > 1 AND user_type = 1 AND user_status = 1 AND user_archived_at IS NULL " . assigneePickerClientSql($client_id, $tech_id) . " ORDER BY user_name ASC");   // R7: hide technicians restricted to other clients (the stored one stays listed)
 
 $durations = [30 => '30 min', 60 => '1 hr', 90 => '1.5 hr', 120 => '2 hr', 180 => '3 hr', 240 => '4 hr', 480 => '8 hr (All day)'];
 $is_custom = $end_val && !in_array((int)$existing_duration, array_keys($durations));

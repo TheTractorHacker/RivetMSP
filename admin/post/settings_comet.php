@@ -19,6 +19,19 @@ if (isset($_POST['save_comet_settings'])) {
     $auto_ticket= isset($_POST['config_comet_auto_ticket']) ? 1 : 0;
     $verify_ssl = isset($_POST['config_comet_verify_ssl']) ? 1 : 0;
 
+    // RT1121-R2 (MSP-DATA-2): a NEW server address must be a public host unless this integration is switched to allow a private (LAN) one;
+    // an unchanged stored address is kept as is. The response body is never echoed back (includes/comet.php).
+    $comet_url = trim($url);
+    if ($comet_url !== '' && !preg_match('#^https?://#i', $comet_url)) {
+        $comet_url = 'http://' . $comet_url;
+    }
+    $comet_problem = rivetOutboundUrlProblem($mysqli, 'comet', $comet_url, rivetOutboundNormalizeUrl($url) === rivetOutboundNormalizeUrl((string) ($config_comet_server_url ?? '')) ? $comet_url : (string) ($config_comet_server_url ?? ''), false, rivetOutboundPostedToggle($mysqli, 'comet'));
+    if ($comet_problem !== null) {
+        flash_alert(nullable_htmlentities($comet_problem), 'error');
+        redirect();
+    }
+    rivetOutboundSavePostedToggle($mysqli, 'comet');
+
     // Webhook secret is shown/edited as plain text (the admin needs to copy it into
     // Comet Server's webhook config), so it's always saved as submitted - encrypted
     // at rest, unlike password/TOTP which are write-only (blank = keep existing).

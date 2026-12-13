@@ -20,9 +20,14 @@ final class McpPipeline
     public static function make(\mysqli $db): ToolPipeline
     {
         $request = new ServerRequestContext();
+        // Round 5: install-scoped (two installs sharing one Redis database no longer share the MCP tool buckets, and "Clear rate-limit counters" clears exactly this install's)
+        if (!function_exists('rivetFailScope') && is_file(dirname(__DIR__, 2) . '/includes/redis_guards.php')) {
+            require_once dirname(__DIR__, 2) . '/includes/redis_guards.php';
+        }
+        $scope = function_exists('rivetFailScope') ? rivetFailScope() : '';
 
         return new ToolPipeline(
-            new RateLimiter(new GlobalRedisClientProvider(), 'rivetmsp:'),
+            new RateLimiter(new GlobalRedisClientProvider(), 'rivetmsp:' . $scope),
             new AuditService(new MysqliDatabaseAdapter($db), $request),
             $request,
             self::RATE_LIMIT,

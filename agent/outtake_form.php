@@ -1,5 +1,8 @@
 <?php
 
+// MSP-TENANT-1 (r4): declared before the layout include so a role without the module gets a real HTTP 403, not a 200 page after the header
+$page_required_module = 'module_support';
+
 if (isset($_GET['client_id'])) {
     require_once "includes/inc_all_client.php";
     $client_url = "client_id=$client_id&";

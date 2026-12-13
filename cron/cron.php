@@ -121,8 +121,8 @@ mysqli_query($mysqli, "DELETE FROM shared_items WHERE item_view_limit > 0 AND it
 mysqli_query($mysqli, "DELETE FROM shared_items WHERE item_expire_at < NOW()");
 
 // Invalidate any password reset links
-mysqli_query($mysqli, "UPDATE users SET user_password_reset_token = NULL WHERE user_archived_at IS NULL");
-mysqli_query($mysqli, "UPDATE users SET user_password_reset_token = NULL"); // TODO: Make this 'expired' tokens only when we actually use expiry
+// MSP-AUTH-3 (hardening): only EXPIRED links (or old ones issued before the expiry was written) are dropped; a fresh link is not killed minutes after it is sent
+mysqli_query($mysqli, "UPDATE users SET user_password_reset_token = NULL, user_password_reset_token_expire = NULL WHERE user_password_reset_token IS NOT NULL AND (user_password_reset_token_expire IS NULL OR user_password_reset_token_expire < NOW())");
 
 // Clean-up old dismissed notifications
 mysqli_query($mysqli, "DELETE FROM notifications WHERE notification_dismissed_at < CURDATE() - INTERVAL 90 DAY");
@@ -195,6 +195,8 @@ if (class_exists(\RivetCore\Retention\RetentionService::class)) {
         // documented convention) is left alone: SecurityBaseline::auditRetentionDays() has no such escape hatch
         // (effective() clamps unconditionally) and would otherwise turn "keep forever" into "keep >= 90 days".
         $audit_retention_days_floored = $audit_retention_days;   // already floored by AuditChain::retentionFromSettings()
+        // MSP-MONEY-1: the audit prune runs through AuditChain::pruneWithFloor(), the only writer that moves the signed chain floor (first surviving row);
+        // it prunes the audit trail only while the chain verifies, under the floor lock, and checks the cut was a contiguous prefix.
         $retention_service = new \RivetCore\Retention\RetentionService(new \RivetMSP\Core\Adapter\Database\MysqliDatabaseAdapter($mysqli));
         // RivetCore 1.0.0-rc.80: the execution audit trail must outlive the job and approval rows it replaces, so the audit horizon never drops below its floor.
         if (method_exists($retention_service, 'withAuditFloor')) {
@@ -205,7 +207,13 @@ if (class_exists(\RivetCore\Retention\RetentionService::class)) {
                 error_log('RivetCore execution audit floor not applied: ' . $e->getMessage());
             }
         }
-        $retention_service->prune($log_retention_days, $audit_retention_days_floored);
+        $audit_prune = (new \RivetMSP\Audit\AuditChain($mysqli))->pruneWithFloor(
+            fn (int $audit_days): array => $retention_service->prune($log_retention_days, $audit_days),
+            $audit_retention_days_floored
+        );
+        if (strpos($audit_prune['audit'], 'FLOOR NOT MOVED') !== false || strpos($audit_prune['audit'], 'skipped') === 0) {
+            error_log('Audit chain retention: ' . $audit_prune['audit']);
+        }
     } catch (\Throwable $e) {
         error_log('RivetCore retention skipped: ' . $e->getMessage());
     }
@@ -786,6 +794,33 @@ if ($config_send_invoice_reminders == 1) {
             if ($config_invoice_late_fee_enable == 1 && $day > 1) {
 
                 $todays_date = date('Y-m-d');
+                // R2 MONEY-4: the fee is added under the invoice row lock to the total AS IT IS NOW (an edit may have changed the invoice since the list above was read):
+                // a stale "amount + fee" write would undo that edit. The balance is re-read under the lock too; a payment that settled the invoice meanwhile means no fee.
+                // R3: invoiceLockForUpdate() THROWS on a lock wait timeout (mysqli reports errors as exceptions here): an agent edit holding the invoice must not abort the whole
+                // cron tick. The fee and the overdue email are retried on the next tick (the day's claim marker is taken back), the rest of the loop goes on.
+                try {
+                    $late_locked = invoiceLockForUpdate($mysqli, $invoice_id);
+                } catch (\Throwable $e) {
+                    try {
+                        mysqli_rollback($mysqli);
+                    } catch (\Throwable $e2) {
+                        // nothing to roll back
+                    }
+                    mysqli_query($mysqli, "DELETE FROM history WHERE history_invoice_id = $invoice_id AND history_description = '$overdue_marker'");
+                    error_log("Cron: late fee for invoice $invoice_id skipped, the invoice is locked (retried next tick): " . $e->getMessage());
+                    continue;
+                }
+                if ($late_locked === null) {
+                    continue;
+                }
+                $late_amount_now = floatval($late_locked['invoice_amount']);
+                $late_balance_now = invoiceBalanceDue($mysqli, $invoice_id, $late_amount_now);
+                if ($late_balance_now <= 0 || !invoiceStatusAcceptsPayment($late_locked['invoice_status'])) {
+                    mysqli_rollback($mysqli);
+                    continue;
+                }
+                $invoice_amount = $late_amount_now;
+                $invoice_balance = $late_balance_now;
                 $late_fee_amount = round(($invoice_balance * floatval($config_invoice_late_fee_percent)) / 100, 2);
                 $new_invoice_amount = round($invoice_amount + $late_fee_amount, 2);
 
@@ -793,6 +828,7 @@ if ($config_send_invoice_reminders == 1) {
 
                 //Insert Items into New Invoice
                 mysqli_query($mysqli, "INSERT INTO invoice_items SET item_name = 'Late Fee', item_description = '$config_invoice_late_fee_percent% late fee applied on $todays_date', item_quantity = 1, item_price = $late_fee_amount, item_total = $late_fee_amount, item_order = 998, item_invoice_id = $invoice_id");
+                mysqli_commit($mysqli);
 
                 mysqli_query($mysqli, "INSERT INTO history SET history_status = 'Sent', history_description = 'Cron applied a late fee of $late_fee_amount', history_invoice_id = $invoice_id");
 
@@ -1089,6 +1125,17 @@ while ($row = mysqli_fetch_assoc($sql_recurring_payments)) {
         if ($provider->supports('charge_saved_method')) {
             if ($provider_private_key && $stripe_customer_id && $stripe_payment_method_id) {
 
+                // MSP-MONEY-6: the card payment threshold (Admin > Payment Providers) is enforced here as it is on the portal and guest pay pages. Skipped
+                // BEFORE the claim and before any Stripe call; the history row makes the skip (and the billing notification) happen once per invoice and day
+                // although this block runs on every cron tick of the due date.
+                if (!cardPaymentAllowedForInvoice($mysqli, $invoice_amount, intval($saved_payment['payment_provider_id'] ?? 0))) {
+                    if (invoiceHistoryOnce($mysqli, $invoice_id, 'Autopay skipped', 'Autopay skipped: the invoice is at or above the card payment limit. Date', date('Y-m-d'))) {
+                        appNotify("Autopay Skipped", "Invoice $invoice_prefix$invoice_number is at or above the card payment limit, so its automatic card payment was not attempted. Collect it another way.", "/agent/invoice.php?invoice_id=$invoice_id", $client_id, $invoice_id);
+                        logAction("Invoice", "Payment", "Auto Payment for invoice $invoice_prefix$invoice_number skipped: invoice amount is at or above the card payment limit", $client_id, $invoice_id);
+                    }
+                    continue;
+                }
+
                 // MSP-DS-32: this block is reached on every cron run of the due date. Autopay claims (invoice, day) ONCE before any Stripe call, whatever
                 // the outcome (a decline is not retried every 5 minutes); see autopayClaimToday().
                 if (!autopayClaimToday($mysqli, $invoice_id)) {
@@ -1147,15 +1194,30 @@ while ($row = mysqli_fetch_assoc($sql_recurring_payments)) {
                 if ($payment_intent->status == "succeeded" && moneyToCents($balance_to_pay) === moneyToCents($pi_amount_paid)) {
 
                     // Record the payment first, exactly once per PaymentIntent (the webhook may have recorded it already)
-                    $autopay_recorded = insertStripePaymentOnce($mysqli, $pi_date, $pi_amount_paid, $pi_currency, $account_id, 'Stripe', $pi_id, $invoice_id);
-                    chargeAttemptFinish($mysqli, $charge_attempt_id, 'succeeded');
+                    // R2 MONEY: the invoice lock can time out (an edit holds it) and the money has already been taken at Stripe: that must not abort the whole cron
+                    // tick. The charge attempt stays claimed, the webhook records the payment, billing is told, and the loop goes on.
+                    try {
+                        $autopay_recorded = insertStripePaymentOnce($mysqli, $pi_date, $pi_amount_paid, $pi_currency, $account_id, 'Stripe', $pi_id, $invoice_id);
+                        chargeAttemptFinish($mysqli, $charge_attempt_id, 'succeeded');
+                    } catch (\Throwable $e) {
+                        error_log("Autopay: payment $pi_id for invoice $invoice_id taken at Stripe but not recorded here: " . $e->getMessage());
+                        logApp("Stripe", "error", "Autopay: payment $pi_id for invoice ID $invoice_id was taken at Stripe but could not be recorded now (" . $e->getMessage() . "); the webhook will record it");
+                        try {
+                            appNotify("Invoice Payment Needs Review", "Autopay took payment $pi_id for invoice $invoice_prefix$invoice_number at Stripe but it could not be recorded right now (the invoice was locked). The Stripe webhook will record it; check that it did.", "/agent/invoice.php?invoice_id=$invoice_id", $client_id);
+                        } catch (\Throwable $e2) {
+                            // the log line above is the record
+                        }
+                        continue;
+                    }
                     if (!$autopay_recorded) {
                         continue;
                     }
 
-                    // Update Invoice Status
-                    mysqli_query($mysqli, "UPDATE invoices SET invoice_status = 'Paid' WHERE invoice_id = $invoice_id");
-                    mysqli_query($mysqli, "INSERT INTO history SET history_status = 'Paid', history_description = 'Online Payment added (autopay)', history_invoice_id = $invoice_id");
+                    // Update Invoice Status: from the total and the payments as they were under the lock when the payment was recorded (never a stale read)
+                    $autopay_state = stripePaymentLockedState();   // R3: the status was written under the invoice lock by insertStripePaymentOnce(); read it, never write it again
+                    $autopay_status = stripePaymentFinalStatus($mysqli, $invoice_id, $pi_id);
+                    $autopay_needs_review = stripePaymentNeedsReview();   // R5: no receipt / 'Invoice Paid' notice / event for money that landed on an invoice that stopped being payable
+                    mysqli_query($mysqli, "INSERT INTO history SET history_status = '$autopay_status', history_description = 'Online Payment added (autopay)', history_invoice_id = $invoice_id");
 
                     // EXPENSE: Stripe gateway fee as an expense (if configured)
                     if ($expense_vendor_id > 0 && $expense_category_id > 0) {
@@ -1164,7 +1226,7 @@ while ($row = mysqli_fetch_assoc($sql_recurring_payments)) {
                     }
 
                     // RECEIPT EMAIL
-                    if ((!empty($config_smtp_host) || !empty($config_smtp_provider))) {
+                    if ((!empty($config_smtp_host) || !empty($config_smtp_provider)) && !$autopay_needs_review) {
                         $subject = "Payment Received - Invoice $invoice_prefix$invoice_number";
                         $body = "Hello $contact_name<br><br>We have received online payment for the amount of " . numfmt_format_currency($currency_format, $invoice_amount, $recurring_payment_currency_code) . " for invoice <a href='https://$config_base_url/guest/guest_view_invoice.php?invoice_id=$invoice_id&url_key=$invoice_url_key'>$invoice_prefix$invoice_number</a>. Please keep this email as a receipt for your records.<br><br>Amount Paid: " . numfmt_format_currency($currency_format, $invoice_amount, $recurring_payment_currency_code) . "<br><br>Thank you for your business!<br><br><br>--<br>$company_name - Billing Department<br>$config_invoice_from_email<br>$company_phone";
 
@@ -1198,9 +1260,9 @@ while ($row = mysqli_fetch_assoc($sql_recurring_payments)) {
 
                     // LOGGING
                     $extended_log_desc = !$pi_livemode ? '(DEV MODE)' : '';
-                    appNotify("Invoice Paid", "Invoice $invoice_prefix$invoice_number automatically paid", "/agent/invoice.php?invoice_id=$invoice_id", $client_id);
+                    if (!$autopay_needs_review) { appNotify("Invoice Paid", "Invoice $invoice_prefix$invoice_number automatically paid", "/agent/invoice.php?invoice_id=$invoice_id", $client_id); }
                     logAction("Invoice", "Payment", "Auto Stripe payment amount of " . numfmt_format_currency($currency_format, $invoice_amount, $recurring_payment_currency_code) . " added to invoice $invoice_prefix$invoice_number - $pi_id $extended_log_desc", $client_id, $invoice_id);
-                    customAction('invoice_pay', $invoice_id);
+                    if (!$autopay_needs_review) { customAction('invoice_pay', $invoice_id); }
 
                 } elseif ($payment_intent->status == 'processing') {
                     // MSP-DS-32: bank debit accepted, settles in days: the attempt is 'pending' (nothing charges again), the webhook records it

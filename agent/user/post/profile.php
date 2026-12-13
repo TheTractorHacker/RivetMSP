@@ -84,7 +84,7 @@ if (isset($_POST['edit_your_user_details'])) {
 
     // Photo
     if (isset($_FILES['avatar']['tmp_name'])) {
-        if ($new_file_name = checkFileUpload($_FILES['avatar'], array('jpg', 'jpeg', 'gif', 'png', 'webp'))) {
+        if ($new_file_name = checkImageUpload($_FILES['avatar'], array('jpg', 'jpeg', 'gif', 'png', 'webp'))) {
 
             $file_tmp_path = $_FILES['avatar']['tmp_name'];
 
@@ -119,7 +119,7 @@ if (isset($_POST['edit_your_user_details'])) {
     flash_alert("User details updated");
 
     if ($logout) {
-        redirect('post.php?logout');
+        $_SESSION['force_logout'] = time(); redirect('post.php?logout');   // one-time flag, no token in the URL (secLogoutAuthorized)
     } else {
         redirect();
     }
@@ -212,7 +212,7 @@ if (isset($_POST['edit_your_user_password'])) {
 
     flash_alert("Your password was updated");
 
-    redirect('post.php?logout');
+    $_SESSION['force_logout'] = time(); redirect('post.php?logout');   // one-time flag, no token in the URL (secLogoutAuthorized)
 }
 
 if (isset($_POST['edit_your_user_preferences'])) {
@@ -441,7 +441,7 @@ if (isset($_POST['sign_out_everywhere'])) {
     logAction("User Account", "Edit", "$session_name signed out of every session ($ended)");
     secAudit('auth.sign_out_everywhere', $session_user_id, 'user', $session_user_id, 'success', "$session_name signed out of every session", ['sessions' => $ended]);
 
-    redirect('post.php?logout');
+    $_SESSION['force_logout'] = time(); redirect('post.php?logout');   // one-time flag, no token in the URL (secLogoutAuthorized)
 }
 
 if (isset($_POST['revoke_your_2fa_remember_tokens'])) {

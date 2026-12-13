@@ -19,6 +19,14 @@ if (isset($_POST['add_ai_provider'])) {
         redirect();
     }
 
+    // MSP-DATA-2: a new provider address must be a public host unless AI providers are switched to allow a private (LAN) one (Ollama etc.)
+    $ai_problem = rivetOutboundUrlProblem($mysqli, 'ai', $url, null, false, rivetOutboundPostedToggle($mysqli, 'ai'));
+    if ($ai_problem !== null) {
+        flash_alert(nullable_htmlentities($ai_problem), 'error');
+        redirect();
+    }
+    rivetOutboundSavePostedToggle($mysqli, 'ai');
+
     mysqli_query($mysqli,"INSERT INTO ai_providers SET ai_provider_name = '$provider', ai_provider_api_url = '$url', ai_provider_api_key = '$api_key'");
 
     $ai_provider_id = mysqli_insert_id($mysqli);
@@ -43,6 +51,15 @@ if (isset($_POST['edit_ai_provider'])) {
         flash_alert("Provider Name and URL are required", 'error');
         redirect();
     }
+
+    // MSP-DATA-2: as above; an unchanged stored address is not re-judged
+    $ai_prev = mysqli_fetch_assoc(mysqli_query($mysqli, "SELECT ai_provider_api_url FROM ai_providers WHERE ai_provider_id = $provider_id LIMIT 1"));
+    $ai_problem = rivetOutboundUrlProblem($mysqli, 'ai', $url, $ai_prev['ai_provider_api_url'] ?? null, false, rivetOutboundPostedToggle($mysqli, 'ai'));
+    if ($ai_problem !== null) {
+        flash_alert(nullable_htmlentities($ai_problem), 'error');
+        redirect();
+    }
+    rivetOutboundSavePostedToggle($mysqli, 'ai');
 
     // Only overwrite the stored API key if a new value was actually entered,
     // so a blank field (the normal case, since the key is never redisplayed) doesn't wipe it.

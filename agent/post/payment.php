@@ -22,7 +22,7 @@ if (isset($_POST['add_payment'])) {
     $date = sanitizeInput($_POST['date']);
     $amount = floatval($_POST['amount']);
     $account = intval($_POST['account']);
-    $currency_code = sanitizeInput($_POST['currency_code']);
+    $currency_code = '';   // MSP-MONEY-7: never taken from the form; it is the invoice's currency (set under the row lock below)
     $payment_method = sanitizeInput($_POST['payment_method']);
     $reference = sanitizeInput($_POST['reference']);
     $email_receipt = intval($_POST['email_receipt'] ?? 0);
@@ -33,14 +33,22 @@ if (isset($_POST['add_payment'])) {
 
     // Recomputed server-side under a row lock - the submitted $_POST['balance'] is client-controlled, and
     // two simultaneous submits must not both pass the balance check.
-    mysqli_begin_transaction($mysqli);
+    beginMoneyTransaction($mysqli);   // R3: READ COMMITTED (see billing_guards.php)
     $balance_row = mysqli_fetch_assoc(mysqli_query($mysqli,
-        "SELECT invoice_status, invoice_amount - IFNULL((SELECT SUM(payment_amount) FROM payments WHERE payment_invoice_id = invoice_id), 0) AS balance
+        "SELECT invoice_status, invoice_currency_code, invoice_amount - IFNULL((SELECT SUM(payment_amount) FROM payments WHERE payment_invoice_id = invoice_id), 0) AS balance
          FROM invoices WHERE invoice_id = $invoice_id LIMIT 1 FOR UPDATE"));
 
     if (!$balance_row) {
         mysqli_rollback($mysqli);
         flash_alert("Invoice not found", 'error');
+        redirect();
+    }
+    $currency_code = sanitizeInput($balance_row['invoice_currency_code']);
+
+    // MSP-MONEY-7: the account must exist and not be archived, and the date must be a real date inside the accepted window
+    if (($issue = paymentAccountIssue($mysqli, $account) ?? paymentDateIssue($_POST['date'] ?? '')) !== null) {
+        mysqli_rollback($mysqli);
+        flash_alert($issue, 'error');
         redirect();
     }
 
@@ -255,11 +263,34 @@ if (isset($_POST['edit_payment'])) {
     }
     $amount = $valid_amount;
 
+    // MSP-MONEY-4: the invoice row is locked (as add_payment does) so an edit_invoice / item edit / second payment cannot slip between the balance
+    // check and the UPDATE; the invoice and the payment are read again under the lock.
+    beginMoneyTransaction($mysqli);   // R3: READ COMMITTED (see billing_guards.php)
+    $payment_row = mysqli_fetch_assoc(mysqli_query($mysqli,
+        "SELECT payment_invoice_id, payment_amount, payment_date, payment_account_id, payment_method, payment_reference, invoice_client_id, invoice_amount, invoice_status
+         FROM invoices LEFT JOIN payments ON payment_invoice_id = invoice_id AND payment_id = $payment_id
+         WHERE invoice_id = $invoice_id LIMIT 1 FOR UPDATE"));
+    if (!$payment_row || $payment_row['payment_invoice_id'] === null) {
+        mysqli_rollback($mysqli);
+        flash_alert("Payment not found", 'error');
+        redirect();
+    }
+
+    // MSP-MONEY-7: the account must exist and not be archived (an unchanged one stays), the date a real date in the accepted window
+    $account_changed = intval($payment_row['payment_account_id']) !== $account;
+    $date_changed = (string) $payment_row['payment_date'] !== (string) ($_POST['date'] ?? '');
+    if (($issue = ($account_changed ? paymentAccountIssue($mysqli, $account) : null) ?? ($date_changed ? paymentDateIssue($_POST['date'] ?? '') : null)) !== null) {
+        mysqli_rollback($mysqli);
+        flash_alert($issue, 'error');
+        redirect();
+    }
+
     // The edited payment plus the other payments on the invoice must not exceed the invoice total
     $other_row = mysqli_fetch_assoc(mysqli_query($mysqli,
         "SELECT IFNULL(SUM(payment_amount), 0) AS other_paid FROM payments WHERE payment_invoice_id = $invoice_id AND payment_id != $payment_id"));
     $other_paid = floatval($other_row['other_paid']);
     if (!paymentFitsBalance($amount + $other_paid, floatval($payment_row['invoice_amount']))) {
+        mysqli_rollback($mysqli);
         flash_alert("Payment can not be more than the balance", 'error');
         redirect();
     }
@@ -279,8 +310,14 @@ if (isset($_POST['edit_payment'])) {
             mysqli_query($mysqli,"INSERT INTO history SET history_status = '$new_status_esc', history_description = 'Payment edited', history_invoice_id = $invoice_id");
         }
     }
+    mysqli_commit($mysqli);
 
-    logAction("Payment", "Edit", "Payment edited amount of " . numfmt_format_currency($currency_format, $amount, $session_company_currency), $client_id, $invoice_id);
+    // MSP-MONEY-2: the audit trail carries what the amount, date and account were before and after
+    logAction("Payment", "Edit", "Payment edited amount of " . numfmt_format_currency($currency_format, $amount, $session_company_currency) . " (was " . numfmt_format_currency($currency_format, floatval($payment_row['payment_amount']), $session_company_currency) . ")", $client_id, $invoice_id, [
+        'payment_id' => $payment_id, 'audit_entity_id' => $payment_id, 'invoice_id' => $invoice_id,
+        'old' => ['amount' => (float) $payment_row['payment_amount'], 'date' => (string) $payment_row['payment_date'], 'account_id' => (int) $payment_row['payment_account_id'], 'method' => (string) $payment_row['payment_method'], 'reference' => (string) $payment_row['payment_reference']],
+        'new' => ['amount' => $amount, 'date' => (string) ($_POST['date'] ?? ''), 'account_id' => $account, 'method' => (string) ($_POST['payment_method'] ?? ''), 'reference' => (string) ($_POST['reference'] ?? '')],
+    ]);
 
     flash_alert("Payment edited: amount is now <strong>" . numfmt_format_currency($currency_format, $amount, $session_company_currency) . "</strong>");
 
@@ -454,7 +491,7 @@ if (isset($_POST['add_payment_stripe'])) {
 
     // Get Client Payment Details - must belong to THIS invoice's client, otherwise a
     // saved_payment_id belonging to a different client could be charged for this invoice.
-    $sql = mysqli_query($mysqli, "SELECT * FROM client_saved_payment_methods LEFT JOIN payment_providers ON saved_payment_provider_id = payment_provider_id LEFT JOIN client_payment_provider ON saved_payment_client_id = client_id WHERE saved_payment_id = $saved_payment_id AND saved_payment_client_id = $client_id LIMIT 1");
+    $sql = mysqli_query($mysqli, "SELECT * FROM client_saved_payment_methods LEFT JOIN payment_providers ON saved_payment_provider_id = payment_provider_id LEFT JOIN client_payment_provider ON client_payment_provider.client_id = saved_payment_client_id AND client_payment_provider.payment_provider_id = saved_payment_provider_id WHERE saved_payment_id = $saved_payment_id AND saved_payment_client_id = $client_id LIMIT 1");
     $row = mysqli_fetch_assoc($sql);
 
     if (!$row) {
@@ -539,22 +576,31 @@ if (isset($_POST['add_payment_stripe'])) {
     if ($payment_intent && $payment_intent->status == "succeeded" && moneyToCents($balance_to_pay) === moneyToCents($pi_amount_paid)) {
 
         // Record the payment first, exactly once per PaymentIntent (the webhook may have recorded it already)
-        $stripe_payment_id = insertStripePaymentOnce($mysqli, $pi_date, $pi_amount_paid, $pi_currency, $account_id, 'Stripe', $pi_id, $invoice_id);
-        chargeAttemptFinish($mysqli, $charge_attempt_id, 'succeeded');
+        try {
+            $stripe_payment_id = insertStripePaymentOnce($mysqli, $pi_date, $pi_amount_paid, $pi_currency, $account_id, 'Stripe', $pi_id, $invoice_id);
+            chargeAttemptFinish($mysqli, $charge_attempt_id, 'succeeded');
+        } catch (\Throwable $e) {
+            // R2 MONEY: charged at Stripe, invoice lock timed out: the webhook records it; leave the attempt claimed
+            error_log("Stripe payment $pi_id for invoice $invoice_id taken but not recorded now: " . $e->getMessage());
+            logApp("Stripe", "error", "Payment $pi_id for invoice ID $invoice_id was taken at Stripe but could not be recorded now (" . $e->getMessage() . "); the webhook will record it");
+            flash_alert("The card was charged but the invoice was busy, so the payment is not recorded yet. The Stripe webhook will record it; do not charge again.", 'error');
+            redirect();
+        }
         if (!$stripe_payment_id) {
             flash_alert("Payment already recorded", 'info');
             redirect();
         }
 
         // Update Invoice Status
-        mysqli_query($mysqli, "UPDATE invoices SET invoice_status = 'Paid' WHERE invoice_id = $invoice_id");
-        mysqli_query($mysqli, "INSERT INTO history SET history_status = 'Paid', history_description = 'Online Payment added (agent)', history_invoice_id = $invoice_id");
+        $stripe_final_status = stripePaymentFinalStatus($mysqli, $invoice_id, $pi_id);
+        $payment_needs_review = stripePaymentNeedsReview();   // R5: money on an invoice that is no longer payable is recorded and billing was told: no receipt, 'Invoice Paid' notice or event
+        mysqli_query($mysqli, "INSERT INTO history SET history_status = '$stripe_final_status', history_description = 'Online Payment added (agent)', history_invoice_id = $invoice_id");
 
         // Enqueue a one-way push of this payment to the accounting provider.
         enqueueAccountingSync($mysqli, 'payment', intval($stripe_payment_id));
 
         // Email receipt
-        if ((!empty($config_smtp_host) || !empty($config_smtp_provider))) {
+        if ((!empty($config_smtp_host) || !empty($config_smtp_provider)) && !$payment_needs_review) {
             $subject = "Payment Received - Invoice $invoice_prefix$invoice_number";
             $body = "Hello $contact_name,<br><br>We have received online payment for the amount of " . numfmt_format_currency($currency_format, $invoice_amount, $invoice_currency_code) . " for invoice <a href='https://$config_base_url/guest/guest_view_invoice.php?invoice_id=$invoice_id&url_key=$invoice_url_key'>$invoice_prefix$invoice_number</a>. Please keep this email as a receipt for your records.<br><br>Amount Paid: " . numfmt_format_currency($currency_format, $invoice_amount, $invoice_currency_code) . "<br><br>Thank you for your business!<br><br><br>--<br>$company_name - Billing Department<br>$config_invoice_from_email<br>$company_phone";
 
@@ -606,9 +652,9 @@ if (isset($_POST['add_payment_stripe'])) {
         }
 
         // Notify/log
-        appNotify("Invoice Paid", "Invoice $invoice_prefix$invoice_number automatically paid", "/agent/invoice.php?invoice_id=$invoice_id", $client_id);
+        if (!$payment_needs_review) { appNotify("Invoice Paid", "Invoice $invoice_prefix$invoice_number automatically paid", "/agent/invoice.php?invoice_id=$invoice_id", $client_id); }
         logAction("Invoice", "Payment", "$session_name initiated Stripe payment amount of " . numfmt_format_currency($currency_format, $invoice_amount, $invoice_currency_code) . " added to invoice $invoice_prefix$invoice_number - $pi_id $extended_log_desc", $client_id, $invoice_id);
-        customAction('invoice_pay', $invoice_id);
+        if (!$payment_needs_review) { customAction('invoice_pay', $invoice_id); }
 
         flash_alert("Payment amount <strong>" . numfmt_format_currency($currency_format, $invoice_amount, $invoice_currency_code) . "</strong> added");
 
@@ -758,19 +804,27 @@ if (isset($_GET['add_payment_stripe'])) {
     if ($payment_intent && $payment_intent->status == "succeeded" && moneyToCents($balance_to_pay) === moneyToCents($pi_amount_paid)) {
 
         // Record the payment first, exactly once per PaymentIntent (the webhook may have recorded it already)
-        $stripe_payment_recorded = insertStripePaymentOnce($mysqli, $pi_date, $pi_amount_paid, $pi_currency, $config_stripe_account, 'Stripe', $pi_id, $invoice_id);
-        chargeAttemptFinish($mysqli, $charge_attempt_id, 'succeeded');
+        try {
+            $stripe_payment_recorded = insertStripePaymentOnce($mysqli, $pi_date, $pi_amount_paid, $pi_currency, $config_stripe_account, 'Stripe', $pi_id, $invoice_id);
+            chargeAttemptFinish($mysqli, $charge_attempt_id, 'succeeded');
+        } catch (\Throwable $e) {
+            error_log("Stripe payment $pi_id for invoice $invoice_id taken but not recorded now: " . $e->getMessage());
+            logApp("Stripe", "error", "Payment $pi_id for invoice ID $invoice_id was taken at Stripe but could not be recorded now (" . $e->getMessage() . "); the webhook will record it");
+            flash_alert("The card was charged but the invoice was busy, so the payment is not recorded yet. The Stripe webhook will record it; do not charge again.", 'error');
+            redirect();
+        }
         if (!$stripe_payment_recorded) {
             flash_alert("Payment already recorded", 'info');
             redirect();
         }
 
         // Update Invoice Status
-        mysqli_query($mysqli, "UPDATE invoices SET invoice_status = 'Paid' WHERE invoice_id = $invoice_id");
-        mysqli_query($mysqli, "INSERT INTO history SET history_status = 'Paid', history_description = 'Online Payment added (agent)', history_invoice_id = $invoice_id");
+        $stripe_final_status = stripePaymentFinalStatus($mysqli, $invoice_id, $pi_id);
+        $payment_needs_review = stripePaymentNeedsReview();   // R5: money on an invoice that is no longer payable is recorded and billing was told: no receipt, 'Invoice Paid' notice or event
+        mysqli_query($mysqli, "INSERT INTO history SET history_status = '$stripe_final_status', history_description = 'Online Payment added (agent)', history_invoice_id = $invoice_id");
 
         // Email receipt
-        if ((!empty($config_smtp_host) || !empty($config_smtp_provider))) {
+        if ((!empty($config_smtp_host) || !empty($config_smtp_provider)) && !$payment_needs_review) {
             $subject = "Payment Received - Invoice $invoice_prefix$invoice_number";
             $body = "Hello $contact_name,<br><br>We have received online payment for the amount of " . numfmt_format_currency($currency_format, $invoice_amount, $invoice_currency_code) . " for invoice <a href='https://$config_base_url/guest/guest_view_invoice.php?invoice_id=$invoice_id&url_key=$invoice_url_key'>$invoice_prefix$invoice_number</a>. Please keep this email as a receipt for your records.<br><br>Amount Paid: " . numfmt_format_currency($currency_format, $invoice_amount, $invoice_currency_code) . "<br><br>Thank you for your business!<br><br><br>--<br>$company_name - Billing Department<br>$config_invoice_from_email<br>$company_phone";
 
@@ -822,9 +876,9 @@ if (isset($_GET['add_payment_stripe'])) {
         }
 
         // Notify/log
-        appNotify("Invoice Paid", "Invoice $invoice_prefix$invoice_number automatically paid", "invoice.php?invoice_id=$invoice_id", $client_id);
+        if (!$payment_needs_review) { appNotify("Invoice Paid", "Invoice $invoice_prefix$invoice_number automatically paid", "invoice.php?invoice_id=$invoice_id", $client_id); }
         logAction("Invoice", "Payment", "$session_name initiated Stripe payment amount of " . numfmt_format_currency($currency_format, $invoice_amount, $invoice_currency_code) . " added to invoice $invoice_prefix$invoice_number - $pi_id $extended_log_desc", $client_id, $invoice_id);
-        customAction('invoice_pay', $invoice_id);
+        if (!$payment_needs_review) { customAction('invoice_pay', $invoice_id); }
 
         flash_alert("Payment amount <strong>" . numfmt_format_currency($currency_format, $invoice_amount, $invoice_currency_code) . "</strong> added");
 
@@ -852,7 +906,7 @@ if (isset($_POST['add_bulk_payment'])) {
     $client_id = intval($_POST['client_id']);
     $date = sanitizeInput($_POST['date']);
     $account = intval($_POST['account']);
-    $currency_code = sanitizeInput($_POST['currency_code']);
+    $currency_code = '';   // MSP-MONEY-7: never taken from the form; each payment carries its invoice's currency
     $payment_method = sanitizeInput($_POST['payment_method']);
     $reference = sanitizeInput($_POST['reference']);
     $email_receipt = intval($_POST['email_receipt'] ?? 0);
@@ -873,11 +927,11 @@ if (isset($_POST['add_bulk_payment'])) {
 
     // The balance field submitted by the form is client-controlled and never trusted: balances are recomputed here under
     // row locks, so two simultaneous submits cannot both spend the same balance.
-    mysqli_begin_transaction($mysqli);
+    beginMoneyTransaction($mysqli);   // R3: READ COMMITTED (see billing_guards.php)
 
     // Only invoices open for payment (not Draft, Paid, Cancelled or Non-Billable), balance computed in SQL
     $result_invoices = mysqli_query($mysqli,
-        "SELECT invoice_id, invoice_prefix, invoice_number, invoice_amount, invoice_status, invoice_url_key,
+        "SELECT invoice_id, invoice_prefix, invoice_number, invoice_amount, invoice_status, invoice_url_key, invoice_currency_code,
             invoice_amount - IFNULL((SELECT SUM(payment_amount) FROM payments WHERE payment_invoice_id = invoice_id), 0) AS invoice_balance
          FROM invoices
          WHERE invoice_client_id = $client_id
@@ -895,6 +949,29 @@ if (isset($_POST['add_bulk_payment'])) {
         $total_balance_cents += $inv['balance_cents'];
         $open_invoices[] = $inv;
     }
+
+    // MSP-MONEY-7: account and date are checked like a single payment; one payment cannot be spread across invoices in different currencies.
+    // R3 M2: the payment applies to the currency the form posts (field "currency", chosen from the currencies of the client's open invoices). It is checked against the
+    // open invoices and NEVER defaulted to the company currency: with several currencies open and none posted the payment is refused (an old form that posts none still
+    // works for a client with one currency), and a posted currency with no open invoice is refused instead of being applied to another currency.
+    $bulk_currencies = array_values(array_unique(array_map(fn ($i) => strtoupper((string) $i['invoice_currency_code']), $open_invoices)));
+    $bulk_multi_issue = null;
+    $bulk_pick = strtoupper(trim((string) ($_POST['currency'] ?? '')));
+    if ($bulk_pick !== '' && !in_array($bulk_pick, $bulk_currencies, true)) {
+        $bulk_multi_issue = 'This client has no open invoice in ' . htmlspecialchars(mb_substr($bulk_pick, 0, 10), ENT_QUOTES, 'UTF-8') . ' (open: ' . (implode(', ', $bulk_currencies) ?: 'none') . '); choose the currency of the payment.';
+    } elseif ($bulk_pick === '' && count($bulk_currencies) > 1) {
+        $bulk_multi_issue = 'This client has open invoices in several currencies (' . implode(', ', $bulk_currencies) . '); choose the currency of the payment.';
+    } elseif ($bulk_pick !== '') {
+        $open_invoices = array_values(array_filter($open_invoices, fn ($i) => strtoupper((string) $i['invoice_currency_code']) === $bulk_pick));
+        $total_balance_cents = array_sum(array_column($open_invoices, 'balance_cents'));
+        $bulk_currencies = [$bulk_pick];
+    }
+    if (($issue = paymentAccountIssue($mysqli, $account) ?? paymentDateIssue($_POST['date'] ?? '') ?? $bulk_multi_issue) !== null) {
+        mysqli_rollback($mysqli);
+        flash_alert($issue, 'error');
+        redirect();
+    }
+    $currency_code = sanitizeInput($bulk_currencies[0] ?? '');
 
     // Check if the payment exceeds the client's real outstanding balance
     if ($bulk_cents_left > $total_balance_cents) {
@@ -992,7 +1069,7 @@ if (isset($_POST['add_bulk_payment'])) {
 
     logAction("Invoice", "Payment", "Bulk Payment amount of " . numfmt_format_currency($currency_format, $bulk_payment_amount_static, $currency_code) . " applied to multiple invoices", $client_id);
 
-    flash_alert("$alert_message Bulk Payment added");
+    flash_alert("$alert_message Bulk Payment added (" . htmlspecialchars($currency_code, ENT_QUOTES, 'UTF-8') . ")");
 
     redirect();
 
@@ -1022,6 +1099,17 @@ if (isset($_GET['delete_payment'])) {
     $client_id = intval($row['invoice_client_id']);
 
     enforceClientAccess();
+
+    // MSP-MONEY-4: serialise with add_payment / edit_invoice on the invoice row, and read the payment again under the lock
+    beginMoneyTransaction($mysqli);   // R3: READ COMMITTED (see billing_guards.php)
+    mysqli_query($mysqli, "SELECT invoice_id FROM invoices WHERE invoice_id = $invoice_id FOR UPDATE");
+    $again = mysqli_fetch_assoc(mysqli_query($mysqli, "SELECT payment_amount, payment_date, payment_account_id FROM payments WHERE payment_id = $payment_id"));
+    if (!$again) {
+        mysqli_rollback($mysqli);
+        flash_alert("Payment not found", 'error');
+        redirect();
+    }
+    $deleted_payment_amount = floatval($again['payment_amount']);
 
     //Add up all the payments for the invoice and get the total amount paid to the invoice
     $sql_total_payments_amount = mysqli_query($mysqli,"SELECT SUM(payment_amount) AS total_payments_amount FROM payments WHERE payment_invoice_id = $invoice_id");
@@ -1053,7 +1141,12 @@ if (isset($_GET['delete_payment'])) {
     mysqli_query($mysqli,"INSERT INTO history SET history_status = '$invoice_status', history_description = 'Payment deleted', history_invoice_id = $invoice_id");
 
     mysqli_query($mysqli,"DELETE FROM payments WHERE payment_id = $payment_id");
+    mysqli_commit($mysqli);
 
+    // MSP-MONEY-2: what was deleted goes into the audit trail (the amount, date and account are gone from the database after this)
+    logAction("Payment", "Delete", "$session_name deleted Payment of " . numfmt_format_currency($currency_format, $deleted_payment_amount, $session_company_currency) . " on Invoice $invoice_prefix$invoice_number", $client_id, $invoice_id, [
+        'payment_id' => $payment_id, 'audit_entity_id' => $payment_id, 'invoice_id' => $invoice_id, 'old' => ['amount' => $deleted_payment_amount, 'date' => (string) $again['payment_date'], 'account_id' => (int) $again['payment_account_id']], 'invoice_status_after' => $invoice_status,
+    ]);
     logAction("Invoice", "Edit", "$session_name deleted Payment on Invoice $invoice_prefix$invoice_number", $client_id, $invoice_id);
 
     flash_alert("Payment deleted", 'error');

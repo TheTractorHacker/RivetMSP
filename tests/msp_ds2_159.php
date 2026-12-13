@@ -35,6 +35,9 @@ $mysqli->query("INSERT INTO domains (domain_name, domain_client_id, domain_route
 $mysqli->query("INSERT INTO contacts (contact_id, contact_name, contact_email, contact_client_id) VALUES (9, 'Pat O\\'Brien', 'pat.o\\'brien@known.test', 5)");
 $mysqli->query("INSERT INTO settings (company_id, config_ticket_next_number) VALUES (1, 100) ON DUPLICATE KEY UPDATE config_ticket_next_number = 100");
 $mysqli->query("INSERT INTO mailboxes (mailbox_id, mailbox_email, mailbox_from_name) VALUES (1, 'help@x.test', 'Help')");
+// RT1121-R2: Cc watchers are verified-only; this test is about escaping, so sender verification is switched off for the mailbox
+$mysqli->query("INSERT INTO mail_intake_settings (setting_key, setting_value) VALUES ('sender_auth_mode', 'off') ON DUPLICATE KEY UPDATE setting_value = 'off'");
+RivetMSP\Mail\MailSettings::flush();
 
 $subject = "Can't print: \"queue\" C:\\temp\\x";
 $body = "<p>It's broken, path C:\\temp and 'quotes'</p>";

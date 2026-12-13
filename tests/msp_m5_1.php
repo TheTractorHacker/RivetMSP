@@ -15,7 +15,8 @@ $col = fn (string $c) => ($r = $m->query("SELECT COLUMN_TYPE, IS_NULLABLE FROM i
 $ok('fresh db.sql has both columns (datetime NULL)', $col('client_approval_requested_at') === ['datetime', 'YES'] && $col('client_rejected_at') === ['datetime', 'YES']);
 
 // the previous release's `changes` table
-$old = (string) shell_exec('git -C ' . escapeshellarg($root) . ' show 50b1cad78:db.sql');
+require_once __DIR__ . '/lib/old_db_sql.php';
+$old = rivetOldDbSql('50b1cad78');
 $ok('previous db.sql obtained', strlen($old) > 100000);
 preg_match('/CREATE TABLE `changes` \(.*?\n\) ENGINE[^\n]*;/s', $old, $mm);
 $m->query('DROP TABLE changes');

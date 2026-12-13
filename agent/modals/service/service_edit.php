@@ -25,7 +25,7 @@ $sql_assets = mysqli_query(
     "SELECT * FROM service_assets
     LEFT JOIN assets ON service_assets.asset_id = assets.asset_id
     LEFT JOIN asset_interfaces ON interface_asset_id = assets.asset_id AND interface_primary = 1
-    LEFT JOIN credentials ON service_assets.asset_id = credentials.credential_asset_id AND credentials.credential_client_id = assets.asset_client_id
+    LEFT JOIN credentials ON service_assets.asset_id = credentials.credential_asset_id AND credentials.credential_client_id = assets.asset_client_id " . moduleDenySql('module_credential') . "
     LEFT JOIN networks ON interface_network_id = networks.network_id
     LEFT JOIN locations ON assets.asset_location_id = locations.location_id
     WHERE service_id = $service_id"
@@ -35,8 +35,8 @@ $sql_assets = mysqli_query(
 $sql_credentials = mysqli_query(
     $mysqli,
     "SELECT * FROM service_credentials
-    LEFT JOIN credentials ON service_credentials.credential_id = credentials.credential_id
-    WHERE service_id = $service_id"
+    LEFT JOIN credentials ON service_credentials.credential_id = credentials.credential_id " . moduleDenySql('module_credential') . "
+    WHERE service_id = $service_id " . moduleDenySql('module_credential') . ""
 );
 
 // Associated Domains
@@ -286,7 +286,7 @@ ob_start();
                         <?php
                         $selected_ids = array_column(mysqli_fetch_all($sql_credentials, MYSQLI_ASSOC), "credential_id");
 
-                        $sql_all = mysqli_query($mysqli, "SELECT * FROM credentials WHERE (credential_archived_at > '$service_created_at' OR credential_archived_at IS NULL) AND credential_client_id = $client_id");
+                        $sql_all = mysqli_query($mysqli, "SELECT * FROM credentials WHERE (credential_archived_at > '$service_created_at' OR credential_archived_at IS NULL) AND credential_client_id = $client_id " . moduleDenySql('module_credential') . "");
                         while ($row_all = mysqli_fetch_assoc($sql_all)) {
                             $credential_id = intval($row_all['credential_id']);
                             $credential_name = nullable_htmlentities($row_all['credential_name']);

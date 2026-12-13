@@ -40,7 +40,7 @@ if (isset($_POST['add_project_task'])) {
     $project_id = intval($_POST['project_id']);
     $task_name = sanitizeInput($_POST['name']);
     $milestone_id = intval($_POST['milestone_id'] ?? 0);
-    $assigned_to = intval($_POST['assigned_to'] ?? 0);
+    $assigned_to = staffUserIdOrZero($mysqli, intval($_POST['assigned_to'] ?? 0));
     $task_start = sanitizeInput($_POST['start'] ?? '');
     $task_due = sanitizeInput($_POST['due'] ?? '');
     $task_completion_estimate = intval($_POST['completion_estimate'] ?? 0);
@@ -85,7 +85,7 @@ if (isset($_POST['edit_project_task'])) {
     $task_id = intval($_POST['task_id']);
     $task_name = sanitizeInput($_POST['name']);
     $milestone_id = intval($_POST['milestone_id'] ?? 0);
-    $assigned_to = intval($_POST['assigned_to'] ?? 0);
+    $assigned_to = staffUserIdOrZero($mysqli, intval($_POST['assigned_to'] ?? 0));
     $task_start = sanitizeInput($_POST['start'] ?? '');
     $task_due = sanitizeInput($_POST['due'] ?? '');
     $task_completion_estimate = intval($_POST['completion_estimate'] ?? 0);
@@ -313,7 +313,7 @@ if (isset($_POST['add_ticket_task_approver'])) {
 
     $required_user_id = "NULL";
     if ($type == 'specific') {
-        $required_user_id = intval($_POST['approval_required_user_id']);
+        $required_user_id = staffUserIdOrZero($mysqli, intval($_POST['approval_required_user_id']));   // round 4: active staff only
         if ($required_user_id <= 0 || $required_user_id === intval($session_user_id)) {
             flash_alert("Pick another technician as the specific approver", 'error');
             redirect();

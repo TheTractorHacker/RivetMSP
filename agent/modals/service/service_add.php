@@ -200,7 +200,7 @@ ob_start();
                     <label for="logins">Select related Credentials</label>
                     <select class="form-control select2" id="credentials" name="credentials[]" multiple>
                         <?php
-                        $sql = mysqli_query($mysqli, "SELECT * FROM credentials WHERE credential_archived_at IS NULL AND credential_client_id = $client_id");
+                        $sql = mysqli_query($mysqli, "SELECT * FROM credentials WHERE credential_archived_at IS NULL AND credential_client_id = $client_id " . moduleDenySql('module_credential') . "");
                         while ($row = mysqli_fetch_assoc($sql)) {
                             $credential_id = intval($row['credential_id']);
                             $credential_name = nullable_htmlentities($row['credential_name']);

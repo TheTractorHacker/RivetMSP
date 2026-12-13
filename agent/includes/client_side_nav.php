@@ -86,6 +86,7 @@ $current_page = basename($_SERVER["PHP_SELF"]);
                     </a>
                 </li>
 
+                <?php if (lookupUserPermission("module_support") >= 1) { // MSP-TENANT-1 (r2): locations.php needs module_support ?>
                 <li class="nav-item<?php if ($current_page == "locations.php") { echo " active"; } ?>">
                     <a href="/agent/locations.php?client_id=<?php echo $client_id; ?>" class="nav-link<?php if ($current_page == "locations.php") { echo " active"; } ?>">
                         <span class="nav-link-icon"><i class="fas fa-map-marker-alt"></i></span>
@@ -96,6 +97,7 @@ $current_page = basename($_SERVER["PHP_SELF"]);
                         <?php } ?>
                     </a>
                 </li>
+                <?php } ?>
 
                 <?php if ($config_module_enable_ticketing == 1 && lookupUserPermission("module_support") >= 1) { ?>
                     <li class="nav-item nav-section-title">SUPPORT</li>
@@ -141,6 +143,7 @@ $current_page = basename($_SERVER["PHP_SELF"]);
 
                 <?php } ?>
 
+                <?php if (lookupUserPermission("module_support") >= 1) { // MSP-TENANT-1 (r2): vendors.php needs module_support ?>
                 <li class="nav-item<?php if ($current_page == "vendors.php") { echo " active"; } ?>">
                     <a href="/agent/vendors.php?client_id=<?php echo $client_id; ?>" class="nav-link<?php if ($current_page == "vendors.php") { echo " active"; } ?>">
                         <span class="nav-link-icon"><i class="fas fa-building"></i></span>
@@ -151,7 +154,9 @@ $current_page = basename($_SERVER["PHP_SELF"]);
                         <?php } ?>
                     </a>
                 </li>
+                <?php } ?>
 
+                <?php if (lookupUserPermission("module_support") >= 1) { // MSP-TENANT-1 (r2): calendar.php needs module_support ?>
                 <li class="nav-item<?php if ($current_page == "calendar.php") { echo " active"; } ?>">
                     <a href="/agent/calendar.php?client_id=<?php echo $client_id; ?>" class="nav-link<?php if ($current_page == "calendar.php") { echo " active"; } ?>">
                         <span class="nav-link-icon"><i class="fas fa-calendar-alt"></i></span>
@@ -162,6 +167,7 @@ $current_page = basename($_SERVER["PHP_SELF"]);
                         <?php } ?>
                     </a>
                 </li>
+                <?php } ?>
 
                 <?php if ($config_module_enable_kb == 1 && lookupUserPermission("module_kb") >= 1) { ?>
                     <li class="nav-item<?php if ($current_page == "kb_articles.php" || $current_page == "kb_article.php") { echo " active"; } ?>">
@@ -305,7 +311,8 @@ $current_page = basename($_SERVER["PHP_SELF"]);
 
                     <?php } ?>
 
-                    <!-- Allow files even without module_support for things like contracts, etc. ) -->
+                    <!-- Contracts need module_sales and Files need module_support; each entry is shown only to a role that the page itself admits -->
+                    <?php if (lookupUserPermission("module_sales") >= 1) { // MSP-TENANT-1 (r2): contracts.php needs module_sales ?>
                     <li class="nav-item<?php if ($current_page == "contracts.php") { echo " active"; } ?>">
                         <a href="/agent/contracts.php?client_id=<?php echo $client_id; ?>" class="nav-link<?php if ($current_page == "contracts.php") { echo " active"; } ?>">
                             <span class="nav-link-icon"><i class="fas fa-file-contract"></i></span>
@@ -318,7 +325,9 @@ $current_page = basename($_SERVER["PHP_SELF"]);
                             <?php } ?>
                         </a>
                     </li>
+                    <?php } ?>
 
+                    <?php if (lookupUserPermission("module_support") >= 1) { // MSP-TENANT-1: files.php needs module_support ?>
                     <li class="nav-item<?php if ($current_page == "files.php") { echo " active"; } ?>">
                         <a href="/agent/files.php?client_id=<?php echo $client_id; ?>" class="nav-link<?php if ($current_page == "files.php") { echo " active"; } ?>">
                             <span class="nav-link-icon"><i class="fas fa-folder"></i></span>
@@ -329,6 +338,7 @@ $current_page = basename($_SERVER["PHP_SELF"]);
                             <?php } ?>
                         </a>
                     </li>
+                    <?php } ?>
 
                 <?php } ?>
 
@@ -386,6 +396,7 @@ $current_page = basename($_SERVER["PHP_SELF"]);
                         </li>
                     <?php } ?>
 
+                    <?php if (lookupUserPermission("module_financial") >= 1) { // MSP-TENANT-1 (r2): trips.php needs module_financial ?>
                     <li class="nav-item<?php if ($current_page == "trips.php") { echo " active"; } ?>">
                         <a href="/agent/trips.php?client_id=<?php echo $client_id; ?>" class="nav-link<?php if ($current_page == "trips.php") { echo " active"; } ?>">
                             <span class="nav-link-icon"><i class="fas fa-route"></i></span>
@@ -396,6 +407,7 @@ $current_page = basename($_SERVER["PHP_SELF"]);
                             <?php } ?>
                         </a>
                     </li>
+                    <?php } ?>
 
                 <?php } ?>
 

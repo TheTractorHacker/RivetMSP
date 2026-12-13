@@ -28,6 +28,6 @@ $ok('unknown kind refused', !childBelongsToClient($m, 'ticket', 5, 1));
 $src = file_get_contents(dirname(__DIR__) . '/agent/post/ticket.php');
 foreach (['add_ticket', 'edit_ticket', 'edit_ticket_contact', 'edit_ticket_project', 'edit_ticket_asset', 'edit_ticket_vendor', 'bulk_add_ticket_project', 'change_client_ticket'] as $h) {
     $i = strpos($src, "isset(\$_POST['$h'])"); $j = strpos($src, "\nif (isset(", $i + 10);
-    $ok("handler $h calls assertSameClient", $i !== false && strpos(substr($src, $i, ($j ?: strlen($src)) - $i), 'assertSameClient(') !== false);
+    $ok("handler $h calls assertSameClient", $i !== false && strpos(substr($src, $i, ($j ?: strlen($src)) - $i), 'assertSameClient') !== false);
 }
 exit($fail ? 1 : 0);

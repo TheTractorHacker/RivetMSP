@@ -47,25 +47,39 @@ if (
 require_once "includes/inc_set_timezone.php";
 
 $session_ip = sanitizeInput(getIP());
+// Round 5: ONE refusal body for every 'wrong password' outcome (indentation differences used to tell a correct password for a portal-off / SSO account apart by length)
+$login_refusal_html = "\n              <div class='alert alert-danger'>\n                Incorrect username or password.\n              </div>";
 $session_user_agent = sanitizeInput($_SERVER['HTTP_USER_AGENT'] ?? '');
 
 // IMPORTANT (Option B support): ensure this exists in this scope so logAction() can use it
 $session_user_id = intval($_SESSION['user_id'] ?? 0);
 
-$row = mysqli_fetch_assoc(mysqli_query(
-    $mysqli,
-    "SELECT COUNT(log_id) AS failed_login_count
-     FROM logs
-     WHERE log_ip = '$session_ip'
-       AND log_type = 'Login'
-       AND log_action IN ('Failed', 'MFA Failed')
-       AND log_created_at > (NOW() - INTERVAL 10 MINUTE)"
-));
-$failed_login_count = intval($row['failed_login_count']);
+// Per-address lockout from the logs table (15 failed sign-ins in 10 minutes). MSP-AUTH-10 (round 2): the logs table has no index on
+// (log_ip, log_type, log_created_at), so this COUNT is a table scan; with Redis up it runs at most once every 5 seconds per address (a "clean" claim)
+// and a lockout it finds is remembered for a minute, so a flood of requests no longer scans the table once each. Redis down: it runs every time, as before.
+require_once __DIR__ . '/includes/redis_guards.php';
+$login_ip_key = rivetIpKey($session_ip);
+$failed_login_count = 0;
+if (rivetFailPeek('login-ip-locked:' . $login_ip_key)[0] > 0) {
+    $failed_login_count = 15;
+} elseif (rivetFailClaim(($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' ? 'login-ip-scan:' . $login_ip_key : 'login-ip-scan-get:' . $login_ip_key, 5) !== false) {   // round 6: a GET (any /64 can send one) has its own claim, so it can never use up the sign-in POST's full scan slot
+    // Round 3: counted per address KEY (IPv6: the /64), so rotating addresses inside one /64 cannot dodge the lockout (it used to count the exact address)
+    $failed_login_count = rivetLogCountByIpKey($mysqli, $session_ip, "log_type IN ('Login', 'Client Login') AND log_action IN ('Failed', 'MFA Failed') AND log_created_at > (NOW() - INTERVAL 10 MINUTE)", 500, 15, ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' ? 20 : 1);   // round 5: a plain GET (any /64 can send one) reads ONE page; the guess POSTs read up to 20
+    if ($failed_login_count >= 15) {
+        rivetFailAdd('login-ip-locked:' . $login_ip_key, 60);
+    }
+}
 
 if ($failed_login_count >= 15) {
-    // Make sure global session_user_id is not required here (will be 0 anyway)
-    logAction("Login", "Blocked", "$session_ip was blocked access to login due to IP lockout");
+    // MSP-AUTH-10: ONE "Blocked" row per address KEY (IPv6: per /64, round 3) per lockout window, not one per request or per address of a /64. Redis claims the
+    // window first; with Redis down the logs table itself says whether a row exists.
+    $blocked_first = rivetFailClaim('login-blocked:' . $login_ip_key, 600);
+    if ($blocked_first === null) {
+        $blocked_first = rivetLogCountByIpKey($mysqli, $session_ip, "log_type = 'Login' AND log_action = 'Blocked' AND log_created_at > (NOW() - INTERVAL 10 MINUTE)") === 0;
+    }
+    if ($blocked_first) {
+        logAction("Login", "Blocked", "$session_ip was blocked access to login due to IP lockout");
+    }
     header("HTTP/1.1 429 Too Many Requests");
     exit("<h2>$config_app_name</h2>Your IP address has been blocked due to repeated failed login attempts. Please try again later. <br><br>This action has been logged.");
 }
@@ -146,7 +160,46 @@ function pendingExpired($sess, $ttl_seconds = 120) {
 // POST handling
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && (isset($_POST['login']) || isset($_POST['role_choice']) || isset($_POST['mfa_login']))) {
 
+    require_once __DIR__ . '/includes/redis_guards.php';
+    $login_t0 = microtime(true);   // MSP-AUTH-7: a failed sign-in is padded to a constant minimum time (rivetLoginFailFloor)
+
+    // MSP-AUTH-14 (login CSRF, round 2): a sign-in form posted from another site would sign the visitor in to the ATTACKER's account. Every current browser
+    // says where a POST came from (Sec-Fetch-Site, Origin); a request that says it is cross-site is refused before anything is read. A request that
+    // sends neither header (curl, old clients, a privacy setting that strips them) is allowed as before: the remember-me, passkey and SSO flows
+    // are other scripts and are not touched.
+    $csrf_origin_bad = false;
+    $csrf_sfs = strtolower(trim((string) ($_SERVER['HTTP_SEC_FETCH_SITE'] ?? '')));
+    if ($csrf_sfs !== '') {
+        // Round 3: when the browser says where the request came from, THAT decides (it cannot be forged by a page, and it does not depend on what Host the proxy
+        // in front of the app passes on): same-origin and none (typed or bookmarked) are fine, same-site and cross-site are not.
+        $csrf_origin_bad = !in_array($csrf_sfs, ['same-origin', 'none'], true);
+    } elseif (isset($_SERVER['HTTP_ORIGIN']) && $_SERVER['HTTP_ORIGIN'] !== '') {
+        $origin_host = strtolower((string) (parse_url((string) $_SERVER['HTTP_ORIGIN'], PHP_URL_HOST) ?? ''));
+        $origin_port = parse_url((string) $_SERVER['HTTP_ORIGIN'], PHP_URL_PORT);
+        $origin_hp   = $origin_host . ($origin_port ? ':' . $origin_port : '');
+        $own_hosts   = array_filter([strtolower((string) ($_SERVER['HTTP_HOST'] ?? '')), strtolower((string) ($config_base_url ?? ''))]);
+        if (!empty($_SERVER['HTTP_X_FORWARDED_HOST']) && defined('CONST_TRUSTED_PROXIES') && function_exists('ipInTrustedList')) {
+            // behind a proxy that rewrites Host: the host the browser used, believed only when the peer is a listed trusted proxy
+            $tp = is_string(CONST_TRUSTED_PROXIES) ? explode(',', CONST_TRUSTED_PROXIES) : (array) CONST_TRUSTED_PROXIES;
+            if (ipInTrustedList((string) ($_SERVER['REMOTE_ADDR'] ?? ''), $tp)) {
+                $own_hosts[] = strtolower(trim(explode(',', (string) $_SERVER['HTTP_X_FORWARDED_HOST'])[0]));
+            }
+        }
+        $own_hosts   = array_merge($own_hosts, array_map(static fn ($h) => preg_replace('/:(80|443)$/', '', $h), $own_hosts));
+        $csrf_origin_bad = $origin_host === '' || !in_array($origin_hp, $own_hosts, true);
+    }
+    if ($csrf_origin_bad) {
+        // logged once per address per 10 minutes, and NOT as 'Failed' (that counts toward the visitor's own IP lockout, which a hostile page could then trigger)
+        if (rivetFailClaim('login-csrf:' . $login_ip_key, 600) === true) {
+            logAction('Login', 'Cross-site Refused', 'A sign-in form post from another site was refused');
+        }
+        header('HTTP/1.1 403 Forbidden');
+        exit('<h2>' . htmlspecialchars((string) $config_app_name, ENT_QUOTES) . '</h2>This sign-in request came from another site and was refused. Open the sign-in page directly and try again.');
+    }
     $role_choice = $_POST['role_choice'] ?? null;
+    if (!is_string($role_choice)) {
+        $role_choice = null;
+    }
 
     $is_login_step = isset($_POST['login']);
     $is_role_step  = isset($_POST['role_choice']) && !$is_login_step && !isset($_POST['mfa_login']);
@@ -160,7 +213,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (isset($_POST['login']) || isset($_
         $posted_token = $_POST['pending_login_token'] ?? '';
         $sess = $_SESSION['pending_dual_login'] ?? null;
 
-        if (pendingExpired($sess) || empty($posted_token) || empty($sess['token']) || !hash_equals($sess['token'], $posted_token)) {
+        if (pendingExpired($sess) || !is_string($posted_token) || empty($posted_token) || empty($sess['token']) || !hash_equals($sess['token'], $posted_token)) {
             unset($_SESSION['pending_dual_login']);
             header("HTTP/1.1 401 Unauthorized");
             $response = "
@@ -180,7 +233,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (isset($_POST['login']) || isset($_
         $posted_token = $_POST['pending_mfa_token'] ?? '';
         $sess = $_SESSION['pending_mfa_login'] ?? null;
 
-        if (pendingExpired($sess) || empty($posted_token) || empty($sess['token']) || !hash_equals($sess['token'], $posted_token)) {
+        if (pendingExpired($sess) || !is_string($posted_token) || empty($posted_token) || empty($sess['token']) || !hash_equals($sess['token'], $posted_token)) {
             unset($_SESSION['pending_mfa_login']);
             header("HTTP/1.1 401 Unauthorized");
             $response = "
@@ -194,14 +247,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (isset($_POST['login']) || isset($_
             $mfa_uid = intval($sess['agent_user_id'] ?? 0);
             $mfa_reserved = false;
             if ($mfa_uid > 0 && intval($sess['mfa_attempts'] ?? 0) < 5) {
-                mysqli_query($mysqli,
-                    "UPDATE users SET
-                        user_failed_login_count = IF(user_failed_login_at IS NULL OR user_failed_login_at <= UTC_TIMESTAMP() - INTERVAL 300 SECOND, 1, user_failed_login_count + 1),
-                        user_failed_login_at = UTC_TIMESTAMP()
-                     WHERE user_id = $mfa_uid
-                       AND (user_failed_login_count < 5 OR user_failed_login_at IS NULL OR user_failed_login_at <= UTC_TIMESTAMP() - INTERVAL 300 SECOND)"
-                );
-                $mfa_reserved = mysqli_affected_rows($mysqli) >= 1;
+                $mfa_reserved = secSecondFactorReserve($mysqli, $mfa_uid);
             }
             if (!$mfa_reserved) {
                 unset($_SESSION['pending_mfa_login']);
@@ -221,27 +267,123 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (isset($_POST['login']) || isset($_
     // STEP 1: INITIAL CREDENTIALS
     // -----------------------------------
     if ($is_login_step && empty($response)) {
-        $email    = sanitizeInput($_POST['email'] ?? '');
-        $password = $_POST['password'] ?? '';
+        // MSP-AUTH-6: an array (email[]=x, password[]=x) is the same 401 as any other bad credential, decided BEFORE any lookup (it used to
+        // reach password_verify() only for a real account and throw a TypeError, a 500 that told real accounts from unknown ones)
+        $malformed_credentials = !is_string($_POST['email'] ?? '') || !is_string($_POST['password'] ?? '');
+        $email    = $malformed_credentials ? '' : sanitizeInput($_POST['email'] ?? '');
+        $password = $malformed_credentials ? '' : (string) ($_POST['password'] ?? '');
 
-        if (empty($email) || empty($password) || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+        if ($malformed_credentials || empty($email) || empty($password) || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            if ($malformed_credentials) {
+                // Round 3: bounded like every other refusal. The per-address (IPv6: /64) rate limit counts it, and at most 3 rows (and audit events) are written per
+                // address key per 5 minutes; with Redis down no row is written (a request that costs the caller nothing must not write to the database either).
+                // Round 4: its own bucket (60 per 5 minutes): malformed posts no longer burn the per-address sign-in budget that real users share behind one NAT
+                $malformed_rl = ['allowed' => (rivetFailAdd('login-malformed-rl:' . $login_ip_key, 300) ?? 0) <= 60, 'retry_after' => 300];
+                if (!$malformed_rl['allowed']) {
+                    header("HTTP/1.1 429 Too Many Requests");
+                    header('Retry-After: ' . max(1, (int) $malformed_rl['retry_after']));
+                    exit('Too many sign-in attempts. Please wait a few minutes and try again.');
+                }
+                $malformed_n = rivetFailAdd('login-malformed:' . $login_ip_key, 300);
+                if ($malformed_n !== null && $malformed_n <= 3) {
+                    logAction("Login", "Failed", "Failed login attempt with malformed credentials");
+                }
+            }
+            // MSP-AUTH-10/-7 (round 2): no 0.4 s pad here. Nothing is looked up on this path, so there is no timing to hide, and a pad only
+            // let an unthrottled caller hold a PHP worker per request. It returns at once, as it did before the floor existed.
             header("HTTP/1.1 401 Unauthorized");
-            $response = "
-              <div class='alert alert-danger'>
-                Incorrect username or password.
-              </div>";
+            $response = $login_refusal_html;
         } else {
-            // Password-guessing throttle (Redis through RivetCore; open if Redis is unavailable).
-            require_once __DIR__ . '/includes/redis_guards.php';
-            $login_wait = rivetLoginThrottle($email, (string) getIP());
-            if ($login_wait > 0) {
+            // Password-guessing throttle (Redis through RivetCore; open if Redis is unavailable). MSP-AUTH-8: per address (IPv6: its /64) and per ACCOUNT,
+            // keyed on the resolved account so every spelling of the e-mail shares one bucket; an attempt is reserved atomically here and given back
+            // when the password turns out to be right. The account-wide ceiling is skipped for a trusted client (valid remember-me cookie, an address that
+            // signed in to this account before), so a distributed attacker who fills it cannot keep the owner out.
+            $login_ip      = (string) getIP();
+            $login_ids     = [];
+            $login_owner_email = '';
+            $res_ids       = mysqli_query($mysqli, "SELECT user_id, user_email FROM users WHERE user_email = '$email' ORDER BY user_id LIMIT 20");
+            while ($res_ids && ($rid = mysqli_fetch_row($res_ids))) {
+                $login_ids[] = (int) $rid[0];
+                $login_owner_email = $login_owner_email !== '' ? $login_owner_email : (string) $rid[1];   // the stored spelling, not the typed one
+            }
+            $login_identity = rivetAuthIdentityKey($login_ids[0] ?? null, $email, $mysqli);
+            $login_bypass = static function () use ($mysqli, $login_ids, $login_ip, $login_ip_key, $config_login_remember_me_expire): bool {
+                if ($login_ids === []) {
+                    return false;   // round 6: an unknown e-mail is never trusted and costs nothing (no cookie lookup, no logs scan)
+                }
+                // Round 6: cheapest first. A valid remember-me cookie, then the Redis marker a complete sign-in left (per identity and /48), and only then the
+                // logs-table fallback for accounts that signed in before the marker existed, at most once per 5 minutes per account and /64 (the answer is
+                // remembered as a marker when it is positive), so a refused request no longer scans `logs`.
+                if (!empty($_COOKIE['rememberme']) && is_string($_COOKIE['rememberme'])
+                    && secRememberMeValidFor($mysqli, $login_ids, $_COOKIE['rememberme'], max(1, (int) $config_login_remember_me_expire))) {
+                    return true;
+                }
+                foreach ($login_ids as $tid) {
+                    if (rivetTrustHas('web', 'u' . $tid, $login_ip)) {
+                        return true;
+                    }
+                }
+                if (rivetFailClaim('login-trust-scan:u' . $login_ids[0] . ':' . $login_ip_key, 300) !== true) {
+                    return false;
+                }
+                $ids = implode(',', array_map('intval', $login_ids));
+                $seen = rivetLogCountByIpKey($mysqli, $login_ip, "log_type IN ('Login', 'Client Login') AND log_action = 'Success' AND log_user_id IN ($ids) AND log_created_at > (NOW() - INTERVAL 30 DAY)", 200, 1) > 0;   // only "> 0" matters, stop at the first match
+                if ($seen) {
+                    rivetTrustSet('web', 'u' . $login_ids[0], $login_ip);
+                }
+
+                return $seen;
+            };
+            $login_res  = rivetLoginThrottle($login_identity, $login_ip, $login_bypass);
+            $login_wait = $login_res['wait'];
+            // Round 6: a refusal by the /48 or the account ceiling is decided by whether THIS client is trusted for that account, so a 429 for some e-mails and a normal
+            // answer for others (from the same address) told an attacker which accounts the address had signed in to. Those two refusals now take the same 1.0 s floor and
+            // return the same 401 body as a wrong password; the per-address refusals ('ip', 'addr') do not depend on the account and keep the 429.
+            $login_uniform = $login_wait > 0 && in_array($login_res['by'], ['agg', 'acct'], true);
+            if ($login_wait > 0 && !$login_uniform) {
                 header("HTTP/1.1 429 Too Many Requests");
                 header("Retry-After: $login_wait");
-                logAction("Login", "Throttled", "Too many sign-in attempts for $email");
-                $response = "
+            }
+            if ($login_wait > 0) {
+                // MSP-AUTH-10 (round 2): ONE "Throttled" row per address per account per 5 minutes, not one per request. No Redis = no row (a refused
+                // request is free for the attacker, so it must not write to the database either).
+                // Round 3: when the per-ADDRESS limiter refuses (by 'ip') the attacker picks the identity, so the claim is on the address key alone; a refusal by
+                // the per-address or per-account reservation keeps the per-identity claim, and at most 5 such rows are written per address key per 5 minutes.
+                // Round 5: a refusal by the /48 ('agg') or the account ('acct') is keyed on the /48 (IPv4: the address), not the /64: one /48 has 65 536 /64s, and each fresh one
+                // used to get its own claim and its own 5 rows, so a sprayer wrote a database row per request at line rate.
+                $throttle_key = in_array($login_res['by'], ['agg', 'acct'], true) ? rivetIpAggregateKey($login_ip) : $login_ip_key;
+                $throttle_claim = $login_res['by'] === 'ip'
+                    ? rivetFailClaim('login-throttled-ip:' . $login_ip_key, 300)
+                    : rivetFailClaim('login-throttled:' . $throttle_key . ':' . $login_identity, 300);
+                if ($throttle_claim === true && ($login_res['by'] === 'ip' || (rivetFailAdd('login-throttled-n:' . $throttle_key, 300) ?? 99) <= 5)) {
+                    logAction("Login", "Throttled", "Too many sign-in attempts for $email");
+                }
+                // MSP-AUTH-8 (round 2): the account-wide ceiling tripped (a spread-out guess): tell the account owner, once an hour
+                if ($login_res['by'] === 'acct' && str_starts_with($login_identity, 'u') && rivetFailClaim('login-acct-alert:' . $login_identity, 3600) === true) {
+                    $session_user_id = (int) substr($login_identity, 1);   // round 3: the row belongs to the owner's activity view (it was stored with user id 0)
+                    logAction("Login", "Account Throttled", "Sign-in for $email is refused from addresses without a trusted sign-in: too many failed attempts from many addresses", 0, (int) substr($login_identity, 1));
+                    $session_user_id = 0;
+                    if ((!empty($config_smtp_host) || !empty($config_smtp_provider)) && $login_owner_email !== '') {
+                        addToMailQueue([[
+                            'from'           => $config_mail_from_email,
+                            'from_name'      => $config_mail_from_name,
+                            'recipient'      => $login_owner_email,
+                            'recipient_name' => $login_owner_email,
+                            'subject'        => "$config_app_name: many failed sign-in attempts on your account",
+                            'body'           => "Hi, <br><br>Your $config_app_name account received many failed sign-in attempts from different addresses, so sign-in from addresses it has not used before is paused for a few minutes. Your usual devices still work. If you did not do this, your password may be under attack: change it and tell your administrator.<br><br>Thanks, <br>$config_app_name"
+                        ]]);
+                    }
+                }
+                if ($login_uniform) {
+                    rivetLoginFailFloor($login_t0);
+                    header("HTTP/1.1 401 Unauthorized");
+                    $response = $login_refusal_html;
+                } else {
+                    $response = "
                   <div class='alert alert-danger'>
                     Too many sign-in attempts. Please wait a few minutes and try again.
                   </div>";
+                }
             }
         }
     }
@@ -267,13 +409,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (isset($_POST['login']) || isset($_
                     user_type = 1
                     OR (user_type = 2 AND client_archived_at IS NULL)
                   )
+            ORDER BY users.user_type ASC, users.user_id ASC
         ");
 
-        // MSP-DS-178: an unknown email must cost the same password hash as a known one (same dummy as api/v1/auth.php),
-        // or response time tells an attacker which addresses are accounts.
-        if ($is_login_step && mysqli_num_rows($sql) === 0) {
-            password_verify((string) $password, '$argon2id$v=19$m=65536,t=3,p=1$N1VaRC5XUEdVbnU5Z2UubA$C4R2R3xEKv6O2YVS6Sq6jZL+L90lDoCQBl+nigKL/t8');
-        }
+        // MSP-DS-178 / MSP-AUTH-7 (round 2): a failed sign-in does the SAME amount of password hashing whatever the address is: exactly
+        // $login_hash_budget (3) hashes (a real row each, up to the budget, then dummies of the same cost), and rows past the budget are not checked.
+        // Without the cap, an address on several accounts (agent + portal, or contacts at several clients) cost more hashes than an unknown one and
+        // the response time told them apart. Agent rows come first (ORDER BY), then portal rows. The pad below (0.75 s) is above the worst case.
+        // Round 3: 3 is the FIXED PADDING budget (a failure for an unknown or single-row address does exactly 3 hashes), but a real row is never dropped:
+        // an address on 4 or more portal accounts (one contact at several clients) verifies each of them, up to $login_hash_cap, so every account can sign in.
+        // Only such addresses cost a little more than 3 hashes; the 1.0 s floor still covers up to 5 Argon2id rows.
+        $login_hash_budget = 3;
+        $login_hash_cap    = 10;
+        $login_hashes_done = 0;
+        $login_seen_ids    = [];
+        $login_dummy_hash  = '$argon2id$v=19$m=65536,t=3,p=1$N1VaRC5XUEdVbnU5Z2UubA$C4R2R3xEKv6O2YVS6Sq6jZL+L90lDoCQBl+nigKL/t8';
 
         $agentRow  = null;
         $clientRow = null;
@@ -305,11 +455,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (isset($_POST['login']) || isset($_
             }
 
             if ($is_login_step) {
-                // Only Step 1 checks password
+                // Only Step 1 checks password (a user row that the joins repeat is checked once; rows past the budget are not checked)
+                if (isset($login_seen_ids[intval($r['user_id'])]) || $login_hashes_done >= $login_hash_cap) {
+                    continue;
+                }
+                $login_seen_ids[intval($r['user_id'])] = true;
+                $login_hashes_done++;
                 if (!password_verify($password, $r['user_password'])) {
                     continue;
                 }
-                // Staff hashes move to Argon2id (and stronger parameters) on the first successful sign-in after the change.
+                // Staff hashes move to Argon2id (and stronger parameters) on the first successful sign-in after the change. Portal hashes do NOT
+                // (MSP-AUTH-7, round 2): a portal session pins sha256(user_password) (client/includes/check_login.php), so rehashing at sign-in signed
+                // the contact's other open portal sessions out. The timing difference between a bcrypt and an Argon2id row is covered instead by the
+                // fixed hash budget and the 0.75 s floor on every failed sign-in.
                 if ($ut === 1) {
                     secPasswordRehashIfNeeded($mysqli, intval($r['user_id']), $password, (string) $r['user_password']);
                 }
@@ -332,16 +490,33 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (isset($_POST['login']) || isset($_
         }
 
         if ($agentRow === null && $clientRow === null) {
-            header("HTTP/1.1 401 Unauthorized");
-
+            // (a wrong password was already counted by the reservation made before the lookup)
+            if ($is_login_step) {
+                for (; $login_hashes_done < $login_hash_budget; $login_hashes_done++) {
+                    password_verify((string) $password, $login_dummy_hash);
+                }
+            }
+            // Round 4: the activity-log row (and its audit event) is written BEFORE the floor, like on every other refusal, so the floor covers it and no refusal
+            // path is a few milliseconds faster than another.
             // Option B not possible here (we don't know user_id reliably)
             logAction("Login", "Failed", "Failed login attempt using $email");
+            rivetLoginFailFloor($login_t0);   // MSP-AUTH-7: a wrong password takes the same time whichever hash it was checked against (1.0 s floor, round 3)
+            header("HTTP/1.1 401 Unauthorized");
 
-            $response = "
-              <div class='alert alert-danger'>
-                Incorrect username or password.
-              </div>";
+            $response = $login_refusal_html;
         } else {
+
+            if ($is_login_step) {
+                // Round 4: only an outcome that can actually sign in forgets this address's failures. A correct password whose contact is then refused (portal off, a
+                // sign-in method that is not local, no contact or client) used to reset the per-address counter as well, which confirmed the password by the counter.
+                $refund_ok = $agentRow !== null
+                    || ($clientRow !== null && $config_client_portal_enable == 1 && intval($clientRow['contact_client_id'] ?? 0) > 0
+                        && intval($clientRow['contact_id'] ?? 0) > 0 && (string) ($clientRow['user_auth_method'] ?? '') === 'local');
+                if ($refund_ok) {
+                    rivetLoginAddressRefund($login_ip);
+                    rivetAuthFailRefund('web', $login_identity, $login_ip, !empty($login_res['contributed']), !empty($login_res['agg_added']));   // the password was right: this address's failures are forgotten
+                }
+            }
 
             $selectedRow  = null;
             $selectedType = null; // 1 agent, 2 client
@@ -422,8 +597,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (isset($_POST['login']) || isset($_
                     $force_mfa                  = intval($selectedRow['user_config_force_mfa']);
                     $user_encryption_ciphertext = $selectedRow['user_specific_encryption_ciphertext'];
 
+                    // MSP-AUTH-1 (round 2): a code is read only where one is counted: with the password (step 1, reserved below) or on the MFA step (reserved
+                    // when the step was accepted). The role step never sends one (no password, no reservation), so a code posted there is ignored and
+                    // the next screen is the MFA form: a dual-role account's second factor cannot be guessed through it.
                     $current_code = 0;
-                    if (isset($_POST['current_code'])) {
+                    if (($is_login_step || $is_mfa_step) && isset($_POST['current_code']) && is_string($_POST['current_code'])) {
                         $current_code = intval($_POST['current_code']);
                     }
 
@@ -439,23 +617,25 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (isset($_POST['login']) || isset($_
                     // remember-me cookie allows bypass - but never for an administrator or a user with vault access, unless
                     // the "allow remember-me to skip MFA" setting is on (Admin > Settings > Security)
                     if (isset($_COOKIE['rememberme']) && secRememberMeMaySkipMfa($mysqli, $user_id)) {
-                        $remember_tokens = mysqli_query($mysqli, "
-                            SELECT remember_token_token
-                            FROM remember_tokens
-                            WHERE remember_token_user_id = $user_id
-                              AND remember_token_created_at > (NOW() - INTERVAL $config_login_remember_me_expire DAY)
-                        ");
-                        while ($remember_row = mysqli_fetch_assoc($remember_tokens)) {
-                            if (hash_equals($remember_row['remember_token_token'], hash('sha256', $_COOKIE['rememberme']))) {
-                                $mfa_is_complete = true;
-                                $extended_log    = 'with 2FA remember-me cookie';
-                                break;
-                            }
+                        if (is_string($_COOKIE['rememberme']) && secRememberMeValidFor($mysqli, [$user_id], $_COOKIE['rememberme'], max(1, (int) $config_login_remember_me_expire))) {
+                            $mfa_is_complete = true;
+                            $extended_log    = 'with 2FA remember-me cookie';
                         }
                     }
 
+                    // MSP-AUTH-1: a code sent WITH the password (step 1) is a second-factor guess like any other: an attempt is reserved
+                    // atomically on the account's database counter (5 per 5 minutes, the same one as the code step, the API and re-authentication)
+                    // before the code is checked, and a correct code resets it. This is DATABASE state, so it holds when Redis is down. It is
+                    // reached only with the right password, so it cannot be used to lock someone else out. A step-1 request WITHOUT a code costs nothing.
+                    $mfa_locked = false;
+                    $step1_code_reserved = false;
+                    if ($is_login_step && !$mfa_is_complete && !empty($token) && !empty($current_code)) {
+                        $step1_code_reserved = secSecondFactorReserve($mysqli, $user_id);
+                        $mfa_locked = !$step1_code_reserved;
+                    }
+
                     // Validate MFA code
-                    if (!$mfa_is_complete && !empty($current_code) && TokenAuth6238::verifyOnce($token, $current_code)) {
+                    if (!$mfa_is_complete && !$mfa_locked && !empty($current_code) && TokenAuth6238::verifyOnce($token, $current_code)) {
                         $mfa_is_complete = true;
                         $extended_log    = 'with MFA';
                         secUserTotpRewrap($mysqli, $user_id, $selectedRow['user_token'] ?? null);   // lazily wrap a legacy plaintext seed
@@ -470,7 +650,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (isset($_POST['login']) || isset($_
                         $extended_log       = 'with a MFA recovery code';
                     }
 
-                    if ($mfa_seed_unreadable) {
+                    if ($mfa_locked) {
+                        header("HTTP/1.1 429 Too Many Requests");
+                        logAction("Login", "MFA Failed", "$user_email was refused a code check: too many two-factor attempts", 0, $user_id);
+                        unset($_SESSION['pending_mfa_login']);
+                        $response = "<div class='alert alert-danger'>Too many two-factor attempts. Please wait a few minutes and sign in again.</div>";
+                    } elseif ($mfa_seed_unreadable) {
                         header("HTTP/1.1 403 Forbidden");
                         logAction("Login", "Failed", "$user_name was refused: the stored two-factor seed could not be read (MFA Failed)", 0, $user_id);
                         unset($_SESSION['pending_mfa_login']);
@@ -530,6 +715,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (isset($_POST['login']) || isset($_
                         // Option B: set session_user_id BEFORE logAction()
                         $session_user_id = $user_id;
                         logAction("Login", "Success", "$user_name successfully logged in $extended_log", 0, $user_id);
+                        rivetTrustSet('web', 'u' . (int) $user_id, (string) getIP());   // round 6: a COMPLETE sign-in (password, second factor, policy) marks this client trusted for the account (30 days, per /48)
 
                         $_SESSION['user_id']    = $user_id;
                         $_SESSION['csrf_token'] = randomString(32);
@@ -564,6 +750,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (isset($_POST['login']) || isset($_
 
                         // Setup encryption session key WITHOUT PASSWORD IN SESSION
                         $site_encryption_master_key = null;
+
+                        if ($step1_code_reserved) {
+                            mysqli_query($mysqli, "UPDATE users SET user_failed_login_count = 0 WHERE user_id = " . intval($user_id));   // MSP-AUTH-1: correct code sent with the password
+                        }
 
                         if ($is_mfa_step) {
                             // Step 3: MFA submit
@@ -621,8 +811,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (isset($_POST['login']) || isset($_
                         unset($_SESSION['pending_dual_login']);
 
                         // Redirect
-                        if (isset($_GET['last_visited']) && (str_starts_with(base64_decode($_GET['last_visited']), '/agent') || str_starts_with(base64_decode($_GET['last_visited']), '/admin'))) {
-                            redirect($_SERVER["REQUEST_SCHEME"] . "://" . $config_base_url . base64_decode($_GET['last_visited']));
+                        // MSP-AUTH-14 (round 2): never return to a sign-out or other post.php URL (after a password change or "sign out everywhere" the user
+                        // used to land on a "Sign out?" page right after signing in again, with a token that is already dead), nor to anything with control characters.
+                        $last_visited = isset($_GET['last_visited']) && is_string($_GET['last_visited']) ? (string) base64_decode($_GET['last_visited'], true) : '';
+                        if ((str_starts_with($last_visited, '/agent') || str_starts_with($last_visited, '/admin'))
+                            && !preg_match('/[\x00-\x1f\x7f]/', $last_visited) && !preg_match('/logout|post\.php/i', $last_visited)) {
+                            redirect($_SERVER["REQUEST_SCHEME"] . "://" . $config_base_url . $last_visited);
                         } else {
                             redirect("agent/$config_start_page");
                         }
@@ -707,7 +901,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (isset($_POST['login']) || isset($_
                                        autocomplete='off' autocapitalize='none' spellcheck='false' placeholder='xxxxx-xxxxx'>
                             </details>";
 
-                        if ($current_code !== 0 || trim((string) ($_POST['recovery_code'] ?? '')) !== '') {
+                        if (($is_login_step || $is_mfa_step) && ($current_code !== 0 || trim((string) ($_POST['recovery_code'] ?? '')) !== '')) {
 
                             // Option B: set session_user_id BEFORE logAction()
                             $session_user_id = $user_id;
@@ -740,14 +934,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (isset($_POST['login']) || isset($_
                 } elseif ($selectedType === 2) {
 
                     if ($config_client_portal_enable != 1) {
+                        logAction("Client Login", "Failed", "Client portal disabled; login attempt using $email");
+                        rivetLoginFailFinish($login_t0, $is_login_step ? $login_hashes_done : null, $login_hash_budget, $password ?? '', $login_dummy_hash);
                         header("HTTP/1.1 401 Unauthorized");
 
-                        logAction("Client Login", "Failed", "Client portal disabled; login attempt using $email");
-
-                        $response = "
-                          <div class='alert alert-danger'>
-                            Incorrect username or password.
-                          </div>";
+                        $response = $login_refusal_html;
                     } else {
 
                         // Client login user id can be clobbered by SELECT users.*, contacts.*, clients.* collisions.
@@ -779,6 +970,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (isset($_POST['login']) || isset($_
                             // Option B: set session_user_id BEFORE logAction()
                             $session_user_id = $user_id;
                             logAction("Client Login", "Success", "Client contact $user_email successfully logged in locally", $client_id, $user_id);
+                            rivetTrustSet('web', 'u' . (int) $user_id, (string) getIP());
 
                             // Clear any pending sessions (avoid stale dual-role/MFA state)
                             unset($_SESSION['pending_dual_login']);
@@ -789,6 +981,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (isset($_POST['login']) || isset($_
 
                         } else {
 
+                            // Round 3: this refusal follows a CORRECT password, so it is padded exactly like a wrong one (a faster answer would confirm the password)
                             // if we have a users.user_id, log it
                             $session_user_id = $user_id ?: 0;
                             logAction(
@@ -798,12 +991,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (isset($_POST['login']) || isset($_
                                 $client_id ?? 0,
                                 $user_id
                             );
+                            rivetLoginFailFinish($login_t0, $is_login_step ? $login_hashes_done : null, $login_hash_budget, $password ?? '', $login_dummy_hash);   // round 4: after the log row, so the floor covers it
 
                             header("HTTP/1.1 401 Unauthorized");
-                            $response = "
-                              <div class='alert alert-danger'>
-                                Incorrect username or password.
-                              </div>";
+                            $response = $login_refusal_html;
                         }
                     }
                 }
@@ -1147,7 +1338,9 @@ $show_login_form = (!$show_role_choice && !$show_mfa_form);
                     </div>
                 <?php } ?>
                 <?php if (isset($_GET['sso_error'])) { ?>
-                    <p class="text-center text-danger small mt-2 mb-0">Single sign-on could not complete. Please try again or contact your administrator.</p>
+                    <p class="text-center text-danger small mt-2 mb-0"><?php echo (($_GET['sso_error'] ?? '') === 'entra')
+                        ? 'This Microsoft account, or its directory, is not approved for this portal login. Sign in with your usual Microsoft account, or ask your IT provider to approve your directory or reset the link.'
+                        : 'Single sign-on could not complete. Please try again or contact your administrator.'; ?></p>
                 <?php } ?>
             <?php } ?>
 

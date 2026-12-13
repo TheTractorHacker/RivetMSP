@@ -5,7 +5,7 @@ require __DIR__ . '/lib/ds_src.php';
 function blk($src, $marker, $len = 2500) { $i = strpos($src, $marker); return $i === false ? '' : substr($src, $i, $len); }
 // ---- handler / parser / UI wiring
 $p = ds_src('cron/ticket_email_parser.php');
-ds_t('parser: both domain lookups ask for routable domains only', substr_count($p, 'inboundDomainOwnerClient($mysqli, $from_domain, true)') === 2 && substr_count($p, 'inboundDomainOwnerClient(') === 2);
+ds_t('parser: both domain lookups ask for routable domains only', substr_count($p, 'inboundDomainOwnerClient($mysqli, $from_domain, true)') === substr_count($p, 'inboundDomainOwnerClient(') && substr_count($p, 'inboundDomainOwnerClient(') >= 2); // r2: the property is 'EVERY lookup passes routable-only=true'; MSP-DATA-1 added a third (held-mail would-route check), so the old hard-coded count of 2 was stale
 $d = ds_src('agent/post/domain.php');
 $add = blk($d, "isset(\$_POST['add_domain'])", 3500);
 ds_t('add_domain: flag only for admins', strpos($add, '$route_mail = ($session_is_admin && !empty($_POST[\'route_mail\'])) ? 1 : 0;') !== false && strpos($add, 'INSERT INTO domains SET domain_route_mail = $route_mail') !== false);

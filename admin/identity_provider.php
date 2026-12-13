@@ -15,7 +15,7 @@ require_once "includes/inc_all_admin.php";
             <?php $unpinned_azure_users = secPortalEntraUnpinnedAzureUsers($mysqli); if ($unpinned_azure_users > 0) { ?>
             <div class="alert alert-warning">
                 <i class="fas fa-fw fa-exclamation-triangle me-1"></i>
-                <strong>No Entra tenant is set.</strong> <?php echo $unpinned_azure_users; ?> portal contact(s) sign in with Microsoft, and the portal accepts a Microsoft account from <em>any</em> work or school tenant whose sign-in name matches. Enter your tenant below to limit sign-in to it.
+                <strong>No Entra tenant is set.</strong> <?php echo $unpinned_azure_users; ?> portal contact(s) that sign in with Microsoft are not yet bound to a directory. A contact is bound to a directory the first time it signs in, and only a directory listed under "Approved Entra directories" below can be bound: contacts whose directory is not listed (and not yet bound) cannot sign in until you add it. Approvals are global, not per client. Enter your tenant below to limit sign-in to it.
             </div>
             <?php } ?>
 
@@ -66,6 +66,20 @@ require_once "includes/inc_all_admin.php";
                 <div class="form-text">Strongly recommended: with this blank any Entra tenant can reach the portal sign-in, and a contact is matched on the account's sign-in name alone. A single-tenant app registration needs its tenant here.</div>
             </div>
 
+            <div class="form-group">
+                <label>Approved Entra directories (tenant GUIDs, one per line)</label>
+                <textarea class="form-control" name="portal_entra_allowed_tids" rows="3" placeholder="00000000-0000-0000-0000-000000000000"><?php echo nullable_htmlentities(implode("\n", secPortalEntraTidList(secSetting('portal_entra_allowed_tids')))); ?></textarea>
+                <div class="form-text">Used when no single tenant is set above. A contact is bound to the Microsoft identity it first signs in with only if that identity's directory is the pinned tenant or is listed here; any other directory is refused (a tenant that merely holds a matching sign-in name cannot claim a contact). Contacts already bound are not affected.</div>
+            </div>
+            <?php $entra_dirs = secPortalEntraBoundDirectories($mysqli); if ($entra_dirs) { ?>
+            <div class="form-text mb-2">Bound directories:
+                <?php foreach ($entra_dirs as $d) { ?>
+                    <code><?php echo nullable_htmlentities($d['tid']); ?></code> (<?php echo (int) $d['n']; ?> contact<?php echo $d['n'] === 1 ? '' : 's'; ?>)
+                    <button type="submit" form="entra-reset-<?php echo nullable_htmlentities($d['tid']); ?>" class="btn btn-sm btn-outline-danger py-0 ms-1 me-3">Reset</button>
+                <?php } ?>
+            </div>
+            <?php } ?>
+
             <h4 class="mt-4">Mobile app passkey sign-in</h4>
             <p class="mb-1">
                 User verification (PIN or biometric) is
@@ -78,6 +92,14 @@ require_once "includes/inc_all_admin.php";
             <button type="submit" name="edit_identity_provider" class="btn btn-primary text-bold"><i class="fa fa-check me-2"></i>Save</button>
 
         </form>
+
+        <?php foreach (($entra_dirs ?? []) as $d) { ?>
+        <form id="entra-reset-<?php echo nullable_htmlentities($d['tid']); ?>" action="post.php" method="post" onsubmit="return confirm('Unbind every contact bound to this directory? Each one binds again at the next Microsoft sign-in, if the directory is approved.');">
+            <input type="hidden" name="csrf_token" value="<?php echo $_SESSION['csrf_token'] ?>">
+            <input type="hidden" name="entra_reset_tid" value="<?php echo nullable_htmlentities($d['tid']); ?>">
+            <input type="hidden" name="reset_entra_directory" value="1">
+        </form>
+        <?php } ?>
 
         <hr class="my-4">
 
@@ -108,6 +130,12 @@ require_once "includes/inc_all_admin.php";
                     <input class="form-control" type="url" id="oidc_issuer" name="oidc_issuer" value="<?= nullable_htmlentities($config_oidc_issuer) ?>" placeholder="https://login.example.org/application/o/rivetmsp" maxlength="255">
                 </div>
                 <small class="form-text text-muted">Use the exact issuer from the provider's OpenID discovery document (<code>.well-known/openid-configuration</code>). HTTPS is required.</small>
+                <div class="form-check form-switch mt-2">
+                    <input type="hidden" name="outbound_allow_private_present" value="1">
+                    <input class="form-check-input" type="checkbox" role="switch" name="outbound_allow_private" value="1" id="oap_oidc" <?= rivetOutboundAllowPrivate($mysqli, 'oidc') ? 'checked' : '' ?>>
+                    <label class="form-check-label" for="oap_oidc">Allow a private (LAN) address for this provider</label>
+                    <small class="form-text text-muted d-block">Off by default: the issuer must be a public host. Turn on only for an identity provider on your own network. Link-local, cloud metadata and this server's own (loopback) addresses are never allowed.</small>
+                </div>
             </div>
             <div class="form-group">
                 <label for="oidc_client_id">Client ID</label>

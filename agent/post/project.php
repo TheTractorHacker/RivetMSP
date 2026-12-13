@@ -15,7 +15,7 @@ if (isset($_POST['add_project'])) {
     $project_name = sanitizeInput($_POST['name']);
     $project_description = sanitizeInput($_POST['description']);
     $due_date = sanitizeInput($_POST['due_date']);
-    $project_manager = intval($_POST['project_manager']);
+    $project_manager = staffUserIdOrZero($mysqli, intval($_POST['project_manager'] ?? 0));   // round 4: active staff only (0 = none)
     $client_id = intval($_POST['client_id']);
     $project_template_id = intval($_POST['project_template_id']);
 
@@ -199,7 +199,10 @@ if (isset($_POST['edit_project'])) {
     $project_name = sanitizeInput($_POST['name']);
     $project_description = sanitizeInput($_POST['description']);
     $due_date = sanitizeInput($_POST['due_date']);
-    $project_manager = intval($_POST['project_manager']);
+    $project_manager = staffUserIdOrZero($mysqli, intval($_POST['project_manager'] ?? 0));   // round 4: active staff only (0 = none)
+    if ($project_manager === 0 && intval($_POST['project_manager'] ?? 0) > 0 && intval(getFieldById('projects', $project_id, 'project_manager')) === intval($_POST['project_manager'])) {
+        $project_manager = intval($_POST['project_manager']);   // an unchanged (since archived) manager is kept, not silently cleared by an unrelated edit
+    }
     $client_id = intval($_POST['client_id']);
 
     // MSP-INJ-6: check the client the project is stored under (a restricted user must not edit or move another client's project) AND the client it

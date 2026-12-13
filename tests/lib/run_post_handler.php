@@ -6,6 +6,7 @@ if (PHP_SAPI !== 'cli') { exit; }
 $in = json_decode((string) ($argv[1] ?? ''), true);
 $root = dirname(__DIR__, 2);
 if (getenv('RIVETMSP_TEST_DB') !== '1' || !preg_match('/scratch/i', (string) getenv('RIVETMSP_TEST_DB_NAME'))) { fwrite(STDERR, "scratch DB only\n"); exit(2); }
+putenv('RIVETMSP_REDIS_HOST=127.0.0.1'); putenv('RIVETMSP_REDIS_PORT=1'); putenv('RIVETMSP_REDIS_ENV_FILE=/nonexistent');   // RT1121-R4 hermetic: never the host Redis (default 127.0.0.1:6380)
 $base = ($in['base'] ?? 'agent') === 'admin' ? 'admin' : 'agent';
 chdir($root . '/' . $base);
 $_SERVER['DOCUMENT_ROOT'] = $root; $_SERVER['REMOTE_ADDR'] = '127.0.0.1'; $_SERVER['SCRIPT_NAME'] = '/agent/post.php'; $_SERVER['REQUEST_METHOD'] = 'POST';
@@ -15,6 +16,7 @@ $mysqli = new mysqli('localhost', (string) getenv('RIVETMSP_TEST_DB_USER'), (str
 $mysqli->query("SET SESSION sql_mode='" . $mysqli->real_escape_string((string) getenv('RIVETMSP_TEST_SQL_MODE')) . "'"); // RIVETMSP_TEST_SQL_MODE=STRICT_ALL_TABLES runs the handler as production does
 $GLOBALS['mysqli'] = $mysqli;
 $config_app_name = 'Test'; $config_base_url = 'localhost'; $config_timezone = 'UTC';
+$currency_format = numfmt_create('en_US', NumberFormatter::CURRENCY); $session_company_currency = 'USD';   // what load_company_settings.php provides (handlers that format money need them)
 require $root . '/functions.php';
 $uid = (int) $in['user_id'];
 $u = $mysqli->query("SELECT u.user_name, u.user_role_id, r.role_is_admin FROM users u JOIN user_roles r ON r.role_id = u.user_role_id WHERE u.user_id = $uid")->fetch_assoc();
@@ -22,6 +24,12 @@ $session_user_id = $uid; $session_name = $u['user_name']; $session_user_role = (
 $session_user_agent = 'test'; $session_ip = '127.0.0.1'; $session_company_name = 'T'; $session_user_type = 1; $session_email = 'x@x.test';
 $_SESSION = ['csrf_token' => 'tok', 'logged' => true, 'user_id' => $uid];
 $_POST['csrf_token'] = 'tok'; $_GET['csrf_token'] = 'tok';
+// RT_TEST_VAULT=1: an unlocked credential vault for this fake session (a throwaway master key), so credential handlers can be run
+if (getenv('RT_TEST_VAULT') === '1') {
+    $vk = str_repeat('k', 16); $vi = str_repeat('i', 16);
+    $_SESSION['user_encryption_session_ciphertext'] = openssl_encrypt(str_repeat('m', 16), 'aes-128-cbc', $vk, 0, $vi);
+    $_SESSION['user_encryption_session_iv'] = $vi; $_COOKIE['user_encryption_session_key'] = $vk;
+}
 $client_access_array = [];
 $r = $mysqli->query("SELECT client_id FROM user_client_permissions WHERE user_id = $uid"); while ($r && ($x = $r->fetch_row())) { $client_access_array[] = $x[0]; }
 $client_access_string = implode(',', $client_access_array);
