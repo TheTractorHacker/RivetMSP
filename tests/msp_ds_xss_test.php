@@ -3,8 +3,9 @@ if (PHP_SAPI !== 'cli') { http_response_code(404); exit; }
 /*
  * Regression test for pre-launch findings IT-WEB-1 (HTML policy + modal script token), IT-WEB-2 (JSON content type, synced-name
  * tag stripping) and IT-WEB-3 (contract_add escaping). Pure checks need no DB; the directory-mapper checks need a schema-only scratch DB:
- *   RIVETIT_TEST_DB=1 RIVETIT_TEST_DB_NAME=rivetit_scratch_... RIVETIT_TEST_DB_USER=... RIVETIT_TEST_DB_PASS=... php tests/it_sec_xss_test.php
+ *   bash tests/lib/with_scratch_db.sh php tests/msp_ds_xss_test.php   (RIVETIT_TEST_DB* names are accepted too)
  */
+// Run: bash tests/lib/with_scratch_db.sh php tests/msp_ds_xss_test.php
 $root = dirname(__DIR__);
 // PSR-4 for src/ only (no vendor needed)
 require_once $root . "/vendor/autoload.php"; // the REAL autoloader: a namespace the app does not map must fail this test (review R5)
@@ -82,13 +83,17 @@ $bad = [];
 foreach (['document/document_move','document/document_bulk_move','file/file_move','file/file_bulk_move','credential/credential_move','credential/credential_bulk_move'] as $m) { if (str_contains($src("agent/modals/$m.php"), "{\$folder['folder_name']}")) $bad[] = $m; }
 $ok(!$bad, 'sibling folder-option modals escape folder_name', implode(',', $bad));
 
-if (getenv('RIVETIT_TEST_DB') === '1' && preg_match('/scratch/i', (string) getenv('RIVETIT_TEST_DB_NAME'))) {
+// RT1121-R4: the MSP harness exports RIVETMSP_TEST_DB*; accept either prefix, and say so when the DB part cannot run
+$tp = getenv('RIVETMSP_TEST_DB') === '1' ? 'RIVETMSP' : 'RIVETIT';
+if (!class_exists('ITFlow\\Integrations\\Microsoft\\MicrosoftDirectoryMapper')) { echo "\nSKIP: IT-WEB-2 directory mappers exist only in the RivetIT edition\n"; }
+elseif (getenv($tp . '_TEST_DB') !== '1' || !preg_match('/scratch/i', (string) getenv($tp . '_TEST_DB_NAME'))) { echo "\nSKIP: IT-WEB-2 directory mapper checks need a scratch DB (run through tests/lib/with_scratch_db.sh)\n"; }
+if (class_exists('ITFlow\\Integrations\\Microsoft\\MicrosoftDirectoryMapper') && getenv($tp . '_TEST_DB') === '1' && preg_match('/scratch/i', (string) getenv($tp . '_TEST_DB_NAME'))) {
     echo "\n== IT-WEB-2 directory mappers store tags-stripped names (scratch DB)\n";
     function encryptSetting(string $p): string { return $p; }
     function logApp($a = null, $b = null, $c = null) {}
     function appNotify() {}
     mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
-    $db = new mysqli('localhost', getenv('RIVETIT_TEST_DB_USER'), getenv('RIVETIT_TEST_DB_PASS'), getenv('RIVETIT_TEST_DB_NAME'));
+    $db = new mysqli('localhost', getenv($tp . '_TEST_DB_USER'), getenv($tp . '_TEST_DB_PASS'), getenv($tp . '_TEST_DB_NAME'));
     $db->set_charset('utf8mb4'); $db->query("SET SESSION sql_mode=''");
     $one = fn (string $sql) => ($r = $db->query($sql)) ? ($r->fetch_row()[0] ?? null) : null;
     $xss = '<img src=x onerror=alert(1)>';

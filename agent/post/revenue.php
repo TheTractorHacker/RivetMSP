@@ -13,15 +13,15 @@ if (isset($_POST['add_revenue'])) {
     enforceUserPermission('module_financial', 2); // MSP-DS-60: the revenue ledger is a Financial module (page and modals already require it)
 
     $date = sanitizeInput($_POST['date']);
-    $amount = floatval($_POST['amount']);
+    $amount = parsePositiveMoney(str_replace(',', '', trim((string) ($_POST['amount'] ?? ''))));   // R2 MONEY-8: finite, > 0, within DECIMAL(15,2) (1e999 was HTTP 500)
     $account = intval($_POST['account']);
     $category = intval($_POST['category']);
     $payment_method = sanitizeInput($_POST['payment_method']);
     $description = sanitizeInput($_POST['description']);
     $reference = sanitizeInput($_POST['reference']);
 
-    if ($amount < 0) {
-        flash_alert("Revenue amount can not be negative", 'error');
+    if ($amount === null) {
+        flash_alert("Revenue amount must be a number greater than zero", 'error');
         redirect();
     }
 
@@ -46,16 +46,19 @@ if (isset($_POST['edit_revenue'])) {
     enforceUserPermission('module_financial', 2);
 
     $revenue_id = intval($_POST['revenue_id']);
+    // MSP-TENANT-2 (r2): a client-restricted user may not edit another client's revenue (revenues with no client stay open to module_financial)
+    $client_id = intval(getFieldById('revenues', $revenue_id, 'revenue_client_id'));
+    if ($client_id > 0) { enforceClientAccess($client_id); }
     $date = sanitizeInput($_POST['date']);
-    $amount = floatval($_POST['amount']);
+    $amount = parsePositiveMoney(str_replace(',', '', trim((string) ($_POST['amount'] ?? ''))));   // R2 MONEY-8: finite, > 0, within DECIMAL(15,2) (1e999 was HTTP 500)
     $account = intval($_POST['account']);
     $category = intval($_POST['category']);
     $payment_method = sanitizeInput($_POST['payment_method']);
     $description = sanitizeInput($_POST['description']);
     $reference = sanitizeInput($_POST['reference']);
 
-    if ($amount < 0) {
-        flash_alert("Revenue amount can not be negative", 'error');
+    if ($amount === null) {
+        flash_alert("Revenue amount must be a number greater than zero", 'error');
         redirect();
     }
 
@@ -83,6 +86,8 @@ if (isset($_GET['delete_revenue'])) {
     enforceUserPermission('module_financial', 3);
 
     $revenue_id = intval($_GET['delete_revenue']);
+    $client_id = intval(getFieldById('revenues', $revenue_id, 'revenue_client_id'));
+    if ($client_id > 0) { enforceClientAccess($client_id); }
 
     $transfer_row = mysqli_fetch_assoc(mysqli_query($mysqli, "SELECT transfer_id FROM transfers WHERE transfer_revenue_id = $revenue_id LIMIT 1"));
     if ($transfer_row) {

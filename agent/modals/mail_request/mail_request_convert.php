@@ -4,7 +4,7 @@ require_once '../../../includes/modal_header.php';
 enforceUserPermission('module_support', 2);
 
 $mail_request_id = intval($_GET['id'] ?? 0);
-$row = mysqli_fetch_assoc(mysqli_query($mysqli, "SELECT mr.mail_request_id, mr.mail_request_from_email, mr.mail_request_from_name, mr.mail_request_subject, m.mailbox_default_client_id
+$row = mysqli_fetch_assoc(mysqli_query($mysqli, "SELECT mr.mail_request_reason, mr.mail_request_id, mr.mail_request_from_email, mr.mail_request_from_name, mr.mail_request_subject, m.mailbox_default_client_id
     FROM mail_requests mr
     LEFT JOIN mailboxes m ON m.mailbox_id = mr.mail_request_mailbox_id
     WHERE mr.mail_request_id = $mail_request_id AND mr.mail_request_archived_at IS NULL LIMIT 1"));
@@ -37,6 +37,7 @@ ob_start();
         <p class="text-muted">
             From <strong><?= nullable_htmlentities($row['mail_request_from_name']) ?></strong>
             &lt;<?= nullable_htmlentities($row['mail_request_from_email']) ?>&gt;
+            <?= rivetMailRequestVerdictBadge(rivetMailRequestVerdict($mysqli, $mail_request_id, $row['mail_request_reason'] ?? '')) /* RT1121-R6 */ ?>
             &mdash; <?= $row['mail_request_subject'] !== '' ? nullable_htmlentities($row['mail_request_subject']) : 'No Subject' ?>
         </p>
 

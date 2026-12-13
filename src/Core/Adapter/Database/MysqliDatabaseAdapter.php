@@ -73,8 +73,56 @@ final class MysqliDatabaseAdapter implements DatabaseInterface
         }
     }
 
-    /** @return array{0: list<array<string,mixed>>, 1: ExecutionResult} */
+    /**
+     * R2 MONEY-9: audit_events.created_at is DEFAULT current_timestamp(), i.e. the WRITER's session zone (web and cron run SET time_zone = company
+     * offset; api/v1, the MCP server and CLI scripts do not). Rows dated in several zones made the late-seal check and the retention prune compare
+     * wall clocks that do not mean the same instant. Every audit insert through this adapter (ChainedAudit, the MCP pipeline, pending actions) is
+     * therefore written under a UTC session; the previous zone is restored right after.
+     *
+     * @return array{0: list<array<string,mixed>>, 1: ExecutionResult}
+     */
     private function run(string $sql, array $params): array
+    {
+        if (stripos(ltrim($sql), 'INSERT INTO audit_events') === 0) {
+            $prevZone = null;
+            try {
+                $r = $this->mysqli->query('SELECT @@session.time_zone');
+                $x = $r ? $r->fetch_row() : null;
+                $prevZone = $x ? (string) $x[0] : null;
+                if ($prevZone !== null && $prevZone !== '+00:00') {
+                    $this->mysqli->query("SET time_zone = '+00:00'");
+                } else {
+                    $prevZone = null;
+                }
+            } catch (\Throwable) {
+                $prevZone = null;
+            }
+            try {
+                $out = $this->runSql($sql, $params);
+                // R4: the first UTC audit row fixes the UTC era (signed file next to the chain anchor), whether or not sealing works
+                try {
+                    \RivetMSP\Audit\AuditChain::noteUtcInsert($this->mysqli, (int) $this->mysqli->insert_id);
+                } catch (\Throwable) {
+                    // auditing never breaks the audited action
+                }
+
+                return $out;
+            } finally {
+                if ($prevZone !== null) {
+                    try {
+                        $this->mysqli->query("SET time_zone = '" . $this->mysqli->real_escape_string($prevZone) . "'");
+                    } catch (\Throwable) {
+                        // the session zone is only a convenience for the rest of this request
+                    }
+                }
+            }
+        }
+
+        return $this->runSql($sql, $params);
+    }
+
+    /** @return array{0: list<array<string,mixed>>, 1: ExecutionResult} */
+    private function runSql(string $sql, array $params): array
     {
         try {
             $stmt = $this->mysqli->prepare($sql);

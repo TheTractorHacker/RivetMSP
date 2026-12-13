@@ -10,6 +10,7 @@ require_once '../includes/load_global_settings.php';
 require_once 'includes/check_login.php';
 require_once 'functions.php';
 require_once '../includes/redis_functions.php';
+require_once '../includes/security_policy.php';   // secPasswordHash(), secPasswordPolicyError() (MSP-AUTH-4 / -7)
 
 if (isset($_POST['add_ticket'])) {
 
@@ -244,7 +245,7 @@ if (isset($_POST['add_ticket_comment'])) {
 
     } else {
         // The client does not have access to this ticket
-        redirect("post.php?logout");
+        $_SESSION['force_logout'] = time(); redirect('post.php?logout');   // one-time flag, no token in the URL (secLogoutAuthorized)
     }
 }
 
@@ -301,7 +302,7 @@ if (isset($_GET['approve_ticket_task'])) {
     $approval_id = intval($_GET['approval_id']);
     $url_key = sanitizeInput($_GET['approval_url_key']);
 
-    $approval_row = mysqli_fetch_assoc(mysqli_query($mysqli, "SELECT * FROM task_approvals LEFT JOIN tasks on task_id = approval_task_id WHERE approval_id = $approval_id AND approval_task_id = $task_id AND approval_url_key = '$url_key' AND approval_status = 'pending' AND approval_scope = 'client'"));
+    $approval_row = mysqli_fetch_assoc(mysqli_query($mysqli, "SELECT * FROM task_approvals LEFT JOIN tasks on task_id = approval_task_id WHERE approval_id = $approval_id AND approval_task_id = $task_id AND approval_url_key = BINARY '$url_key' AND approval_status = 'pending' AND approval_scope = 'client'"));
 
     $task_name = nullable_htmlentities($approval_row['task_name']);
     $scope = nullable_htmlentities($approval_row['approval_scope']);
@@ -317,7 +318,7 @@ if (isset($_GET['approve_ticket_task'])) {
     }
 
     // Approve
-    mysqli_query($mysqli, "UPDATE task_approvals SET approval_status = 'approved', approval_approved_by = $session_user_id WHERE approval_id = $approval_id AND approval_task_id = $task_id AND approval_url_key = '$url_key' AND approval_status = 'pending' AND approval_scope = 'client'");
+    mysqli_query($mysqli, "UPDATE task_approvals SET approval_status = 'approved', approval_approved_by = $session_user_id WHERE approval_id = $approval_id AND approval_task_id = $task_id AND approval_url_key = BINARY '$url_key' AND approval_status = 'pending' AND approval_scope = 'client'");
 
 
     // Notify tech
@@ -366,7 +367,7 @@ if (isset($_POST['add_ticket_feedback'])) {
         redirect();
     } else {
         // The client does not have access to this ticket
-        redirect("post.php?logout");
+        $_SESSION['force_logout'] = time(); redirect('post.php?logout');   // one-time flag, no token in the URL (secLogoutAuthorized)
     }
 
 }
@@ -493,7 +494,13 @@ if (isset($_GET['close_ticket'])) {
     }
 }
 
-if (isset($_GET['logout'])) {
+if (isset($_GET['logout']) || isset($_POST['logout'])) {
+
+    // MSP-AUTH-14: needs the session's CSRF token (see secLogoutAuthorized); a bare GET shows a confirm page
+    require_once '../includes/security_sessions.php';
+    if (!secLogoutAuthorized()) {
+        secLogoutConfirmPage();
+    }
 
     setcookie("PHPSESSID", '', time() - 3600, "/");
     unset($_COOKIE['PHPSESSID']);
@@ -520,7 +527,13 @@ if (isset($_POST['edit_profile'])) {
             flash_alert("Current password is incorrect", 'danger');
             redirect('profile.php');
         }
-        $password_hash = password_hash($new_password, PASSWORD_DEFAULT);
+        // MSP-AUTH-4: the same password policy as staff; the current password was already checked, so a refusal here costs no attempt
+        $new_password_error = !is_string($new_password) ? 'Invalid password.' : secPasswordPolicyError($new_password, ['email' => (string) ($session_contact_email ?? ''), 'name' => (string) ($session_contact_name ?? '')], $mysqli);
+        if ($new_password_error !== null) {
+            flash_alert($new_password_error, 'danger');
+            redirect('profile.php');
+        }
+        $password_hash = mysqli_real_escape_string($mysqli, secPasswordHash($new_password));   // MSP-AUTH-7: Argon2id, like staff
         mysqli_query($mysqli, "UPDATE users SET user_password = '$password_hash' WHERE user_id = $session_user_id");
         $_SESSION['portal_sv'] = secPortalSessionsRevoke($mysqli, (int) $session_user_id);   // MSP-DS-145: every other portal session of this account ends, this browser stays
         $_SESSION['portal_pw_fp'] = hash('sha256', (string) mysqli_fetch_row(mysqli_query($mysqli, "SELECT user_password FROM users WHERE user_id = $session_user_id"))[0]);   // MSP-DS-145: this browser stays signed in, the others do not
@@ -538,7 +551,7 @@ if (isset($_POST['add_contact'])) {
     validateCSRFToken($_POST['csrf_token']);
 
     if ($session_contact_primary == 0 && !$session_contact_is_technical_contact) {
-        redirect("post.php?logout");
+        $_SESSION['force_logout'] = time(); redirect('post.php?logout');   // one-time flag, no token in the URL (secLogoutAuthorized)
     }
 
     $contact_name = sanitizeInput($_POST['contact_name']);
@@ -587,7 +600,7 @@ if (isset($_POST['add_contact'])) {
     $contact_user_id = 0;
     if ($contact_name && $contact_email && $contact_auth_method) {
 
-        $password_hash = password_hash(randomString(), PASSWORD_DEFAULT);
+        $password_hash = secPasswordHash(randomString());
 
         mysqli_query($mysqli, "INSERT INTO users SET user_name = '$contact_name', user_email = '$contact_email', user_password = '$password_hash', user_auth_method = '$contact_auth_method', user_type = 2");
 
@@ -616,7 +629,7 @@ if (isset($_POST['edit_contact'])) {
     validateCSRFToken($_POST['csrf_token']);
 
     if ($session_contact_primary == 0 && !$session_contact_is_technical_contact) {
-        redirect("post.php?logout");
+        $_SESSION['force_logout'] = time(); redirect('post.php?logout');   // one-time flag, no token in the URL (secLogoutAuthorized)
     }
 
     $contact_id = intval($_POST['contact_id']);
@@ -689,12 +702,14 @@ if (isset($_POST['edit_contact'])) {
     // Update Existing User
     if ($contact_user_id > 0) {
         // MSP-DS-145 (re-review MRR-11): decided in SQL, with the same escaped values the UPDATE writes, before the row changes
-        $contact_login_changed = mysqli_fetch_assoc(mysqli_query($mysqli, "SELECT (user_email <> '$contact_email' OR user_auth_method <> '$contact_auth_method') AS changed FROM users WHERE user_id = $contact_user_id AND user_type = 2 LIMIT 1"));
+        $contact_login_changed = mysqli_fetch_assoc(mysqli_query($mysqli, "SELECT (user_email <> '$contact_email' OR user_auth_method <> '$contact_auth_method') AS changed, (user_email <> '$contact_email') AS email_changed FROM users WHERE user_id = $contact_user_id AND user_type = 2 LIMIT 1"));
         mysqli_query($mysqli, "UPDATE users SET user_name = '$contact_name', user_email = '$contact_email', user_auth_method = '$contact_auth_method' WHERE user_id = $contact_user_id AND user_type = 2");
         // A changed sign-in email or login method ends that contact's open portal sessions (same rule as agent/post/contact.php)
         if ($contact_login_changed && !empty($contact_login_changed['changed'])) {
             require_once dirname(__DIR__) . '/includes/security_sessions.php';
             $new_sv = secPortalSessionsRevoke($mysqli, $contact_user_id);
+            require_once dirname(__DIR__) . '/includes/security_policy.php';
+            secPortalEntraUnbind($mysqli, $contact_user_id, (string) $contact_auth_method, !empty($contact_login_changed['email_changed']));   // MSP-AUTH-12: same rule as agent/post/contact.php: a new e-mail or sign-in method starts a new Entra binding
             if ($contact_user_id === (int) $session_user_id) {
                 $_SESSION['portal_sv'] = $new_sv;   // a contact editing their own record keeps this browser
             }
@@ -702,7 +717,7 @@ if (isset($_POST['edit_contact'])) {
 
     // Else, create New User
     } elseif ($contact_user_id == 0 && $contact_name && $contact_email && $contact_auth_method) {
-        $password_hash = password_hash(randomString(), PASSWORD_DEFAULT);
+        $password_hash = secPasswordHash(randomString());
         mysqli_query($mysqli, "INSERT INTO users SET user_name = '$contact_name', user_email = '$contact_email', user_password = '$password_hash', user_auth_method = '$contact_auth_method', user_type = 2");
 
         $contact_user_id = mysqli_insert_id($mysqli);
@@ -780,7 +795,7 @@ if (isset($_GET['add_payment_by_provider'])) {
     $config_invoice_from_email = sanitizeInput($config_invoice_from_email);
 
     // Get Client Payment Details
-    $sql = mysqli_query($mysqli, "SELECT * FROM client_saved_payment_methods LEFT JOIN payment_providers ON saved_payment_provider_id = payment_provider_id LEFT JOIN client_payment_provider ON saved_payment_client_id = client_id WHERE saved_payment_id = $saved_payment_id AND saved_payment_client_id = $session_client_id LIMIT 1");
+    $sql = mysqli_query($mysqli, "SELECT * FROM client_saved_payment_methods LEFT JOIN payment_providers ON saved_payment_provider_id = payment_provider_id LEFT JOIN client_payment_provider ON client_payment_provider.client_id = saved_payment_client_id AND client_payment_provider.payment_provider_id = saved_payment_provider_id WHERE saved_payment_id = $saved_payment_id AND saved_payment_client_id = $session_client_id LIMIT 1");
     $row = mysqli_fetch_assoc($sql);
 
     $public_key = sanitizeInput($row['payment_provider_public_key']);
@@ -808,7 +823,7 @@ if (isset($_GET['add_payment_by_provider'])) {
     } elseif ($invoice_amount == 0) {
         flash_alert("Invalid invoice amount", 'error');
         redirect();
-    } elseif (!cardPaymentAllowedForInvoice($mysqli, $invoice_amount)) {   // MSP-DS-102
+    } elseif (!cardPaymentAllowedForInvoice($mysqli, $invoice_amount, intval($row['payment_provider_id'] ?? 0))) {   // MSP-DS-102
         flash_alert("This invoice cannot be paid by card", 'error');
         redirect();
     }
@@ -866,19 +881,28 @@ if (isset($_GET['add_payment_by_provider'])) {
     if ($payment_intent && $payment_intent->status == "succeeded" && stripeAmountToMinor($balance_to_pay, $invoice_currency_code) === intval($payment_intent->amount_received)) {
 
         // Record the payment first, exactly once per PaymentIntent (the webhook may have recorded it already)
-        $stripe_payment_recorded = insertStripePaymentOnce($mysqli, $pi_date, $pi_amount_paid, $pi_currency, $account_id, 'Stripe', $pi_id, $invoice_id);
-        chargeAttemptFinish($mysqli, $charge_attempt_id, 'succeeded');
+        try {
+            $stripe_payment_recorded = insertStripePaymentOnce($mysqli, $pi_date, $pi_amount_paid, $pi_currency, $account_id, 'Stripe', $pi_id, $invoice_id);
+            chargeAttemptFinish($mysqli, $charge_attempt_id, 'succeeded');
+        } catch (\Throwable $e) {
+            // R2 MONEY: the card WAS charged but the invoice lock timed out: the webhook records the payment; leave the attempt claimed and say so
+            error_log("Stripe payment $pi_id for invoice $invoice_id taken but not recorded now: " . $e->getMessage());
+            logApp("Stripe", "error", "Payment $pi_id for invoice ID $invoice_id was taken at Stripe but could not be recorded now (" . $e->getMessage() . "); the webhook will record it");
+            flash_alert("Your card was charged, but the invoice was busy and the payment could not be recorded yet. It will be recorded automatically in a moment; please do not pay again.", 'warning');
+            redirect();
+        }
         if (!$stripe_payment_recorded) {
             flash_alert("Payment already recorded", 'info');
             redirect();
         }
 
         // Update Invoice Status
-        mysqli_query($mysqli, "UPDATE invoices SET invoice_status = 'Paid' WHERE invoice_id = $invoice_id");
-        mysqli_query($mysqli, "INSERT INTO history SET history_status = 'Paid', history_description = 'Online Payment added (agent)', history_invoice_id = $invoice_id");
+        $stripe_final_status = stripePaymentFinalStatus($mysqli, $invoice_id, $pi_id);
+        $payment_needs_review = stripePaymentNeedsReview();   // R5: money on an invoice that is no longer payable is recorded and billing was told: no receipt, 'Invoice Paid' notice or event
+        mysqli_query($mysqli, "INSERT INTO history SET history_status = '$stripe_final_status', history_description = 'Online Payment added (agent)', history_invoice_id = $invoice_id");
 
         // Email receipt
-        if (!empty($config_smtp_host)) {
+        if (!empty($config_smtp_host) && !$payment_needs_review) {
             $subject = "Payment Received - Invoice $invoice_prefix$invoice_number";
             $body = "Hello $contact_name,<br><br>We have received online payment for the amount of " . numfmt_format_currency($currency_format, $invoice_amount, $invoice_currency_code) . " for invoice <a href='https://$config_base_url/guest/guest_view_invoice.php?invoice_id=$invoice_id&url_key=$invoice_url_key'>$invoice_prefix$invoice_number</a>. Please keep this email as a receipt for your records.<br><br>Amount Paid: " . numfmt_format_currency($currency_format, $invoice_amount, $invoice_currency_code) . "<br><br>Thank you for your business!<br><br><br>--<br>$company_name - Billing Department<br>$config_invoice_from_email<br>$company_phone";
 
@@ -930,9 +954,9 @@ if (isset($_GET['add_payment_by_provider'])) {
         }
 
         // Notify/log
-        appNotify("Invoice Paid", "Invoice $invoice_prefix$invoice_number automatically paid", "/agent/invoice.php?invoice_id=$invoice_id", $client_id);
+        if (!$payment_needs_review) { appNotify("Invoice Paid", "Invoice $invoice_prefix$invoice_number automatically paid", "/agent/invoice.php?invoice_id=$invoice_id", $client_id); }
         logAction("Invoice", "Payment", "$session_name initiated Stripe payment amount of " . numfmt_format_currency($currency_format, $invoice_amount, $invoice_currency_code) . " added to invoice $invoice_prefix$invoice_number - $pi_id $extended_log_desc", $client_id, $invoice_id);
-        customAction('invoice_pay', $invoice_id);
+        if (!$payment_needs_review) { customAction('invoice_pay', $invoice_id); }
 
         flash_alert("The amount " . numfmt_format_currency($currency_format, $invoice_amount, $invoice_currency_code) . " paid Invoice $invoice_prefix$invoice_number");
 
@@ -968,7 +992,7 @@ if (isset($_POST['create_stripe_customer'])) {
     validateCSRFToken($_POST['csrf_token']);
 
     if ($session_contact_primary == 0 && !$session_contact_is_billing_contact) {
-        redirect("post.php?logout");
+        $_SESSION['force_logout'] = time(); redirect('post.php?logout');   // one-time flag, no token in the URL (secLogoutAuthorized)
     }
 
     // Get Stripe provider
@@ -1053,12 +1077,25 @@ if (isset($_POST['create_stripe_customer'])) {
 
 if (isset($_GET['create_stripe_checkout'])) {
 
-    //validateCSRFToken($_GET['csrf_token']);
-
-    // This page is called by autopay_setup_stripe.js, returns a Checkout Session client_secret
+    // This page is called by autopay_setup_stripe.js, returns a Checkout Session client_secret.
+    // MSP-TENANT-6: POST only, with the portal CSRF token (a cross-site page could otherwise make a signed-in billing contact create Stripe setup sessions).
+    // Answers in JSON like the rest of this endpoint; validateCSRFToken() redirects, which a fetch() caller cannot use.
+    header('Content-Type: application/json');
+    if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
+        http_response_code(405);
+        header('Allow: POST');
+        echo json_encode(['error' => 'POST required']);
+        exit();
+    }
+    $csrf_sent = $_POST['csrf_token'] ?? ($_SERVER['HTTP_X_CSRF_TOKEN'] ?? null);
+    if (!is_string($csrf_sent) || empty($_SESSION['csrf_token']) || !hash_equals((string) $_SESSION['csrf_token'], $csrf_sent)) {
+        http_response_code(403);
+        echo json_encode(['error' => 'CSRF token verification failed. Reload the page and try again.']);
+        exit();
+    }
 
     if ($session_contact_primary == 0 && !$session_contact_is_billing_contact) {
-        redirect("post.php?logout");
+        $_SESSION['force_logout'] = time(); redirect('post.php?logout');   // one-time flag, no token in the URL (secLogoutAuthorized)
     }
 
     // Fetch Stripe provider info
@@ -1115,8 +1152,11 @@ if (isset($_GET['create_stripe_checkout'])) {
         exit();
     }
 
-    // Return URL when checkout finishes
-    $return_url = "https://$config_base_url/client/post.php?stripe_save_card&session_id={CHECKOUT_SESSION_ID}";
+    // Return URL when checkout finishes. Stripe sends the browser back with a plain GET (no way to attach the CSRF token), so the URL carries a one-time
+    // value that only this session was given (MSP-TENANT-6); stripe_save_card refuses anything else. A few are kept so a second open tab still works.
+    $setup_state = bin2hex(random_bytes(16));
+    $_SESSION['stripe_setup_states'] = array_slice(array_merge($_SESSION['stripe_setup_states'] ?? [], [$setup_state]), -5);
+    $return_url = "https://$config_base_url/client/post.php?stripe_save_card&state=$setup_state&session_id={CHECKOUT_SESSION_ID}";
 
     try {
         require_once '../plugins/stripe-php/init.php';
@@ -1146,10 +1186,25 @@ if (isset($_GET['create_stripe_checkout'])) {
 
 if (isset($_GET['stripe_save_card'])) {
 
-    // validateCSRFToken($_GET['csrf_token']); Broken with Stripe Save Card JQ 2026-5-4
+    // MSP-TENANT-6: Stripe's return redirect cannot carry the CSRF token (that is why the old check was removed), so the return URL created by
+    // create_stripe_checkout carries a one-time state value bound to this session. Anything without a matching, unused value is refused before Stripe is contacted.
+    $return_state = (string) ($_GET['state'] ?? '');
+    $known_states = (array) ($_SESSION['stripe_setup_states'] ?? []);
+    $state_ok = false;
+    foreach ($known_states as $i => $known) {
+        if ($return_state !== '' && hash_equals((string) $known, $return_state)) {
+            $state_ok = true;
+            unset($known_states[$i]);
+        }
+    }
+    $_SESSION['stripe_setup_states'] = array_values($known_states);
+    if (!$state_ok) {
+        flash_alert("That card setup link is not valid any more. Please add your card again.", 'danger');
+        redirect("saved_payment_methods.php");
+    }
 
     if ($session_contact_primary == 0 && !$session_contact_is_billing_contact) {
-        redirect("post.php?logout");
+        $_SESSION['force_logout'] = time(); redirect('post.php?logout');   // one-time flag, no token in the URL (secLogoutAuthorized)
     }
 
     // Get Stripe provider
@@ -1292,7 +1347,7 @@ if (isset($_GET['delete_saved_payment'])) {
     validateCSRFToken($_GET['csrf_token']);
 
     if ($session_contact_primary == 0 && !$session_contact_is_billing_contact) {
-        redirect("post.php?logout");
+        $_SESSION['force_logout'] = time(); redirect('post.php?logout');   // one-time flag, no token in the URL (secLogoutAuthorized)
     }
 
     $saved_payment_id = intval($_GET['delete_saved_payment']);
@@ -1471,7 +1526,7 @@ if (isset($_POST['client_add_document'])) {
 
     // Permission check - only primary or technical contacts can create documents
     if ($session_contact_primary == 0 && !$session_contact_is_technical_contact) {
-        redirect("post.php?logout");
+        $_SESSION['force_logout'] = time(); redirect('post.php?logout');   // one-time flag, no token in the URL (secLogoutAuthorized)
     }
 
     $document_name = sanitizeInput($_POST['document_name']);
@@ -1520,7 +1575,7 @@ if (isset($_POST['client_upload_document'])) {
 
     // Permission check - only primary or technical contacts can upload documents
     if ($session_contact_primary == 0 && !$session_contact_is_technical_contact) {
-        redirect("post.php?logout");
+        $_SESSION['force_logout'] = time(); redirect('post.php?logout');   // one-time flag, no token in the URL (secLogoutAuthorized)
     }
 
     $document_name = sanitizeInput($_POST['document_name']);

@@ -8,6 +8,7 @@ require_once __DIR__ . '/includes/firebase.php';
 require_once __DIR__ . '/includes/notification_categories.php';
 require_once __DIR__ . '/includes/billing_guards.php';
 require_once __DIR__ . '/includes/net_guards.php';
+require_once __DIR__ . '/includes/inbound_routing.php';
 require_once __DIR__ . '/includes/rivet_time.php';   // company-time output for stored timestamps (26.10.36; same file as RivetIT)
 require_once __DIR__ . '/includes/rmm_time.php';
 require_once __DIR__ . '/includes/mail_templates.php';   // renderMailTemplate(): every ticket/portal email's subject and body (DB 2.6.107)
@@ -542,6 +543,10 @@ function formatPhoneNumber($phoneNumber, $country_code = '', $show_country_code 
 function mkdirMissing($dir) {
     if (!is_dir($dir)) {
         mkdir($dir);
+    }
+    // RT1121-R2: an index file so a web server with directory listings on (Apache autoindex) cannot enumerate the upload names
+    if (is_dir($dir) && !is_file($dir . '/index.php')) {
+        @file_put_contents($dir . '/index.php', "<?php\nhttp_response_code(403);\n");
     }
 }
 
@@ -2791,17 +2796,63 @@ function checkFileUpload($file, $allowed_extensions)
         return false;
     }
 
-    // Read the file content
-    $fileContent = file_get_contents($tmp);
-
-    // Hash the file content using SHA-256
-    $hashedContent = hash('md5', $fileContent);
-
-    // Generate a secure filename using the hashed content
-    // MSP-DS-71: an alphanumeric suffix (randomString() is base64url and added '-'/'_' to ~6% of names, which every caller then rejected)
-    $secureFilename = $hashedContent . bin2hex(random_bytes(1)) . '.' . $extension;
+    // MSP-DATA-3 / MSP-TENANT-4: the stored name is a 128-bit random token. It used to be md5(content) plus ONE random byte, so anyone
+    // who held the file's bytes could find it under /uploads/<kind>/<id>/ in a few hundred requests. Callers keep using the returned
+    // alphanumeric name as the reference stored in the database, so nothing else changes; files saved earlier keep their old names.
+    // MSP-DS-71: hex only (randomString() is base64url and added '-'/'_' to ~6% of names, which every caller then rejected).
+    $secureFilename = bin2hex(random_bytes(16)) . '.' . $extension;
 
     return $secureFilename;
+}
+
+// MSP-DATA-5: checkFileUpload() validates the extension and size only, so a JSON/HTML/script body named shot.png was accepted. Image-only
+// endpoints use this instead: the bytes must actually be an image (or a PDF where the endpoint allows one) of the type the extension
+// claims. Same return value as checkFileUpload(): the stored name, or false.
+function checkImageUpload($file, $allowed_extensions, bool $flash = true)
+{
+    $tmp = $file['tmp_name'] ?? '';
+    // RT1121-R3: a refusal is reported to the person who uploaded (flash), never silently dropped while the page says "saved".
+    // RT1121-R4: a JSON endpoint (TinyMCE paste) passes $flash = false: it answers with its own error and must not leave a flash behind that
+    // the next, unrelated page would show.
+    $refuse = function (string $why) use ($tmp, $flash) {
+        if ($flash && is_string($tmp) && $tmp !== '' && function_exists('flash_alert')) {
+            try {
+                rivetUploadRefusedThisRequest(true);
+                flash_alert('That file was not saved: ' . $why, 'warning');
+            } catch (\Throwable $e) {
+            }
+        }
+        return false;
+    };
+    $secure = checkFileUpload($file, $allowed_extensions);
+    if ($secure === false || !is_string($tmp) || $tmp === '' || !is_file($tmp)) {
+        return $refuse('the file type or size is not allowed.');
+    }
+
+    $extension = strtolower(pathinfo((string) $secure, PATHINFO_EXTENSION));
+    $by_ext = [
+        'jpg'  => ['image/jpeg'],
+        'jpeg' => ['image/jpeg'],
+        'png'  => ['image/png'],
+        'gif'  => ['image/gif'],
+        'webp' => ['image/webp'],
+        'ico'  => ['image/x-icon', 'image/vnd.microsoft.icon', 'image/png'],   // a PNG saved as favicon.ico is what most icon tools produce, and browsers render it
+        'pdf'  => ['application/pdf'],
+    ];
+    if (!isset($by_ext[$extension])) {
+        return $refuse('only JPG, PNG, GIF, WebP, ICO and PDF files are accepted here.');   // svg and anything else is never an "image" here
+    }
+
+    $finfo = new finfo(FILEINFO_MIME_TYPE);
+    $detected = $finfo->file($tmp);
+    if (!is_string($detected) || !in_array($detected, $by_ext[$extension], true)) {
+        return $refuse('the file contents do not match its ".' . $extension . '" extension. Save or export it in that format and try again.');
+    }
+    if ($extension !== 'pdf' && @getimagesize($tmp) === false) {
+        return $refuse('the file is not a valid image.');   // the magic bytes look right but it does not parse as an image
+    }
+
+    return $secure;
 }
 
 function sanitizeInput($input) {
@@ -3968,6 +4019,64 @@ function lookupUserPermission($module) {
     return false;
 }
 
+// MSP-TENANT-2: SQL fragment limiting a list to the clients a client-restricted user may see ("AND <column> IN (their client ids)"). Empty for admins and for users with
+// no client-permission rows (unrestricted). $allowZero keeps rows whose client column is 0 (e.g. projects that belong to no client). $column is a trusted literal.
+function clientScopeSql($column, $allowZero = false) {
+    global $client_access_string, $session_is_admin;
+
+    if (!empty($session_is_admin) || empty($client_access_string)) {
+        return '';
+    }
+
+    $ids = implode(',', array_filter(array_map('intval', explode(',', (string) $client_access_string))));
+    if ($ids === '') {
+        return '';
+    }
+
+    return $allowZero ? " AND ($column IN ($ids) OR $column = 0)" : " AND $column IN ($ids)";
+}
+
+// MSP-TENANT-1: SQL fragment for pages/pop-ups that mix modules (a contact page lists the contact's tickets, assets, credentials, documents...). Appended to a
+// WHERE clause it returns no rows when the role has no access to the owning module, so a role holding only module_client never reads support/credential data.
+function moduleDenySql($module) {
+    return lookupUserPermission($module) >= 1 ? '' : ' AND 1 = 0';
+}
+
+// MSP-TENANT-1 (r2): the client overview's activity feed is an ALLOW-list. Every log_type that logAction() writes maps to the module that owns the record it
+// describes; a type is shown only when the viewer holds that module (both modules, for a type that spans two), and a type that is not mapped here is hidden by
+// default, so a new log type can never leak support / credential / finance text to a module_client-only role. An administrator sees everything. The returned
+// fragment is " AND log_type IN (...)" (or '' for an administrator); types match case-insensitively (the column collation).
+function clientActivityLogFilterSql() {
+    global $mysqli, $session_is_admin;
+
+    if (!empty($session_is_admin)) {
+        return '';
+    }
+    $map = [
+        'module_client'     => ['Client', 'Contact', 'Client Login'],
+        'module_support'    => ['Ticket', 'Ticket Reply', 'Ticket View', 'Recurring Ticket', 'Recurring_Ticket', 'Asset', 'Asset Interface', 'Document', 'Document Version', 'File', 'Folder',
+                                'Network', 'Network Drive', 'Domain', 'Certificate', 'Software', 'Project', 'Task', 'Service', 'Vendor', 'Vendor Contact', 'Location', 'Rack', 'Printer',
+                                'Structured Documentation', 'Structured Doc', 'Mail Request', 'Worksheet', 'Outtake', 'Calendar Event', 'Calendar', 'RMM', 'Endpoint Agent', 'Support', 'Email', 'Mail', 'Mailbox', 'Tag', 'Category', 'Automation',
+                                'Compliance', 'Client Portal', 'Integration', 'Onboarding Template', 'Ticket Template', 'Project Template', 'Comet', 'UniFi'],
+        'module_credential' => ['Credential', 'Crednetial'],
+        'module_kb'         => ['Knowledge Base'],
+        'module_sales'      => ['Invoice', 'Quote', 'Recurring Invoice', 'Contract', 'Opportunity', 'Product', 'CRM Activity', 'CRM Campaign', 'Pax8'],   // RT1121-R3: Pax8 rows carry recurring-invoice prices
+        'module_financial'  => ['Payment', 'Payments', 'Expense', 'Recurring Expense', 'Revenue', 'Trip', 'Credit', 'Account Transfer', 'Stripe', 'Refund', 'Accounting', 'Payment Provider'],   // RT1121-R4: a saved-payment-method delete is logged against the client under this type
+    ];
+    $shown = [];
+    foreach ($map as $module => $types) {
+        if (lookupUserPermission($module) >= 1) {
+            $shown = array_merge($shown, $types);
+        }
+    }
+    // a share names a document or a credential: it needs both modules
+    if (lookupUserPermission('module_support') >= 1 && lookupUserPermission('module_credential') >= 1) {
+        array_push($shown, 'Share', 'Sharing');
+    }
+
+    return " AND log_type IN ('" . implode("','", array_map(fn($t) => mysqli_real_escape_string($mysqli, $t), $shown)) . "')";
+}
+
 // Single source of truth for "what does resolving a ticket actually mean" - a
 // "Resolved" (4) selection is treated as an immediate alias for "Closed" (5)
 // almost everywhere in this app. Several call sites independently duplicated
@@ -4239,7 +4348,7 @@ function notifyUser($user_id, $type, $details, $action = null, $client_id = 0, $
     }
 }
 
-function logAction($type, $action, $description, $client_id = 0, $entity_id = 0) {
+function logAction($type, $action, $description, $client_id = 0, $entity_id = 0, array $audit_extra = []) {
     global $mysqli, $session_user_agent, $session_ip, $session_user_id;
 
     $client_id = intval($client_id);
@@ -4272,10 +4381,10 @@ function logAction($type, $action, $description, $client_id = 0, $entity_id = 0)
     // RivetCore audit trail (structured, append-only). Logins plus administrative/security actions (see CoreBridge::AUDITED_TYPES); OFF unless
     // settings.config_core_audit_enabled = 1, and fail-safe: it can never break a log call or a sign-in.
     if (class_exists(\RivetMSP\Core\CoreBridge::class)) {
-        if ($raw_log_type === 'Login') {
+        if ($raw_log_type === 'Login' || ($raw_log_type === 'API' && $raw_log_action === 'Login Failed')) {   // round 4: mobile API sign-in failures reach the audit chain, webhooks and event rules again (as auth.login_failed)
             \RivetMSP\Core\CoreBridge::recordLogin($raw_log_type, $raw_log_action, $raw_log_description, $session_user_id);
         } else {
-            \RivetMSP\Core\CoreBridge::recordAction($raw_log_type, $raw_log_action, $raw_log_description, $session_user_id, $entity_id, $client_id);
+            \RivetMSP\Core\CoreBridge::recordAction($raw_log_type, $raw_log_action, $raw_log_description, $session_user_id, $entity_id, $client_id, $audit_extra);   // MSP-MONEY-2: $audit_extra = old/new values for the audit trail only
         }
     }
 }
@@ -4459,10 +4568,62 @@ function getCompanyNameAndPhone(): array {
 // sites that have them wired up and can reassign from here - this is only
 // the fallback used at INSERT time, one tier below an explicit pick and one
 // tier above staying unassigned.
+// MSP-TENANT-2 (r3): the staff pickers only list active staff (user_type 1), but a handler used to trust whatever id was posted, so a crafted
+// request could make a client portal login (user_type 2, another tenant's contact) the assignee or owner and have the ticket e-mailed to them.
+// Returns $user_id when it is a staff account that is not archived, otherwise 0. 0 stays 0 (nothing chosen).
+function staffUserIdOrZero($mysqli, int $user_id): int {
+    $user_id = intval($user_id);
+    if ($user_id <= 0 || !$mysqli) {
+        return 0;
+    }
+    $res = mysqli_query($mysqli, "SELECT user_id FROM users WHERE user_id = $user_id AND user_type = 1 AND user_archived_at IS NULL LIMIT 1");
+    return ($res && mysqli_num_rows($res) > 0) ? $user_id : 0;
+}
+
+/**
+ * Round 5: may this staff account be given work on $client_id? A technician restricted to some clients (user_client_permissions rows) must not be assigned
+ * (or have the ticket subject and client name e-mailed to them for) a client outside that list; no rows = unrestricted. Not staff = never.
+ */
+function staffMayWorkClient($mysqli, int $user_id, int $client_id): bool {
+    if (staffUserIdOrZero($mysqli, $user_id) === 0) {
+        return false;
+    }
+    if ($client_id <= 0) {
+        return true;
+    }
+    // R6: an administrator role sees every client whatever rows exist (enforceClientAccess ignores them for admins), so it may be given any client's work
+    $r = mysqli_query($mysqli, "SELECT (SELECT COUNT(*) FROM user_client_permissions WHERE user_id = " . intval($user_id) . ") AS n_all, (SELECT COUNT(*) FROM user_client_permissions WHERE user_id = " . intval($user_id) . " AND client_id = " . intval($client_id) . ") AS n_this,
+        COALESCE((SELECT ur.role_is_admin FROM users u JOIN user_roles ur ON ur.role_id = u.user_role_id WHERE u.user_id = " . intval($user_id) . "), 0) AS is_admin");
+    $row = $r ? mysqli_fetch_assoc($r) : null;
+
+    return $row !== null && ((int) $row['is_admin'] === 1 || (int) $row['n_all'] === 0 || (int) $row['n_this'] > 0);
+}
+
+/**
+ * RT1121-R6: SQL fragment for an assignee picker on the users table: hides technicians restricted to other clients (the same rule as
+ * staffMayWorkClient). $keep_user_id (the current assignee) always stays listed so a legacy assignment is still shown and keepable.
+ */
+function assigneePickerClientSql(int $client_id, int $keep_user_id = 0, string $alias = 'users'): string {
+    if ($client_id <= 0) {
+        return '';
+    }
+    $a = preg_replace('/[^a-z_]/i', '', $alias);
+    // R7: an Administrator role is listed whatever rows exist (staffMayWorkClient allows it, so the picker must offer it)
+    return "AND (NOT EXISTS (SELECT 1 FROM user_client_permissions ucp_all WHERE ucp_all.user_id = $a.user_id)
+        OR EXISTS (SELECT 1 FROM user_roles ucp_r WHERE ucp_r.role_id = $a.user_role_id AND ucp_r.role_is_admin = 1)
+        OR EXISTS (SELECT 1 FROM user_client_permissions ucp_this WHERE ucp_this.user_id = $a.user_id AND ucp_this.client_id = " . intval($client_id) . ")"
+        . ($keep_user_id > 0 ? " OR $a.user_id = " . intval($keep_user_id) : '') . ")";
+}
+
 function resolveTicketAssignee(int $explicit_assigned_to, int $client_id = 0): int {
     global $config_ticket_default_technician_id, $mysqli;
     if ($explicit_assigned_to > 0) {
-        return $explicit_assigned_to;
+        // An explicit id must be an active staff account; anything else (a portal login, an archived or unknown id) falls through to the default technician / unassigned.
+        // RT1121-R6: ...and one who may work this client (a technician restricted to other clients is neither assigned nor notified; $client_id 0 = unknown/none, not restricted here)
+        $staff = staffUserIdOrZero($mysqli, $explicit_assigned_to);
+        if ($staff > 0 && staffMayWorkClient($mysqli, $staff, $client_id)) {
+            return $staff;
+        }
     }
     $default_tech = intval($config_ticket_default_technician_id ?? 0);
     if ($default_tech > 0) {
@@ -4692,7 +4853,10 @@ function rivetMailSafeExcerpt($html, int $max = 3000): string {
     return nl2br(nullable_htmlentities(mb_substr($text, 0, $max)));
 }
 
-function addTicket($contact_id, $contact_name, $contact_email, $client_id, $date, $subject, $message, $attachments, $original_message_file, $ccs, $mailbox_id = null, $mail_message_id = null) {
+// $sender_unverified (MSP-DATA-1): non-empty when the receiving provider's Authentication-Results did not vouch for the From address
+// (the text says what it reported). $sender_unknown (RT1121-R2): the provider gave no usable verdict; Cc watchers are dropped too. Such a message adds no Cc watchers (they would receive every public reply plus the guest link)
+// and the ticket carries an internal note so staff see the sender is unproven.
+function addTicket($contact_id, $contact_name, $contact_email, $client_id, $date, $subject, $message, $attachments, $original_message_file, $ccs, $mailbox_id = null, $mail_message_id = null, $sender_unverified = '', $sender_unknown = '') {
     global $mysqli, $config_app_name, $config_ticket_prefix, $config_ticket_client_general_notifications, $config_ticket_new_ticket_notification_email, $config_base_url, $config_ticket_from_name, $config_ticket_from_email, $config_ticket_default_billable;
     $company = getCompanyNameAndPhone();
     $company_name = $company['name'];
@@ -4798,7 +4962,7 @@ function addTicket($contact_id, $contact_name, $contact_email, $client_id, $date
         $att_extension = strtolower(pathinfo($att_name, PATHINFO_EXTENSION));
 
         if (in_array($att_extension, $allowed_extensions)) {
-            $att_saved_filename = md5(uniqid(rand(), true)) . '.' . $att_extension;
+            $att_saved_filename = bin2hex(random_bytes(16)) . '.' . $att_extension;   // MSP-DATA-3: unguessable
             $att_saved_path = $att_dir . $att_saved_filename;
             file_put_contents($att_saved_path, $attachment['content']);
 
@@ -4818,7 +4982,18 @@ function addTicket($contact_id, $contact_name, $contact_email, $client_id, $date
         mysqli_query($mysqli, "INSERT INTO ticket_watchers SET watcher_email = '$contact_email_esc', watcher_ticket_id = $id");
     }
 
-    // Add CCs as ticket watchers
+    // Add CCs as ticket watchers (MSP-DATA-1: never from a message whose sender is unproven)
+    if ($sender_unverified !== '') {
+        $ccs = [];
+        rivetAddUnverifiedSenderNote($mysqli, $id, (string) $sender_unverified);
+    } elseif ($sender_unknown !== '') {
+        // RT1121-R2: no trusted provider verdict either (e.g. standard IMAP with no authserv-id listed): Cc watchers are verified-only.
+        // The note appears only when a Cc was actually dropped, so staff know why and the admin knows to configure the authserv-id.
+        if ($ccs) {
+            rivetAddUnverifiedSenderNote($mysqli, $id, 'not verified: ' . (string) $sender_unknown);
+        }
+        $ccs = [];
+    }
     foreach ($ccs as $cc) {
         if (filter_var($cc, FILTER_VALIDATE_EMAIL) && !preg_match($bad_pattern, $cc)) {
             $cc_esc = mysqli_real_escape_string($mysqli, $cc);
@@ -4887,6 +5062,82 @@ function addTicket($contact_id, $contact_name, $contact_email, $client_id, $date
     runTicketCreatedAutomation($mysqli, $id);
 
     return $id;
+}
+
+// MSP-DATA-1: the staff-visible mark that an inbound message's sender was not verified by the mail provider.
+// RT1121-R4 $kind: 'unverified' (the provider reported a failure), 'unknown' (no usable verdict; softer wording), 'unrecorded' (a converted
+// request whose verdict was not kept), 'cc_dropped' (a converted request whose verdict was fine or off, only the Cc watchers were not added).
+function rivetAddUnverifiedSenderNote($mysqli, $ticket_id, $detail, $kind = 'unverified') {
+    $d = htmlspecialchars(mb_substr((string) $detail, 0, 120), ENT_QUOTES, 'UTF-8');
+    if ($kind === 'unknown') {
+        $text = '<b>Sender not verified.</b> This message could not be checked by the mail provider (' . $d . '), so it may not come from the address it claims. Confirm by another channel before acting on account, payment or access requests in it.';
+    } elseif ($kind === 'unrecorded') {
+        $text = '<b>Sender verification was not recorded.</b> This message was held for review and the result of the provider\'s check was not kept. Confirm account, payment or access requests in it by another channel; it was not given Cc watchers.';
+    } elseif ($kind === 'cc_dropped') {
+        // RT1121-R5: the verdict IS read from the mail log now, so do not claim it is not kept; 'ok' also covers "verification was off", so do not claim it was verified either
+        $text = 'Cc recipients were not added (a converted held request never adds Cc watchers). Nothing suggests the sender was spoofed; add watchers by hand if they belong.';
+    } else {
+        $text = '<b>Unverified sender.</b> The mail provider did not confirm this message came from the address it claims (' . $d . '). Do not act on account, payment or access requests in it without confirming by another channel; it was not given Cc watchers.';
+    }
+    $note = mysqli_real_escape_string($mysqli, $text);
+    mysqli_query($mysqli, "INSERT INTO ticket_replies SET ticket_reply = '$note', ticket_reply_type = 'Internal', ticket_reply_by = 0, ticket_reply_ticket_id = " . intval($ticket_id));
+}
+
+// RT1121-R6: ONE place decides the verdict, from the reason and the newest mail_log detail (null = no log row). Order matters: the reason
+// 'unverified_sender' is a reported failure and wins over everything (including a '[unknown]' detail); then no row = 'unrecorded'; then the
+// '[unknown]' marker = 'unknown' (no usable provider verdict, softer); then any other 'unproven: ' = 'unproven'; else 'ok' (verified or verification off).
+function rivetMailRequestVerdictOf($reason, $detail) {
+    if ((string) $reason === 'unverified_sender') {
+        return 'unproven';
+    }
+    if ($detail === null) {
+        return 'unrecorded';
+    }
+    $detail = (string) $detail;
+    if (str_starts_with($detail, 'unproven: [unknown]')) {
+        return 'unknown';
+    }
+    return str_starts_with($detail, 'unproven: ') ? 'unproven' : 'ok';
+}
+
+// The staff-visible badge for a verdict (queues, view and convert modals); '' for 'ok'.
+function rivetMailRequestVerdictBadge($verdict, $reason = '', $quiet_unrecorded = false) {
+    if ($verdict === 'unproven') {
+        // the 'Unverified sender' reason badge already says it in the queues
+        return (string) $reason === 'unverified_sender' ? '' : '<span class="badge text-bg-danger ms-1" title="The mail provider did not verify that this message came from the address it claims. Confirm by another channel before acting on it.">Not verified</span>';
+    }
+    if ($verdict === 'unknown') {
+        return '<span class="badge text-bg-warning ms-1" title="The mail provider gave no usable verdict, so the sender could not be checked. Confirm by another channel before acting on account, payment or access requests.">Not checked</span>';
+    }
+    if ($verdict === 'unrecorded' && !$quiet_unrecorded) {   // the queues stay quiet about it (many held requests have no log row); the view and convert modals say it
+        return '<span class="badge text-bg-secondary ms-1">Verification not recorded</span>';
+    }
+    return '';
+}
+
+// RT1121-R4: the sender-verification verdict of a held mail request, read from the mail log row written when it was queued ('unproven: ' prefix).
+// Returns 'unproven', 'unknown' (no usable provider verdict), 'ok' (verified or verification was off) or 'unrecorded' (no log row left).
+function rivetMailRequestVerdict($mysqli, $mail_request_id, $reason = '') {
+    $r = mysqli_query($mysqli, "SELECT mail_log_detail FROM mail_log WHERE mail_log_mail_request_id = " . intval($mail_request_id) . " ORDER BY mail_log_id DESC LIMIT 1");
+    $row = $r ? mysqli_fetch_assoc($r) : null;
+    return rivetMailRequestVerdictOf($reason, $row ? (string) $row['mail_log_detail'] : null);
+}
+
+// RT1121-R5: the same verdict for many requests in ONE query (list pages). $rows = list of ['mail_request_id' =>, 'mail_request_reason' =>]; returns id => verdict (same states as above).
+function rivetMailRequestVerdicts($mysqli, array $rows) {
+    $reasons = [];
+    foreach ($rows as $r) {
+        $id = intval($r['mail_request_id'] ?? 0);
+        if ($id > 0) { $reasons[$id] = (string) ($r['mail_request_reason'] ?? ''); }
+    }
+    $details = [];
+    if ($reasons) {
+        $r = mysqli_query($mysqli, "SELECT mail_log_mail_request_id AS rid, mail_log_detail FROM mail_log WHERE mail_log_mail_request_id IN (" . implode(',', array_keys($reasons)) . ") ORDER BY mail_log_id ASC");
+        while ($r && ($row = mysqli_fetch_assoc($r))) { $details[intval($row['rid'])] = (string) $row['mail_log_detail']; }   // the newest row per request wins (ascending, last assignment)
+    }
+    $out = [];
+    foreach ($reasons as $id => $reason) { $out[$id] = rivetMailRequestVerdictOf($reason, $details[$id] ?? null); }
+    return $out;
 }
 
 // $mail_message_id is the inbound Message-ID; $meta['outcome'] reports what happened ('reply_added', 'ticket_closed',
@@ -4993,9 +5244,9 @@ function addReply($from_email, $date, $subject, $ticket_number, $message, $attac
             return true;
         }
 
-        if (empty($ticket_contact_email) || $ticket_contact_email !== $from_email) {
-            $from_email_esc2 = mysqli_real_escape_string($mysqli, $from_email);
-            $row2 = mysqli_fetch_assoc(mysqli_query($mysqli, "SELECT contact_id FROM contacts WHERE contact_email = '$from_email_esc2' AND contact_client_id = $client_id LIMIT 1"));
+        // RT1121-R3: the same ADDRESS (inboundAddressKey), not a collation-folded look-alike: bób@x is not bob@x
+        if (empty($ticket_contact_email) || inboundAddressKey($ticket_contact_email) !== inboundAddressKey($from_email)) {
+            $row2 = inboundContactOfClient($mysqli, $from_email, $client_id);
             if ($row2) {
                 $ticket_reply_contact = intval($row2['contact_id']);
             } else {
@@ -5038,6 +5289,18 @@ function addReply($from_email, $date, $subject, $ticket_number, $message, $attac
         $reply_mid_sql = $reply_mid_norm !== '' ? "'" . mysqli_real_escape_string($mysqli, $reply_mid_norm) . "'" : 'NULL';
         mysqli_query($mysqli, "INSERT INTO ticket_replies SET ticket_reply = '$message_esc', ticket_reply_mail_message_id = $reply_mid_sql, ticket_reply_type = '$ticket_reply_type', ticket_reply_time_worked = '00:00:00', ticket_reply_by = $ticket_reply_contact, ticket_reply_ticket_id = $ticket_id");
         $reply_id = mysqli_insert_id($mysqli);
+        if (!empty($meta['sender_unverified'])) {
+            rivetAddUnverifiedSenderNote($mysqli, $ticket_id, (string) $meta['sender_unverified']);
+        } elseif (!empty($meta['sender_unknown'])) {
+            // RT1121-R4: no usable provider verdict (IMAP without a trusted authserv-id, unparseable header): a softer note, at most once per ticket and
+            // sender per day so a chatty thread is not buried in notes. The sender's address is in the text and is what the day-window matches on.
+            $who_txt = htmlspecialchars(mb_substr((string) $from_email, 0, 60), ENT_QUOTES, 'UTF-8');
+            $who_like = mysqli_real_escape_string($mysqli, addcslashes('Reply from ' . $who_txt . ':', '%_\\'));
+            $seen = mysqli_query($mysqli, "SELECT 1 FROM ticket_replies WHERE ticket_reply_ticket_id = $ticket_id AND ticket_reply_by = 0 AND ticket_reply_type = 'Internal' AND ticket_reply LIKE '%$who_like%' AND ticket_reply LIKE '%Sender not verified%' AND ticket_reply_created_at > NOW() - INTERVAL 1 DAY LIMIT 1");
+            if ($seen && mysqli_num_rows($seen) === 0) {
+                rivetAddUnverifiedSenderNote($mysqli, $ticket_id, 'Reply from ' . mb_substr((string) $from_email, 0, 60) . ': ' . (string) $meta['sender_unknown'], 'unknown');
+            }
+        }
 
         // New client email reply invalidates any cached AI summary for this ticket
         require_once __DIR__ . '/includes/ai_functions.php';
@@ -5051,7 +5314,7 @@ function addReply($from_email, $date, $subject, $ticket_number, $message, $attac
             $att_extension = strtolower(pathinfo($att_name, PATHINFO_EXTENSION));
 
             if (in_array($att_extension, $allowed_extensions)) {
-                $att_saved_filename = md5(uniqid(rand(), true)) . '.' . $att_extension;
+                $att_saved_filename = bin2hex(random_bytes(16)) . '.' . $att_extension;   // MSP-DATA-3: unguessable
                 $att_saved_path = $ticket_dir . $att_saved_filename;
                 file_put_contents($att_saved_path, $attachment['content']);
 
@@ -5170,7 +5433,7 @@ function createMailRequestFromInbound(int $mailbox_id, string $from_email, strin
     // re-applies its own allow-list against at conversion time.
     foreach ($attachments as $attachment) {
         $att_name = $attachment['name'];
-        $att_saved_filename = md5(uniqid(rand(), true)) . '.bin';
+        $att_saved_filename = bin2hex(random_bytes(16)) . '.bin';   // MSP-DATA-3: unguessable
         file_put_contents($holding_dir . $att_saved_filename, $attachment['content']);
 
         $att_name_esc = mysqli_real_escape_string($mysqli, sanitizeInputRaw($att_name));   // one escape (MSP-DS-159)
@@ -5212,13 +5475,20 @@ function convertMailRequestToTicket(int $mail_request_id, int $client_id): ?int 
     $subject = $req['mail_request_subject'];
     $message_body = (string) $req['mail_request_body'];
     $ccs = !empty($req['mail_request_ccs']) ? explode(',', $req['mail_request_ccs']) : [];
+    // RT1121-R3 (CHAIN-MSP-1): Cc watchers are dropped on conversion for every request; staff can add watchers by hand.
+    // RT1121-R4: the verdict is not stored on the request but IS in the mail log row written when it was queued, so the note says what is
+    // known: unproven -> 'Unverified sender' (always, Cc or not); verified/off -> only that Cc watchers were not added (when there were any);
+    // no log row left -> 'verification was not recorded'.
+    $verdict = rivetMailRequestVerdict($mysqli, $mail_request_id, (string) ($req['mail_request_reason'] ?? ''));
+    $had_ccs = !empty($ccs);
+    $ccs = [];
     $received_at = $req['mail_request_received_at'];
     $eml_filename = $req['mail_request_eml_reference_name'];
 
     $contact_id = 0;
     if ($client_id > 0) {
         $from_email_esc = mysqli_real_escape_string($mysqli, $from_email);
-        $existing_contact = mysqli_fetch_assoc(mysqli_query($mysqli, "SELECT contact_id, contact_name, contact_email FROM contacts WHERE contact_email = '$from_email_esc' AND contact_client_id = $client_id AND contact_archived_at IS NULL LIMIT 1"));
+        $existing_contact = inboundContactOfClient($mysqli, $from_email, $client_id, true);   // RT1121-R3: same address, not a folded look-alike
 
         if ($existing_contact) {
             $contact_id = intval($existing_contact['contact_id']);
@@ -5252,7 +5522,18 @@ function convertMailRequestToTicket(int $mail_request_id, int $client_id): ?int 
         }
     }
 
-    $ticket_id = addTicket($contact_id, $contact_name, $contact_email, $client_id, $received_at, $subject, $message_body, $attachments, $eml_filename, $ccs, $mailbox_id, $req['mail_request_message_id'] ?? null);
+    $ticket_id = addTicket($contact_id, $contact_name, $contact_email, $client_id, $received_at, $subject, $message_body, $attachments, $eml_filename, $ccs, $mailbox_id, $req['mail_request_message_id'] ?? null, '', '');
+    if ($ticket_id) {
+        if ($verdict === 'unproven') {
+            rivetAddUnverifiedSenderNote($mysqli, $ticket_id, 'held for review: the mail provider did not verify the sender');
+        } elseif ($verdict === 'unknown') {
+            rivetAddUnverifiedSenderNote($mysqli, $ticket_id, 'held for review: no usable verdict from the mail provider', 'unknown');
+        } elseif ($verdict === 'unrecorded') {
+            rivetAddUnverifiedSenderNote($mysqli, $ticket_id, '', 'unrecorded');
+        } elseif ($had_ccs) {
+            rivetAddUnverifiedSenderNote($mysqli, $ticket_id, '', 'cc_dropped');
+        }
+    }
 
     mysqli_query($mysqli, "UPDATE mail_requests SET mail_request_archived_at = NOW(), mail_request_converted_ticket_id = " . intval($ticket_id) . " WHERE mail_request_id = $mail_request_id");
 
@@ -5489,11 +5770,24 @@ function redirect($url = null, $permanent = false) {
 }
 
 //Flash Alert Function
+// RT1121-R4: true once checkImageUpload() flashed a refusal in THIS request (a request-scoped flag, not an inference from the session text).
+function rivetUploadRefusedThisRequest(?bool $set = null): bool {
+    static $refused = false;
+    if ($set !== null) { $refused = $set; }
+    return $refused;
+}
+
 function flash_alert(string $message, string $type = 'success'): void {
     // Messages are built from sanitizeInput()ed names, so a quote arrives as \' or \" and used to show up with the backslash in the toast.
     $message = str_replace(["\\'", '\\"'], ["'", '"'], $message);
     // Several handlers pass 'alert', which toastr has no method for (the page threw and showed no message at all); it means a warning.
     if (!in_array($type, ['success', 'error', 'info', 'warning'], true)) { $type = 'warning'; }
+    // RT1121-R3: a refused upload (checkImageUpload) is not overwritten by the handler's own "Updated" message that follows it
+    $upload_refused = 'That file was not saved:';
+    if (rivetUploadRefusedThisRequest() && str_starts_with((string) ($_SESSION['alert_message'] ?? ''), $upload_refused) && !str_starts_with($message, $upload_refused)) {
+        $message = $_SESSION['alert_message'] . ' (' . $message . ')';
+        $type = 'warning';
+    }
     $_SESSION['alert_type'] = $type;
     $_SESSION['alert_message'] = $message;
 }

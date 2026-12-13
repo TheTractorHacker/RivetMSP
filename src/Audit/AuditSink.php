@@ -78,6 +78,8 @@ final class AuditSink
                     'app' => 'rivetmsp', 'audit_id' => (int) $r['audit_id'], 'event' => $r['event_type'], 'actor_user_id' => $r['actor_user_id'] === null ? null : (int) $r['actor_user_id'],
                     'entity_type' => $r['entity_type'], 'entity_id' => $r['entity_id'], 'action' => $r['action'], 'summary' => $r['summary'], 'metadata' => $meta,
                     'ip' => $r['ip_address'], 'request_id' => $r['request_id'], 'sealed' => ($r['row_hash'] ?? null) !== null, 'prev_hash' => $r['prev_hash'] ?? null, 'row_hash' => $r['row_hash'] ?? null,
+                    'accepted_unsealed' => !empty($r['accepted_unsealed']),   // R7: an unsealed row below the head that an administrator accepted at a Re-anchor
+                    'sealed_late' => !empty($r['sealed_late']),   // R2 MONEY-9: sealed long after it was written / dated out of order (an off-database copy of the alert)
                 ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE | JSON_HEX_TAG | JSON_HEX_AMP);
             }
             if ($path !== '' && self::pathProblem($path, $appRoot) === null) {

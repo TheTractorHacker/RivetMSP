@@ -492,6 +492,11 @@ while ($sm = mysqli_fetch_assoc($sql_unifi_site_maps)) {
                             <small class="text-muted" id="rmm_help_api_url">
                                 Tactical RMM: enter API server base URL (no trailing slash).
                             </small>
+                            <div class="form-check small mt-1">
+                                <input type="hidden" name="outbound_allow_private_present" value="1">
+                                <input class="form-check-input" type="checkbox" name="outbound_allow_private" value="1" id="oap_rmm_<?= bin2hex(random_bytes(3)) ?>" <?= rivetOutboundAllowPrivate($mysqli, 'rmm') ? 'checked' : '' ?>>
+                                <label class="form-check-label text-muted">Allow a private (LAN) address for this integration. Off: only public hosts are accepted when you save a new address.</label>
+                            </div>
                         </div>
 
                         <div class="form-group">
@@ -594,6 +599,11 @@ while ($sm = mysqli_fetch_assoc($sql_unifi_site_maps)) {
                             <label class="text-muted small mb-1">Server URL</label>
                             <input type="text" class="form-control form-control-sm" name="config_comet_server_url"
                                    value="<?= nullable_htmlentities($config_comet_server_url) ?>" placeholder="http://10.1.0.35:8060">
+                            <div class="form-check mt-1">
+                                <input type="hidden" name="outbound_allow_private_present" value="1">
+                                <input type="checkbox" class="form-check-input" name="outbound_allow_private" value="1" id="oap_comet" <?= rivetOutboundAllowPrivate($mysqli, 'comet') ? 'checked' : '' ?>>
+                                <label class="form-check-label small text-muted" for="oap_comet">Allow a private (LAN) address for this integration. Off: only public hosts are accepted when you save a new address.</label>
+                            </div>
                             <div class="form-check mt-1">
                                 <input type="checkbox" class="form-check-input" id="config_comet_verify_ssl" name="config_comet_verify_ssl" value="1" <?php if ($config_comet_verify_ssl) { echo 'checked'; } ?>>
                                 <label class="form-check-label small" for="config_comet_verify_ssl">Verify SSL certificate (https only)</label>
@@ -1329,6 +1339,11 @@ while ($sm = mysqli_fetch_assoc($sql_unifi_site_maps)) {
                                 <input type="text" class="form-control form-control-sm" name="integration_host" id="unifi_integration_host"
                                        placeholder="10.1.0.30">
                                 <small class="text-muted">Hostname or IP of your UniFi OS device (UDM, CloudKey, etc.)</small>
+                                <div class="form-check small mt-1">
+                                    <input type="hidden" name="outbound_allow_private_present" value="1">
+                                    <input class="form-check-input" type="checkbox" name="outbound_allow_private" value="1" id="oap_unifi_<?= bin2hex(random_bytes(3)) ?>" <?= rivetOutboundAllowPrivate($mysqli, 'unifi') ? 'checked' : '' ?>>
+                                    <label class="form-check-label text-muted">Allow a private (LAN) address for this integration. Off: only public hosts are accepted when you save a new address.</label>
+                                </div>
                             </div>
 
                             <div class="form-group">
@@ -1487,6 +1502,8 @@ function rmmUpdateModalLabels(type) {
     document.getElementById('rmm_help_api_url').innerHTML          = h.help_api_url;
     document.getElementById('rmm_label_web_url').textContent       = h.label_web_url || 'Dashboard / Web URL';
     document.getElementById('rmm_integration_web_url').placeholder = h.placeholder_web_url;
+    // RT1121-R4: a Level "organization id" is a bare slug, which the browser rejects in a type=url field; the server checks the shape either way
+    document.getElementById('rmm_integration_web_url').type        = type === 'level' ? 'text' : 'url';
     document.getElementById('rmm_help_web_url').innerHTML          = h.help_web_url;
     document.getElementById('rmm_label_api_key').textContent       = h.label_api_key || 'API Key';
     document.getElementById('rmm_help_api_key').innerHTML          = h.help_api_key;

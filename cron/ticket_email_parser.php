@@ -305,7 +305,26 @@ function processInboundMessage(
 
     $norm = $intake['norm'] ?? null;
     $prep = $intake['prep'] ?? null;
+    $route = [];
     $mail_message_id = (string) ($norm['message_id'] ?? '');
+
+    // MSP-DATA-1: the From header is the sender's own claim. The provider's Authentication-Results verdict (topmost header, trusted
+    // authserv-id) decides whether the claim may auto-route mail. enforce: anything not verified is held for review (reason
+    // 'unverified_sender'); warn: filed as before, but a positive failure is marked on the ticket and adds no Cc watchers.
+    $auth = ['mode' => 'off', 'status' => 'unknown', 'detail' => ''];
+    if ($norm !== null) {
+        $auth = \RivetMSP\Mail\SenderAuth::assessForMailbox($mysqli, $mailbox_id, $norm, $from_email);
+    }
+    $auth_block = $auth['mode'] === 'enforce' && $auth['status'] !== 'verified';
+    $auth_flag = $auth['mode'] !== 'off' && $auth['status'] === 'unverified' ? $auth['detail'] : '';   // positive evidence the claim is unproven
+    // RT1121-R2: Cc watchers need a VERIFIED sender. 'unknown' (no trusted provider header: IMAP without an authserv-id, unparseable header)
+    // is not proof either, so warn mode drops the Cc watchers for it too (the ticket only gets a note when a Cc was actually dropped).
+    $auth_unknown = $auth['mode'] !== 'off' && $auth['status'] === 'unknown' ? $auth['detail'] : '';
+    // The per-sender rate cap counts unproven mail in its own bucket, so spoofing a sender cannot use up that sender's verified allowance.
+    $unproven = $auth['mode'] !== 'off' && $auth['status'] !== 'verified';
+    // RT1121-R5: a status-'unknown' verdict (no usable provider header) is logged as 'unproven: [unknown] ...' so converting a held request later can use the
+    // softer wording instead of the 'provider did not confirm' one; the 'unproven: ' prefix (rate bucket, queue badge) is unchanged.
+    $mark = static fn (?string $d): ?string => $unproven ? 'unproven: ' . ($auth['status'] === 'unknown' ? '[unknown] ' : '') . $d : $d;
 
     $from_domain = explode("@", $from_email);
     $from_domain = sanitizeInputRaw(end($from_domain));
@@ -320,8 +339,9 @@ function processInboundMessage(
     }
 
     // Runs addReply() for a ticket number and records the outcome for the mail log. Returns whether the message was handled.
-    $reply_to = function (int $ticket_number, string $detail) use (&$mail_log_outcome, &$mail_log_detail, &$mail_log_ticket_id, &$mail_log_mail_request_id, $from_email, $date, $subject, $reply_body, $attachments, $mailbox_id, $from_name, $ccs, $original_message_file, $mail_message_id, $mysqli): bool {
-        $meta = [];
+    $reply_to = function (int $ticket_number, string $detail) use (&$mail_log_outcome, &$mail_log_detail, &$mail_log_ticket_id, &$mail_log_mail_request_id, $from_email, $date, $subject, $reply_body, $attachments, $mailbox_id, $from_name, $ccs, $original_message_file, $mail_message_id, $mysqli, $auth_flag, $auth_unknown, $mark): bool {
+        // RT1121-R4: a status-'unknown' reply (no usable provider verdict) gets a softer note too; the mailbox help text promised a mark
+        $meta = $auth_flag !== '' ? ['sender_unverified' => $auth_flag] : ($auth_unknown !== '' ? ['sender_unknown' => $auth_unknown] : []);
         $handled = addReply($from_email, $date, $subject, $ticket_number, $reply_body, $attachments, $mailbox_id, $from_name, $ccs, $original_message_file, $mail_message_id, $meta);
         if (!$handled) {
             return false;
@@ -349,7 +369,7 @@ function processInboundMessage(
     // 0-3. Duplicate / machine-generated / rate cap / Message-ID threading
     if ($norm !== null) {
         $store = new IntakeStore($mysqli);
-        $route = InboundRouter::preRoute($store, $norm, ['rate_cap' => MailSettings::int($mysqli, 'rate_cap_per_hour')]);
+        $route = InboundRouter::preRoute($store, $norm, ['rate_cap' => MailSettings::int($mysqli, 'rate_cap_per_hour'), 'rate_unproven' => $unproven]);
 
         switch ($route['action']) {
             case 'duplicate':
@@ -371,10 +391,13 @@ function processInboundMessage(
                     $quarantine_id = createMailRequestFromInbound($mailbox_id, $from_email, $from_name, $subject, $ccs, $date, substr($message_body, 0, 20000), [], $original_message_file, $mail_message_id, 'rate_limited');
                 }
                 MailHealth::alert($mysqli, 'ratelimit:' . sha1(strtolower($from_email)), 'Sender rate limit reached', "$from_email sent {$route['count']} messages in the last hour (cap " . MailSettings::int($mysqli, 'rate_cap_per_hour') . "). Further mail from this sender is held under Mail requests (reason: rate limited) until an admin reviews it - possible mail loop or flood.", '/admin/mail_requests.php');
-                logMailEvent($mailbox_id, $from_email, $from_name, $subject, 'rate_limited', $route['detail'], null, $quarantine_id);
+                logMailEvent($mailbox_id, $from_email, $from_name, $subject, 'rate_limited', $mark($route['detail']), null, $quarantine_id);
                 return true;
 
             case 'thread':
+                if ($auth_block) {
+                    break;   // an unverified sender may not file into an existing ticket by threading headers; held below
+                }
                 $tn_row = mysqli_fetch_assoc(mysqli_query($mysqli, "SELECT ticket_number FROM tickets WHERE ticket_id = " . intval($route['ticket_id']) . " LIMIT 1"));
                 if ($tn_row && $reply_to(intval($tn_row['ticket_number']), $route['detail'])) {
                     $email_processed = true;
@@ -383,8 +406,33 @@ function processInboundMessage(
         }
     }
 
+    $subject_has_tag = preg_match("/\[$config_ticket_prefix_re(\d+)\]/", $subject, $ticket_number_matches) === 1;
+
+    // MSP-DATA-1 (enforce): nothing below may auto-file mail whose sender the provider did not vouch for.
+    // Only mail that WOULD have been filed automatically is held (a ticket tag or thread, a known contact, a routable domain, or a
+    // mailbox that queues unknown senders); everything else keeps its old outcome, so spam does not flood the review queue.
+    if (!$email_processed && $auth_block) {
+        $held_would_route = $mailbox_parse_unknown_senders
+            || (($route['action'] ?? '') === 'thread')
+            || $subject_has_tag
+            || inboundTrustedContact($mysqli, $from_email)
+            || inboundDomainOwnerClient($mysqli, $from_domain, true) > 0;
+    } else {
+        $held_would_route = false;
+    }
+    if (!$email_processed && $auth_block && $held_would_route) {
+        $held_id = 0;
+        if ($mail_message_id !== '' && (new IntakeStore($mysqli))->isImported(\RivetMSP\Mail\MessageId::normalize($mail_message_id))) {
+            $held_id = 0;   // already held on an earlier poll
+        } else {
+            $held_id = createMailRequestFromInbound($mailbox_id, $from_email, $from_name, $subject, $ccs, $date, $message_body, $attachments, $original_message_file, $mail_message_id, 'unverified_sender');
+        }
+        logMailEvent($mailbox_id, $from_email, $from_name, $subject, 'mail_request', $mark('Sender not verified (' . $auth['detail'] . ') - held for review'), null, $held_id ?: null);
+        return true;
+    }
+
     // 1. Reply to existing ticket with the number in subject
-    if (!$email_processed && preg_match("/\[$config_ticket_prefix_re(\d+)\]/", $subject, $ticket_number_matches)) {
+    if (!$email_processed && $subject_has_tag) {
         $ticket_number = intval($ticket_number_matches[1]);
         $email_processed = $reply_to($ticket_number, "Matched ticket #$ticket_number by subject tag");
     }
@@ -441,7 +489,7 @@ function processInboundMessage(
             $contact_email = (string) $rowc['contact_email'];
             $client_id     = intval($rowc['contact_client_id']);
 
-            $email_processed = addTicket($contact_id, $contact_name, $contact_email, $client_id, $date, $subject, $message_body, $attachments, $original_message_file, $ccs, $mailbox_id, $mail_message_id);
+            $email_processed = addTicket($contact_id, $contact_name, $contact_email, $client_id, $date, $subject, $message_body, $attachments, $original_message_file, $ccs, $mailbox_id, $mail_message_id, $auth_flag, $auth_unknown);
             if ($email_processed) {
                 $mail_log_outcome = 'ticket_created';
                 $mail_log_detail = 'New ticket from known contact';
@@ -468,7 +516,7 @@ function processInboundMessage(
             logAction("Contact", "Create", "Email parser: created contact " . $contact_name, $client_id, $contact_id);
             customAction('contact_create', $contact_id);
 
-            $email_processed = addTicket($contact_id, $contact_name, $contact_email, $client_id, $date, $subject, $message_body, $attachments, $original_message_file, $ccs, $mailbox_id, $mail_message_id);
+            $email_processed = addTicket($contact_id, $contact_name, $contact_email, $client_id, $date, $subject, $message_body, $attachments, $original_message_file, $ccs, $mailbox_id, $mail_message_id, $auth_flag, $auth_unknown);
             if ($email_processed) {
                 $mail_log_outcome = 'ticket_created';
                 $mail_log_detail = 'New ticket from known domain (new contact created)';
@@ -507,7 +555,7 @@ function processInboundMessage(
             : 'Unknown sender - mailbox does not queue unknown senders';
     }
 
-    logMailEvent($mailbox_id, $from_email, $from_name, $subject, $mail_log_outcome, $mail_log_detail, $mail_log_ticket_id, $mail_log_mail_request_id);
+    logMailEvent($mailbox_id, $from_email, $from_name, $subject, $mail_log_outcome, $mark($mail_log_detail), $mail_log_ticket_id, $mail_log_mail_request_id);
 
     return $email_processed;
 }
@@ -937,7 +985,7 @@ function pollMailboxMicrosoftGraph(array $mailbox): array {
     $store = new IntakeStore($GLOBALS['mysqli']);
     $quarantine_id = null;
 
-    $select = 'id,internetMessageId,subject,from,ccRecipients,receivedDateTime,hasAttachments,body';
+    $select = 'id,internetMessageId,subject,from,ccRecipients,receivedDateTime,hasAttachments,body,internetMessageHeaders';
     $url = $graph_base . "/mailFolders/inbox/messages?" . http_build_query([
         '$filter' => 'isRead eq false',
         '$top'    => 25,

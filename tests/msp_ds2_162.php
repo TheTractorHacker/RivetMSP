@@ -48,7 +48,8 @@ $a = $run(3, 1, '10.0.0.9');
 $ok("the throttled request says so ($a)", str_contains($a, 'Too many uploads') && $files(3) === 0);
 $run(3, 1, '10.0.0.10');
 $ok('a different address is not affected', $files(3) === 1);
-$m->query("UPDATE logs SET log_created_at = NOW() - INTERVAL 11 MINUTE WHERE log_ip = '10.0.0.9'");
+// zone-independent: the app writes log_created_at in its own time zone (inc_set_timezone.php), this session may use another
+$m->query("UPDATE logs SET log_created_at = log_created_at - INTERVAL 11 MINUTE WHERE log_ip = '10.0.0.9'");
 $run(3, 1, '10.0.0.9');
 $ok('after the window passes the address can upload again', $files(3) === 2);
 

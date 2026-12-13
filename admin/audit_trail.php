@@ -25,7 +25,10 @@ $to = preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) ($_GET['to'] ?? '')) ? $_GET[
 $page_no = max(1, (int) ($_GET['page'] ?? 1));
 $per_page = 50;
 
-$filters = ['search' => $q, 'eventType' => $type, 'actorUserId' => $actor, 'from' => $from, 'to' => $to];
+// R3 M4: rows written since the UTC era are UTC, older ones company time: the day filters, the list and the CSV read each row in its own zone.
+$audit_era = $ready ? rivetAuditEra($mysqli) : null;
+$filters = ['search' => $q, 'eventType' => $type, 'actorUserId' => $actor,
+    'from' => $from !== '' ? rivetAuditBound($mysqli, $audit_era, $from . ' 00:00:00') : '', 'to' => $to !== '' ? rivetAuditBound($mysqli, $audit_era, $to . ' 23:59:59') : ''];
 
 /** User names for a set of actor ids (the users table belongs to the edition, not to Core). @param list<int> $ids @return array<int,string> */
 $userNames = static function (array $ids) use ($mysqli): array {
@@ -61,7 +64,7 @@ if ($ready) {
             if ($uid > 0 && !isset($names[$uid])) {
                 $names += $userNames([$uid]) + [$uid => ''];
             }
-            $line = [$r['audit_id'], $r['created_at'], $r['event_type'], $r['actor_user_id'], $names[$uid] ?? null, $r['entity_type'], $r['entity_id'], $r['action'], $r['summary'], $r['ip_address'], $r['request_id'], $r['metadata_json']];
+            $line = [$r['audit_id'], rivetAuditTimeIso($r['created_at'], $r['audit_id'], $audit_era, (string) $r['created_at']), $r['event_type'], $r['actor_user_id'], $names[$uid] ?? null, $r['entity_type'], $r['entity_id'], $r['action'], $r['summary'], $r['ip_address'], $r['request_id'], $r['metadata_json']];
             // Spreadsheet formula injection: neutralise cells that start with a formula character.
             fputcsv($out, array_map(static fn ($v) => preg_match('/^[=+\-@\t\r|]/', (string) $v) ? "'" . $v : $v, $line), ',', '"', '');
             $exported++;
@@ -122,7 +125,7 @@ if ($chain_cols) {
     $sink_problem = $sink_path !== '' ? \RivetMSP\Audit\AuditSink::pathProblem($sink_path, dirname(__DIR__)) : null;
     // M4-6: entries exist but none is sealed (the anchor file is missing, so nothing was sealed): accepting them starts a NEW chain and must be confirmed
     $chain_unsealed_only = \RivetMSP\Audit\AuditChain::deriveKey() !== null && (mysqli_num_rows(mysqli_query($mysqli, "SELECT 1 FROM audit_events LIMIT 1")) > 0) && (mysqli_num_rows(mysqli_query($mysqli, "SELECT 1 FROM audit_events WHERE row_hash IS NOT NULL LIMIT 1")) === 0);
-    $chain_status_label = ['ok' => ['success', 'Intact'], 'broken' => ['danger', 'BROKEN'], 'empty' => ['secondary', 'Nothing sealed yet'], 'key_changed' => ['warning text-dark', 'Key changed'], 'key_unavailable' => ['warning text-dark', 'Key missing']];
+    $chain_status_label = ['ok' => ['success', 'Intact'], 'broken' => ['danger', 'BROKEN'], 'empty' => ['secondary', 'Nothing sealed yet'], 'key_changed' => ['warning text-dark', 'Key changed'], 'key_unavailable' => ['warning text-dark', 'Key missing'], 'unsealed_below_head' => ['danger', 'Entries not covered']];
 ?>
 <div class="card mb-3" id="audit-integrity">
     <div class="card-header py-2"><h3 class="card-title mb-0"><i class="fas fa-fw fa-link me-2"></i>Integrity and copies</h3></div>
@@ -135,6 +138,7 @@ if ($chain_cols) {
                     <p class="mb-2"><span class="badge text-bg-<?= $cls ?>" data-audit-chain-status="<?= $h($chain_last['status']) ?>"><?= $h($lbl) ?></span>
                         <span class="text-muted small">checked <?= $h(rivetRmmTime($chain_last['at'], true, true, 'Y-m-d H:i', (string) $chain_last['at'])) ?>, <?= number_format((int) $chain_last['checked']) ?> entries</span></p>
                     <?php if (!empty($chain_last['reason'])) { ?><p class="small text-danger mb-2"><?= $h($chain_last['reason']) ?></p><?php } ?>
+                    <?php if (!empty($chain_last['warning'])) { ?><p class="small text-warning-emphasis mb-2" data-audit-chain-warning="unexplained_cut"><i class="fas fa-fw fa-triangle-exclamation me-1"></i><?= $h($chain_last['warning']) ?></p><?php } ?>
                 <?php } else { ?>
                     <p class="text-muted small mb-2">Not checked yet. The first check runs with the next nightly cron, or run it now.</p>
                 <?php } ?>
@@ -162,7 +166,7 @@ if ($chain_cols) {
                     <summary class="small text-muted">Re-anchor after a restore or an upgrade</summary>
                     <form action="post.php" method="post" class="mt-2" data-confirm="Accept the entries as they are now as the new baseline?">
                         <input type="hidden" name="csrf_token" value="<?= $h($_SESSION['csrf_token']) ?>">
-                        <p class="small text-muted mb-2">Use this after restoring a database backup, when the anchor file was lost, or to move a chain sealed before the install had a settings key onto the keyed chain. Every entry is checked first; an edited or reordered entry is refused. Do not use it to silence an alert you have not explained. It is logged with your name and the previous head. See docs/AUDIT_CHAIN.md.</p>
+                        <p class="small text-muted mb-2">Use this after restoring a database backup, when the anchor file was lost, or to move a chain sealed before the install had a settings key onto the keyed chain. Every entry is checked first; an edited or reordered entry is refused. Before you confirm, check which entries disappeared and that you expected it: Re-anchor makes the rows as they are now the new signed baseline, deletions included. Do not use it to silence an alert you have not explained. It is logged with your name and the previous head. See docs/AUDIT_CHAIN.md.</p>
                         <?php if ($chain_unsealed_only) { ?>
                         <div class="form-check small mb-2">
                             <input type="checkbox" class="form-check-input" id="cn2" name="confirm_new_chain" value="1">
@@ -231,7 +235,7 @@ if ($chain_cols) {
             <?php foreach ($rows as $r) {
                 $meta = $r['metadata_json'] !== null && $r['metadata_json'] !== '' ? json_decode((string) $r['metadata_json'], true) : null; ?>
                 <tr>
-                    <td class="small text-nowrap"><?= $h(rivetRmmTime($r['created_at'], false, true, 'Y-m-d H:i:s', (string) $r['created_at'])) ?></td>
+                    <td class="small text-nowrap"><?= $h(rivetAuditTime($r['created_at'], $r['audit_id'], $audit_era, true, 'Y-m-d H:i:s', (string) $r['created_at'])) ?></td>
                     <td><span class="badge text-bg-<?= $tone((string) $r['event_type']) ?>"><?= $h($r['event_type']) ?></span></td>
                     <td class="small"><?= $r['actor_user_id'] ? $h($r['user_name'] ?: ('user #' . $r['actor_user_id'])) : '<span class="text-muted">system / anonymous</span>' ?></td>
                     <td class="small"><?= $h($r['summary']) ?><?= $r['entity_type'] ? ' <span class="text-muted">(' . $h($r['entity_type']) . ($r['entity_id'] !== null ? ' #' . $h($r['entity_id']) : '') . ')</span>' : '' ?></td>

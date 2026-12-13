@@ -38,9 +38,14 @@ function rivetRmmDappView(array $ctx): array
 function rivetRmmDappBulkChoice(array $pending): array
 {
     $usable = [];
+    $weak = false;
     foreach ((array) ($pending['candidates'] ?? []) as $c) {
         if (!empty($c['in_scope']) && empty($c['owned_by_device_id'])) {
             $usable[] = (int) $c['asset_id'];
+            // A hostname alone is a guess (any machine can claim a name): only a serial or MAC match is trusted without a person looking at the row
+            if (!array_intersect(['serial', 'mac'], array_map('strval', (array) ($c['matched_by'] ?? [])))) {
+                $weak = true;
+            }
         }
     }
     $all = count((array) ($pending['candidates'] ?? []));
@@ -48,7 +53,7 @@ function rivetRmmDappBulkChoice(array $pending): array
         return ['create_asset', null, ''];
     }
     if ($all === 1 && count($usable) === 1) {
-        return ['link', $usable[0], ''];
+        return $weak ? ['', null, 'It matches an asset by hostname only: confirm it on its own row.'] : ['link', $usable[0], ''];
     }
 
     return ['', null, $all === 1 ? 'Its one matching asset is in another client or already owned: decide it on its own row.' : 'Several assets match: choose one on its own row.'];

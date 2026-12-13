@@ -25,7 +25,8 @@ $ok('verifies again with both anchors in place', $chain()->verify()['status'] ==
 
 // legitimate retention: the oldest rows go, the chain stays valid
 $db->query('DELETE FROM audit_events WHERE audit_id <= (SELECT m FROM (SELECT MIN(audit_id) + 1 AS m FROM audit_events) t)');
-$ok('retention of the oldest rows is accepted', $chain()->verify()['status'] === 'ok');
+// RT-1121 MSP-MONEY-1: ...but only the retention job moves the signed floor (AuditChain::pruneWithFloor, tests/msp_rt1121_money_1.php); the same DELETE by hand is a break
+$ok('a manual DELETE of the oldest rows is detected (MSP-MONEY-1; was "retention of the oldest rows is accepted")', $chain()->verify()['status'] === 'broken');
 
 // the attack: cut the newest 2 rows, then move the DB head to the new last row
 $reset(); $add(6); $c = $chain(); $c->seal(); $c->record($c->verify());

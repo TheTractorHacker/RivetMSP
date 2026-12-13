@@ -356,7 +356,7 @@ $portal_accent_hex = itflow_theme_accent_hex($config_theme ?? '', !empty($config
                     <div class="dropdown-menu">
                         <a class="dropdown-item" href="/client/profile.php"><i class="fas fa-fw fa-user me-2"></i>Account</a>
                         <div class="dropdown-divider"></div>
-                        <a class="dropdown-item" href="/client/post.php?logout"><i class="fas fa-fw fa-sign-out-alt me-2"></i>Sign out</a>
+                        <form method="post" action="/client/post.php" class="m-0"><input type="hidden" name="csrf_token" value="<?= nullable_htmlentities($_SESSION['csrf_token'] ?? '') ?>"><button type="submit" name="logout" value="1" class="dropdown-item"><i class="fas fa-fw fa-sign-out-alt me-2"></i>Sign out</button></form>
                     </div>
                 </li>
             </ul>

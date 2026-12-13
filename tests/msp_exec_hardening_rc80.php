@@ -187,6 +187,19 @@ $sid = (int) ($r['data']['suspension']['suspension_id'] ?? 0);
 $ok($r['ok'] && $sid > 0, 'an administrator suspends a client');
 $ok(str_contains((string) $legacy($tech2), 'suspended') && str_contains((string) rivetRmmExecLegacyGate($db, 0, 9810, 9801, 0, 'automation', 'automation'), 'suspended'), 'a suspension stops the legacy Tactical path and the automation path');
 $ok((int) $one("SELECT COUNT(*) FROM audit_events WHERE event_type = 'rmm.exec.run_refused' AND metadata_json LIKE '%tactical_legacy%'") >= 1, 'the refusal is in the execution audit trail');
+// Round 8: a suspension scoped to the DEVICE (and to a group holding it) also stops the legacy path; a failure inside the gate refuses instead of letting the run through
+$r = $api($admin, 'POST', ['suspensions'], [], ['scope_type' => 'device', 'scope_id' => $dev, 'reason' => 'x80 device']);
+$dsid = (int) ($r['data']['suspension']['suspension_id'] ?? 0);
+$api($admin, 'POST', ['suspensions', $sid, 'resume'], [], ['reason' => 'client lifted']);
+$ok($dsid > 0 && str_contains((string) $legacy($tech2), 'suspended'), 'a DEVICE-scoped suspension stops the legacy path even with the client suspension lifted');
+$api($admin, 'POST', ['suspensions', $dsid, 'resume'], [], ['reason' => 'device lifted']);
+$ok($legacy($tech2) === null, 'with both lifted the legacy path runs again');
+$r = $api($admin, 'POST', ['suspensions'], [], ['scope_type' => 'client', 'scope_id' => 9801, 'reason' => 'x80 incident']);
+$sid = (int) ($r['data']['suspension']['suspension_id'] ?? 0);
+// Round 8: a stale device row (client_id 0) must not hide a client-scoped suspension on the asset's own client
+$q("UPDATE endpoint_agent_devices SET client_id = 0, location_id = 0 WHERE device_id = $dev");
+$ok(str_contains((string) $legacy($tech2), 'suspended'), 'a client suspension still stops the legacy path when the device row carries a stale client (client 0)');
+$q("UPDATE endpoint_agent_devices SET client_id = 9801 WHERE device_id = $dev");
 $GLOBALS['session_user_id'] = $admin;
 $b = rivetRmmExecDeviceBanner($dev);
 $ok(str_contains($b, 'suspended') && str_contains($b, 'x80 incident'), 'a device page shows the suspension banner with the reason');

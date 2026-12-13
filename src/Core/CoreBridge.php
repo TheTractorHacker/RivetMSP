@@ -71,6 +71,13 @@ final class CoreBridge
     private static function auditListener(): \Closure
     {
         return static function (string $eventType, ?int $actor, ?string $entityType, ?string $entityId, string $action, ?string $summary, array $metadata): void {
+            // R2 MONEY: pay rates (employee name and salary in the summary) and account movements stay in the audit chain but never fan out to webhooks or event
+            // rules, including ones subscribed to "*" / "payroll.*" (a Teams or Slack channel saved with "all events").
+            foreach (self::NO_FANOUT_PREFIXES as $pfx) {
+                if (str_starts_with($eventType, $pfx)) {
+                    return;
+                }
+            }
             $file = dirname(__DIR__, 2) . '/includes/event_bus.php';
             if (is_file($file)) {
                 require_once $file;
@@ -78,6 +85,9 @@ final class CoreBridge
             }
         };
     }
+
+    /** Audit event name prefixes that are recorded in the chain but not sent to webhooks / event rules (compensation and account balances). */
+    private const NO_FANOUT_PREFIXES = ['payroll.', 'account.', 'account_transfer.', 'stripe.', 'accounting.', 'payment_provider.'];   // R4: payment_provider. (a deleted saved payment method is logged as "brand - last4, Exp mm/yyyy (PM: pm_...)") too. R3: stripe. (saved-card brand, last4, expiry, PM and customer ids) and accounting. (vendor / bank data) stay in the chain only
 
     /**
      * RivetCore's bare AuditService (this edition's request facts and event-bus fan-out) over the given connection, for the RMM module's `audit_service` option
@@ -94,7 +104,7 @@ final class CoreBridge
     {
         $event = match ($logType . '|' . $logAction) {
             'Login|Success' => 'auth.login_success',
-            'Login|Failed' => 'auth.login_failed',
+            'Login|Failed', 'API|Login Failed' => 'auth.login_failed',   // round 4: the mobile API sign-in keeps its own log type (it must not feed the web lockout) but is the same audit event
             'Login|Blocked' => 'auth.login_blocked',
             'Login|MFA Failed' => 'auth.mfa_failed',
             default => null,
@@ -122,13 +132,19 @@ final class CoreBridge
         'SLA Policy', 'SLA Calendar', 'Role', 'Identity Provider', 'Backup', 'Integration', 'Endpoint Agent',
         // Platform wave 2: role changes (logged as "User Role"), the integration pages' own settings types and the master key.
         'User Role', 'RMM Settings', 'Firewall Settings', 'UniFi Settings', 'Master Key',
+        // MSP-MONEY-2: the money trail (the logs table holds these too, but retention purges it and a deleted client takes its rows along). Event names
+        // become e.g. invoice.edit, payment.edit, client.deleted; webhook subscriptions and event rules on "invoice.*" / "client.*" see them now.
+        'Invoice', 'Recurring Invoice', 'Payment', 'Payments', 'Quote', 'Credit', 'Revenue', 'Expense', 'Recurring Expense', 'Payroll',
+        'Auto Payment', 'Refund', 'Account', 'Account Transfer', 'Client',
+        // R2 MONEY-2: log types that still went unaudited: accounting imports, Stripe customer / saved-method changes, trips (money by the MSP-MONEY-3 guard), tax rates and product prices.
+        'Accounting', 'Stripe', 'Trip', 'Tax', 'Product',
     ];
 
     /**
      * Mirrors the administrative/security entries of the legacy activity log (settings, users, credentials, API keys, SLA,
      * mailboxes, payment providers...) into the audit trail, e.g. "credential.view", "settings.edit". Logins keep their own names.
      */
-    public static function recordAction(string $logType, string $logAction, string $description, int $userId, int $entityId = 0, int $clientId = 0): void
+    public static function recordAction(string $logType, string $logAction, string $description, int $userId, int $entityId = 0, int $clientId = 0, array $extra = []): void
     {
         // Also backup downloads / saves / deletes (logged under "System") and every export (a CSV or PDF leaving the application).
         $audited = in_array($logType, self::AUDITED_TYPES, true)
@@ -138,6 +154,12 @@ final class CoreBridge
             return;
         }
         $slug = static fn (string $v): string => trim((string) preg_replace('/[^a-z0-9]+/', '_', strtolower($v)), '_');
+        // R2 MONEY: the legacy log row keeps the id it always carried (a payment edit is logged against its invoice); the audit event can name its own
+        // entity with 'audit_entity_id' (the payment id), which is not stored as metadata.
+        if (isset($extra['audit_entity_id'])) {
+            $entityId = (int) $extra['audit_entity_id'];
+            unset($extra['audit_entity_id']);
+        }
         try {
             self::chainedAudit()->log(
                 $slug($logType) . '.' . $slug($logAction),
@@ -146,7 +168,7 @@ final class CoreBridge
                 $entityId > 0 ? $entityId : null,
                 $slug($logAction),
                 $description,
-                $clientId > 0 ? ['client_id' => $clientId] : []
+                ($clientId > 0 ? ['client_id' => $clientId] : []) + $extra   // MSP-MONEY-2: old/new values from the call site
             );
         } catch (\Throwable) {
             // Auditing must never break the action being logged.

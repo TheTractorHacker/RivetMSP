@@ -211,12 +211,14 @@ function eventRulesSave($mysqli, AutomationRuleStore $store, array $in, ?int $id
 function eventRulesStats($mysqli): array
 {
     $out = [];
-    $res = @mysqli_query($mysqli, "SELECT entity_id, COUNT(*) AS runs, MAX(created_at) AS last_at, TIMESTAMPDIFF(SECOND, MAX(created_at), NOW()) AS ago,
-        SUBSTRING_INDEX(GROUP_CONCAT(action ORDER BY created_at DESC, audit_id DESC), ',', 1) AS last_action,
-        SUM(created_at >= NOW() - INTERVAL 24 HOUR) AS day, SUM(created_at >= NOW() - INTERVAL 24 HOUR AND action = 'failed') AS day_failed
+    // R3 M4: audit_events.created_at is UTC from the UTC era on and company time before it: compare the UTC instant with UTC_TIMESTAMP(), never with the session NOW().
+    $u = rivetAuditUtcSql(rivetAuditEra($mysqli));
+    $res = @mysqli_query($mysqli, "SELECT entity_id, COUNT(*) AS runs, MAX($u) AS last_at, TIMESTAMPDIFF(SECOND, MAX($u), UTC_TIMESTAMP()) AS ago,
+        SUBSTRING_INDEX(GROUP_CONCAT(action ORDER BY $u DESC, audit_id DESC), ',', 1) AS last_action,
+        SUM($u >= UTC_TIMESTAMP() - INTERVAL 24 HOUR) AS day, SUM($u >= UTC_TIMESTAMP() - INTERVAL 24 HOUR AND action = 'failed') AS day_failed
         FROM audit_events WHERE event_type = 'automation.rule_fired' AND entity_type = 'automation_rule' GROUP BY entity_id");
     while ($res && ($r = mysqli_fetch_assoc($res))) {
-        $out[(int) $r['entity_id']] = ['runs' => (int) $r['runs'], 'last_at' => (string) $r['last_at'], 'ago' => max(0, (int) $r['ago']), 'last_ok' => $r['last_action'] === 'ok', 'day' => (int) $r['day'], 'day_failed' => (int) $r['day_failed']];
+        $out[(int) $r['entity_id']] = ['runs' => (int) $r['runs'], 'last_at' => rivetRmmTime((string) $r['last_at'], true, true, 'Y-m-d H:i:s', (string) $r['last_at']), 'ago' => max(0, (int) $r['ago']), 'last_ok' => $r['last_action'] === 'ok', 'day' => (int) $r['day'], 'day_failed' => (int) $r['day_failed']];
     }
 
     return $out;
@@ -225,8 +227,9 @@ function eventRulesStats($mysqli): array
 /** @return list<array{audit_id:int,at:string,ago:int,ok:bool,event:string,message:string}> */
 function eventRulesHistory($mysqli, int $ruleId, int $limit = 50): array
 {
-    $stmt = mysqli_prepare($mysqli, "SELECT audit_id, created_at, TIMESTAMPDIFF(SECOND, created_at, NOW()) AS ago, action, summary, metadata_json FROM audit_events
-        WHERE event_type = 'automation.rule_fired' AND entity_type = 'automation_rule' AND entity_id = ? ORDER BY created_at DESC, audit_id DESC LIMIT $limit");
+    $u = rivetAuditUtcSql(rivetAuditEra($mysqli));
+    $stmt = mysqli_prepare($mysqli, "SELECT audit_id, $u AS created_at, TIMESTAMPDIFF(SECOND, $u, UTC_TIMESTAMP()) AS ago, action, summary, metadata_json FROM audit_events
+        WHERE event_type = 'automation.rule_fired' AND entity_type = 'automation_rule' AND entity_id = ? ORDER BY audit_id DESC LIMIT $limit");
     $id = (string) $ruleId;
     mysqli_stmt_bind_param($stmt, 's', $id);
     mysqli_stmt_execute($stmt);
@@ -239,7 +242,7 @@ function eventRulesHistory($mysqli, int $ruleId, int $limit = 50): array
         if (preg_match("/^Rule '.*?' on [a-z0-9_.]+: (.*)$/su", $message, $m)) {
             $message = $m[1];
         }
-        $runs[] = ['audit_id' => (int) $r['audit_id'], 'at' => (string) $r['created_at'], 'ago' => max(0, (int) $r['ago']), 'ok' => $r['action'] === 'ok', 'event' => (string) ($meta['event'] ?? ''), 'message' => $message];
+        $runs[] = ['audit_id' => (int) $r['audit_id'], 'at' => rivetRmmTime((string) $r['created_at'], true, true, 'Y-m-d H:i:s', (string) $r['created_at']), 'ago' => max(0, (int) $r['ago']), 'ok' => $r['action'] === 'ok', 'event' => (string) ($meta['event'] ?? ''), 'message' => $message];
     }
 
     return $runs;
@@ -271,7 +274,7 @@ function eventRulesRecentEvents($mysqli, string $event, int $limit = 8): array
 
         return $out;
     }
-    $stmt = mysqli_prepare($mysqli, "SELECT audit_id, summary, TIMESTAMPDIFF(SECOND, created_at, NOW()) AS ago FROM audit_events WHERE event_type = ? ORDER BY audit_id DESC LIMIT $limit");
+    $stmt = mysqli_prepare($mysqli, "SELECT audit_id, summary, TIMESTAMPDIFF(SECOND, " . rivetAuditUtcSql(rivetAuditEra($mysqli)) . ", UTC_TIMESTAMP()) AS ago FROM audit_events WHERE event_type = ? ORDER BY audit_id DESC LIMIT $limit");
     mysqli_stmt_bind_param($stmt, 's', $event);
     mysqli_stmt_execute($stmt);
     $res = mysqli_stmt_get_result($stmt);

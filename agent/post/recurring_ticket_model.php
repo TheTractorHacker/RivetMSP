@@ -13,5 +13,5 @@ if (!in_array($frequency, ['three days', 'weekly', 'biweekly', 'monthly', 'quart
 $billable = intval($_POST['billable'] ?? 0);
 $asset_id = intval($_POST['asset_id'] ?? 0);
 $contact_id = intval($_POST['contact_id'] ?? 0);
-$assigned_to = intval($_POST['assigned_to'] ?? 0);
+$assigned_to = staffUserIdOrZero($mysqli, intval($_POST['assigned_to'] ?? 0));
 $category_id = intval($_POST['category_id'] ?? 0);

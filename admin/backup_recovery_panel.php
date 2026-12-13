@@ -200,7 +200,7 @@ $rec_ago = function (?int $sec): string {
             </div>
             <div class="row">
                 <div class="col-md-3 form-group"><label class="small">Drill DB user</label>
-                    <input type="text" class="form-control form-control-sm" name="drill_db_user" value="<?= nullable_htmlentities(RecoverySettings::get($mysqli, 'drill_db_user')) ?>" placeholder="rivet_drill"></div>
+                    <input type="text" class="form-control form-control-sm" name="drill_db_user" value="<?= nullable_htmlentities(RecoverySettings::get($mysqli, 'drill_db_user')) ?>" placeholder="rivet_drill_xxxxxxxx"></div>
                 <div class="col-md-3 form-group"><label class="small">Drill DB password</label>
                     <input type="password" class="form-control form-control-sm" name="drill_db_pass" placeholder="<?= RecoverySettings::get($mysqli, 'drill_db_pass') !== '' ? 'saved - leave blank to keep' : '' ?>" autocomplete="new-password"></div>
                 <div class="col-md-3 form-group"><label class="small">DB host (blank = this server's)</label>

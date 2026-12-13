@@ -18,6 +18,10 @@ if (isset($_POST['add_network'])) {
 
     enforceClientAccess();
 
+    // MSP-TENANT-2 (r5): linked records must belong to this client, checked BEFORE the write
+    require_once dirname(__DIR__, 2) . '/includes/same_client.php';
+    assertSameClient('location', $location_id, $client_id);
+
     mysqli_query($mysqli,"INSERT INTO networks SET network_name = '$name', network_description = '$description', network_vlan = $vlan, network = '$network', network_gateway = '$gateway', network_primary_dns = '$primary_dns', network_secondary_dns = '$secondary_dns', network_dhcp_range = '$dhcp_range', network_notes = '$notes', network_location_id = $location_id, network_client_id = $client_id");
 
     $network_id = mysqli_insert_id($mysqli);
@@ -43,6 +47,10 @@ if (isset($_POST['edit_network'])) {
     $client_id = intval(getFieldById('networks', $network_id, 'network_client_id'));
 
     enforceClientAccess();
+
+    // MSP-TENANT-2 (r5): linked records must belong to this client, checked BEFORE the write
+    require_once dirname(__DIR__, 2) . '/includes/same_client.php';
+    assertSameClientUnlessUnchanged('location', $location_id, intval(getFieldById('networks', $network_id, 'network_location_id')), $client_id);
 
     mysqli_query($mysqli,"UPDATE networks SET network_name = '$name', network_description = '$description', network_vlan = $vlan, network = '$network', network_gateway = '$gateway', network_primary_dns = '$primary_dns', network_secondary_dns = '$secondary_dns', network_dhcp_range = '$dhcp_range', network_notes = '$notes', network_location_id = $location_id WHERE network_id = $network_id");
 

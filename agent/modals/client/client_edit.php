@@ -26,7 +26,7 @@ $client_lead_status = nullable_htmlentities($row['client_lead_status'] ?? '');
 $client_lead_owner = intval($row['client_lead_owner'] ?? 0);
 $client_lead_score = isset($row['client_lead_score']) && $row['client_lead_score'] !== null ? intval($row['client_lead_score']) : '';
 
-$sql_lead_owners = mysqli_query($mysqli, "SELECT user_id, user_name FROM users WHERE user_status = 1 AND user_archived_at IS NULL ORDER BY user_name ASC");
+$sql_lead_owners = mysqli_query($mysqli, "SELECT user_id, user_name FROM users WHERE user_type = 1 AND user_status = 1 AND user_archived_at IS NULL ORDER BY user_name ASC");
 $lead_status_presets = array('New', 'Contacted', 'Qualified', 'Proposal', 'Negotiation', 'Converted', 'Lost');
 
 // Client Tags

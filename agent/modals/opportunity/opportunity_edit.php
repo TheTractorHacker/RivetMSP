@@ -89,7 +89,7 @@ ob_start();
                 <select class="form-control select2" name="contact_id" id="opportunity_contact_id">
                     <option value="0" data-client-id="0">- No Contact -</option>
                     <?php
-                    $contact_sql = mysqli_query($mysqli, "SELECT contact_id, contact_name, contact_client_id FROM contacts WHERE contact_archived_at IS NULL ORDER BY contact_name ASC");
+                    $contact_sql = mysqli_query($mysqli, "SELECT contact_id, contact_name, contact_client_id FROM contacts WHERE contact_archived_at IS NULL " . clientScopeSql('contact_client_id') . " ORDER BY contact_name ASC");
                     while ($crow = mysqli_fetch_assoc($contact_sql)) {
                         $ct_id = intval($crow['contact_id']);
                         $ct_name = nullable_htmlentities($crow['contact_name']);
@@ -156,7 +156,7 @@ ob_start();
                 <select class="form-control select2" name="owner">
                     <option value="0">- Unassigned -</option>
                     <?php
-                    $user_sql = mysqli_query($mysqli, "SELECT user_id, user_name FROM users WHERE user_status = 1 AND user_archived_at IS NULL ORDER BY user_name ASC");
+                    $user_sql = mysqli_query($mysqli, "SELECT user_id, user_name FROM users WHERE user_type = 1 AND user_status = 1 AND user_archived_at IS NULL ORDER BY user_name ASC");
                     while ($urow = mysqli_fetch_assoc($user_sql)) {
                         $u_id = intval($urow['user_id']);
                         $u_name = nullable_htmlentities($urow['user_name']);
@@ -198,7 +198,7 @@ ob_start();
         $contact.find('option').each(function () {
             var optClient = parseInt($(this).data('client-id'), 10) || 0;
             var optVal = parseInt($(this).val(), 10) || 0;
-            if (optClient === 0 || clientId === 0 || optClient === clientId) {
+            if (optClient === 0 || optClient === clientId) {   // no client chosen: only "None" stays enabled (a contact needs a client)
                 $(this).prop('disabled', false);
             } else if (optVal !== current) {
                 $(this).prop('disabled', true);

@@ -18,12 +18,29 @@ if (isset($_POST['add_opportunity'])) {
     $amount = floatval($_POST['amount'] ?? 0);
     $probability = intval($_POST['probability'] ?? 0);
     $close_date = sanitizeInput($_POST['close_date'] ?? '');
-    $owner = intval($_POST['owner'] ?? 0);
+    $owner = staffUserIdOrZero($mysqli, intval($_POST['owner'] ?? 0));
     $notes = sanitizeInput($_POST['notes'] ?? '');
 
     // Only enforce client access when the opportunity is tied to a client
     if ($client_id) {
         enforceClientAccess();
+    }
+
+    // MSP-TENANT-3: the contact must belong to the opportunity's client (a restricted tech could otherwise link another client's contact, and with no
+    // client at all no access check ran). With no client the opportunity carries no contact.
+    require_once dirname(__DIR__, 2) . '/includes/same_client.php';
+    if ($contact_id > 0) {
+        if ($client_id > 0) {
+            if (!childBelongsToClient($mysqli, 'contact', $contact_id, $client_id)) {
+                flash_alert("That contact does not belong to the opportunity's client.", 'error');
+                redirect();
+                exit;
+            }
+        } else {
+            flash_alert("Pick a client before choosing a contact. Nothing was saved.", 'error');
+            redirect();
+            exit;
+        }
     }
 
     // Validate stage against the known set; fall back to Qualification
@@ -88,11 +105,33 @@ if (isset($_POST['edit_opportunity'])) {
     $amount = floatval($_POST['amount'] ?? 0);
     $probability = intval($_POST['probability'] ?? 0);
     $close_date = sanitizeInput($_POST['close_date'] ?? '');
-    $owner = intval($_POST['owner'] ?? 0);
+    $owner = staffUserIdOrZero($mysqli, intval($_POST['owner'] ?? 0));
     $notes = sanitizeInput($_POST['notes'] ?? '');
 
     if ($client_id) {
         enforceClientAccess();
+    }
+
+    // MSP-TENANT-3: the contact must belong to the opportunity's client (a restricted tech could otherwise link another client's contact, and with no
+    // client at all no access check ran). With no client the opportunity carries no contact.
+    require_once dirname(__DIR__, 2) . '/includes/same_client.php';
+    if ($contact_id > 0) {
+        if ($client_id > 0) {
+            if (!childBelongsToClient($mysqli, 'contact', $contact_id, $client_id)) {
+                flash_alert("That contact does not belong to the opportunity's client.", 'error');
+                redirect();
+                exit;
+            }
+        } elseif ($contact_id === intval(getFieldById('opportunities', $opportunity_id, 'opportunity_contact_id'))) {
+            // Older data: a contact but no client. The pop-up keeps that contact selected, so refusing it would make the opportunity impossible to save
+            // (even a rename). Drop the orphan contact, save everything else, and say so.
+            $contact_id = 0;
+            $contact_cleared = true;   // RT1121-R4: said in the final flash (flash_alert keeps one message, so a second call here was overwritten)
+        } else {
+            flash_alert("Pick a client before choosing a contact. Nothing was saved.", 'error');
+            redirect();
+            exit;
+        }
     }
 
     $stages = getOpportunityStages();
@@ -128,7 +167,11 @@ if (isset($_POST['edit_opportunity'])) {
 
     logAction("Opportunity", "Edit", "$session_name edited opportunity $opportunity_name", $client_id, $opportunity_id);
 
-    flash_alert("Opportunity <strong>$opportunity_name</strong> updated");
+    if (!empty($contact_cleared)) {
+        flash_alert("Opportunity <strong>$opportunity_name</strong> updated. It has no client, so its contact was cleared. Pick a client to attach a contact.", 'warning');
+    } else {
+        flash_alert("Opportunity <strong>$opportunity_name</strong> updated");
+    }
 
     redirect();
 }

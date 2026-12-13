@@ -44,8 +44,7 @@ class UnifiClient {
             CURLOPT_TIMEOUT        => 20,
             CURLOPT_SSL_VERIFYPEER => $this->verify_ssl,
             CURLOPT_SSL_VERIFYHOST => $this->verify_ssl ? 2 : 0,
-            CURLOPT_FOLLOWLOCATION => true,
-            CURLOPT_MAXREDIRS      => 5,
+            CURLOPT_FOLLOWLOCATION => false,   // RT1121-R2: a vetted host must not bounce the request (and the API key) to an unvetted one; a 3xx is an error
             CURLOPT_HTTPHEADER     => [
                 'X-API-KEY: ' . $this->api_key,
                 'Accept: application/json',
@@ -161,8 +160,7 @@ class UnifiCloudClient {
             CURLOPT_TIMEOUT        => 30,
             CURLOPT_SSL_VERIFYPEER => true,
             CURLOPT_SSL_VERIFYHOST => 2,
-            CURLOPT_FOLLOWLOCATION => true,
-            CURLOPT_MAXREDIRS      => 5,
+            CURLOPT_FOLLOWLOCATION => false,   // RT1121-R2: a vetted host must not bounce the request (and the API key) to an unvetted one; a 3xx is an error
             CURLOPT_HTTPHEADER     => [
                 'X-API-KEY: ' . $this->api_key,
                 'Accept: application/json',

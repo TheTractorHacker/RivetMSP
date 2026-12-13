@@ -61,7 +61,7 @@ ob_start();
                 <select class="form-control select2" name="assigned_to">
                     <option value="0">- Unassigned -</option>
                     <?php
-                    $sql_users = mysqli_query($mysqli, "SELECT user_id, user_name FROM users WHERE user_status = 1 AND user_archived_at IS NULL ORDER BY user_name ASC");
+                    $sql_users = mysqli_query($mysqli, "SELECT user_id, user_name FROM users WHERE user_type = 1 AND user_status = 1 AND user_archived_at IS NULL ORDER BY user_name ASC");
                     while ($u = mysqli_fetch_assoc($sql_users)) {
                         $u_id = intval($u['user_id']);
                         $u_name = nullable_htmlentities($u['user_name']); ?>

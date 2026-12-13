@@ -41,7 +41,7 @@ if (isset($_GET['stripe_create_pi'])) {
         "SELECT * FROM invoices
         LEFT JOIN clients ON invoice_client_id = client_id
         WHERE invoice_id = $invoice_id
-        AND invoice_url_key = '$url_key'
+        AND invoice_url_key = BINARY '$url_key'
         AND invoice_status NOT IN ('Draft','Paid','Cancelled','Non-Billable')
         LIMIT 1"
     );

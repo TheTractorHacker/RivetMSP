@@ -20,7 +20,12 @@ if (isset($_POST['create_recurring_expense'])) {
     }
     $day = intval($_POST['day']);
     $month = intval($_POST['month']);
-    $amount =  floatval(str_replace(',', '', $_POST['amount']));
+    // MSP-MONEY-8: a finite number greater than zero (a recurring entry is never a refund)
+    $amount = parsePositiveMoney(str_replace(',', '', trim((string) ($_POST['amount'] ?? ''))));
+    if ($amount === null) {
+        flash_alert("Expense amount must be a number greater than zero", 'error');
+        redirect();
+    }
     $account = intval($_POST['account']);
     $vendor = intval($_POST['vendor']);
     $client_id = intval($_POST['client_id']);
@@ -70,7 +75,12 @@ if (isset($_POST['edit_recurring_expense'])) {
     }
     $day = intval($_POST['day']);
     $month = intval($_POST['month']);
-    $amount =  floatval(str_replace(',', '', $_POST['amount']));
+    // MSP-MONEY-8: a finite number greater than zero (a recurring entry is never a refund)
+    $amount = parsePositiveMoney(str_replace(',', '', trim((string) ($_POST['amount'] ?? ''))));
+    if ($amount === null) {
+        flash_alert("Expense amount must be a number greater than zero", 'error');
+        redirect();
+    }
     $account = intval($_POST['account']);
     $vendor = intval($_POST['vendor']);
     $client_id = intval($_POST['client_id'] ?? 0);

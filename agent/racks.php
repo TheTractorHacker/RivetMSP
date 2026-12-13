@@ -1,5 +1,8 @@
 <?php
 
+// MSP-TENANT-1 (r4): declared before the layout include so a role without the module gets a real HTTP 403, not a 200 page after the header
+$page_required_module = 'module_support';
+
 // Default Column Sortby Filter
 $sort = "rack_name";
 $order = "ASC";
@@ -12,7 +15,7 @@ enforceUserPermission('module_support');
 $sql = mysqli_query(
     $mysqli,
     "SELECT SQL_CALC_FOUND_ROWS * FROM racks
-    LEFT JOIN locations ON location_id = rack_location_id
+    LEFT JOIN locations ON location_id = rack_location_id AND location_client_id = rack_client_id
     WHERE rack_client_id = $client_id
     AND rack_$archive_query
     AND (rack_name LIKE '%$q%' OR rack_type LIKE '%$q%' OR rack_units LIKE '%$q%')
@@ -79,7 +82,7 @@ $num_rows = mysqli_fetch_row(mysqli_query($mysqli, "SELECT FOUND_ROWS()"));
                 $rack_created_at = nullable_htmlentities($row['rack_created_at']);
 
                 // Fetch rack units
-                $unit_sql = mysqli_query($mysqli, "SELECT * FROM rack_units LEFT JOIN assets ON unit_asset_id = asset_id WHERE unit_rack_id = $rack_id ORDER BY unit_start_number ASC");
+                $unit_sql = mysqli_query($mysqli, "SELECT * FROM rack_units LEFT JOIN assets ON unit_asset_id = asset_id AND asset_client_id = $client_id WHERE unit_rack_id = $rack_id ORDER BY unit_start_number ASC");
                 $rack_units_data = [];
                 while ($unit_row = mysqli_fetch_assoc($unit_sql)) {
                     $rack_units_data[] = $unit_row;

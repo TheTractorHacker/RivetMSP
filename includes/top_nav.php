@@ -191,7 +191,7 @@ ob_start();
                     <?php } ?>
                     <a href="/agent/user/user_details.php" class="dropdown-item"><i class="fas fa-fw fa-user-cog me-2"></i>Account</a>
                     <div class="dropdown-divider"></div>
-                    <a href="/agent/post.php?logout" class="dropdown-item"><i class="fas fa-fw fa-sign-out-alt me-2"></i>Sign out</a>
+                    <form method="post" action="/agent/post.php" class="m-0"><input type="hidden" name="csrf_token" value="<?= nullable_htmlentities($_SESSION['csrf_token'] ?? '') ?>"><button type="submit" name="logout" value="1" class="dropdown-item"><i class="fas fa-fw fa-sign-out-alt me-2"></i>Sign out</button></form>
                 </div>
             </div>
         </li>

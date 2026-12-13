@@ -6,6 +6,9 @@
 
 defined('FROM_POST_HANDLER') || die("Direct file access is not allowed");
 
+require_once dirname(__DIR__, 2) . '/includes/security_policy.php';   // secPasswordHash(), secPasswordPolicyError()
+require_once dirname(__DIR__, 2) . '/includes/security_sessions.php';  // secPortalSessionsRevoke()
+
 if (isset($_POST['add_contact'])) {
 
     validateCSRFToken($_POST['csrf_token']);
@@ -14,9 +17,24 @@ if (isset($_POST['add_contact'])) {
 
     require_once 'contact_model.php';
 
+    // MSP-AUTH-4: a typed portal password meets the same policy as staff passwords (length, not your name/e-mail, optional breach check)
+    if (isset($_POST['contact_password']) && (!is_string($_POST['contact_password']) || trim($_POST['contact_password']) !== '')) {
+        require_once dirname(__DIR__, 2) . '/includes/security_policy.php';
+        $contact_password_error = !is_string($_POST['contact_password']) ? 'Invalid password.'
+            : secPasswordPolicyError(trim($_POST['contact_password']), ['email' => trim((string) ($_POST['email'] ?? '')), 'name' => trim((string) ($_POST['name'] ?? ''))], $mysqli);
+        if ($contact_password_error !== null) {
+            flash_alert($contact_password_error, 'danger');
+            redirect();
+        }
+    }
+
     $client_id = intval($_POST['client_id']);
 
     enforceClientAccess($client_id);
+
+    // RT1121-R6 (MSP-TENANT-2): the location must belong to this contact's client (before the user account is created)
+    require_once dirname(__DIR__, 2) . '/includes/same_client.php';
+    assertSameClient('location', $location_id, $client_id);
 
     // Create User Account
     $user_id = 0;
@@ -24,10 +42,10 @@ if (isset($_POST['add_contact'])) {
 
         // Set password
         if (!empty($_POST['contact_password'])) {
-            $password_hash = password_hash(trim($_POST['contact_password']), PASSWORD_DEFAULT);
+            $password_hash = secPasswordHash(trim($_POST['contact_password']));
         } else {
             // Set a random password
-            $password_hash = password_hash(randomString(), PASSWORD_DEFAULT);
+            $password_hash = secPasswordHash(randomString());
         }
 
         mysqli_query($mysqli, "INSERT INTO users SET user_name = '$name', user_email = '$email', user_password = '$password_hash', user_auth_method = '$auth_method', user_type = 2");
@@ -55,7 +73,7 @@ if (isset($_POST['add_contact'])) {
 
     // Check for and process image/photo
     if (isset($_FILES['file']['tmp_name'])) {
-        if ($new_file_name = checkFileUpload($_FILES['file'], array('jpg', 'jpeg', 'gif', 'png', 'webp'))) {
+        if ($new_file_name = checkImageUpload($_FILES['file'], array('jpg', 'jpeg', 'gif', 'png', 'webp'))) {
 
             $file_tmp_path = $_FILES['file']['tmp_name'];
 
@@ -90,17 +108,33 @@ if (isset($_POST['edit_contact'])) {
 
     require_once 'contact_model.php';
 
+    // MSP-AUTH-4: a typed portal password meets the same policy as staff passwords (length, not your name/e-mail, optional breach check)
+    if (isset($_POST['contact_password']) && (!is_string($_POST['contact_password']) || trim($_POST['contact_password']) !== '')) {
+        require_once dirname(__DIR__, 2) . '/includes/security_policy.php';
+        $contact_password_error = !is_string($_POST['contact_password']) ? 'Invalid password.'
+            : secPasswordPolicyError(trim($_POST['contact_password']), ['email' => trim((string) ($_POST['email'] ?? '')), 'name' => trim((string) ($_POST['name'] ?? ''))], $mysqli);
+        if ($contact_password_error !== null) {
+            flash_alert($contact_password_error, 'danger');
+            redirect();
+        }
+    }
+
     $contact_id = intval($_POST['contact_id']);
     $send_email = intval($_POST['send_email'] ?? 0);
 
     // Get Contact Info
-    $sql = mysqli_query($mysqli,"SELECT contact_photo, contact_user_id, contact_client_id FROM contacts WHERE contact_id = $contact_id");
+    $sql = mysqli_query($mysqli,"SELECT contact_photo, contact_user_id, contact_client_id, contact_location_id FROM contacts WHERE contact_id = $contact_id");
     $row = mysqli_fetch_assoc($sql);
     $existing_file_name = sanitizeInput($row['contact_photo']);
     $contact_user_id = intval($row['contact_user_id']);
     $client_id = intval($row['contact_client_id']);
+    $stored_location_id = intval($row['contact_location_id']);
 
     enforceClientAccess();
+
+    // RT1121-R6 (MSP-TENANT-2): a changed location must belong to the contact's client (an unchanged legacy value stays saveable); checked before any user row is written
+    require_once dirname(__DIR__, 2) . '/includes/same_client.php';
+    assertSameClientUnlessUnchanged('location', $location_id, $stored_location_id, $client_id);
 
     if (!file_exists("../uploads/clients/$client_id")) {
         mkdir("../uploads/clients/$client_id");
@@ -108,16 +142,21 @@ if (isset($_POST['edit_contact'])) {
 
     // Update Existing User
     if ($contact_user_id > 0) {
+        // RT1121-R5: compare the UNESCAPED address with the stored one ($email is SQL-escaped, so an apostrophe made every edit look like an e-mail change)
+        $email_cmp = ($email !== '') ? $email_raw : '';
         $contact_before = mysqli_fetch_assoc(mysqli_query($mysqli, "SELECT user_email, user_auth_method FROM users WHERE user_id = $contact_user_id LIMIT 1"));
         mysqli_query($mysqli, "UPDATE users SET user_name = '$name', user_email = '$email', user_auth_method = '$auth_method' WHERE user_id = $contact_user_id");
         // MSP-DS-145: a changed sign-in email, login method or password ends the contact's open portal sessions
-        if (!$contact_before || strcasecmp((string) $contact_before['user_email'], (string) $email) !== 0 || (string) $contact_before['user_auth_method'] !== (string) $auth_method || !empty($_POST['contact_password'])) {
+        if (!$contact_before || strcasecmp((string) $contact_before['user_email'], $email_cmp) !== 0 || (string) $contact_before['user_auth_method'] !== (string) $auth_method || !empty($_POST['contact_password'])) {
             secPortalSessionsRevoke($mysqli, $contact_user_id);
+            if (!$contact_before || strcasecmp((string) $contact_before['user_email'], $email_cmp) !== 0 || (string) $contact_before['user_auth_method'] !== (string) $auth_method) {
+                secPortalEntraUnbind($mysqli, $contact_user_id, (string) $auth_method, !$contact_before || strcasecmp((string) $contact_before['user_email'], $email_cmp) !== 0);   // MSP-AUTH-12: a new e-mail or sign-in method starts a new Entra binding
+            }
         }
 
         // Set password
         if ($_POST['contact_password']) {
-            $password_hash = password_hash(trim($_POST['contact_password']), PASSWORD_DEFAULT);
+            $password_hash = secPasswordHash(trim($_POST['contact_password']));
             mysqli_query($mysqli, "UPDATE users SET user_password = '$password_hash' WHERE user_id = $contact_user_id");
         }
     // Create New User
@@ -125,10 +164,10 @@ if (isset($_POST['edit_contact'])) {
 
         // Set password
         if ($_POST['contact_password']) {
-            $password_hash = password_hash(trim($_POST['contact_password']), PASSWORD_DEFAULT);
+            $password_hash = secPasswordHash(trim($_POST['contact_password']));
         } else {
             // Set a random password
-            $password_hash = password_hash(randomString(), PASSWORD_DEFAULT);
+            $password_hash = secPasswordHash(randomString());
         }
 
         mysqli_query($mysqli, "INSERT INTO users SET user_name = '$name', user_email = '$email', user_password = '$password_hash', user_auth_method = '$auth_method', user_type = 2");
@@ -141,7 +180,7 @@ if (isset($_POST['edit_contact'])) {
 
     // Upload Photo
     if (isset($_FILES['file']['tmp_name'])) {
-        if ($new_file_name = checkFileUpload($_FILES['file'], array('jpg', 'jpeg', 'gif', 'png', 'webp'))) {
+        if ($new_file_name = checkImageUpload($_FILES['file'], array('jpg', 'jpeg', 'gif', 'png', 'webp'))) {
 
             // Set directory in which the uploaded file will be moved
             $file_tmp_path = $_FILES['file']['tmp_name'];
@@ -357,37 +396,60 @@ if (isset($_POST['bulk_assign_contact_location'])) {
 
     $location_id = intval($_POST['bulk_location_id']);
 
+    // R7: the modal's blank choice (0) is an explicit CLEAR of the location; each contact's own client is access-checked below
+    $bulk_clear = ($location_id === 0);
+
     // Get Location name for logging and Notification
-    $sql = mysqli_query($mysqli,"SELECT location_name, location_client_id FROM locations WHERE location_id = $location_id");
-    $row = mysqli_fetch_assoc($sql);
+    if ($bulk_clear) {
+        $row = ['location_name' => '(none)', 'location_client_id' => 0];
+    } else {
+        $sql = mysqli_query($mysqli,"SELECT location_name, location_client_id FROM locations WHERE location_id = $location_id");
+        $row = mysqli_fetch_assoc($sql);
+    }
+    if (!$row) {
+        flash_alert('Location not found; nothing was changed.', 'error');
+        redirect();
+    }
     $location_name = sanitizeInput($row['location_name']);
     $client_id = intval($row['location_client_id']);
+    $location_client_id = $client_id;
 
-    enforceClientAccess();
+    if (!$bulk_clear) {
+        enforceClientAccess();
+    }
 
     // Assign Location to Selected Contacts
-    if (isset($_POST['contact_ids'])) {
+    if (isset($_POST['contact_ids']) && is_array($_POST['contact_ids'])) {
 
-        // Get Selected Contacts Count
-        $contact_count = count($_POST['contact_ids']);
+        $contact_count = 0;
+        $skipped = 0;
 
         foreach($_POST['contact_ids'] as $contact_id) {
             $contact_id = intval($contact_id);
 
-            // Get Contact Details for Logging
-            $sql = mysqli_query($mysqli,"SELECT contact_name FROM contacts WHERE contact_id = $contact_id");
+            // RT1121-R6 (MSP-TENANT-2): each contact must belong to the location's client (and the user must have access to it); anything else is skipped untouched
+            $sql = mysqli_query($mysqli,"SELECT contact_name, contact_client_id FROM contacts WHERE contact_id = $contact_id");
             $row = mysqli_fetch_assoc($sql);
+            if (!$row || (!$bulk_clear && intval($row['contact_client_id']) !== $location_client_id)) {
+                $skipped++;
+                continue;
+            }
             $contact_name = sanitizeInput($row['contact_name']);
+            $contact_client_id = intval($row['contact_client_id']);
+            if ($bulk_clear) {
+                enforceClientAccess($contact_client_id);   // R7: clearing is checked against each contact's own client
+            }
 
-            mysqli_query($mysqli,"UPDATE contacts SET contact_location_id = $location_id WHERE contact_id = $contact_id");
+            mysqli_query($mysqli,"UPDATE contacts SET contact_location_id = $location_id WHERE contact_id = $contact_id AND contact_client_id = $contact_client_id");
+            $contact_count++;
 
-            logAction("Contact", "Edit", "$session_name assigned $contaxt_name to location $location_name", $client_id, $contact_id);
+            logAction("Contact", "Edit", "$session_name assigned $contact_name to location $location_name", $contact_client_id, $contact_id);
 
         } // End Assign Location Loop
 
-        logAction("Contact", "Bulk Edit", "$session_name assigned $contact_count contacts to location $location_name", $client_id);
+        logAction("Contact", "Bulk Edit", "$session_name assigned $contact_count contacts to location $location_name", $bulk_clear ? 0 : $client_id);
 
-        flash_alert("<b>$contact_count</b> contacts assigned to location <b>$location_name</b>");
+        flash_alert("<b>$contact_count</b> contacts assigned to location <b>$location_name</b>" . ($skipped ? " ($skipped skipped: not in this location's client)" : ''), $skipped ? 'warning' : 'success');
     }
 
     redirect();
@@ -987,6 +1049,7 @@ if (isset($_POST['link_contact_to_asset'])) {
     validateCSRFToken($_POST['csrf_token']);
 
     enforceUserPermission('module_client', 2);
+    enforceUserPermission('module_support', 2); // MSP-TENANT-1 (r3): these handlers WRITE support records (asset/software/service/file join rows), so they need write level, not read
 
     $asset_id = intval($_POST['asset_id']);
     $contact_id = intval($_POST['contact_id']);
@@ -998,6 +1061,14 @@ if (isset($_POST['link_contact_to_asset'])) {
     $client_id = intval($row['asset_client_id']);
 
     enforceClientAccess();
+
+    // MSP-TENANT-2 (r3): the contact must exist and belong to the same client as the record it is linked to (otherwise another tenant's contact
+    // name was echoed back and cross-client links could be stored).
+    require_once dirname(__DIR__, 2) . '/includes/same_client.php';
+    if ($client_id <= 0 || $contact_id <= 0 || !childBelongsToClient($mysqli, 'contact', $contact_id, $client_id)) {
+        flash_alert('That contact does not belong to this record\'s client; nothing was changed.', 'error');
+        redirect();
+    }
 
     // Get Contact Name for logging
     $contact_name = sanitizeInput(getFieldById('contacts', $contact_id, 'contact_name'));
@@ -1017,6 +1088,7 @@ if (isset($_GET['unlink_asset_from_contact'])) {
     validateCSRFToken($_GET['csrf_token']); // MSP-DS-53: a GET link carries its token in the query string
 
     enforceUserPermission('module_client', 2);
+    enforceUserPermission('module_support', 2); // MSP-TENANT-1 (r3): these handlers WRITE support records (asset/software/service/file join rows), so they need write level, not read
 
     $contact_id = intval($_GET['contact_id']);
     $asset_id = intval($_GET['asset_id']);
@@ -1029,10 +1101,23 @@ if (isset($_GET['unlink_asset_from_contact'])) {
 
     enforceClientAccess();
 
-    // Get Contact Name for logging
-    $contact_name = sanitizeInput(getFieldById('contacts', $contact_id, 'contact_name'));
+    // MSP-TENANT-2 (r4): unlink must still work for a legacy cross-client link row, so the contact is NOT required to be in this client.
+    // The row is matched on both ids below, and a contact of another client is never named (linkChildLabel).
+    require_once dirname(__DIR__, 2) . '/includes/same_client.php';
+    if ($client_id <= 0 || $contact_id <= 0) {
+        flash_alert('Nothing was changed.', 'error');
+        redirect();
+    }
 
-    mysqli_query($mysqli,"UPDATE assets SET asset_contact_id = 0 WHERE asset_id = $asset_id");
+    // Get Contact Name for logging
+    $contact_name = sanitizeInput(linkChildLabel($mysqli, 'contact', $contact_id, $client_id));
+
+    mysqli_query($mysqli,"UPDATE assets SET asset_contact_id = 0 WHERE asset_id = $asset_id AND asset_contact_id = $contact_id");
+    // MSP-TENANT-2 (r5): nothing matched (wrong pair of ids) => no audit entry, no success message
+    if (mysqli_affected_rows($mysqli) < 1) {
+        flash_alert('No such link; nothing was changed.', 'error');
+        redirect();
+    }
 
     logAction("Asset", "Unlink", "$session_name unlinked contact $contact_name from asset $asset_name", $client_id, $asset_id);
 
@@ -1047,6 +1132,7 @@ if (isset($_POST['link_software_to_contact'])) {
     validateCSRFToken($_POST['csrf_token']);
 
     enforceUserPermission('module_client', 2);
+    enforceUserPermission('module_support', 2); // MSP-TENANT-1 (r3): these handlers WRITE support records (asset/software/service/file join rows), so they need write level, not read
 
     $software_id = intval($_POST['software_id']);
     $contact_id = intval($_POST['contact_id']);
@@ -1058,6 +1144,14 @@ if (isset($_POST['link_software_to_contact'])) {
     $client_id = intval($row['software_client_id']);
 
     enforceClientAccess();
+
+    // MSP-TENANT-2 (r3): the contact must exist and belong to the same client as the record it is linked to (otherwise another tenant's contact
+    // name was echoed back and cross-client links could be stored).
+    require_once dirname(__DIR__, 2) . '/includes/same_client.php';
+    if ($client_id <= 0 || $contact_id <= 0 || !childBelongsToClient($mysqli, 'contact', $contact_id, $client_id)) {
+        flash_alert('That contact does not belong to this record\'s client; nothing was changed.', 'error');
+        redirect();
+    }
 
     // Get Contact Name for logging
     $contact_name = sanitizeInput(getFieldById('contacts', $contact_id, 'contact_name'));
@@ -1077,6 +1171,7 @@ if (isset($_GET['unlink_software_from_contact'])) {
     validateCSRFToken($_GET['csrf_token']); // MSP-DS-53
 
     enforceUserPermission('module_client', 2);
+    enforceUserPermission('module_support', 2); // MSP-TENANT-1 (r3): these handlers WRITE support records (asset/software/service/file join rows), so they need write level, not read
 
     $contact_id = intval($_GET['contact_id']);
     $software_id = intval($_GET['software_id']);
@@ -1089,10 +1184,23 @@ if (isset($_GET['unlink_software_from_contact'])) {
 
     enforceClientAccess();
 
+    // MSP-TENANT-2 (r4): unlink must still work for a legacy cross-client link row, so the contact is NOT required to be in this client.
+    // The row is matched on both ids below, and a contact of another client is never named (linkChildLabel).
+    require_once dirname(__DIR__, 2) . '/includes/same_client.php';
+    if ($client_id <= 0 || $contact_id <= 0) {
+        flash_alert('Nothing was changed.', 'error');
+        redirect();
+    }
+
     // Get Contact Name for logging
-    $contact_name = sanitizeInput(getFieldById('contacts', $contact_id, 'contact_name'));
+    $contact_name = sanitizeInput(linkChildLabel($mysqli, 'contact', $contact_id, $client_id));
 
     mysqli_query($mysqli,"DELETE FROM software_contacts WHERE contact_id = $contact_id AND software_id = $software_id");
+    // MSP-TENANT-2 (r5): nothing matched (wrong pair of ids) => no audit entry, no success message
+    if (mysqli_affected_rows($mysqli) < 1) {
+        flash_alert('No such link; nothing was changed.', 'error');
+        redirect();
+    }
 
     logAction("software", "Unlink", "$session_name removed software license $software_name from contact $contact_name", $client_id, $software_id);
 
@@ -1107,6 +1215,7 @@ if (isset($_POST['link_contact_to_credential'])) {
     validateCSRFToken($_POST['csrf_token']);
 
     enforceUserPermission('module_client', 2);
+    enforceUserPermission('module_credential', 2); // MSP-TENANT-1 (r3): these handlers WRITE credential records, so they need write level, not read
 
     $credential_id = intval($_POST['credential_id']);
     $contact_id = intval($_POST['contact_id']);
@@ -1119,12 +1228,20 @@ if (isset($_POST['link_contact_to_credential'])) {
 
     enforceClientAccess();
 
+    // MSP-TENANT-2 (r3): the contact must exist and belong to the same client as the record it is linked to (otherwise another tenant's contact
+    // name was echoed back and cross-client links could be stored).
+    require_once dirname(__DIR__, 2) . '/includes/same_client.php';
+    if ($client_id <= 0 || $contact_id <= 0 || !childBelongsToClient($mysqli, 'contact', $contact_id, $client_id)) {
+        flash_alert('That contact does not belong to this record\'s client; nothing was changed.', 'error');
+        redirect();
+    }
+
     // Get Contact Name for logging
     $contact_name = sanitizeInput(getFieldById('contacts', $contact_id, 'contact_name'));
 
     mysqli_query($mysqli,"UPDATE credentials SET credential_contact_id = $contact_id WHERE credential_id = $credential_id");
 
-    logAction("Asset", "Link", "$session_name linked credential $credential_name to contact $contact_name", $client_id, $credential_id);
+    logAction("Credential", "Link", "$session_name linked credential $credential_name to contact $contact_name", $client_id, $credential_id);
 
     flash_alert("Contact <strong>$contact_name</strong> linked with credential <strong>$credential_name</strong>");
 
@@ -1137,6 +1254,7 @@ if (isset($_GET['unlink_credential_from_contact'])) {
     validateCSRFToken($_GET['csrf_token']);
 
     enforceUserPermission('module_client', 2);
+    enforceUserPermission('module_credential', 2); // MSP-TENANT-1 (r3): these handlers WRITE credential records, so they need write level, not read
 
     $contact_id = intval($_GET['contact_id']);
     $credential_id = intval($_GET['credential_id']);
@@ -1149,10 +1267,23 @@ if (isset($_GET['unlink_credential_from_contact'])) {
 
     enforceClientAccess();
 
-    // Get Contact Name for logging
-    $contact_name = sanitizeInput(getFieldById('contacts', $contact_id, 'contact_name'));
+    // MSP-TENANT-2 (r4): unlink must still work for a legacy cross-client link row, so the contact is NOT required to be in this client.
+    // The row is matched on both ids below, and a contact of another client is never named (linkChildLabel).
+    require_once dirname(__DIR__, 2) . '/includes/same_client.php';
+    if ($client_id <= 0 || $contact_id <= 0) {
+        flash_alert('Nothing was changed.', 'error');
+        redirect();
+    }
 
-    mysqli_query($mysqli,"UPDATE credentials SET credential_contact_id = 0 WHERE credential_id = $credential_id");
+    // Get Contact Name for logging
+    $contact_name = sanitizeInput(linkChildLabel($mysqli, 'contact', $contact_id, $client_id));
+
+    mysqli_query($mysqli,"UPDATE credentials SET credential_contact_id = 0 WHERE credential_id = $credential_id AND credential_contact_id = $contact_id");
+    // MSP-TENANT-2 (r5): nothing matched (wrong pair of ids) => no audit entry, no success message
+    if (mysqli_affected_rows($mysqli) < 1) {
+        flash_alert('No such link; nothing was changed.', 'error');
+        redirect();
+    }
 
     logAction("Credential", "Unlink", "$session_name unlinked contact $contact_name from credential $credential_name", $client_id, $credential_id);
 
@@ -1167,6 +1298,7 @@ if (isset($_POST['link_service_to_contact'])) {
     validateCSRFToken($_POST['csrf_token']);
 
     enforceUserPermission('module_client', 2);
+    enforceUserPermission('module_support', 2); // MSP-TENANT-1 (r3): these handlers WRITE support records (asset/software/service/file join rows), so they need write level, not read
 
     $service_id = intval($_POST['service_id']);
     $contact_id = intval($_POST['contact_id']);
@@ -1178,6 +1310,14 @@ if (isset($_POST['link_service_to_contact'])) {
     $client_id = intval($row['service_client_id']);
 
     enforceClientAccess();
+
+    // MSP-TENANT-2 (r3): the contact must exist and belong to the same client as the record it is linked to (otherwise another tenant's contact
+    // name was echoed back and cross-client links could be stored).
+    require_once dirname(__DIR__, 2) . '/includes/same_client.php';
+    if ($client_id <= 0 || $contact_id <= 0 || !childBelongsToClient($mysqli, 'contact', $contact_id, $client_id)) {
+        flash_alert('That contact does not belong to this record\'s client; nothing was changed.', 'error');
+        redirect();
+    }
 
     // Get Contact Name for logging
     $contact_name = sanitizeInput(getFieldById('contacts', $contact_id, 'contact_name'));
@@ -1197,6 +1337,7 @@ if (isset($_GET['unlink_service_from_contact'])) {
     validateCSRFToken($_GET['csrf_token']);
 
     enforceUserPermission('module_client', 2);
+    enforceUserPermission('module_support', 2); // MSP-TENANT-1 (r3): these handlers WRITE support records (asset/software/service/file join rows), so they need write level, not read
 
     $contact_id = intval($_GET['contact_id']);
     $service_id = intval($_GET['service_id']);
@@ -1209,10 +1350,23 @@ if (isset($_GET['unlink_service_from_contact'])) {
 
     enforceClientAccess();
 
+    // MSP-TENANT-2 (r4): unlink must still work for a legacy cross-client link row, so the contact is NOT required to be in this client.
+    // The row is matched on both ids below, and a contact of another client is never named (linkChildLabel).
+    require_once dirname(__DIR__, 2) . '/includes/same_client.php';
+    if ($client_id <= 0 || $contact_id <= 0) {
+        flash_alert('Nothing was changed.', 'error');
+        redirect();
+    }
+
     // Get Contact Name for logging
-    $contact_name = sanitizeInput(getFieldById('contacts', $contact_id, 'contact_name'));
+    $contact_name = sanitizeInput(linkChildLabel($mysqli, 'contact', $contact_id, $client_id));
 
     mysqli_query($mysqli,"DELETE FROM service_contacts WHERE contact_id = $contact_id AND service_id = $service_id");
+    // MSP-TENANT-2 (r5): nothing matched (wrong pair of ids) => no audit entry, no success message
+    if (mysqli_affected_rows($mysqli) < 1) {
+        flash_alert('No such link; nothing was changed.', 'error');
+        redirect();
+    }
 
     logAction("service", "Unlink", "$session_name unlinked contact $contact_name from service $service_name", $client_id, $service_id);
 
@@ -1227,6 +1381,7 @@ if (isset($_POST['link_contact_to_file'])) {
     validateCSRFToken($_POST['csrf_token']);
 
     enforceUserPermission('module_client', 2);
+    enforceUserPermission('module_support', 2); // MSP-TENANT-1 (r3): these handlers WRITE support records (asset/software/service/file join rows), so they need write level, not read
 
     $file_id = intval($_POST['file_id']);
     $contact_id = intval($_POST['contact_id']);
@@ -1238,6 +1393,14 @@ if (isset($_POST['link_contact_to_file'])) {
     $client_id = intval($row['file_client_id']);
 
     enforceClientAccess();
+
+    // MSP-TENANT-2 (r3): the contact must exist and belong to the same client as the record it is linked to (otherwise another tenant's contact
+    // name was echoed back and cross-client links could be stored).
+    require_once dirname(__DIR__, 2) . '/includes/same_client.php';
+    if ($client_id <= 0 || $contact_id <= 0 || !childBelongsToClient($mysqli, 'contact', $contact_id, $client_id)) {
+        flash_alert('That contact does not belong to this record\'s client; nothing was changed.', 'error');
+        redirect();
+    }
 
     // Get Contact Name for logging
     $contact_name = sanitizeInput(getFieldById('contacts', $contact_id, 'contact_name'));
@@ -1258,6 +1421,7 @@ if (isset($_GET['unlink_contact_from_file'])) {
     validateCSRFToken($_GET['csrf_token']);
 
     enforceUserPermission('module_client', 2);
+    enforceUserPermission('module_support', 2); // MSP-TENANT-1 (r3): these handlers WRITE support records (asset/software/service/file join rows), so they need write level, not read
 
     $contact_id = intval($_GET['contact_id']);
     $file_id = intval($_GET['file_id']);
@@ -1270,10 +1434,23 @@ if (isset($_GET['unlink_contact_from_file'])) {
 
     enforceClientAccess();
 
+    // MSP-TENANT-2 (r4): unlink must still work for a legacy cross-client link row, so the contact is NOT required to be in this client.
+    // The row is matched on both ids below, and a contact of another client is never named (linkChildLabel).
+    require_once dirname(__DIR__, 2) . '/includes/same_client.php';
+    if ($client_id <= 0 || $contact_id <= 0) {
+        flash_alert('Nothing was changed.', 'error');
+        redirect();
+    }
+
     // Get Contact Name for logging
-    $contact_name = sanitizeInput(getFieldById('contacts', $contact_id, 'contact_name'));
+    $contact_name = sanitizeInput(linkChildLabel($mysqli, 'contact', $contact_id, $client_id));
 
     mysqli_query($mysqli,"DELETE FROM contact_files WHERE contact_id = $contact_id AND file_id = $file_id");
+    // MSP-TENANT-2 (r5): nothing matched (wrong pair of ids) => no audit entry, no success message
+    if (mysqli_affected_rows($mysqli) < 1) {
+        flash_alert('No such link; nothing was changed.', 'error');
+        redirect();
+    }
 
     logAction("File", "Unlink", "$session_name unlinked contact $contact_name from file $file_name", $client_id, $file_id);
 

@@ -24,6 +24,33 @@ function inboundNormalizeDomain(string $domain): string
     return strtolower(trim($domain, " \t\n\r\0\x0B."));
 }
 
+/**
+ * RT1121-R2: the identity key two addresses must share to be "the same address". The contacts/domains columns are utf8mb4_general_ci, which
+ * folds accents (victím.example = victim.example), so a SQL equality alone lets a look-alike registered domain claim a real contact. The SQL
+ * match only finds candidates; the caller keeps those whose key equals this one. ASCII-lowercase, trimmed, domain IDNA-normalised to its
+ * A-label form (a non-ASCII domain that cannot be converted keeps its raw bytes, so it can only equal itself).
+ */
+function inboundAddressKey(string $email): string
+{
+    $email = trim($email);
+    $at = strrpos($email, '@');
+    $local = $at === false ? $email : substr($email, 0, $at);
+    $dom = $at === false ? '' : substr($email, $at + 1);
+    return strtr($local, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz') . ($at === false ? '' : '@' . inboundDomainKey($dom));
+}
+
+function inboundDomainKey(string $domain): string
+{
+    $d = trim($domain, " \t\n\r\0\x0B.");
+    if (preg_match('/[\x80-\xff]/', $d) && function_exists('idn_to_ascii')) {
+        $a = idn_to_ascii($d, IDNA_NONTRANSITIONAL_TO_ASCII, INTL_IDNA_VARIANT_UTS46);
+        if (is_string($a) && $a !== '') {
+            $d = $a;
+        }
+    }
+    return strtr($d, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz');
+}
+
 function inboundIsFreemailDomain(string $domain): bool
 {
     return in_array(inboundNormalizeDomain($domain), inboundFreemailDomains(), true);
@@ -42,17 +69,43 @@ function inboundDomainOwnerClient(mysqli $mysqli, string $domain, bool $routable
         return 0;
     }
     $esc = mysqli_real_escape_string($mysqli, $domain);
-    $res = mysqli_query($mysqli, "SELECT domain_client_id, MAX(domain_route_mail) AS route FROM domains WHERE domain_name = '$esc' AND domain_archived_at IS NULL AND domain_client_id > 0 GROUP BY domain_client_id LIMIT 2");
+    // RT1121-R2: general_ci folds accents, so candidates are re-checked byte-for-byte (after IDNA/lower-casing) below.
+    $res = mysqli_query($mysqli, "SELECT domain_client_id, domain_name, domain_route_mail FROM domains WHERE domain_name = '$esc' AND domain_archived_at IS NULL AND domain_client_id > 0 LIMIT 50");
     $ids = [];
-    $route = 0;
+    $routes = [];
+    $want = inboundDomainKey($domain);
     while ($res && ($r = mysqli_fetch_assoc($res))) {
-        $ids[] = (int) $r['domain_client_id'];
-        $route = (int) $r['route'];
+        if (inboundDomainKey((string) $r['domain_name']) !== $want) {
+            continue;
+        }
+        $cid = (int) $r['domain_client_id'];
+        $ids[$cid] = $cid;
+        $routes[$cid] = max($routes[$cid] ?? 0, (int) $r['domain_route_mail']);
     }
+    $ids = array_values($ids);
+    $route = $ids ? ($routes[$ids[0]] ?? 0) : 0;
     if (count($ids) !== 1 || ($routableOnly && $route !== 1)) {
         return 0;
     }
     return $ids[0];
+}
+
+/**
+ * RT1121-R3: the contact of ONE client whose address is the same address as $email (inboundAddressKey), or null. The SQL equality only finds
+ * candidates (the column is utf8mb4_general_ci, so bób@x matches bob@x); a look-alike is not the same person and is never returned.
+ */
+function inboundContactOfClient(mysqli $mysqli, string $email, int $clientId, bool $activeOnly = false): ?array
+{
+    $esc = mysqli_real_escape_string($mysqli, $email);
+    $res = mysqli_query($mysqli, "SELECT * FROM contacts WHERE contact_email = '$esc' AND contact_client_id = " . (int) $clientId
+        . ($activeOnly ? ' AND contact_archived_at IS NULL' : '') . ' ORDER BY contact_id ASC LIMIT 20');
+    $want = inboundAddressKey($email);
+    while ($res && ($r = mysqli_fetch_assoc($res))) {
+        if (inboundAddressKey((string) $r['contact_email']) === $want) {
+            return $r;
+        }
+    }
+    return null;
 }
 
 /**
@@ -65,7 +118,11 @@ function inboundTrustedContact(mysqli $mysqli, string $email): ?array
     $res = mysqli_query($mysqli, "SELECT * FROM contacts WHERE contact_email = '$esc' AND contact_archived_at IS NULL ORDER BY contact_id ASC LIMIT 20");
     $rows = [];
     $clients = [];
+    $want = inboundAddressKey($email);
     while ($res && ($r = mysqli_fetch_assoc($res))) {
+        if (inboundAddressKey((string) $r['contact_email']) !== $want) {
+            continue;   // RT1121-R2: a collation-folded look-alike (accent, case-folded Unicode), not this address
+        }
         $rows[] = $r;
         $clients[(int) $r['contact_client_id']] = true;
     }

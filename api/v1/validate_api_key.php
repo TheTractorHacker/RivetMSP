@@ -6,6 +6,15 @@
  * Allows execution to continue or exits returning errors to the user
  */
 
+// RT1121-R3: legacy per-verb scripts are never a way in. The router (api/v1/index.php) enforces the read-only-key gate, client scoping and the
+// credential refusal; a script reached directly (Apache PATH_INFO forms like clients/update.php/x included) skips all of it.
+if (!defined('API_VIA_ROUTER')) {
+    http_response_code(403);
+    header('Content-Type: application/json');
+    echo '{"error":"Forbidden"}';
+    exit;
+}
+
 // Includes
 require_once __DIR__ . '../../../functions.php';
 require_once __DIR__ . "../../../config.php";

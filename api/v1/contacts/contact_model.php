@@ -1,4 +1,5 @@
 <?php
+defined('API_VIA_ROUTER') || exit; // RT1121-R3: legacy include, never a standalone script
 define('number_regex', '/[^0-9]/');
 
 // Variable assignment from POST (or: blank/from DB is updating)

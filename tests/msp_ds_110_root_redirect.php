@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/lib/scratch_app.php';   // RT1121-R6: scratchFreePort() (below the ephemeral range, per checkout and process)
 // MSP-DS-110: GET / sends a portal (client) session to /client/ and an agent session to /agent/..., served by a real built-in web server. Run: php tests/msp_ds_110_root_redirect.php
 $pass = $fail = 0;
 $ok = function (bool $c, string $l) use (&$pass, &$fail) { if ($c) { $pass++; echo "  ok   $l\n"; } else { $fail++; echo "  FAIL $l\n"; } };
@@ -9,7 +10,7 @@ file_put_contents("$tmp/config.php", '<?php $config_enable_setup = 0;');
 file_put_contents("$tmp/functions.php", '<?php');
 file_put_contents("$tmp/includes/session_init.php", '<?php $_SESSION = []; foreach (explode(",", $_GET["s"] ?? "") as $k) { if ($k !== "") { $_SESSION[$k] = true; } }');
 file_put_contents("$tmp/includes/load_global_settings.php", '<?php $config_start_page = "clients.php";');
-$port = random_int(20000, 40000);
+$port = scratchFreePort();
 $proc = proc_open(['php', '-S', "127.0.0.1:$port", '-t', $tmp], [1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']], $pipes);
 usleep(600000);
 $loc = function (string $sess) use ($port): string {

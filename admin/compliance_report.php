@@ -55,5 +55,6 @@ if ($format === 'csv') {
 }
 
 header('Content-Type: text/html; charset=utf-8');
-header("Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'");
+header("Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'");   // MSP-DATA-6: never frameable
+header('X-Frame-Options: DENY');
 echo $renderer->html($assessment, (string) ($session_company_name ?? ''), $framework, defined('APP_VERSION') ? (string) APP_VERSION : null);

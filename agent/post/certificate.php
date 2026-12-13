@@ -18,6 +18,10 @@ if (isset($_POST['add_certificate'])) {
 
     enforceClientAccess();
 
+    // MSP-TENANT-2 (r5): linked records must belong to this client, checked BEFORE the write
+    require_once dirname(__DIR__, 2) . '/includes/same_client.php';
+    assertSameClient('domain', $domain_id, $client_id);
+
     // Parse public key data for a manually provided public key
     if (!empty($public_key) && (empty($expire) && empty($issued_by))) {
         // Parse the public certificate key. If successful, set attributes from the certificate
@@ -60,6 +64,10 @@ if (isset($_POST['edit_certificate'])) {
     $client_id = intval(getFieldById('certificates', $certificate_id, 'certificate_client_id'));
 
     enforceClientAccess();
+
+    // MSP-TENANT-2 (r5): linked records must belong to this client, checked BEFORE the write
+    require_once dirname(__DIR__, 2) . '/includes/same_client.php';
+    assertSameClientUnlessUnchanged('domain', $domain_id, intval(getFieldById('certificates', $certificate_id, 'certificate_domain_id')), $client_id);
 
     // Parse public key data for a manually provided public key
     if (!empty($public_key) && (empty($expire) && empty($issued_by))) {

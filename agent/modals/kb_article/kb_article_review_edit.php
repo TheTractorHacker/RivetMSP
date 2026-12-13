@@ -18,7 +18,7 @@ $kb_article_title = nullable_htmlentities($row['kb_article_title']);
 $kb_article_review_due_at = nullable_htmlentities($row['kb_article_review_due_at']);
 $kb_article_reviewer_user_id = intval($row['kb_article_reviewer_user_id'] ?? 0);
 
-$sql_users = mysqli_query($mysqli, "SELECT user_id, user_name FROM users WHERE user_status = 1 AND user_archived_at IS NULL ORDER BY user_name ASC");
+$sql_users = mysqli_query($mysqli, "SELECT user_id, user_name FROM users WHERE user_type = 1 AND user_status = 1 AND user_archived_at IS NULL ORDER BY user_name ASC");
 
 ob_start();
 ?>

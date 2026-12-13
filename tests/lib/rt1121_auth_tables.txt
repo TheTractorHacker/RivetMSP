@@ -1,0 +1,1 @@
+settings companies users user_settings user_roles user_role_permissions logs remember_tokens contacts clients user_sessions user_recovery_codes api_tokens user_passkeys security_settings email_queue platform_settings

@@ -24,7 +24,7 @@ $sql = mysqli_query(
      FROM changes
      LEFT JOIN clients ON clients.client_id = changes.client_id
      WHERE changes.change_id = $change_id
-     AND changes.url_key = '$url_key'
+     AND changes.url_key = BINARY '$url_key'
      AND changes.requires_client_approval = 1
      AND changes.client_id > 0"
 );

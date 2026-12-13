@@ -1,6 +1,7 @@
 <?php
 
 // If client_id is in URI then show client Side Bar and client header
+$page_required_module = 'module_support';
 if (isset($_GET['client_id'])) {
     require_once "includes/inc_all_client.php";
     $client_query = "AND asset_client_id = $client_id";
@@ -10,6 +11,9 @@ if (isset($_GET['client_id'])) {
     $client_query = '';
     $client_url = '';
 }
+
+// MSP-TENANT-1: assets belong to the support module; the includes above only enforce module_client / nothing
+enforceUserPermission('module_support');
 
 if (isset($_GET['asset_id'])) {
     $asset_id = intval($_GET['asset_id']);
@@ -106,7 +110,8 @@ if (isset($_GET['asset_id'])) {
             LEFT JOIN users ON ticket_assigned_to = user_id
             LEFT JOIN ticket_statuses ON ticket_status_id = ticket_status
             LEFT JOIN ticket_assets ON tickets.ticket_id = ticket_assets.ticket_id
-            WHERE ticket_asset_id = $asset_id OR ticket_assets.asset_id = $asset_id
+            WHERE (ticket_asset_id = $asset_id OR ticket_assets.asset_id = $asset_id)
+              AND ticket_client_id = (SELECT asset_client_id FROM assets WHERE asset_id = $asset_id)   /* RT1121-R5: another client's ticket never lists under this asset */
             GROUP BY tickets.ticket_id
             ORDER BY ticket_number DESC
         ");
@@ -115,7 +120,8 @@ if (isset($_GET['asset_id'])) {
         // Related Recurring Tickets Query
         $sql_related_recurring_tickets = mysqli_query($mysqli, "SELECT recurring_tickets.* FROM recurring_tickets
             LEFT JOIN recurring_ticket_assets ON recurring_tickets.recurring_ticket_id = recurring_ticket_assets.recurring_ticket_id
-            WHERE recurring_ticket_asset_id = $asset_id OR recurring_ticket_assets.asset_id = $asset_id
+            WHERE (recurring_ticket_asset_id = $asset_id OR recurring_ticket_assets.asset_id = $asset_id)
+              AND recurring_ticket_client_id = (SELECT asset_client_id FROM assets WHERE asset_id = $asset_id)
             GROUP BY recurring_tickets.recurring_ticket_id
             ORDER BY recurring_ticket_next_run DESC"
         );
@@ -174,7 +180,7 @@ if (isset($_GET['asset_id'])) {
                 connected_assets.asset_type AS connected_asset_type
             FROM asset_interfaces AS ai
             LEFT JOIN networks AS n
-              ON n.network_id = ai.interface_network_id
+              ON n.network_id = ai.interface_network_id AND n.network_client_id = (SELECT asset_client_id FROM assets WHERE asset_id = $asset_id)   /* RT1121-R6: another client's network never shows here */
             LEFT JOIN asset_interface_links AS ail
               ON (ail.interface_a_id = ai.interface_id OR ail.interface_b_id = ai.interface_id)
             LEFT JOIN asset_interfaces AS connected_interfaces
@@ -183,6 +189,7 @@ if (isset($_GET['asset_id'])) {
                   OR
                   (ail.interface_b_id = ai.interface_id AND ail.interface_a_id = connected_interfaces.interface_id)
               )
+              AND connected_interfaces.interface_asset_id IN (SELECT asset_id FROM assets WHERE asset_client_id = (SELECT asset_client_id FROM assets WHERE asset_id = $asset_id))   /* RT1121-R6: cabling to another client's asset is not shown */
             LEFT JOIN assets AS connected_assets
               ON connected_assets.asset_id = connected_interfaces.interface_asset_id
             WHERE
@@ -244,6 +251,7 @@ if (isset($_GET['asset_id'])) {
             WHERE credential_asset_id = $asset_id
               AND credential_client_id = (SELECT asset_client_id FROM assets WHERE asset_id = $asset_id)   /* a credential of another client never shows under this asset (rmm assign_client could move assets across clients) */
               AND credential_archived_at IS NULL
+              " . moduleDenySql('module_credential') . "
             GROUP BY credentials.credential_id
             ORDER BY credential_name DESC
         ");
@@ -625,30 +633,40 @@ if (isset($_GET['asset_id'])) {
                     <div class="dropdown dropleft">
                         <button type="button" class="btn btn-outline-primary" data-bs-toggle="dropdown" data-boundary="window"><i class="fas fa-link me-2"></i>Link</button>
                         <div class="dropdown-menu">
+<?php if (lookupUserPermission("module_support") >= 1) { ?>
                             <a class="dropdown-item text-dark ajax-modal" href="#"
                                 data-modal-url="modals/asset/asset_link_software.php?id=<?= $asset_id ?>">
                                 <i class="fa fa-fw fa-cube me-2"></i>License
                             </a>
+<?php } ?>
+<?php if (lookupUserPermission("module_credential") >= 1) { ?>
                             <div class="dropdown-divider"></div>
                             <a class="dropdown-item text-dark ajax-modal" href="#"
                                 data-modal-url="modals/asset/asset_link_credential.php?id=<?= $asset_id ?>">
                                 <i class="fa fa-fw fa-key me-2"></i>Credential
                             </a>
+<?php } ?>
+<?php if (lookupUserPermission("module_support") >= 1) { ?>
                             <div class="dropdown-divider"></div>
                             <a class="dropdown-item text-dark ajax-modal" href="#"
                                 data-modal-url="modals/asset/asset_link_service.php?id=<?= $asset_id ?>">
                                 <i class="fa fa-fw fa-stream me-2"></i>Service
                             </a>
+<?php } ?>
+<?php if (lookupUserPermission("module_support") >= 1) { ?>
                             <div class="dropdown-divider"></div>
                             <a class="dropdown-item text-dark ajax-modal" href="#"
                                 data-modal-url="modals/asset/asset_link_document.php?id=<?= $asset_id ?>">
                                 <i class="fa fa-fw fa-folder me-2"></i>Document
                             </a>
+<?php } ?>
+<?php if (lookupUserPermission("module_support") >= 1) { ?>
                             <div class="dropdown-divider"></div>
                             <a class="dropdown-item text-dark ajax-modal" href="#"
                                 data-modal-url="modals/asset/asset_link_file.php?id=<?= $asset_id ?>">
                                 <i class="fa fa-fw fa-paperclip me-2"></i>File
                             </a>
+<?php } ?>
                         </div>
                     </div>
                 </div>
@@ -1391,9 +1409,11 @@ if (isset($_GET['asset_id'])) {
                     <div class="card-header py-2">
                         <h3 class="card-title mt-2"><i class="fa fa-fw fa-cube me-2"></i>Licenses</h3>
                         <div class="card-tools">
+<?php if (lookupUserPermission("module_support") >= 1) { ?>
                             <button type="button" class="btn btn-primary ajax-modal" data-modal-url="modals/asset/asset_link_software.php?id=<?= $asset_id ?>">
                                 <i class="fas fa-link me-2"></i>Link Software
                             </button>
+<?php } ?>
                         </div>
                     </div>
                     <div class="card-body">
@@ -1477,9 +1497,11 @@ if (isset($_GET['asset_id'])) {
                     <div class="card-header py-2">
                         <h3 class="card-title mt-2"><i class="fa fa-fw fa-folder me-2"></i>Documents</h3>
                         <div class="card-tools">
+<?php if (lookupUserPermission("module_support") >= 1) { ?>
                             <button type="button" class="btn btn-primary ajax-modal" data-modal-url="modals/asset/asset_link_document.php?id=<?= $asset_id ?>">
                                 <i class="fas fa-link me-2"></i>Link Document
                             </button>
+<?php } ?>
                         </div>
                     </div>
                     <div class="card-body">
@@ -1558,9 +1580,11 @@ if (isset($_GET['asset_id'])) {
                                     }
                                 ?>
                             </div>
+<?php if (lookupUserPermission("module_support") >= 1) { ?>
                             <button type="button" class="btn btn-primary ajax-modal" data-modal-url="modals/asset/asset_link_file.php?id=<?= $asset_id ?>">
                                 <i class="fas fa-link me-2"></i>Link File
                             </button>
+<?php } ?>
                         </div>
                     </div>
                     <div class="card-body">
@@ -1799,9 +1823,11 @@ if (isset($_GET['asset_id'])) {
                     <div class="card-header py-2">
                         <h3 class="card-title mt-2"><i class="fa fa-fw fa-stream me-2"></i>Linked Services</h3>
                         <div class="card-tools">
+<?php if (lookupUserPermission("module_support") >= 1) { ?>
                             <button type="button" class="btn btn-primary ajax-modal" data-modal-url="modals/asset/asset_link_service.php?id=<?= $asset_id ?>">
                                 <i class="fas fa-link me-2"></i>Link Service
                             </button>
+<?php } ?>
                         </div>
                     </div>
                     <div class="card-body">
