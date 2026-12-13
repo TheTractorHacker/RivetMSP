@@ -378,13 +378,21 @@ function rivetIp48Refund(string $channel, string $ip): void
 
 /**
  * Round 6: "this client has signed in to this account before" as a Redis marker (30 days) under its OWN prefix ('rivetmsp:trust:'), so the admin's "Clear
- * rate-limit counters" (which wipes 'rivetmsp:fail:*' and 'rivetmsp:claim:*') no longer removes every owner's trust. Keyed on the identity and the address
- * AGGREGATE (the /48 for IPv6, the address for IPv4: a phone moving between the /64s of one carrier /48 stays trusted). Set ONLY after a complete sign-in
+ * rate-limit counters" (which wipes 'rivetmsp:fail:*' and 'rivetmsp:claim:*') no longer removes every owner's trust. Set ONLY after a complete sign-in
  * (password, second factor and policy), never by a password alone; cleared for an account by rivetTrustClearForUser() on a password change.
+ * Round 7: TWO levels. 'exact' (the address for IPv4, the /64 for IPv6) is the strong one: it skips the per-identity /48 cap and the account ceiling as well. 'net'
+ * (the whole /48) is weak, because any stranger in a shared /48 (carrier, VPN, hosting, campus) shares it: it exempts ONLY the identity-independent /48 bucket
+ * (the neighbour-spray lockout it exists for), never the per-account ceilings. Both keys are listed in a per-account index set, so clearing one account's trust
+ * does not depend on a bounded SCAN.
  */
-function rivetTrustKey(string $channel, string $identityKey, string $ip): string
+function rivetTrustKey(string $channel, string $identityKey, string $ip, bool $net = false): string
 {
-    return rivetRedisKeyPrefix() . 'trust:' . rivetFailScope() . $channel . ':' . $identityKey . ':' . rivetIpAggregateKey($ip);
+    return rivetRedisKeyPrefix() . 'trust:' . rivetFailScope() . $channel . ':' . $identityKey . ':' . ($net ? rivetIpAggregateKey($ip) : rivetIpKey($ip));
+}
+
+function rivetTrustIndexKey(string $identityKey): string
+{
+    return rivetRedisKeyPrefix() . 'trustidx:' . rivetFailScope() . $identityKey;
 }
 
 function rivetTrustSet(string $channel, string $identityKey, string $ip): void
@@ -392,20 +400,27 @@ function rivetTrustSet(string $channel, string $identityKey, string $ip): void
     $c = rivetFailClient();
     if ($c) {
         try {
-            $c->set(rivetTrustKey($channel, $identityKey, $ip), '1', 'EX', 30 * 86400);
+            $idx = rivetTrustIndexKey($identityKey);
+            foreach ([false, true] as $net) {
+                $k = rivetTrustKey($channel, $identityKey, $ip, $net);
+                $c->set($k, '1', 'EX', 30 * 86400);
+                $c->sadd($idx, [$k]);
+            }
+            $c->expire($idx, 31 * 86400);
         } catch (\Throwable $e) {
         }
     }
 }
 
-function rivetTrustHas(string $channel, string $identityKey, string $ip): bool
+/** True when this client is trusted for the account: $net = false: the exact address (IPv6: /64); $net = true: the exact address OR anywhere in its /48. */
+function rivetTrustHas(string $channel, string $identityKey, string $ip, bool $net = false): bool
 {
     $c = rivetFailClient();
     if (!$c) {
         return false;
     }
     try {
-        return (int) $c->exists(rivetTrustKey($channel, $identityKey, $ip)) > 0;
+        return (int) $c->exists(rivetTrustKey($channel, $identityKey, $ip, $net)) > 0;
     } catch (\Throwable $e) {
         return false;
     }
@@ -419,15 +434,22 @@ function rivetTrustClearForUser(int $userId): void
         return;
     }
     try {
+        $idx = rivetTrustIndexKey('u' . $userId);
+        $keys = $c->smembers($idx);
+        foreach (array_chunk(is_array($keys) ? $keys : [], 200) as $chunk) {
+            $c->del($chunk);
+        }
+        $c->del([$idx]);
+        // belt and braces for markers written without the index
         $pattern = rivetRedisKeyPrefix() . 'trust:' . rivetFailScope() . '*:u' . $userId . ':*';
         $cursor = '0';
         $guard = 0;
         do {
             $res = $c->scan($cursor, ['MATCH' => $pattern, 'COUNT' => 500]);
             $cursor = (string) ($res[0] ?? '0');
-            $keys = $res[1] ?? [];
-            if ($keys) {
-                $c->del($keys);
+            $found = $res[1] ?? [];
+            if ($found) {
+                $c->del($found);
             }
         } while ($cursor !== '0' && ++$guard < 200);
     } catch (\Throwable $e) {
@@ -450,26 +472,29 @@ function rivetLoginThrottle(string $identityKey, string $ip, ?callable $bypass =
     if ($nIp !== null && $nIp > 30) {
         return ['wait' => max(1, rivetFailPeek('login-ip:' . rivetIpKey($ip))[1]), 'by' => 'ip', 'contributed' => false, 'agg_added' => false];
     }
-    // Round 5: the trusted-client answer is computed at most once per request (it can scan the logs table).
-    $trusted = null;
-    $isTrusted = static function () use (&$trusted, $bypass): bool {
-        return $trusted ??= ($bypass !== null && (bool) $bypass());
+    // Round 5: the trusted-client answer is computed at most once per request. Round 7: it is a LEVEL: 0 = not trusted, 1 = trusted in this /48 only (weak: exempts
+    // the identity-independent /48 bucket and nothing else), 2 = a valid remember-me cookie or the exact address/ /64 (also skips the per-identity /48 cap and the
+    // account ceiling). A bypass callable may still return a bool (true = 2).
+    $level = null;
+    $trustLevel = static function () use (&$level, $bypass): int {
+        return $level ??= ($bypass === null ? 0 : (($v = $bypass()) === true ? 2 : (int) $v));   // a bool true is level 2, as documented
     };
-    // Round 5: failure-only bucket per IPv6 /48, independent of the identity (a /48 rotating /64s and identities sprayed unlimited accounts). Answered as 'agg' so a
-    // trusted client (valid remember-me cookie, an address with an earlier sign-in) in that /48 is not locked out by a neighbour's spray.
+    // Round 5: failure-only bucket per IPv6 /48, independent of the identity (a /48 rotating /64s and identities sprayed unlimited accounts).
     [$n48, $w48] = rivetIp48Add('login', $ip);
-    $over48 = $n48 > 100 && !$isTrusted();
+    $isOver48 = $n48 > 100;
+    $over48 = $isOver48 && $trustLevel() < 1;
     if ($over48) {
         // Round 6: a request this bucket refuses itself never reached a password check, so it is not counted (the window is fixed, so this only keeps the number honest)
         rivetIp48Refund('login', $ip);
 
-        return ['wait' => $w48, 'by' => 'agg', 'contributed' => false, 'agg_added' => false];
+        return ['wait' => $w48, 'by' => 'agg', 'contributed' => false, 'agg_added' => false, 'over48' => true];
     }
     $r = rivetAuthFailReserve('web', $identityKey, $ip, 10, 40, 5);
-    if ($r['wait'] > 0 && ($r['by'] === 'acct' || $r['by'] === 'agg') && $isTrusted()) {
+    if ($r['wait'] > 0 && ($r['by'] === 'acct' || $r['by'] === 'agg') && $trustLevel() >= 2) {
         $r = rivetAuthFailReserve('web', $identityKey, $ip, 10, 40, 5, true);
         $r['by'] = $r['wait'] > 0 ? $r['by'] : 'bypass';
     }
+    $r['over48'] = $isOver48;
 
     return $r;
 }
@@ -489,9 +514,54 @@ function rivetLoginAddressRefund(string $ip): void
  */
 function rivetLoginFailFloor(float $startedAt, float $seconds = 1.0): void
 {
+    // Round 8: a small random jitter (0-80 ms) on top of the floor, shared with the uniform refusals below, so a fixed 1.000 s is not itself a signature
+    $seconds += random_int(0, 80) / 1000;
     $left = $seconds - (microtime(true) - $startedAt);
     if ($left > 0) {
         usleep((int) ($left * 1000000));
+    }
+}
+
+/** Give back a slot taken with rivetFailClaim() (the claim was taken but the action it guards was not done). */
+function rivetFailRelease(string $key): void
+{
+    $c = rivetFailClient();
+    if (!$c) {
+        return;
+    }
+    try {
+        $c->del([rivetRedisKeyPrefix() . 'claim:' . rivetFailScope() . $key]);
+    } catch (\Throwable $e) {
+    }
+}
+
+/**
+ * Round 8: a refusal that never reached a password check (the /48 bucket, the account ceiling) is answered with the SAME minimum latency as a wrong password,
+ * whether or not the account is trusted, so response time says nothing about trust. To keep that floor from tying up PHP workers, at most $cap floored refusals
+ * per /48 and channel wait at once; past the cap the refusal is answered immediately (that only leaks under attack load). Without Redis there is no bound, so it
+ * never sleeps. The slot is always released.
+ */
+function rivetLoginRefusalFloor(float $startedAt, string $ip, string $channel, int $cap = 8): void
+{
+    $c = rivetFailClient();
+    if (!$c) {
+        return;
+    }
+    $key = rivetFailKey('refuse-inflight:' . $channel . ':' . rivetIpAggregateKey($ip));
+    try {
+        $n = (int) $c->eval("local n = redis.call('incr', KEYS[1]) redis.call('expire', KEYS[1], 10) return n", 1, $key);
+    } catch (\Throwable $e) {
+        return;
+    }
+    try {
+        if ($n <= $cap) {
+            rivetLoginFailFloor($startedAt);
+        }
+    } finally {
+        try {
+            $c->eval("local n = redis.call('decr', KEYS[1]) if n <= 0 then redis.call('del', KEYS[1]) end return n", 1, $key);
+        } catch (\Throwable $e) {
+        }
     }
 }
 
@@ -605,7 +675,11 @@ function rivetLogOnce(string $key, int $windowSeconds): bool
         return false;
     }
     if (!@touch($file)) {
-        error_log('rivetLogOnce: cannot write ' . $file);
+        static $touchWarned = false;   // round 7: once per process (a failing directory used to write an error_log line per call)
+        if (!$touchWarned) {
+            $touchWarned = true;
+            error_log('rivetLogOnce: cannot write ' . $file);
+        }
 
         return false;
     }

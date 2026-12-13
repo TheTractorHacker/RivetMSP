@@ -347,6 +347,7 @@ if (isset($_POST['disable_mfa'])) {
     }
 
     mysqli_query($mysqli,"UPDATE users SET user_token = '' WHERE user_id = $session_user_id");
+    secTrustMarkersClear((int) $session_user_id);   // round 7: a second-factor reset ends "trusted address"
     secRecoveryCodesDelete($mysqli, $session_user_id);
     secAudit('auth.mfa_disabled', $session_user_id, 'user', $session_user_id, 'success', "$session_name turned off MFA");
 

@@ -905,11 +905,18 @@ if (isset($_POST['bulk_add_client_ticket'])) {
         // Get a Asset Count
         $client_count = count($_POST['client_ids']);
 
+        // Round 8: check EVERY selected client (access and the picked project) before creating anything, so a refusal part-way through can never leave
+        // some clients' tickets created while the message says nothing was changed
+        foreach ($_POST['client_ids'] as $pre_client_id) {
+            $pre_client_id = intval($pre_client_id);
+            enforceClientAccess($pre_client_id);
+            assertSameClient('project', $project_id, $pre_client_id);
+        }
+
         foreach ($_POST['client_ids'] as $client_id) {
             $client_id = intval($client_id);
 
             enforceClientAccess($client_id);
-
             $assigned_to = resolveTicketAssignee($bulk_assigned_to, $client_id);
             $ticket_status = resolveTicketCreationStatus($assigned_to);
 

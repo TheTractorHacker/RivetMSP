@@ -32,7 +32,7 @@ $m->query("INSERT INTO user_client_permissions (user_id, client_id) VALUES ($r, 
 $ok('#20: a technician restricted to client 1 may work client 1, not client 2', staffMayWorkClient($m, $r, 1) && !staffMayWorkClient($m, $r, 2));
 $ok('#20: an unrestricted technician may work any client; a portal user and an unknown id never', staffMayWorkClient($m, $u, 2) && !staffMayWorkClient($m, $p, 1) && !staffMayWorkClient($m, 99999, 1));
 $tk = $f('agent/post/ticket.php');
-$ok('#20: edit, assign, quick assign, bulk assign and add technician all check it (R6 added the bulk asset-ticket creator and both schedule handlers, so >= 5)', substr_count($tk, 'staffMayWorkClient(') >= 5);
+$ok('#20: edit, assign, quick assign, bulk assign and add technician all check it (R6 added the bulk asset-ticket creator and both schedule handlers; R7 adds change-client: the count is pinned)', substr_count($tk, 'staffMayWorkClient(') === 10);
 
 // ===== Entra count =====
 $m->query("UPDATE settings SET config_client_portal_enable = 1");

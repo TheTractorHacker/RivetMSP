@@ -174,9 +174,14 @@ try {
     $detail = ($error instanceof RuntimeException || strpos(get_class($error), 'Firebase\\JWT\\') === 0
         || $error instanceof UnexpectedValueException || $error instanceof DomainException)
         ? substr(preg_replace('/[^A-Za-z0-9 .,:_()\/-]/', '', $error->getMessage()), 0, 200) : '';
-    logAction('Client Login', 'Failed', 'OpenID Connect sign-in failed: '
-        . (in_array($reason, $safeReasons, true) || strpos($reason, 'account_ineligible: ') === 0 ? $reason
-            : 'provider_or_validation_error' . ($detail !== '' ? " ($detail)" : '')));
+    // Round 7: its OWN action ('SSO Failed'): this callback runs for ANY unauthenticated GET and needs no password, so a row counted toward the per-address sign-in
+    // lockout ('Failed') let a page or an e-mailed image lock every visitor of an address out. At most one row per network (the /48 aggregate for IPv6) per minute (Redis, APCu or marker file).
+    require_once __DIR__ . '/../includes/redis_guards.php';
+    if (rivetLogOnce('sso-failed:' . rivetIpAggregateKey((string) getIP()), 60)) {
+        logAction('Client Login', 'SSO Failed', 'OpenID Connect sign-in failed: '
+            . (in_array($reason, $safeReasons, true) || strpos($reason, 'account_ineligible: ') === 0 ? $reason
+                : 'provider_or_validation_error' . ($detail !== '' ? " ($detail)" : '')));
+    }
     // $_SESSION['login_message'] is NOT read by login.php (only client/login_reset.php reads it - the same
     // dead-session-key pattern client/login_microsoft.php's own failure path already has); a static query flag
     // is what login.php can actually show on this redirect-based flow, so the failure is visible instead of

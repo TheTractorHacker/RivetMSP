@@ -48,8 +48,9 @@ if (!isset($_SESSION['logged']) || !$_SESSION['logged']) {
             // this file runs before the address and User-Agent are set for the request: set them, so the always-on activity log shows WHO replayed the cookie
             $session_ip = sanitizeInput(getIP());
             $session_user_agent = sanitizeInput($_SERVER['HTTP_USER_AGENT'] ?? '');
-            logAction('Login', 'Remember-me Reuse', 'A remember-me cookie that was already used was presented again; all remember-me tokens and sessions of this account were revoked', 0, (int) $rm['reuse_uid']);
-            secAudit('auth.remember_me_reuse', (int) $rm['reuse_uid'], 'user', (int) $rm['reuse_uid'], 'failure', 'A used remember-me cookie was replayed; the account\'s remember-me tokens and sessions were revoked', ['ip' => (string) ($_SERVER['REMOTE_ADDR'] ?? '')]);
+            $rm_scoped = !empty($rm['scoped']);   // round 7: a replaced (displaced) token was presented: only that device's lineage was revoked
+            logAction('Login', 'Remember-me Reuse', $rm_scoped ? 'A remember-me cookie that a recovery had replaced was presented again; the replacement token and its sessions were revoked (the account\'s other devices are unaffected)' : 'A remember-me cookie that was already used was presented again; all remember-me tokens and sessions of this account were revoked', 0, (int) $rm['reuse_uid']);
+            secAudit('auth.remember_me_reuse', (int) $rm['reuse_uid'], 'user', (int) $rm['reuse_uid'], 'failure', $rm_scoped ? 'A replaced remember-me cookie was presented; that device\'s remember-me lineage and its sessions were revoked' : 'A used remember-me cookie was replayed; the account\'s remember-me tokens and sessions were revoked', ['ip' => (string) ($_SERVER['REMOTE_ADDR'] ?? '')]);
             setcookie('rememberme', '', time() - 3600, '/', null, true, true);
         } elseif ($rm['event'] === 'refused_grace' && rivetLogOnce('rememberme-refused:' . hash('sha256', $_COOKIE['rememberme']), 600)) {
             // round 4: a rotated value presented from another client inside the grace window, or after a sign-out, is refused without revoking anything, but it leaves a trace (one row per value per 10 minutes)

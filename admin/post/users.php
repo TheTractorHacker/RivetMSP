@@ -276,6 +276,7 @@ if (isset($_POST['edit_user'])) {
 
     if (!empty($two_fa) && $two_fa == 'disable') {
         mysqli_query($mysqli, "UPDATE users SET user_token = '' WHERE user_id = '$user_id'");
+        secTrustMarkersClear((int) $user_id);   // round 7: a second-factor reset ends "trusted address"
         // A 2FA reset invalidates API tokens minted under the old second factor (nightly MSP-4)
         mysqli_query($mysqli, "DELETE FROM api_tokens WHERE token_user_id = $user_id");
         secRecoveryCodesDelete($mysqli, intval($user_id));
@@ -376,6 +377,7 @@ if (isset($_POST['disable_2fa'])) {
     }
     $user_name = sanitizeInput(getFieldById('users', $user_id, 'user_name'));
     mysqli_query($mysqli, "UPDATE users SET user_token = NULL WHERE user_id = $user_id");
+    secTrustMarkersClear((int) $user_id);   // round 7: a second-factor reset ends "trusted address"
     mysqli_query($mysqli, "DELETE FROM api_tokens WHERE token_user_id = $user_id");
     secRecoveryCodesDelete($mysqli, $user_id);
     logAction("User", "Edit", "$session_name disabled 2FA for $user_name", 0, $user_id);

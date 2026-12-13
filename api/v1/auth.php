@@ -256,10 +256,16 @@ $api_identity = rivetAuthIdentityKey($user ? (int) $user['user_id'] : null, $use
 // IPv6 /48, and a failure-only per-/48 bucket bounds identity-independent spraying. Round 6: the bucket also covers an IPv4 address; the marker is keyed on the /48
 // (a phone that changes /64 inside its carrier's /48 stays trusted), is written only after a COMPLETE sign-in (password, TOTP, MFA policy), and lives under its own
 // prefix so "Clear rate-limit counters" does not wipe it.
-$api_trusted = static fn (): bool => rivetTrustHas('api', $api_identity, $api_ip);
+// Round 7: trust is a LEVEL as on the web form: the exact address (IPv6: /64) skips the per-identity /48 cap and the /48 bucket; the same /48 alone skips only the /48 bucket.
+$api_trusted = static fn (bool $net = false): bool => rivetTrustHas('api', $api_identity, $api_ip, $net);
 [$api_n48, $api_w48] = rivetIp48Add('api', $api_ip);
-if ($api_n48 > 60 && !$api_trusted()) {
+if ($api_n48 > 60 && !$api_trusted(true)) {
     rivetIp48Refund('api', $api_ip);   // round 6: a request this bucket refuses never reached a password check, so it is not counted
+    // Round 7: ONE admin-visible event per trip (the bucket counts attempts that did not end in a sign-in, so a shared address or /48 trips it only after 60 FAILED attempts in 5 minutes)
+    if (rivetLogOnce('api-ip48-trip:' . rivetIpAggregateKey($api_ip), 300)) {
+        $session_user_id = 0;
+        logAction('API', 'Network Throttled', 'Mobile sign-in from devices not previously signed in on ' . sanitizeInput(rivetIpAggregateKey($api_ip)) . ' is paused for a few minutes: more than 60 failed attempts from that network');
+    }
     $api_res = ['wait' => $api_w48, 'by' => 'agg', 'contributed' => false, 'agg_added' => false];
 } else {
     $api_res = rivetAuthFailReserve('api', $api_identity, $api_ip, 5, 40, 3);
@@ -268,6 +274,12 @@ if ($api_res['wait'] > 0 && $api_res['by'] === 'agg' && $api_trusted()) {
     $api_res = rivetAuthFailReserve('api', $api_identity, $api_ip, 5, 40, 3, true);
 }
 if ($api_res['wait'] > 0) {
+    // Round 7: a refusal by the /48 bucket or the account ceiling depends on whether this client is trusted for THAT account, so it is answered exactly like a wrong
+    // password (401, same body, at once: no sleep, a refused request must not hold a worker). Only the per-address refusals keep the 429.
+    if (in_array($api_res['by'], ['agg', 'acct'], true)) {
+        rivetLoginRefusalFloor($api_t0, (string) $api_ip, 'api');   // Round 8: same minimum latency as a wrong password, capped per /48
+        api_error(401, 'Invalid credentials');
+    }
     api_error(429, 'Too many failed attempts. Try again in 5 minutes.');
 }
 
