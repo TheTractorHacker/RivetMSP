@@ -6,19 +6,28 @@ set -u
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 sfx="$(head -c4 /dev/urandom | od -An -tx1 | tr -d ' \n')"
 db="rivetmsp_scratch_$sfx"; usr="scr_$sfx"; pw="$(head -c12 /dev/urandom | od -An -tx1 | tr -d ' \n')"
-# Private test server first (never the host MariaDB): RIVETMSP_PRIVATE_SOCKET (default /dev/shm/rt-sock/mysqld.sock, a throwaway
+# Private test server first (never the host MariaDB): RIVETMSP_PRIVATE_SOCKET (default /dev/shm/rt-sock-$(id -u)/mysqld.sock, a throwaway
 # docker/tmpfs MariaDB). PHP reaches it through mysqli.default_socket, so tests that connect to 'localhost' need no change.
 # The host MariaDB is used only when RIVETMSP_ALLOW_HOST_DB=1 is set explicitly.
 # RT1121-R3: the socket is also exported (RIVETMSP_PRIVATE_SOCKET) so a test that starts a child with its own environment, or runs the mysql CLI,
 # passes it explicitly instead of falling back to the default host socket; the host socket is refused outright; every run gets its own ini and
 # temp directory (no shared /dev/shm/rt-ini file, no litter in /tmp), removed on exit, INT and TERM; the clock zone is pinned.
-sock="${RIVETMSP_PRIVATE_SOCKET:-/dev/shm/rt-sock/mysqld.sock}"
-# RT1121-R6: the default socket lives in a shared, world-writable directory: a socket owned by ANOTHER login user (uid >= 1000, not this one) is refused;
-# root and system/container uids (< 1000, e.g. the docker mariadb) are accepted. Override: RIVETMSP_ALLOW_FOREIGN_SOCKET=1.
+sock="${RIVETMSP_PRIVATE_SOCKET:-/dev/shm/rt-sock-$(id -u)/mysqld.sock}"
+# RT1121-R7: socket trust. Default: a per-user directory (/dev/shm/rt-sock-<uid>). The check is on the DIRECTORY (owner = this user or root, no group/other write bit) because a
+# socket's own uid proves little: the owner uid is 65534 inside an unprivileged user namespace (bwrap, rootless containers), and any docker-group user can plant a socket owned by
+# uid 999 in a shared directory. A socket in a shared (group/other-writable) directory is accepted only when it is owned by this user, root or a system uid (< 1000, not 65534),
+# the pre-R7 rule. RIVETMSP_ALLOW_FOREIGN_SOCKET=1 skips the check.
+rt_sock_dir="$(dirname "$sock")"
 if [[ -S "$sock" && "${RIVETMSP_ALLOW_FOREIGN_SOCKET:-}" != "1" ]]; then
-    sock_uid="$(stat -c %u "$sock" 2>/dev/null || echo 0)"
-    if [[ "$sock_uid" -ge 1000 && "$sock_uid" != "$(id -u)" ]]; then
-        echo "refusing: $sock is owned by uid $sock_uid, another user (set RIVETMSP_ALLOW_FOREIGN_SOCKET=1 to allow)" >&2; exit 2
+    sock_uid="$(stat -c %u "$sock" 2>/dev/null || echo 0)"; dir_uid="$(stat -c %u "$rt_sock_dir" 2>/dev/null || echo 0)"; dir_mode="$(stat -c %a "$rt_sock_dir" 2>/dev/null || echo 777)"
+    dir_private=0; if [[ ( "$dir_uid" == "$(id -u)" || "$dir_uid" == 0 ) && $(( 8#$dir_mode & 8#022 )) -eq 0 ]]; then dir_private=1; fi
+    if [[ $dir_private -eq 0 ]]; then
+        if [[ "$sock_uid" == 65534 ]]; then
+            echo "refusing: $sock is owned by uid 65534 (unknown: a user-namespace overflow uid) in a shared directory; use a private 0700 directory such as /dev/shm/rt-sock-$(id -u), or set RIVETMSP_ALLOW_FOREIGN_SOCKET=1" >&2; exit 2
+        fi
+        if [[ "$sock_uid" -ge 1000 && "$sock_uid" != "$(id -u)" ]]; then
+            echo "refusing: $sock is owned by uid $sock_uid, another user (set RIVETMSP_ALLOW_FOREIGN_SOCKET=1 to allow)" >&2; exit 2
+        fi
     fi
 fi
 ini_dir=""; tmp_dir=""
@@ -48,7 +57,9 @@ if [[ -z "${RIVETMSP_KEYFILE:-}" || "$RIVETMSP_KEYFILE" == /nonexistent/* ]]; th
     export RIVETMSP_KEYFILE="${tmp_dir:-/nonexistent}/rivetmsp-test-keys.json"
     [[ -n "$tmp_dir" ]] && php -r 'require $argv[1] . "/vendor/autoload.php"; require $argv[1] . "/src/Crypto/KeyAdmin.php"; \RivetMSP\Crypto\KeyAdmin::generate($argv[2], true);' "$root" "$RIVETMSP_KEYFILE" >/dev/null 2>&1
 fi
-if [[ "$RIVETMSP_KEYFILE" == /etc/rivetmsp/* ]]; then echo "refusing: RIVETMSP_KEYFILE=$RIVETMSP_KEYFILE is the host key ring" >&2; exit 2; fi
+# RT1121-R7: compare CANONICAL paths (readlink -m folds "//", ".." and symlinks), so /etc//rivetmsp/keys.json and a symlink to the ring are refused as well
+kf_canon="$(readlink -m -- "$RIVETMSP_KEYFILE" 2>/dev/null || echo "$RIVETMSP_KEYFILE")"
+if [[ "$RIVETMSP_KEYFILE" == /etc/rivetmsp/* || "$kf_canon" == /etc/rivetmsp/* || "$kf_canon" == /etc/rivetmsp ]]; then echo "refusing: RIVETMSP_KEYFILE=$RIVETMSP_KEYFILE is the host key ring" >&2; exit 2; fi
 # RT1121-R4: identity checks beyond the socket path. A test reaching the database over TCP (RIVETMSP_TEST_DB_HOST) would bypass the private socket
 # (the host MariaDB also listens on 127.0.0.1:3306), so only 'localhost' is accepted; and a server that reports the host's own name is refused.
 if [[ -n "${RIVETMSP_TEST_DB_HOST:-}" && "${RIVETMSP_TEST_DB_HOST}" != "localhost" && "${RIVETMSP_ALLOW_HOST_DB:-}" != "1" ]]; then

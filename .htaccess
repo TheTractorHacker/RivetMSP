@@ -19,8 +19,10 @@ RedirectMatch 403 ^/api/v1/.+/.+\.php(/|$)
 # RT1121-R5: this file and the other .htaccess files (uploads/, backups/, cron/, scripts/ ...) use Redirect/Header (FileInfo), Require (AuthConfig),
 # Limit and Options (uploads/ also sets -ExecCGI). Use `AllowOverride All`, or exactly `AllowOverride FileInfo Indexes Limit AuthConfig Options`
 # (or list Options=Indexes,MultiViews,ExecCGI instead of plain Options). Leaving out AuthConfig or Options turns requests into HTTP 500.
-# Alternative: delete this line (and the Options line in uploads/.htaccess) and set `Options -Indexes -MultiViews` (and -ExecCGI for uploads/) in the
-# vhost's <Directory> blocks (docs/UPDATING.md, "Apache").
+# Prefer the narrow list `AllowOverride FileInfo AuthConfig Options=Indexes,MultiViews,ExecCGI` (no file edits). Only a host that cannot allow Options at all should
+# delete this line and the Options line in uploads/.htaccess and set the options in the vhost's <Directory> blocks (docs/UPDATING.md, "Apache"); a `git pull` then
+# refuses while the edit is local, so it must be redone after every update that touches this file.
+# RT1121-R7: mod_rewrite in .htaccess (this file, api/v1/) needs `Options FollowSymLinks` or `SymLinksIfOwnerMatch` on the docroot: with `Options None` every request answers 403 (AH00670).
 Options -Indexes -MultiViews
 # MSP-DS-182: PHP under plugins/ is included by the app, never requested by URL
 RedirectMatch 403 ^/plugins/.*\.(php|phtml|phar|phps)(/|$)

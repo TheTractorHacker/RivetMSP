@@ -299,7 +299,6 @@ final class McpWriteActions
         }
         // RT1121-R7: the same rule as staffMayWorkClient() (an administrator role sees every client whatever rows exist), so the web form and MCP agree
         $r = McpAccess::rows($db, 'SELECT (SELECT COUNT(*) FROM user_client_permissions WHERE user_id = ?) AS n_all, (SELECT COUNT(*) FROM user_client_permissions WHERE user_id = ? AND client_id = ?) AS n_this, COALESCE((SELECT ur.role_is_admin FROM users u JOIN user_roles ur ON ur.role_id = u.user_role_id WHERE u.user_id = ?), 0) AS is_admin', 'iiii', [$userId, $userId, $clientId, $userId]);
-
         return $r !== [] && ((int) $r[0]['is_admin'] === 1 || (int) $r[0]['n_all'] === 0 || (int) $r[0]['n_this'] > 0);
     }
 

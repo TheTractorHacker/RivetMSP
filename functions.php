@@ -4608,7 +4608,9 @@ function assigneePickerClientSql(int $client_id, int $keep_user_id = 0, string $
         return '';
     }
     $a = preg_replace('/[^a-z_]/i', '', $alias);
+    // R7: an Administrator role is listed whatever rows exist (staffMayWorkClient allows it, so the picker must offer it)
     return "AND (NOT EXISTS (SELECT 1 FROM user_client_permissions ucp_all WHERE ucp_all.user_id = $a.user_id)
+        OR EXISTS (SELECT 1 FROM user_roles ucp_r WHERE ucp_r.role_id = $a.user_role_id AND ucp_r.role_is_admin = 1)
         OR EXISTS (SELECT 1 FROM user_client_permissions ucp_this WHERE ucp_this.user_id = $a.user_id AND ucp_this.client_id = " . intval($client_id) . ")"
         . ($keep_user_id > 0 ? " OR $a.user_id = " . intval($keep_user_id) : '') . ")";
 }
