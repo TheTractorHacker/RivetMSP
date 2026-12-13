@@ -225,9 +225,23 @@ final class AuditChain
     }
 
     /** Hold the chain lock around a block (insert + seal). Returns false when the lock could not be had (the caller proceeds unlocked). */
+    /** R7: GET_LOCK names are server-wide: two installs (two databases) on one MariaDB server must not block each other's audit writes, so the name carries the database. */
+    private ?string $lockDb = null;
+
+    private function lockName(string $suffix = ''): string
+    {
+        if ($this->lockDb === null) {
+            $r = $this->db->query('SELECT DATABASE()');
+            $x = $r ? $r->fetch_row() : null;
+            $this->lockDb = substr(md5((string) ($x[0] ?? '')), 0, 12);
+        }
+
+        return self::LOCK . $suffix . '_' . $this->lockDb;
+    }
+
     public function lock(int $seconds = 3): bool
     {
-        $r = $this->db->query("SELECT GET_LOCK('" . self::LOCK . "', $seconds)");
+        $r = $this->db->query("SELECT GET_LOCK('" . $this->lockName() . "', $seconds)");
         $x = $r ? $r->fetch_row() : null;
 
         return $x !== null && (int) $x[0] === 1;
@@ -235,7 +249,7 @@ final class AuditChain
 
     public function unlock(): void
     {
-        $this->db->query("DO RELEASE_LOCK('" . self::LOCK . "')");
+        $this->db->query("DO RELEASE_LOCK('" . $this->lockName() . "')");
     }
 
     /** R4: is there a valid signed anchor file (the install is using the chain)? Used so the database switch cannot turn sealing off once it is. */
@@ -307,14 +321,63 @@ final class AuditChain
     private bool $ignoreAge = false;
     /** R6: set only by reanchor() while it seals a backlog whose era nobody recorded: era 0 means every row is clock-checked. */
     private ?int $eraOverride = null;
+    /** R7: set with eraOverride when the era was a guess (a backup that predates the UTC era, restored): the newest restored row may carry company time and is then not used as the ordering yardstick. */
+    private bool $eraGuessed = false;
 
+    /** R7: true when the last seal() did nothing because another connection holds the chain lock (the caller tries again on the next tick). */
+    private bool $lockBusy = false;
+
+    public function sealSkippedForLock(): bool
+    {
+        return $this->lockBusy;
+    }
+
+    /**
+     * R7 MONEY-9: never seal without the chain lock, whoever calls. seal() reads the head and then the unsealed rows in separate statements, so a second sealer that
+     * runs at the same time chains from a stale head and forks the chain for good. GET_LOCK is re-entrant on one connection: a caller that already holds the lock
+     * (ChainedAudit, Nightly, reanchor) just counts up; a caller that does not gets the lock here or seals nothing.
+     */
     public function seal(int $max = 2000): array
+    {
+        $this->lockBusy = false;
+        $own = $this->lock(0);
+        if (!$own) {
+            $this->lockBusy = true;
+            $this->lateSealed = [];
+
+            return [];
+        }
+        try {
+            return $this->sealLocked($max);
+        } finally {
+            $this->unlock();
+        }
+    }
+
+    /** R7: ids up to this one were written while sealing was blocked (a Re-anchor started from it): sealing them late is not lateness. 0 when none or not signed. */
+    private function backlogTo(): int
+    {
+        $v = PlatformSettings::get($this->db, 'audit_chain_backlog_to', '');
+        if (preg_match('/^(\d{1,18})\.([0-9a-f]{64})$/', $v, $m) !== 1 || !hash_equals($this->acceptedMac('backlog|' . $m[1]), $m[2])) {
+            return 0;
+        }
+
+        return (int) $m[1];
+    }
+
+    private function setBacklogTo(int $id): void
+    {
+        PlatformSettings::set($this->db, 'audit_chain_backlog_to', $id > 0 ? $id . '.' . $this->acceptedMac('backlog|' . $id) : '');
+    }
+
+    private function sealLocked(int $max): array
     {
         $this->ensureMode();
         $layout = $this->sealLayout();
         if ($layout === null) {
             return [];
         }
+        $backlogTo = $this->backlogTo();
         $eraFrom = $this->eraOverride ?? $this->utcEraFrom();
         $res = $this->db->query('SELECT audit_id, row_hash, created_at FROM audit_events WHERE row_hash IS NOT NULL ORDER BY audit_id DESC LIMIT 1');
         $last = $res ? $res->fetch_assoc() : null;
@@ -324,10 +387,16 @@ final class AuditChain
         // comparisons across rows or against NOW() are only meaningful for rows written since: those carry audit_id >= $eraFrom and are dated UTC.
         $prevAt = ($last && (int) $last['audit_id'] >= $eraFrom) ? strtotime((string) $last['created_at'] . ' UTC') : false;
         $prevId = $last ? (int) $last['audit_id'] : 0;
+        if ($this->eraGuessed && $prevAt !== false && $prevAt > time() + self::SEAL_LATE_MINUTES * 60) {
+            $prevAt = false;   // R7: era guessed after a restore: a sealed row that reads as 'in the future' carries company time (east of UTC), so it is no yardstick for the UTC rows after it
+        }
         $res = $this->db->query("SELECT *, TIMESTAMPDIFF(MINUTE, created_at, UTC_TIMESTAMP()) AS age_min FROM audit_events WHERE row_hash IS NULL AND audit_id > $after ORDER BY audit_id ASC LIMIT " . max(1, $max));
         $sealed = [];
         $suspect = [];
+        $fetched = 0;
+        $aborted = false;
         while ($res && ($row = $res->fetch_assoc())) {
+            $fetched++;
             // MSP-MONEY-9: every writer in the application seals its row right after inserting it (ChainedAudit); a row still unsealed after
             // SEAL_LATE_MINUTES, one dated well before the row sealed ahead of it, or one dated in the future was put into the table by something
             // else. It is sealed anyway (the chain has to move on) but reported, because the seal makes it look genuine.
@@ -336,7 +405,7 @@ final class AuditChain
             $at = (int) $id >= $eraFrom ? strtotime((string) $row['created_at'] . ' UTC') : false;
             $late = false;
             if ($at !== false) {
-                if (($ageMin > self::SEAL_LATE_MINUTES && !$this->ignoreAge) || $ageMin < -self::SEAL_LATE_MINUTES) {
+                if (($ageMin > self::SEAL_LATE_MINUTES && !$this->ignoreAge && $id > $backlogTo) || $ageMin < -self::SEAL_LATE_MINUTES) {
                     $late = true;   // unsealed for long, or dated in the future (DB-side UTC clock)
                 }
                 if ($prevAt !== false && $at < $prevAt - self::SEAL_LATE_MINUTES * 60) {
@@ -355,10 +424,17 @@ final class AuditChain
             unset($row['age_min']);
             $hash = self::rowHash($row, $prev, $id < $layout['from'] ? null : $layout['key']);
             $this->db->query("UPDATE audit_events SET prev_hash = '$prev', row_hash = '$hash' WHERE audit_id = " . $id . ' AND row_hash IS NULL');
+            if ($this->db->affected_rows !== 1) {
+                $aborted = true;
+                break;   // R7: somebody else sealed (or removed) this row meanwhile: our prev is stale, stop here rather than fork the chain
+            }
             $row['prev_hash'] = $prev;
             $row['row_hash'] = $hash;
             $sealed[] = $row;
             $prev = $hash;
+        }
+        if ($backlogTo > 0 && !$aborted && $fetched < max(1, $max)) {
+            $this->setBacklogTo(0);   // the backlog the marker covered is sealed
         }
         $suspect = array_values($suspect);
         sort($suspect);
@@ -769,7 +845,7 @@ final class AuditChain
         $sealed = $this->seal($max);
         $this->lastSealedCount = count($sealed);
         if (!AuditSink::enabled($this->db)) {
-            return $sealed;
+            return [];   // R7: nobody reads the rows, so do not hold them in memory (a Re-anchor of a big backlog used to keep all of them)
         }
         $fwd = (int) PlatformSettings::get($this->db, 'audit_sink_forwarded_id', '0');
         if ($sealed !== []) {
@@ -1110,7 +1186,7 @@ final class AuditChain
         if ($this->floorHeld) {
             return 0;
         }
-        $r = $this->db->query("SELECT GET_LOCK('" . self::LOCK . "_floor', $seconds)");
+        $r = $this->db->query("SELECT GET_LOCK('" . $this->lockName('_floor') . "', $seconds)");
         $x = $r ? $r->fetch_row() : null;
         if ($x !== null && (int) $x[0] === 1) {
             $this->floorHeld = true;
@@ -1125,7 +1201,7 @@ final class AuditChain
     {
         if ($took === 1) {
             $this->floorHeld = false;
-            $this->db->query("DO RELEASE_LOCK('" . self::LOCK . "_floor')");
+            $this->db->query("DO RELEASE_LOCK('" . $this->lockName('_floor') . "')");
         }
     }
 
@@ -1276,7 +1352,11 @@ final class AuditChain
         // R5 MONEY-9: an unsealed row at or below the newest sealed id (any id gap, a negative id, an id below 1) is never reached by seal() (it only takes ids above the
         // head) and walk() only reads sealed rows: it would sit in the table and on the audit page looking like a normal entry. Count it, list it and say so.
         $below = 'row_hash IS NULL AND (audit_id < ' . (int) ($out['head_id'] ?? 0) . ' OR audit_id < 1)';
-        $accepted = $this->acceptedUnsealedIds();   // R6: rows an administrator accepted at a Re-anchor (signed list)
+        $acceptedState = $this->acceptedState();   // R6: rows an administrator accepted at a Re-anchor (signed list); R7: bound to their content
+        if ($acceptedState['changed'] !== []) {
+            return $this->broken($out, min($acceptedState['changed']), 'an entry an administrator accepted at a Re-anchor (unsealed, below the chain head) was changed or removed afterwards (accepted entries: #' . implode(', #', array_slice($acceptedState['changed'], 0, 10)) . ')');
+        }
+        $accepted = $acceptedState['ok'];
         $skip = $accepted === [] ? '' : ' AND audit_id NOT IN (' . implode(',', array_map('intval', $accepted)) . ')';
         $r = $this->db->query("SELECT COUNT(*), MIN(audit_id) FROM audit_events WHERE $below$skip");
         $x = $r ? $r->fetch_row() : null;
@@ -1486,10 +1566,20 @@ final class AuditChain
      *
      * @return array{ok:bool,reason:string,previous:string,head_id:?int,checked:int,upgraded:bool,new_chain?:bool,sink_rows?:list<array<string,mixed>>,accepted_unsealed?:list<int>}
      */
+    /** R7: bounds on the backlog one Re-anchor request seals (the cron carries on from there). */
+    private const REANCHOR_MAX_BATCHES = 20;
+    private const REANCHOR_MAX_SECONDS = 10.0;
+
     public function reanchor(bool $legacy = false, bool $newChain = false): array
     {
         $res = ['ok' => false, 'reason' => '', 'previous' => $this->describeAnchors(), 'head_id' => null, 'checked' => 0, 'upgraded' => false];
+        // R7 MONEY-9: Re-anchor seals a whole backlog; with another sealer running at the same time the chain forks for good. No lock, no Re-anchor.
         $locked = $this->lock(5);
+        if (!$locked) {
+            $res['reason'] = 'Another writer holds the audit chain right now (a cron run or a busy request); try again in a minute.';
+
+            return $res;
+        }
         // R2 MONEY: the floor lock serialises prune, record and re-anchor; taken BEFORE the anchor and the rows are read (a read-modify-write)
         $tookFloor = $this->takeFloorLock(30);
         if ($tookFloor === -1) {
@@ -1592,6 +1682,7 @@ final class AuditChain
             // backlog is sealed with era 0 (every row clock-checked) and the administrator is told.
             if ($eraGuessed && !$legacy && $this->hasAnyRows() && !($signed !== null && empty($signed['era']))) {
                 $this->eraOverride = 0;
+                $this->eraGuessed = true;
                 $this->raiseEraAlert('Re-anchor could not recover the UTC-era marker (the signed file next to the anchor and its copy in the database were both missing), so it set a new one after the newest entry and clock-checked every entry it sealed. Entries sealed late or dated out of order are reported separately. If you did not just restore a backup or move the install, check who can write to the database.', 'reanchor-guess');
             }
             if ($this->key !== null) {
@@ -1607,22 +1698,47 @@ final class AuditChain
             // R6: only when there was no valid signed anchor (sealing really was blocked; with one in place a row left unsealed for hours IS late), the whole backlog
             // (a multi-day block holds far more than one batch of 2000), and through sealForSink() so the off-database copy gets those rows too.
             $this->ignoreAge = $signed === null;
-            $sinkRows = [];
+            // R7: a signed marker names the highest id that was in the table when the backlog sealing started: whoever seals those rows later (this request after a fatal
+            // error, a retry, the cron) skips the age rule for ids up to it, so a half-done Re-anchor does not turn into false 'sealed late' alerts
+            if ($signed === null) {
+                $this->setBacklogTo($this->maxAuditId());
+            }
+            $sealedBacklog = 0;
+            $guessedHere = $this->eraGuessed;   // R8: reset in the finally below, needed after it
+            $t0 = microtime(true);
+            $res['backlog_remaining'] = false;
             try {
-                for ($batch = 0; $batch < 1000; $batch++) {
-                    foreach ($this->sealForSink(2000) as $sr) {
-                        $sinkRows[] = $sr;
+                // each batch goes to the off-database copy at once and is dropped (the whole backlog is never held in memory); the work per request is bounded, the cron seals the rest
+                for ($batch = 0; $batch < self::REANCHOR_MAX_BATCHES; $batch++) {
+                    $rows = $this->sealForSink(2000);
+                    if ($rows !== []) {
+                        AuditSink::write($this->db, $rows, dirname(__DIR__, 2));
                     }
+                    $sealedBacklog += $this->lastSealedCount;
                     if ($this->lastSealedCount < 2000) {
+                        break;
+                    }
+                    if (microtime(true) - $t0 > self::REANCHOR_MAX_SECONDS || $batch === self::REANCHOR_MAX_BATCHES - 1) {
+                        $res['backlog_remaining'] = true;
                         break;
                     }
                 }
             } finally {
                 $this->ignoreAge = false;
                 $this->eraOverride = null;
+                $this->eraGuessed = false;
             }
-            $res['sink_rows'] = $sinkRows;
-            $res['accepted_unsealed'] = $this->acceptUnsealedBelowHead();
+            $res['sealed_backlog'] = $sealedBacklog;
+            // R8: with a guessed era only THIS run's batches are clock-checked; whatever the bounded run left is sealed later by the cron with the guessed era (no clock check),
+            // so say so instead of leaving the first alert's 'clock-checked every entry it sealed' standing for the whole backlog
+            if ($guessedHere && !empty($res['backlog_remaining'])) {
+                $this->raiseEraAlert('Re-anchor stopped before the whole backlog was sealed: the entries it did seal were clock-checked, but the rest are sealed later by the scheduled job WITHOUT a future-date or ordering check, because the UTC-era marker had to be guessed. Run Re-anchor again until it reports no backlog remaining.', 'reanchor-guess-partial');
+            }
+            $res['sink_rows'] = [];
+            $acc = $this->acceptUnsealedBelowHead();
+            $res['accepted_unsealed'] = $acc['ids'];
+            $res['accepted_changed'] = $acc['changed'];
+            $res['sink_rows'] = $acc['rows'];
             $v = $this->verify();
             $this->record($v);
             $res['ok'] = in_array($v['status'], ['ok', 'empty', 'unsealed_below_head'], true);   // R5: unsealed rows below the head are reported by the nightly check, they do not make Re-anchor refuse
@@ -1646,40 +1762,106 @@ final class AuditChain
         return $this->key !== null ? hash_hmac('sha256', $data, $this->key) : hash('sha256', $data);
     }
 
-    /** R6: audit ids an administrator accepted at a Re-anchor although they sit unsealed below the head (signed: a database writer cannot add to the list). @return list<int> */
-    private function acceptedUnsealedIds(): array
+    /**
+     * R6/R7: rows an administrator accepted at a Re-anchor although they sit unsealed below the head. The signed list carries, per row, the id, a keyed hash of the row's
+     * content and its time, so the row cannot be rewritten, replaced or removed afterwards without verify() saying so (an old signed list put back later does not
+     * match a different row either). A list in the R6 format (ids only) is not trusted: those rows are reported again until the next Re-anchor.
+     *
+     * @return array<int,array{h:string,at:string}>
+     */
+    private function acceptedEntries(): array
     {
         $j = json_decode(PlatformSettings::get($this->db, 'audit_chain_accepted_unsealed', ''), true);
-        if (!is_array($j) || !isset($j['ids'], $j['mac']) || !is_array($j['ids']) || !is_string($j['mac'])) {
+        if (!is_array($j) || ($j['v'] ?? 0) !== 2 || !isset($j['rows'], $j['mac']) || !is_array($j['rows']) || !is_string($j['mac'])) {
             return [];
         }
-        $ids = array_values(array_map('intval', $j['ids']));
-        if (!hash_equals($this->acceptedMac(implode(',', $ids)), $j['mac'])) {
+        $out = [];
+        $parts = [];
+        foreach ($j['rows'] as $e) {
+            if (!is_array($e) || !isset($e['id'], $e['h'], $e['at']) || !is_string($e['h']) || !is_string($e['at'])) {
+                return [];
+            }
+            $out[(int) $e['id']] = ['h' => $e['h'], 'at' => $e['at']];
+            $parts[] = (int) $e['id'] . ':' . $e['h'] . ':' . $e['at'];
+        }
+        if (!hash_equals($this->acceptedMac(implode('|', $parts)), $j['mac'])) {
             return [];
         }
 
-        return $ids;
+        return $out;
+    }
+
+    /** @param array<string,mixed> $row */
+    private function acceptedRowHash(array $row): string
+    {
+        return self::rowHash($row, 'accepted', $this->key);
+    }
+
+    /**
+     * R7: the accepted rows that no longer match (content changed, or gone without retention explaining it), and the ids that still match (skipped by the unsealed check).
+     *
+     * @return array{ok:list<int>,changed:list<int>}
+     */
+    private function acceptedState(): array
+    {
+        $ok = [];
+        $changed = [];
+        foreach ($this->acceptedEntries() as $id => $e) {
+            $r = $this->db->query('SELECT * FROM audit_events WHERE audit_id = ' . (int) $id);
+            $row = $r ? $r->fetch_assoc() : null;
+            if ($row === null) {
+                if (!$this->retentionExplains($e['at'] . ' UTC')) {
+                    $changed[] = $id;
+                }
+            } elseif ($row['row_hash'] === null) {
+                if (hash_equals($e['h'], $this->acceptedRowHash($row))) {
+                    $ok[] = $id;
+                } else {
+                    $changed[] = $id;
+                }
+            }
+        }
+
+        return ['ok' => $ok, 'changed' => $changed];
     }
 
     /**
      * R6 MONEY-9: Re-anchor is the administrator accepting the rows as they are. Unsealed rows below the head cannot be sealed (they would break the chain order) and
      * are reported on every verify; a benign race between writers that do not take the chain lock (RivetCore's own audit calls) produces exactly such a row.
-     * The ids present now are signed into a list the verifier skips, and returned so the caller logs them.
+     * R7: each accepted row is signed together with a keyed hash of its content. A row that was accepted before and has changed since is NOT accepted again (it stays
+     * reported) and is returned in 'changed' for the log. The newly accepted rows are returned in full for the off-database copy.
      *
-     * @return list<int>
+     * @return array{ids:list<int>,rows:list<array<string,mixed>>,changed:list<int>}
      */
     private function acceptUnsealedBelowHead(): array
     {
+        $prev = $this->acceptedState();
         $r = $this->db->query('SELECT COALESCE(MAX(audit_id), 0) FROM audit_events WHERE row_hash IS NOT NULL');
         $head = $r ? (int) ($r->fetch_row()[0] ?? 0) : 0;
+        $changed = $prev['changed'];
+        $old = $this->acceptedEntries();
+        $list = [];
         $ids = [];
-        $r = $this->db->query("SELECT audit_id FROM audit_events WHERE row_hash IS NULL AND (audit_id < $head OR audit_id < 1) ORDER BY audit_id ASC LIMIT 500");
-        while ($r && ($y = $r->fetch_row())) {
-            $ids[] = (int) $y[0];
+        $new = [];
+        $r = $this->db->query("SELECT * FROM audit_events WHERE row_hash IS NULL AND (audit_id < $head OR audit_id < 1) ORDER BY audit_id ASC LIMIT 500");
+        while ($r && ($row = $r->fetch_assoc())) {
+            $id = (int) $row['audit_id'];
+            $h = $this->acceptedRowHash($row);
+            if (isset($old[$id]) && !hash_equals($old[$id]['h'], $h)) {
+                $changed[] = $id;   // accepted earlier with other content: not accepted again
+                continue;
+            }
+            $list[] = ['id' => $id, 'h' => $h, 'at' => (string) $row['created_at']];
+            $ids[] = $id;
+            if (!isset($old[$id])) {
+                $row['accepted_unsealed'] = true;
+                $new[] = $row;
+            }
         }
-        PlatformSettings::set($this->db, 'audit_chain_accepted_unsealed', $ids === [] ? '' : json_encode(['ids' => $ids, 'mac' => $this->acceptedMac(implode(',', $ids))]));
+        $parts = array_map(static fn (array $e): string => $e['id'] . ':' . $e['h'] . ':' . $e['at'], $list);
+        PlatformSettings::set($this->db, 'audit_chain_accepted_unsealed', $list === [] ? '' : json_encode(['v' => 2, 'rows' => $list, 'mac' => $this->acceptedMac(implode('|', $parts))]));
 
-        return $ids;
+        return ['ids' => $ids, 'rows' => $new, 'changed' => array_values(array_unique($changed))];
     }
 
     /** @param array<string,mixed> $out @return array<string,mixed> */

@@ -109,11 +109,13 @@ $set('audit_sink_path', '/tmp/rt1121_r6_sink.log');
 $vals = [];
 for ($i = 0; $i < 2105; $i++) { $vals[] = "('t','a','bulk $i', UTC_TIMESTAMP() - INTERVAL 5 HOUR + INTERVAL $i SECOND)"; }
 foreach (array_chunk($vals, 500) as $chunk) { $db->query('INSERT INTO audit_events (event_type, action, summary, created_at) VALUES ' . implode(',', $chunk)); }
+@unlink('/tmp/rt1121_r6_sink.log');
 $res = $chain()->reanchor(false, true);
 $left = (int) $db->query('SELECT COUNT(*) FROM audit_events WHERE row_hash IS NULL')->fetch_row()[0];
 $ok('Re-anchor of a backlog over 2000 rows seals all of them', $res['ok'] === true && $left === 0);
 $ok('...with no sealed_late alert for the blocked time', $alerts('audit_chain.sealed_late%') === 0);
-$ok('...and returns every sealed row for the off-database copy', is_array($res['sink_rows'] ?? null) && count($res['sink_rows']) === 2105);
+// R7: the batches are written to the sink inside the loop (nothing is held in memory), so the copy is read from the sink file, not from the return value
+$ok('...and every sealed row reaches the off-database copy (streamed per batch)', is_file('/tmp/rt1121_r6_sink.log') && count(file('/tmp/rt1121_r6_sink.log')) === 2105 && ($res['sealed_backlog'] ?? 0) === 2105 && ($res['sink_rows'] ?? null) === []);
 $set('audit_sink_path', '');
 
 // ---- Re-anchor keeps the age rule when a valid signed anchor existed (sealing was not blocked)
@@ -153,10 +155,11 @@ $db->query("INSERT INTO platform_settings (setting_key, setting_value) VALUES ('
 \RivetMSP\Audit\ChainedAudit::reset();
 $core = new \RivetCore\Audit\AuditService(new \RivetMSP\Core\Adapter\Database\MysqliDatabaseAdapter($db), new \RivetMSP\Core\Adapter\Http\ServerRequestContext());
 $other = new mysqli('localhost', getenv('RIVETMSP_TEST_DB_USER'), getenv('RIVETMSP_TEST_DB_PASS'), getenv('RIVETMSP_TEST_DB_NAME'));
-$other->query("SELECT GET_LOCK('rivetmsp_audit_chain', 5)");
+$lockName = 'rivetmsp_audit_chain_' . substr(md5((string) getenv('RIVETMSP_TEST_DB_NAME')), 0, 12);   // R7: the lock name carries the database
+$other->query("SELECT GET_LOCK('$lockName', 5)");
 $t = microtime(true);
 (new \RivetMSP\Audit\ChainedAudit($core, $db))->log('t.locked', null, 'x', 1, 'a', 'written while another writer holds the chain lock');
-$other->query("DO RELEASE_LOCK('rivetmsp_audit_chain')");
+$other->query("DO RELEASE_LOCK('$lockName')");
 $unsealed = (int) $db->query('SELECT COUNT(*) FROM audit_events WHERE row_hash IS NULL')->fetch_row()[0];
 $ok('a writer that could not get the chain lock leaves its row for the cron instead of sealing unlocked', $unsealed === 1);
 \RivetMSP\Audit\ChainedAudit::reset();

@@ -9,7 +9,7 @@ defined('FROM_POST_HANDLER') || die("Direct file access is not allowed");
 if (isset($_POST['verify_audit_chain'])) {
     validateCSRFToken($_POST['csrf_token']);
 
-    $verify = \RivetMSP\Platform\Nightly::verifyAuditChain($mysqli);
+    $verify = \RivetMSP\Platform\Nightly::verifyAuditChain($mysqli, true);
     logAction('Settings', 'Edit', "$session_name ran the audit trail hash chain check: " . $verify['status']);
     if ($verify['status'] === 'ok' || $verify['status'] === 'empty') {
         flash_alert('Audit trail checked: ' . ($verify['status'] === 'ok' ? number_format($verify['checked']) . ' entries, the chain is intact' : 'nothing sealed yet'));
@@ -35,7 +35,7 @@ if (isset($_POST['reanchor_audit_chain']) || $audit_anchor_legacy) {
     if (!empty($re['sink_rows'])) {
         \RivetMSP\Audit\AuditSink::write($mysqli, $re['sink_rows'], dirname(__DIR__, 2));   // R6: the rows Re-anchor sealed reach the off-database copy too
     }
-    logAction('Settings', 'Edit', "$session_name " . ($audit_anchor_legacy ? 'ran the one-time audit trail anchor setup' : 're-anchored the audit trail hash chain') . " (previous: " . $re['previous'] . '; new head ' . ($re['head_id'] !== null ? '#' . $re['head_id'] : 'none') . ', ' . $re['checked'] . ' entries' . ($re['upgraded'] ? ', plain chain upgraded to keyed' : '') . (!empty($re['accepted_unsealed']) ? ', accepted ' . count($re['accepted_unsealed']) . ' unsealed entr' . (count($re['accepted_unsealed']) === 1 ? 'y' : 'ies') . ' below the head (#' . implode(', #', array_slice($re['accepted_unsealed'], 0, 20)) . (count($re['accepted_unsealed']) > 20 ? ' ...' : '') . ')' : '') . (!empty($re['new_chain']) ? ', NEW CHAIN STARTED from the existing unsealed entries (confirmed by the administrator; nothing before this point is vouched for)' : '') . ')' . ($re['ok'] ? '' : ': refused, ' . $re['reason']));
+    logAction('Settings', 'Edit', "$session_name " . ($audit_anchor_legacy ? 'ran the one-time audit trail anchor setup' : 're-anchored the audit trail hash chain') . " (previous: " . $re['previous'] . '; new head ' . ($re['head_id'] !== null ? '#' . $re['head_id'] : 'none') . ', ' . $re['checked'] . ' entries' . ($re['upgraded'] ? ', plain chain upgraded to keyed' : '') . (!empty($re['accepted_unsealed']) ? ', accepted ' . count($re['accepted_unsealed']) . ' unsealed entr' . (count($re['accepted_unsealed']) === 1 ? 'y' : 'ies') . ' below the head (#' . implode(', #', array_slice($re['accepted_unsealed'], 0, 20)) . (count($re['accepted_unsealed']) > 20 ? ' ...' : '') . ')' : '') . (!empty($re['accepted_changed']) ? ', accepted entries that were CHANGED or removed since they were accepted and were not accepted again: #' . implode(', #', array_slice($re['accepted_changed'], 0, 20)) : '') . (!empty($re['backlog_remaining']) ? ', the rest of the backlog is sealed by the cron job' : '') . (!empty($re['new_chain']) ? ', NEW CHAIN STARTED from the existing unsealed entries (confirmed by the administrator; nothing before this point is vouched for)' : '') . ')' . ($re['ok'] ? '' : ': refused, ' . $re['reason']));
     if ($re['ok']) {
         \RivetMSP\Recovery\RecoveryAlerts::clear($mysqli, 'audit_chain.broken');
         \RivetMSP\Recovery\RecoveryAlerts::clear($mysqli, 'audit_chain.key');

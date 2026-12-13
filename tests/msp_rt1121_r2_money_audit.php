@@ -53,10 +53,11 @@ $ok('a backdated row also reports the row sealed ahead of it', count($c->lateSea
 $src = file_get_contents(dirname(__DIR__) . '/src/Audit/AuditChain.php');
 $ok('reanchor() takes the floor lock before reading the anchor', preg_match('/public function reanchor.*?takeFloorLock\(30\).*?\$file = \$this->readAnchor\(\)/s', $src) === 1);
 $other = new mysqli('localhost', getenv('RIVETMSP_TEST_DB_USER'), getenv('RIVETMSP_TEST_DB_PASS'), getenv('RIVETMSP_TEST_DB_NAME'));
-$other->query("SELECT GET_LOCK('rivetmsp_audit_chain_floor', 1)");
+$lockName = 'rivetmsp_audit_chain_floor_' . substr(md5((string) getenv('RIVETMSP_TEST_DB_NAME')), 0, 12);   // R7: the lock name carries the database
+$other->query("SELECT GET_LOCK('$lockName', 1)");
 $fresh(3);
 $t = microtime(true); $res = $chain()->reanchor(); $held = microtime(true) - $t;
 $ok('re-anchor waits for / refuses while a prune holds the floor lock', $res['ok'] === false && str_contains($res['reason'], 'prune is running') && $held > 20);
-$other->query("DO RELEASE_LOCK('rivetmsp_audit_chain_floor')");
+$other->query("DO RELEASE_LOCK('$lockName')");
 $reset();
 exit($fail ? 1 : 0);
