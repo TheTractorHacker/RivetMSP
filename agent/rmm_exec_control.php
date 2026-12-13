@@ -4,6 +4,9 @@
  * Needs the RMM module and the `scripts` sub-switch. Every read and write goes through RivetCore's technician API as the signed-in user; see includes/rmm_exec_pages.php.
  */
 
+// RT1121-R5: declared before the layout include so a role without the module gets a real HTTP 403, not a 200 page after the header
+$page_required_module = 'module_rmm';
+
 require_once "includes/inc_all.php";
 enforceUserPermission('module_rmm');
 require_once dirname(__DIR__) . '/includes/rmm_exec_pages.php';

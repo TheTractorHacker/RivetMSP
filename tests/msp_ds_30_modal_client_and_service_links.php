@@ -19,7 +19,7 @@ $root = dirname(__DIR__);
 $s = file_get_contents("$root/agent/post/service.php");
 foreach (['add_service', 'edit_service'] as $h) {
     $i = strpos($s, "isset(\$_POST['$h'])"); $j = strpos($s, "\nif (isset(", $i + 10); $b = substr($s, $i, ($j ?: strlen($s)) - $i);
-    $a = strpos($b, 'assertSameClient('); $w = strpos($b, 'INSERT INTO services');
+    $a = strpos($b, 'assertSameClient('); if ($a === false) { $a = strpos($b, 'assertSameClientListUnlessUnchanged('); } $w = strpos($b, 'INSERT INTO services');   // integration: edit_service uses R7 tenant's legacy-safe validator
     $w = $w === false ? strpos($b, 'UPDATE services') : $w;
     $ok("$h validates the links before it writes", $a !== false && $a < $w && strpos($b, "'certificates'") !== false);
 }

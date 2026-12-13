@@ -15,8 +15,8 @@ $before = $row();
 // What the browser sends when the fieldset is disabled: the token and the button only
 [$out, $alert] = runPostHandler('settings_comet.php', 1, ['save_comet_settings' => 1, 'csrf_token' => 'x'], [], 'admin');
 $ok('disabled-form save leaves URL, user, TLS check, auto-ticket and webhook secret untouched', $row() === $before);
-[$out, $alert] = runPostHandler('settings_comet.php', 1, ['save_comet_settings' => 1, 'csrf_token' => 'x', 'config_comet_server_url' => 'https://new.example', 'config_comet_admin_user' => 'svc2', 'config_comet_webhook_secret' => 'abc'], [], 'admin');
+[$out, $alert] = runPostHandler('settings_comet.php', 1, ['save_comet_settings' => 1, 'csrf_token' => 'x', 'config_comet_server_url' => 'https://93.184.216.34', 'config_comet_admin_user' => 'svc2', 'config_comet_webhook_secret' => 'abc'], [], 'admin');
 $after = $row();
-$ok('a normal save still writes the posted fields', $after['u'] === 'https://new.example' && $after['a'] === 'svc2');
+$ok('a normal save still writes the posted fields', $after['u'] === 'https://93.184.216.34' && $after['a'] === 'svc2');
 $ok('a normal save with the boxes unticked turns TLS check and auto-ticket off (as before)', (int) $after['v'] === 0 && (int) $after['t'] === 0);
 exit($fail ? 1 : 0);
