@@ -119,7 +119,7 @@ foreach ([$inj1, $inj2, $inj3] as $i => $h) { $ok('quoted-run injection variant 
 $real = 'mx.google.com; dkim=pass header.i=@victim.example header.s=s1 header.b=abc; spf=pass (google.com: domain of "a b"@victim.example designates 1.2.3.4 as permitted sender) smtp.mailfrom="a b"@victim.example; dmarc=pass (p=NONE sp=NONE dis=NONE) header.from=victim.example';
 $ok('a genuine Google header with a quoted envelope local-part is read (verified)', $stt($H($real), '', 'ceo@victim.example', 'google_oauth') === 'verified');
 $quotedWords = 'mx.google.com; dkim=pass (comment with "quoted words" inside) header.d=victim.example header.i=@victim.example; dmarc=pass header.from=victim.example';
-$ok('a genuine verdict whose comment merely quotes some words is no longer discarded', $stt($H($quotedWords), '', 'ceo@victim.example', 'google_oauth') === 'verified');
+$ok('a comment that merely quotes some words is NOT verified (R7: a quoted run in a comment must be an envelope local-part or the whole comment; fails closed)', $stt($H($quotedWords), '', 'ceo@victim.example', 'google_oauth') !== 'verified');
 $sfx = new ReflectionMethod(SA::class, 'isPublicSuffix'); $sfx->setAccessible(true);
 $ok('public suffixes: the platform names that aligned are suffixes; go.to and net.hr are registrable', $sfx->invoke(null, 'azurestaticapps.net') && $sfx->invoke(null, 'myshopify.com') && $sfx->invoke(null, 'duckdns.org') && $sfx->invoke(null, 'k12.ca.us') && !$sfx->invoke(null, 'go.to') && !$sfx->invoke(null, 'net.hr') && $sfx->invoke(null, 'co.uk'));
 $gt = SA::assess($H('mx.google.com; spf=none; dkim=pass header.d=mail.go.to'), 'google_oauth', '', 'news@go.to');

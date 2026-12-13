@@ -27,8 +27,8 @@ $login = function ($email, $pw, string $ip, array $extra = [], ?string $jar = nu
 // ===== trust markers (guard level) =====
 $p64 = fn (string $p48, int $i, int $h = 1) => sprintf('%s:%x::%x', $p48, $i, $h);
 rivetTrustSet('web', 'u501', $p64('2001:db8:1111', 1));
-$ok('trust: keyed on the /48: another /64 of the same /48 is trusted, another /48 and another account are not',
-    rivetTrustHas('web', 'u501', $p64('2001:db8:1111', 77)) && !rivetTrustHas('web', 'u501', $p64('2001:db8:2222', 1)) && !rivetTrustHas('web', 'u502', $p64('2001:db8:1111', 1)) && !rivetTrustHas('api', 'u501', $p64('2001:db8:1111', 1)));
+$ok('trust (R7 two levels): another /64 of the same /48 is trusted only at the /48 level, never at the exact level; another /48 and another account are not',
+    rivetTrustHas('web', 'u501', $p64('2001:db8:1111', 77), true) && !rivetTrustHas('web', 'u501', $p64('2001:db8:1111', 77)) && !rivetTrustHas('web', 'u501', $p64('2001:db8:2222', 1), true) && !rivetTrustHas('web', 'u502', $p64('2001:db8:1111', 1)) && !rivetTrustHas('api', 'u501', $p64('2001:db8:1111', 1)));
 require_once $root . '/src/Redis/RedisSettings.php';
 $matchesClear = false;
 foreach (\RivetMSP\Redis\RedisSettings::clearable() as $g) { foreach ($g['patterns'] as $pat) { if (fnmatch($pat, rivetTrustKey('web', 'u501', $p64('2001:db8:1111', 1)))) { $matchesClear = true; } } }

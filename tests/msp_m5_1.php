@@ -4,7 +4,7 @@
 // (shape from M4-1): changes.client_approval_requested_at / client_rejected_at. A fresh db.sql has them; the REAL 2.6.141 -> 2.6.142 step
 // in admin/database_updates.php (run from the top of the file up to the Core catch-up) adds them to a `changes` table built from the PREVIOUS db.sql
 // (50b1cad78), backfills from audit_events and from the surviving logs rows, never invents history for untouched changes, and is idempotent.
-// Run: SCRATCH_TABLES="changes audit_events logs settings" bash tests/lib/with_scratch_db.sh php tests/msp_m5_1.php
+// Run: SCRATCH_TABLES="changes audit_events logs settings notifications locations assets asset_rmm_links" bash tests/lib/with_scratch_db.sh php tests/msp_m5_1.php
 $fail = 0; $ok = function (string $n, bool $c) use (&$fail) { echo ($c ? 'ok   ' : 'FAIL ') . $n . "\n"; $fail += $c ? 0 : 1; };
 if (getenv('RIVETMSP_TEST_DB') !== '1' || !preg_match('/scratch/i', (string) getenv('RIVETMSP_TEST_DB_NAME'))) { fwrite(STDERR, "scratch DB only\n"); exit(2); }
 $root = dirname(__DIR__);

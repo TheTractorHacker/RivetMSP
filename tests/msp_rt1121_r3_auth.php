@@ -71,7 +71,8 @@ $ok("M8: failures spread over 16 addresses of ONE /64 count as one address key (
 $ok('M8: IPv4 stays an exact match', rivetLogCountByIpKey($m, '203.0.113.50', "log_type = 'Login'") === 0);
 $lg = $f('login.php');
 $ok('M8: the login lockout, the Blocked row, the Cross-site claim and the trusted address are all per address KEY', str_contains($lg, "rivetLogCountByIpKey(\$mysqli, \$session_ip, \"log_type IN ('Login', 'Client Login') AND log_action IN ('Failed', 'MFA Failed')")
-    && str_contains($lg, "rivetFailClaim('login-blocked:' . \$login_ip_key") && str_contains($lg, "rivetFailClaim('login-csrf:' . \$login_ip_key") && str_contains($lg, "rivetLogCountByIpKey(\$mysqli, \$login_ip, \"log_type IN ('Login', 'Client Login')"));
+    && str_contains($lg, "rivetFailClaim('login-blocked:' . \$login_ip_key") && str_contains($lg, "rivetFailClaim('login-csrf:' . \$login_ip_key")
+    && !str_contains($lg, "rivetLogCountByIpKey(\$mysqli, \$login_ip, \"log_type IN ('Login', 'Client Login')"));   // R7 superseded the logs-table trusted-address scan (trust is a Redis marker only; see msp_rt1121_r7_auth_guards)
 
 // malformed credentials: bounded rows and rate limit (IPv4 here; the key is the same function)
 $f0 = $logs('Login', 'Failed');
