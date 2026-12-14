@@ -29,6 +29,10 @@ $fail = static function (int $code, string $error): void {
     exit;
 };
 
+if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'GET') {
+    header('Allow: GET');
+    $fail(405, 'GET only.');
+}
 if (!rivetRmmEnabled($mysqli) || lookupUserPermission('module_rmm') < 1) {
     $fail(404, 'Not found.');
 }
@@ -47,11 +51,16 @@ if ($days <= 0) {
     exit;
 }
 $hours = max(1, min(24, $days * 24));
+$rawKeys = $_GET['keys'] ?? null;
+if (!is_array($rawKeys) || $rawKeys === [] || count($rawKeys) > RIVET_RMM_UI_TREND_MAX) {
+    $fail(400, 'Ask for between 1 and ' . RIVET_RMM_UI_TREND_MAX . ' check keys.');
+}
 $want = [];
-foreach ((array) ($_GET['keys'] ?? []) as $k) {
-    if (is_string($k) && $k !== '' && strlen($k) <= 100 && count($want) < RIVET_RMM_UI_TREND_MAX) {
-        $want[$k] = true;
+foreach ($rawKeys as $k) {
+    if (!is_string($k) || $k === '' || strlen($k) > 100) {
+        $fail(400, 'A check key must be a non-empty string of at most 100 characters.');
     }
+    $want[$k] = true;
 }
 $read = $rmm->readModel();
 $now = time();
