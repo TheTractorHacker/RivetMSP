@@ -753,7 +753,7 @@ if ($feed->ready()) {
         foreach ($binaries as $b) { $verList[(string) $b['version']]['builds'][] = $b; }
         uksort($verList, static fn ($x, $y) => version_compare((string) $y, (string) $x));
         $fleet = [];
-        foreach ($devices as $d) { if (empty($d['retired']) && ($d['agent_version'] ?? '') !== '') { $fleet[(string) $d['agent_version']] = ($fleet[(string) $d['agent_version']] ?? 0) + 1; } }
+        foreach ($devices as $d) { if (empty($d['retired']) && empty($d['revoked']) && ($d['agent_version'] ?? '') !== '') { $fleet[(string) $d['agent_version']] = ($fleet[(string) $d['agent_version']] ?? 0) + 1; } }
         uksort($fleet, static fn ($x, $y) => version_compare((string) $x, (string) $y));
         if ($fleet) { $fl = []; foreach ($fleet as $v => $n) { $fl[] = $h($v) . ' (' . $n . ')'; } echo '<p class="small mb-2" id="bn_fleet"><i class="fas fa-fw fa-server me-1 text-muted" aria-hidden="true"></i><strong>' . array_sum($fleet) . ' device' . (array_sum($fleet) === 1 ? '' : 's') . ':</strong> ' . implode(', ', $fl) . '</p>'; }
         $bnChip = static function (array $b) use ($h) {
@@ -803,7 +803,11 @@ if ($feed->ready()) {
                 <?php } ?>
             </td></tr>
         <?php };
-        $verKeys = array_keys($verList); $shown = array_slice($verKeys, 0, 2); $older = array_slice($verKeys, 2); ?>
+        // Shown: everything newer than the current version, the current version, and the one before it (same rule as RivetIT); the rest folds. No current version: the two newest.
+        $verKeys = array_keys($verList); $curIdx = null;
+        foreach ($verKeys as $ix => $vk) { foreach ($verList[$vk]['builds'] as $b) { if ((int) $b['is_current'] && (int) $b['active']) { $curIdx = $ix; break 2; } } }
+        $cut = $curIdx === null ? 2 : $curIdx + 2;
+        $shown = array_slice($verKeys, 0, $cut); $older = array_slice($verKeys, $cut); ?>
         <div class="table-responsive"><table class="table table-sm align-middle mb-0">
             <thead><tr><th>Version</th><th>Builds</th><th>Uploaded</th><th></th></tr></thead><tbody>
             <?php foreach ($shown as $i => $v) { $bnRow($v, $verList[$v], $i); }
@@ -811,7 +815,7 @@ if ($feed->ready()) {
             </tbody>
             <?php if ($older) { ?>
             <tbody><tr><td colspan="4"><a data-bs-toggle="collapse" href="#bn_older" role="button" aria-expanded="false" aria-controls="bn_older"><i class="fas fa-chevron-down me-1" aria-hidden="true"></i>Older versions (<?= count($older) ?>)</a></td></tr></tbody>
-            <tbody class="collapse" id="bn_older"><?php foreach ($older as $j => $v) { $bnRow($v, $verList[$v], $j + 2); } ?></tbody>
+            <tbody class="collapse" id="bn_older"><?php foreach ($older as $j => $v) { $bnRow($v, $verList[$v], $j + $cut); } ?></tbody>
             <?php } ?>
         </table></div>
     </div>
