@@ -746,17 +746,50 @@ if ($feed->ready()) {
                 <div class="col-lg-2"><button class="btn btn-sm btn-primary w-100" name="upload_agent_binary" id="bn_go"><i class="fas fa-upload me-1" aria-hidden="true"></i>Upload</button></div>
             </div>
         </form>
-        <div class="table-responsive"><table class="table table-sm align-middle mb-0">
-            <thead><tr><th>Version</th><th>Platform</th><th>Size</th><th>SHA-256</th><th>Uploaded</th><th>State</th><th></th></tr></thead><tbody>
-            <?php foreach ($binaries as $b) { $fid = 'bn_' . (int) $b['binary_id']; $bOs = (string) ($b['os'] ?? 'windows'); ?>
-                <tr>
-                    <td><?= $h($b['version']) ?></td><td><?= $h($bOs === 'linux' ? 'Linux' : 'Windows') ?> <span class="text-muted"><?= $h($b['arch']) ?></span></td><td><?= $h(BinaryStore::human((int) $b['size_bytes'])) ?></td>
-                    <td class="small font-monospace text-break"><?= $h($b['sha256']) ?></td><td><?= $h($dt($b['created_at'])) ?></td>
-                    <td><?php if (!(int) $b['active']) { echo '<span class="badge bg-secondary">Inactive</span>'; } elseif ((int) $b['is_current']) { echo '<span class="badge bg-success">Current</span>'; } else { echo '<span class="badge bg-info text-dark">Available</span>'; }
-                        // RivetCore rc.30: false = the stored file is not an executable of this row's platform (a Linux program stored as Windows, or the other way round). Core never
-                        // serves it: it is deactivated, with its releases, the first time a device asks for it.
-                        if (($b['platform_ok'] ?? null) === false) { echo ' <span class="badge bg-danger" title="The stored file is not a ' . $h($bOs) . ' executable. It is never served to a device; upload the right file under a new version.">Wrong platform</span>'; } ?></td>
-                    <td class="text-nowrap">
+        <?php
+        // One row per version: its builds (Windows/Linux, x64/arm64) are chips inside the row. Whole-version buttons post version_action; the server resolves the
+        // version's builds itself and runs the same per-build check on each. "Advanced: per build" keeps the single-file buttons.
+        $verList = [];   // version => ['builds' => [...], 'created' => newest upload]
+        foreach ($binaries as $b) { $verList[(string) $b['version']]['builds'][] = $b; }
+        uksort($verList, static fn ($x, $y) => version_compare((string) $y, (string) $x));
+        $fleet = [];
+        foreach ($devices as $d) { if (empty($d['retired']) && ($d['agent_version'] ?? '') !== '') { $fleet[(string) $d['agent_version']] = ($fleet[(string) $d['agent_version']] ?? 0) + 1; } }
+        uksort($fleet, static fn ($x, $y) => version_compare((string) $x, (string) $y));
+        if ($fleet) { $fl = []; foreach ($fleet as $v => $n) { $fl[] = $h($v) . ' (' . $n . ')'; } echo '<p class="small mb-2" id="bn_fleet"><i class="fas fa-fw fa-server me-1 text-muted" aria-hidden="true"></i><strong>' . array_sum($fleet) . ' device' . (array_sum($fleet) === 1 ? '' : 's') . ':</strong> ' . implode(', ', $fl) . '</p>'; }
+        $bnChip = static function (array $b) use ($h) {
+            $os = (string) ($b['os'] ?? 'windows'); $arch = (string) $b['arch'] === 'amd64' ? 'x64' : (string) $b['arch'];
+            $cls = !(int) $b['active'] ? 'bg-secondary' : ((int) $b['is_current'] ? 'bg-success' : 'bg-info text-dark');
+            $t = !(int) $b['active'] ? 'Inactive' : ((int) $b['is_current'] ? 'Current build' : 'Available');
+            return '<span class="badge ' . $cls . ' me-1 mb-1" title="' . $h($t) . '">' . $h(($os === 'linux' ? 'Linux ' : 'Windows ') . $arch . ' ' . BinaryStore::human((int) $b['size_bytes'])) . '</span>'
+                . (($b['platform_ok'] ?? null) === false ? '<span class="badge bg-danger me-1 mb-1" title="The stored file is not a ' . $h($os) . ' executable. It is never served to a device; upload the right file under a new version.">Wrong platform</span>' : '');
+        };
+        $bnRow = function (string $ver, array $vd, int $i) use ($h, $dt, $csrf, $bnChip) {
+            $builds = $vd['builds']; $anyActive = false; $anyCurrent = false; $allInactive = true; $newest = '';
+            foreach ($builds as $b) { if ((int) $b['active']) { $anyActive = true; $allInactive = false; } if ((int) $b['is_current']) { $anyCurrent = true; } if ((string) $b['created_at'] > $newest) { $newest = (string) $b['created_at']; } }
+            $rid = 'bnv_' . $i; ?>
+            <tr>
+                <td class="fw-bold"><?= $h($ver) ?><?php if ($anyCurrent) { echo ' <span class="badge bg-success">Current</span>'; } elseif ($allInactive) { echo ' <span class="badge bg-secondary">Inactive</span>'; } ?></td>
+                <td><?php foreach ($builds as $b) { echo $bnChip($b); } ?></td>
+                <td class="small"><?= $h($dt($newest)) ?></td>
+                <td class="text-nowrap">
+                    <form action="post.php" method="post" class="d-inline-flex gap-1 flex-wrap align-items-center"><input type="hidden" name="csrf_token" value="<?= $csrf ?>"><input type="hidden" name="version" value="<?= $h($ver) ?>">
+                    <?php if ($anyActive) { ?>
+                        <?php if (!$anyCurrent) { ?><button class="btn btn-xs btn-outline-primary" name="version_action" value="make_current" title="Make this version's Windows builds the ones installers are made from">Make current</button><?php } ?>
+                        <select name="release_ring" class="form-select form-select-sm w-auto" aria-label="Ring"><option>pilot</option><option>stable</option></select>
+                        <input type="number" name="rollout_pct" min="0" max="100" value="10" class="form-control form-control-sm" style="width:5rem" aria-label="Rollout percent">
+                        <button class="btn btn-xs btn-outline-secondary" name="version_action" value="offer_update" title="Offer every active build of this version to the ring">Offer as update</button>
+                        <button class="btn btn-xs btn-outline-danger" name="version_action" value="deactivate" data-ea-confirm="Deactivate every build of version <?= $h($ver) ?>? They stop being used for installers and updates. The files are kept.">Deactivate</button>
+                    <?php } else { ?><button class="btn btn-xs btn-outline-primary" name="version_action" value="activate">Reactivate</button><?php } ?>
+                    </form>
+                    <a class="small ms-2" data-bs-toggle="collapse" href="#<?= $rid ?>" role="button" aria-expanded="false" aria-controls="<?= $rid ?>"><i class="fas fa-chevron-down" aria-hidden="true"></i> Details</a>
+                </td>
+            </tr>
+            <tr class="collapse" id="<?= $rid ?>"><td colspan="4" class="bg-body-tertiary">
+                <div class="small fw-bold mb-1">Advanced: per build</div>
+                <?php foreach ($builds as $b) { $fid = 'bn_' . (int) $b['binary_id']; $bOs = (string) ($b['os'] ?? 'windows'); ?>
+                    <div class="d-flex flex-wrap gap-2 align-items-center border-top py-1">
+                        <span class="me-2"><?= $bnChip($b) ?></span>
+                        <span class="small font-monospace text-break flex-grow-1" title="SHA-256"><?= $h($b['sha256']) ?></span>
                         <form id="<?= $fid ?>" action="post.php" method="post" class="d-inline-flex gap-1 flex-wrap align-items-center"><input type="hidden" name="csrf_token" value="<?= $csrf ?>"><input type="hidden" name="binary_id" value="<?= (int) $b['binary_id'] ?>">
                         <?php if ((int) $b['active']) { ?>
                             <?php if (!(int) $b['is_current'] && $bOs === 'windows') { ?><button class="btn btn-xs btn-outline-primary" name="binary_action" value="make_current">Make current</button><?php } ?>
@@ -766,10 +799,21 @@ if ($feed->ready()) {
                             <button class="btn btn-xs btn-outline-danger" name="binary_action" value="deactivate" data-ea-confirm="Deactivate this binary? It stops being used for installers and updates. The file is kept.">Deactivate</button>
                         <?php } else { ?><button class="btn btn-xs btn-outline-primary" name="binary_action" value="activate">Reactivate</button><?php } ?>
                         </form>
-                    </td>
-                </tr>
-            <?php } if (!$binaries) { echo '<tr><td colspan="7" class="text-muted">No agent binary uploaded yet. Drop the Windows agent above; installers cannot be created until one is current.</td></tr>'; } ?>
-        </tbody></table></div>
+                    </div>
+                <?php } ?>
+            </td></tr>
+        <?php };
+        $verKeys = array_keys($verList); $shown = array_slice($verKeys, 0, 2); $older = array_slice($verKeys, 2); ?>
+        <div class="table-responsive"><table class="table table-sm align-middle mb-0">
+            <thead><tr><th>Version</th><th>Builds</th><th>Uploaded</th><th></th></tr></thead><tbody>
+            <?php foreach ($shown as $i => $v) { $bnRow($v, $verList[$v], $i); }
+            if (!$verList) { echo '<tr><td colspan="4" class="text-muted">No agent binary uploaded yet. Drop the Windows agent above; installers cannot be created until one is current.</td></tr>'; } ?>
+            </tbody>
+            <?php if ($older) { ?>
+            <tbody><tr><td colspan="4"><a data-bs-toggle="collapse" href="#bn_older" role="button" aria-expanded="false" aria-controls="bn_older"><i class="fas fa-chevron-down me-1" aria-hidden="true"></i>Older versions (<?= count($older) ?>)</a></td></tr></tbody>
+            <tbody class="collapse" id="bn_older"><?php foreach ($older as $j => $v) { $bnRow($v, $verList[$v], $j + 2); } ?></tbody>
+            <?php } ?>
+        </table></div>
     </div>
 </div>
 
