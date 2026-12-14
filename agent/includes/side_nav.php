@@ -369,6 +369,7 @@ foreach ($section_pages as $key => $pages) {
                         }
                         if ($config_module_enable_rmm) {
                             $nav_add('devices', '/agent/rmm_assets.php', 'Assets', 'fa-desktop', ['rmm_assets.php', 'rmm_asset.php']);
+                            if (lookupUserPermission("module_support") >= 3) { $nav_add('devices', '/agent/asset_trash.php', 'Asset Trash', 'fa-trash', ['asset_trash.php']); }
                             $nav_add('overview', '/agent/rmm_alerts.php', 'RMM Alerts', 'fa-bell', ['rmm_alerts.php']);
                         }
                         if ($config_module_enable_rmm || ($rmm_nav_agent && rivetRmmFeatureOn('scripts'))) { // ONE Scripts entry: the RivetCore library and what is synced from a vendor RMM are tabs of its page

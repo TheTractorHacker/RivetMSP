@@ -6525,7 +6525,7 @@ function validateAssetInterfaceL3($subnet, $gateway, $dns) {
     return '';
 }
 
-/** True when asset_interfaces has the subnet/gateway/DNS columns (DB 2.6.147). The save handlers skip them until Update Database has run, instead of failing the whole save. */
+/** True when asset_interfaces has the subnet/gateway/DNS columns (DB 2.6.148). The save handlers skip them until Update Database has run, instead of failing the whole save. */
 function assetInterfaceHasL3Columns() {
     global $mysqli;
     static $has = null;
