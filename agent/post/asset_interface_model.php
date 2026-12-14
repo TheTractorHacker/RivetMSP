@@ -17,6 +17,15 @@ if ($net_err = validateAssetNetworkFields($ip, $nat_ip, $ipv6, $mac)) {
     flash_alert($net_err, 'error');
     redirect();
 }
+$subnet = sanitizeInput($_POST['subnet'] ?? '');
+$gateway = sanitizeInput($_POST['gateway'] ?? '');
+$dns = sanitizeInput($_POST['dns'] ?? '');
+if ($l3_err = validateAssetInterfaceL3($subnet, $gateway, $dns)) {
+    flash_alert($l3_err, 'error');
+    redirect();
+}
+// ", interface_subnet = '...', ..." for the INSERT/UPDATE, empty until the DB has the columns
+$l3_sql = assetInterfaceHasL3Columns() ? "interface_subnet = '$subnet', interface_gateway = '$gateway', interface_dns = '$dns'," : '';
 $network = intval($_POST['network']);
 $notes = sanitizeInput($_POST['notes']);
 $connected_to = intval($_POST['connected_to']);

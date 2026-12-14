@@ -60,7 +60,7 @@ $ok($n['ok'] && $n['value'] === '<script>alert(1)</script> "x" \'y\'', 'normaliz
 // ---- static: migration, db.sql, handler, every write to asset_rmm_links
 $mig = file_get_contents("$root/admin/database_updates.php");
 $ok(preg_match("/== '2\.6\.146'\) \{.*?ALTER TABLE `asset_rmm_links` ADD COLUMN IF NOT EXISTS `display_name` varchar\(100\) DEFAULT NULL.*?'2\.6\.147'/s", $mig) === 1, 'migration 2.6.147 adds display_name idempotently');
-$ok(strpos(file_get_contents("$root/includes/database_version.php"), '"2.6.147"') !== false, 'LATEST_DATABASE_VERSION is 2.6.147');
+$ok(version_compare((preg_match("/\"(\\d+\\.\\d+\\.\\d+)\"/", file_get_contents("$root/includes/database_version.php"), $vm) ? $vm[1] : "0"), "2.6.147", ">="), "LATEST_DATABASE_VERSION is at least 2.6.147");
 $dbsql = file_get_contents("$root/db.sql");
 $ok(preg_match('/CREATE TABLE `asset_rmm_links` \(.*?`hostname` varchar\(200\) DEFAULT NULL,\s*`display_name` varchar\(100\) DEFAULT NULL,/s', $dbsql) === 1, 'db.sql carries display_name on asset_rmm_links');
 $h = file_get_contents("$root/agent/post/rmm_display_name.php");
