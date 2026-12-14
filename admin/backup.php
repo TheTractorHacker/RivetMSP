@@ -227,6 +227,11 @@ $backup_ready = $backup_passphrase_ready;
                         <input type="text" class="form-control form-control-sm" name="config_backup_s3_endpoint"
                                placeholder="e.g. https://s3.example.com:9000 (RustFS/MinIO)"
                                value="<?= nullable_htmlentities($config_backup_s3_endpoint) ?>">
+                        <div class="form-check small mt-1">
+                            <input type="hidden" name="outbound_allow_private_present" value="1">
+                            <input class="form-check-input" type="checkbox" name="outbound_allow_private" value="1" id="oap_s3_<?= bin2hex(random_bytes(3)) ?>" <?= rivetOutboundAllowPrivate($mysqli, 's3') ? 'checked' : '' ?>>
+                            <label class="form-check-label text-muted">Allow a private (LAN) address for this integration. Off: only public hosts are accepted when you save a new address.</label>
+                        </div>
                     </div>
                 </div>
                 <div class="col-sm-3">

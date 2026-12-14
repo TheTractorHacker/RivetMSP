@@ -15,7 +15,8 @@ $tableDdl = function (string $sql, string $table): string {
     $b = strpos($sql, "\n) ENGINE", $a);
     return substr($sql, $a, $b - $a) . "\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci";
 };
-$old_sql = (string) shell_exec('git -C ' . escapeshellarg($root) . ' show 7992dd4ff:db.sql');
+require_once __DIR__ . '/lib/old_db_sql.php';
+$old_sql = rivetOldDbSql('7992dd4ff');
 $new_sql = file_get_contents($root . '/db.sql');
 $ok('the OLD db.sql could be read (to build the pre-migration schema)', strlen($old_sql) > 100000);
 $changed = ['settings', 'payroll_runs', 'payroll_periods', 'accounting_entity_map', 'accounting_integrations'];

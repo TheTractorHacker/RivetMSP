@@ -33,8 +33,15 @@ if (!function_exists('secSetting')) {
             'vault_stepup_minutes'  => '15',
             'vault_reveal_limit'    => '30',
             'portal_entra_tenant'   => '',
+            'portal_entra_allowed_tids' => '',
             'calendar_legacy_links' => '1',
         ];
+    }
+
+    /** Keys whose value can outgrow security_settings.setting_value (varchar(255)): stored in platform_settings (TEXT) instead. */
+    function secSettingWideKeys(): array
+    {
+        return ['portal_entra_allowed_tids'];
     }
 
     /** All stored values merged over the defaults; cached for the request. @param bool $reload drop the cache first */
@@ -59,6 +66,18 @@ if (!function_exists('secSetting')) {
                 }
             } catch (\Throwable $e) {
                 // table not there yet (before the database update): defaults apply
+            }
+            // Round 4 (MSP-AUTH-12): values too long for security_settings.setting_value (varchar(255), 6 tenant GUIDs) live in platform_settings (TEXT).
+            // A row there wins over a legacy security_settings value; without one the legacy value still applies.
+            try {
+                $in  = "'" . implode("','", array_map('addslashes', secSettingWideKeys())) . "'";
+                $res = @mysqli_query($mysqli, "SELECT setting_key, setting_value FROM platform_settings WHERE setting_key IN ($in)");
+                while ($res && ($r = mysqli_fetch_assoc($res))) {
+                    if (array_key_exists($r['setting_key'], $cache)) {
+                        $cache[$r['setting_key']] = (string) $r['setting_value'];
+                    }
+                }
+            } catch (\Throwable $e) {
             }
         }
 
@@ -90,6 +109,7 @@ if (!function_exists('secSetting')) {
             case 'vault_reveal_limit':    return (string) max(1, min(1000, (int) $value));
             case 'mfa_policy_since':      return (string) $value;
             case 'portal_entra_tenant':   return secPortalEntraTenantNormalize((string) $value);
+            case 'portal_entra_allowed_tids': return implode(',', secPortalEntraTidList((string) $value));
         }
 
         return (string) $value;
@@ -117,8 +137,125 @@ if (!function_exists('secSetting')) {
         return $t !== '' ? $t : 'organizations';
     }
 
+    /** Round 3: a list of Entra directory ids (GUIDs; comma, space or newline separated) as a sorted, unique, lower-case array. */
+    function secPortalEntraTidList(string $value): array
+    {
+        $out = [];
+        foreach (preg_split('/[\s,;]+/', strtolower($value)) ?: [] as $t) {
+            if (preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/D', $t)) {
+                $out[$t] = $t;
+            }
+        }
+        ksort($out);
+
+        return array_values($out);
+    }
+
     /**
-     * MSP-DS-146 (re-review MRR-13): number of active portal accounts that sign in with Microsoft while no Entra tenant is pinned (0 when a tenant
+     * Round 3 (MSP-AUTH-12, no first-use-wins): may an account FIRST bind to Entra directory $tid? Only when the directory is one the administrator has
+     * approved: the portal's Microsoft sign-in is pinned to a tenant (a GUID pin must equal $tid; a domain pin is enforced by the Entra authority itself),
+     * or $tid is in the administrator's approved directory list (security_settings.portal_entra_allowed_tids). Whichever tenant happens to sign in first
+     * can no longer claim a contact, or a whole client.
+     */
+    function secPortalEntraTidApproved(string $tid, ?mysqli $mysqli = null): bool
+    {
+        $tid = strtolower(trim($tid));
+        $pin = secPortalEntraTenantNormalize(secSetting('portal_entra_tenant', $mysqli));
+        if ($pin !== '') {
+            return preg_match('/^[0-9a-f]{8}-/', $pin) === 1 ? hash_equals($pin, $tid) : true;
+        }
+
+        return in_array($tid, secPortalEntraTidList(secSetting('portal_entra_allowed_tids', $mysqli)), true);
+    }
+
+    /**
+     * MSP-AUTH-12: bind a portal account that signs in with Microsoft to one Entra identity: issuer 'entra:<tid>', subject = the Graph object id.
+     * Returns true when the account is (now) bound to exactly this identity, false for an identity that differs from the bound one, a directory the
+     * administrator has not approved (first bind only, secPortalEntraTidApproved), a missing tid/oid, or a claim race that was lost.
+     * Not bound yet: the first caller claims it with one conditional UPDATE. An account whose sign-in method is Microsoft but whose link is not an
+     * 'entra:' one (it was a generic-OIDC account) is treated as not bound.
+     */
+    function secPortalEntraBind(mysqli $mysqli, int $userId, string $tid, string $oid): bool
+    {
+        $tid = strtolower(trim($tid));
+        $oid = strtolower(trim($oid));
+        if ($userId <= 0 || !preg_match('/^[0-9a-f-]{32,40}$/', $tid) || !preg_match('/^[0-9a-f-]{32,40}$/', $oid)) {
+            return false;
+        }
+        $issuer = 'entra:' . $tid;
+        $st = $mysqli->prepare("SELECT user_oidc_issuer, user_oidc_subject FROM users WHERE user_id = ? AND user_type = 2 LIMIT 1");
+        $st->bind_param('i', $userId);
+        $st->execute();
+        $cur = $st->get_result()->fetch_assoc();
+        if (!$cur) {
+            return false;
+        }
+        $bound = (string) ($cur['user_oidc_subject'] ?? '') !== '' && str_starts_with((string) ($cur['user_oidc_issuer'] ?? ''), 'entra:');
+        if ($bound) {
+            return hash_equals((string) $cur['user_oidc_issuer'], $issuer) && hash_equals((string) $cur['user_oidc_subject'], $oid);
+        }
+        if (!secPortalEntraTidApproved($tid, $mysqli)) {
+            return false;
+        }
+        try {
+            $up = $mysqli->prepare("UPDATE users SET user_oidc_issuer = ?, user_oidc_subject = ? WHERE user_id = ? AND user_type = 2 AND (user_oidc_subject IS NULL OR user_oidc_subject = '' OR user_oidc_issuer NOT LIKE 'entra:%' OR user_oidc_issuer IS NULL)");
+            $up->bind_param('ssi', $issuer, $oid, $userId);
+            $up->execute();
+
+            return $up->affected_rows === 1;
+        } catch (\Throwable $e) {
+            return false;   // the unique (issuer, subject) key: that identity is already bound to another account
+        }
+    }
+
+    /**
+     * MSP-AUTH-12: forget a portal account's Entra binding. $newMethod = the sign-in method the account is being switched to (null = it did not change,
+     * for example an e-mail correction): an account that signs in with a generic OIDC provider (user_oidc_issuer = the provider URL) keeps that link
+     * when only its e-mail changed, but ANY link is cleared when the method changes to something other than 'oidc' (a contact moved from OIDC to
+     * Microsoft would otherwise keep a link that can never match an Entra identity).
+     */
+    function secPortalEntraUnbind(mysqli $mysqli, int $userId, ?string $newMethod = null, bool $emailChanged = false): void
+    {
+        $userId = (int) $userId;
+        // RT1121-R4: a changed e-mail means the account now belongs to someone else, so ANY identity link (generic OIDC included) is cleared: the previous
+        // person's (issuer, subject) must not keep signing into the new person's account. The next sign-in can re-link through the verified-e-mail path.
+        if ($emailChanged || ($newMethod !== null && $newMethod !== 'oidc')) {
+            mysqli_query($mysqli, "UPDATE users SET user_oidc_issuer = NULL, user_oidc_subject = NULL WHERE user_id = $userId AND user_type = 2 AND (user_oidc_issuer IS NOT NULL OR user_oidc_subject IS NOT NULL)");
+
+            return;
+        }
+        mysqli_query($mysqli, "UPDATE users SET user_oidc_issuer = NULL, user_oidc_subject = NULL WHERE user_id = $userId AND user_type = 2 AND user_oidc_issuer LIKE 'entra:%'");
+    }
+
+    /** Round 3: the Entra directories portal accounts are bound to, for the admin page. @return array<int,array{tid:string,n:int}> */
+    function secPortalEntraBoundDirectories(mysqli $mysqli): array
+    {
+        $out = [];
+        $r = @mysqli_query($mysqli, "SELECT SUBSTRING(user_oidc_issuer, 7) AS tid, COUNT(*) AS n FROM users WHERE user_type = 2 AND user_oidc_issuer LIKE 'entra:%' GROUP BY user_oidc_issuer ORDER BY n DESC LIMIT 100");
+        while ($r && ($row = mysqli_fetch_assoc($r))) {
+            $out[] = ['tid' => (string) $row['tid'], 'n' => (int) $row['n']];
+        }
+
+        return $out;
+    }
+
+    /** Round 3: reset (unbind) every portal account bound to one Entra directory. Returns how many were reset. */
+    function secPortalEntraResetDirectory(mysqli $mysqli, string $tid): int
+    {
+        $tid = strtolower(trim($tid));
+        if (!preg_match('/^[0-9a-f-]{32,40}$/', $tid)) {
+            return 0;
+        }
+        $st = $mysqli->prepare("UPDATE users SET user_oidc_issuer = NULL, user_oidc_subject = NULL WHERE user_type = 2 AND user_oidc_issuer = ?");
+        $issuer = 'entra:' . $tid;
+        $st->bind_param('s', $issuer);
+        $st->execute();
+
+        return max(0, (int) $st->affected_rows);
+    }
+
+    /**
+     * MSP-DS-146 (re-review MRR-13): number of active portal accounts that sign in with Microsoft, are NOT yet bound to an Entra directory, and no Entra tenant is pinned (0 when a tenant
      * is set, so the warning only shows while the multi-tenant 'organizations' authority is actually in use). The default is not changed.
      */
     function secPortalEntraUnpinnedAzureUsers(?mysqli $mysqli = null): int
@@ -127,7 +264,7 @@ if (!function_exists('secSetting')) {
         if (!($mysqli instanceof mysqli) || secPortalEntraTenantNormalize(secSetting('portal_entra_tenant', $mysqli)) !== '') {
             return 0;
         }
-        $r = @mysqli_query($mysqli, "SELECT COUNT(*) FROM users WHERE user_type = 2 AND user_status = 1 AND user_archived_at IS NULL AND user_auth_method = 'azure'");
+        $r = @mysqli_query($mysqli, "SELECT COUNT(*) FROM users WHERE user_type = 2 AND user_status = 1 AND user_archived_at IS NULL AND user_auth_method = 'azure' AND (user_oidc_subject IS NULL OR user_oidc_subject = '' OR user_oidc_issuer IS NULL OR user_oidc_issuer NOT LIKE 'entra:%')");   // round 5: only contacts NOT yet bound to a directory (a bound one cannot change tenant)
 
         return $r ? (int) mysqli_fetch_row($r)[0] : 0;
     }
@@ -145,6 +282,22 @@ if (!function_exists('secSetting')) {
             return false;
         }
         $v    = secSettingNormalize($key, $value);
+        if (in_array($key, secSettingWideKeys(), true)) {
+            try {
+                $stmt = mysqli_prepare($mysqli, 'INSERT INTO platform_settings (setting_key, setting_value) VALUES (?, ?) ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)');
+                if (!$stmt) {
+                    return false;
+                }
+                mysqli_stmt_bind_param($stmt, 'ss', $key, $v);
+                $okay = mysqli_stmt_execute($stmt);
+                mysqli_stmt_close($stmt);
+            } catch (\Throwable $e) {
+                $okay = false;
+            }
+            secSettingsAll($mysqli, true);
+
+            return (bool) $okay;
+        }
         $stmt = mysqli_prepare($mysqli, 'INSERT INTO security_settings (setting_key, setting_value) VALUES (?, ?) ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)');
         if (!$stmt) {
             return false;
@@ -437,33 +590,121 @@ if (!function_exists('secSetting')) {
     }
 
     /**
+     * The ACCOUNT SECOND-FACTOR counter (users.user_failed_login_count; MSP-DS-37 / -140 / red-team MSP-AUTH-1, -2): reserve one attempt,
+     * atomically, BEFORE a second factor (or re-authentication password) is checked: 5 per 5 minutes per account, window measured by the
+     * database in UTC. Returns false when the account is out of attempts. Callers must only use it after the password was proven or from
+     * a signed-in session, never for an unauthenticated guess, so nobody who lacks the password can spend an account's attempts.
+     * A correct check resets it (UPDATE users SET user_failed_login_count = 0).
+     */
+    function secSecondFactorReserve(mysqli $mysqli, int $userId): bool
+    {
+        if ($userId <= 0) {
+            return false;
+        }
+        mysqli_query($mysqli, "UPDATE users SET
+                user_failed_login_count = IF(user_failed_login_at IS NULL OR user_failed_login_at <= UTC_TIMESTAMP() - INTERVAL 300 SECOND, 1, user_failed_login_count + 1),
+                user_failed_login_at = UTC_TIMESTAMP()
+            WHERE user_id = $userId
+              AND (user_failed_login_count < 5 OR user_failed_login_at IS NULL OR user_failed_login_at <= UTC_TIMESTAMP() - INTERVAL 300 SECOND)");
+
+        return mysqli_affected_rows($mysqli) >= 1;
+    }
+
+    /**
      * MSP-WEB-3: re-confirm the signed-in user's own password before a change that can take the account over (email, two-factor, passkeys).
      * A stolen session cookie alone must not be enough. Failures are audited and counted like a failed sign-in.
      */
     function secReauthPassword(mysqli $mysqli, int $userId, string $password, int $userType = 1): bool
     {
+        return secReauthPasswordResult($mysqli, $userId, $password, $userType) === 'ok';
+    }
+
+    /**
+     * Round 2 (vault step-up and other re-checks share the account's second-factor counter): when it locks, the owner is told once an hour (activity log and
+     * e-mail), because the signed-in session that spent the attempts may be a stolen one, and, without Redis (the database counter is shared), the same lock also pauses the owner's own two-factor
+     * sign-in for 5 minutes. Needs Redis for the once-an-hour claim; without it nothing is sent (never a mail per request).
+     */
+    function secNotifyReauthLocked(mysqli $mysqli, int $userId): void
+    {
+        try {
+            if (!function_exists('rivetFailClaim') && is_file(__DIR__ . '/redis_guards.php')) {
+                require_once __DIR__ . '/redis_guards.php';
+            }
+            if (!function_exists('rivetFailClaim') || rivetFailClaim('reauth-locked-alert:' . $userId, 3600) !== true) {
+                return;
+            }
+            global $config_smtp_host, $config_smtp_provider, $config_mail_from_email, $config_mail_from_name, $config_app_name, $session_user_id;
+            $u = mysqli_fetch_assoc(mysqli_query($mysqli, "SELECT user_name, user_email FROM users WHERE user_id = $userId LIMIT 1"));
+            if (!$u) {
+                return;
+            }
+            $session_user_id = $userId;
+            if (function_exists('logAction')) {
+                logAction('Login', 'Re-authentication Locked', "Too many wrong password re-checks for {$u['user_name']} (vault step-up or an account change): they are paused for 5 minutes", 0, $userId);
+            }
+            if ((!empty($config_smtp_host) || !empty($config_smtp_provider)) && function_exists('addToMailQueue') && filter_var((string) $u['user_email'], FILTER_VALIDATE_EMAIL)) {
+                $app = htmlspecialchars((string) ($config_app_name ?? 'RivetMSP'), ENT_QUOTES, 'UTF-8');
+                addToMailQueue([[
+                    'from'           => (string) $config_mail_from_email,
+                    'from_name'      => (string) $config_mail_from_name,
+                    'recipient'      => (string) $u['user_email'],
+                    'recipient_name' => (string) $u['user_name'],
+                    'subject'        => (string) ($config_app_name ?? 'RivetMSP') . ': several wrong password checks in your session',
+                    'body'           => 'Hi ' . htmlspecialchars((string) $u['user_name'], ENT_QUOTES, 'UTF-8') . ',<br><br>A signed-in session of your ' . $app . ' account entered a wrong password several times (to reveal vault credentials or change account security). Further checks, and your own two-factor sign-in, are paused for 5 minutes. If this was not you, sign out everywhere under Account > Security and change your password.<br><br>Thanks,<br>' . $app,
+                ]]);
+            }
+        } catch (\Throwable $e) {
+            // a notification must never break the re-check itself
+        }
+    }
+
+    /**
+     * The same check, telling a wrong password ('wrong') from an account that is out of attempts ('locked'); 'ok' when the password is right.
+     * The counter is the account second-factor counter (secSecondFactorReserve), which only a signed-in session or someone holding the password can
+     * spend (MSP-AUTH-2: the mobile API sign-in no longer touches it before its password check).
+     */
+    function secReauthPasswordResult(mysqli $mysqli, int $userId, string $password, int $userType = 1): string
+    {
         $userType = $userType === 2 ? 2 : 1;   // 1 = agent (default), 2 = client-portal login (MSP-DS-150)
         // MSP-DS-140: an attempt is reserved atomically BEFORE the password is checked (5 per 5 minutes per account, the same counter
         // as the sign-in and the mobile API), so a stolen session cannot guess the password in a loop. A correct password resets it.
-        mysqli_query($mysqli, "UPDATE users SET
-                user_failed_login_count = IF(user_failed_login_at IS NULL OR user_failed_login_at <= UTC_TIMESTAMP() - INTERVAL 300 SECOND, 1, user_failed_login_count + 1),
-                user_failed_login_at = UTC_TIMESTAMP()
-            WHERE user_id = $userId AND user_type = $userType AND user_status = 1 AND user_archived_at IS NULL
-              AND (user_failed_login_count < 5 OR user_failed_login_at IS NULL OR user_failed_login_at <= UTC_TIMESTAMP() - INTERVAL 300 SECOND)");
-        if (mysqli_affected_rows($mysqli) < 1) {
+        // Round 3: with Redis the re-check has its OWN counter (5 per 5 minutes, one atomic increment), so a stolen session that spends it on wrong
+        // passwords no longer also locks the owner's own two-factor sign-in (users.user_failed_login_count). Without Redis the account's database
+        // counter is used as before. Only a signed-in session or someone holding the password reaches here.
+        if (!function_exists('rivetFailAdd') && is_file(__DIR__ . '/redis_guards.php')) {
+            require_once __DIR__ . '/redis_guards.php';
+        }
+        $reauth_key = 'reauth:' . $userType . ':' . $userId;
+        $reauth_n = (function_exists('rivetFailAdd') && function_exists('rivetRedisGuardsOn') && rivetRedisGuardsOn()) ? rivetFailAdd($reauth_key, 300) : null;   // only when the Redis module is ON (never a default-host fallback)
+        if ($reauth_n !== null) {
+            $reserved = $reauth_n <= 5;
+        } else {
+            mysqli_query($mysqli, "UPDATE users SET
+                    user_failed_login_count = IF(user_failed_login_at IS NULL OR user_failed_login_at <= UTC_TIMESTAMP() - INTERVAL 300 SECOND, 1, user_failed_login_count + 1),
+                    user_failed_login_at = UTC_TIMESTAMP()
+                WHERE user_id = $userId AND user_type = $userType AND user_status = 1 AND user_archived_at IS NULL
+                  AND (user_failed_login_count < 5 OR user_failed_login_at IS NULL OR user_failed_login_at <= UTC_TIMESTAMP() - INTERVAL 300 SECOND)");
+            $reserved = mysqli_affected_rows($mysqli) >= 1;
+        }
+        if (!$reserved) {
             secAudit('auth.reauth_locked', $userId, 'user', $userId, 'failure', 'Password re-check refused: too many attempts');
+            secNotifyReauthLocked($mysqli, $userId);
 
-            return false;
+            return 'locked';
         }
         $row = mysqli_fetch_assoc(mysqli_query($mysqli, "SELECT user_password FROM users WHERE user_id = $userId AND user_type = $userType AND user_status = 1 AND user_archived_at IS NULL LIMIT 1"));
         $ok = $row && $password !== '' && password_verify($password, (string) $row['user_password']);
         if ($ok) {
-            mysqli_query($mysqli, "UPDATE users SET user_failed_login_count = 0 WHERE user_id = $userId");
+            if ($reauth_n !== null) {
+                rivetFailClear($reauth_key);
+            } else {
+                mysqli_query($mysqli, "UPDATE users SET user_failed_login_count = 0 WHERE user_id = $userId");
+            }
         } else {
             secAudit('auth.reauth_failed', $userId, 'user', $userId, 'failure', 'Wrong current password on a security change');
         }
 
-        return $ok;
+        return $ok ? 'ok' : 'wrong';
     }
 
     /** May a remember-me cookie stand in for the second factor for this user? Never for admins or vault users unless the setting allows it. */

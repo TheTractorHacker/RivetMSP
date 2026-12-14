@@ -1,4 +1,7 @@
 <?php
+// RT1121-R5: declared before the layout include so a role without the module gets a real HTTP 403, not a 200 page after the header
+$page_required_module = 'module_sales';
+
 
 // Default Column Sortby/Order Filter
 $sort = "recurring_invoice_next_date";

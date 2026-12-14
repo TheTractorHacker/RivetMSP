@@ -1,4 +1,7 @@
 <?php
+// RT1121-R5: declared before the layout include so a role without the module gets a real HTTP 403, not a 200 page after the header
+$page_required_module = 'module_rmm_alerts';
+
 require_once "includes/inc_all.php";
 enforceUserPermission('module_rmm_alerts');
 

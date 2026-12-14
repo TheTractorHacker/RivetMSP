@@ -41,6 +41,7 @@ ob_start();
 <form action="post.php" method="post" enctype="multipart/form-data" autocomplete="off">
     <div class="modal-body">
         <input type="hidden" name="csrf_token" value="<?php echo $_SESSION['csrf_token'] ?>">
+        <?php /* MSP-MONEY-8: an existing refund stays a (negative) refund for good (R3: it can no longer be turned into a normal expense; its account, vendor, category and client stay those of the expense it refunds and the amount is capped at what is left of it) */ ?>
         <input type="hidden" name="expense_id" value="<?php echo $expense_id; ?>">
 
         <div class="form-row">
@@ -63,6 +64,10 @@ ob_start();
                     </div>
                     <input type="text" class="form-control" inputmode="decimal" pattern="-?[0-9]*\.?[0-9]{0,2}" name="amount" value="<?php echo number_format($expense_amount, 2, '.', ''); ?>" placeholder="0.00" required>
                 </div>
+                <?php if ($expense_amount < 0) { ?>
+                <input type="hidden" name="is_refund" value="1">
+                <div class="form-text small">This is a refund: its amount can be changed up to what is left of the expense it refunds; account, vendor, category and client stay as they are.</div>
+                <?php } ?>
             </div>
 
         </div>
@@ -74,7 +79,7 @@ ob_start();
                     <div class="input-group-prepend">
                         <span class="input-group-text"><i class="fa fa-fw fa-piggy-bank"></i></span>
                     </div>
-                    <select class="form-control select2" name="account" required>
+                    <select class="form-control select2" name="account" required<?php if ($expense_amount < 0) { echo ' disabled'; } ?>>
                         <?php
 
                         $sql_accounts = mysqli_query($mysqli, "SELECT account_id, account_name, opening_balance, account_archived_at FROM accounts WHERE (account_archived_at > '$expense_created_at' OR account_archived_at IS NULL) ORDER BY account_archived_at ASC, account_name ASC");
@@ -119,7 +124,7 @@ ob_start();
                     <div class="input-group-prepend">
                         <span class="input-group-text"><i class="fa fa-fw fa-building"></i></span>
                     </div>
-                    <select class="form-control select2" name="vendor" required>
+                    <select class="form-control select2" name="vendor" required<?php if ($expense_amount < 0) { echo ' disabled'; } ?>>
                         <?php
 
                         $sql_select = mysqli_query($mysqli, "SELECT vendor_id, vendor_name FROM vendors WHERE vendor_client_id = 0 AND (vendor_archived_at > '$expense_created_at' OR vendor_archived_at IS NULL) ORDER BY vendor_name ASC");
@@ -164,7 +169,7 @@ ob_start();
                     <div class="input-group-prepend">
                         <span class="input-group-text"><i class="fa fa-fw fa-list"></i></span>
                     </div>
-                    <select class="form-control select2" name="category" required>
+                    <select class="form-control select2" name="category" required<?php if ($expense_amount < 0) { echo ' disabled'; } ?>>
                         <?php
 
                         $sql_select = mysqli_query($mysqli, "SELECT category_id, category_name FROM categories WHERE category_type = 'Expense' AND (category_archived_at > '$expense_created_at' OR category_archived_at IS NULL) ORDER BY category_name ASC");
@@ -197,11 +202,11 @@ ob_start();
                         <div class="input-group-prepend">
                             <span class="input-group-text"><i class="fa fa-fw fa-user"></i></span>
                         </div>
-                        <select class="form-control select2" name="client_id">
+                        <select class="form-control select2" name="client_id"<?php if ($expense_amount < 0) { echo ' disabled'; } ?>>
                             <option value="">- Select Client -</option>
                             <?php
 
-                            $sql_clients = mysqli_query($mysqli, "SELECT client_id, client_name FROM clients ORDER BY client_name ASC");
+                            $sql_clients = mysqli_query($mysqli, "SELECT client_id, client_name FROM clients WHERE 1 = 1 $access_permission_query ORDER BY client_name ASC");
                             while ($row = mysqli_fetch_assoc($sql_clients)) {
                                 $client_id_select = intval($row['client_id']);
                                 $client_name_select = nullable_htmlentities($row['client_name']);

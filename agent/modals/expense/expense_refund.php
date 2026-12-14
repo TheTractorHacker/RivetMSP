@@ -31,8 +31,11 @@ ob_start();
     </button>
 </div>
 
-<form action="post.php" method="post" autocomplete="off">
+<form action="post.php" method="post" enctype="multipart/form-data" autocomplete="off">
     <input type="hidden" name="csrf_token" value="<?= $_SESSION['csrf_token'] ?>">
+    <input type="hidden" name="is_refund" value="1"><?php /* MSP-MONEY-8: a negative expense is only accepted as an explicit refund */ ?>
+    <input type="hidden" name="refund_of" value="<?php echo $expense_id; ?>"><?php /* R2 MONEY-8: the expense this refunds; the server copies its account, vendor, category and client and caps the amount */ ?>
+    <input type="hidden" name="client_id" value="<?php echo $expense_client_id; ?>">
     <input type="hidden" name="account" value="<?php echo $expense_account_id; ?>">
     <input type="hidden" name="vendor" value="<?php echo $expense_vendor_id; ?>">
     <input type="hidden" name="category" value="<?php echo $expense_category_id; ?>">

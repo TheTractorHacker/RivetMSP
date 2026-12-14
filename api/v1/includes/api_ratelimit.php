@@ -28,7 +28,7 @@ function api_rate_limit_hit(string $bucket, int $limit, int $window, bool $fail_
     if (!$redis) {
         return $open;
     }
-    $key = 'api_rl:' . $bucket;
+    $key = 'api_rl:' . rivetFailScope() . $bucket;
     try {
         $count = (int) $redis->incr($key);
         if ($count === 1) {

@@ -19,6 +19,15 @@ set_exception_handler(function (Throwable $e) {
         flash_alert('Could not save: one of the values is too long or not in the expected format. Please shorten or correct it and try again.', 'error');
         redirect();
     }
+    // R5: a lock wait timeout or deadlock between two money edits (e.g. a refund and its original) is a retry, not a blank HTTP 500; the open transaction is rolled back
+    if ($e instanceof mysqli_sql_exception && in_array((int) $e->getCode(), [1205, 1213], true)) {
+        error_log('post.php lock conflict: ' . $e->getMessage() . ' in ' . $e->getFile() . ':' . $e->getLine());
+        if (isset($GLOBALS['mysqli']) && $GLOBALS['mysqli'] instanceof mysqli) {
+            try { mysqli_rollback($GLOBALS['mysqli']); } catch (Throwable $ignored) { }
+        }
+        flash_alert('Another change to the same records was in progress, so nothing was saved. Please try again.', 'error');
+        redirect();
+    }
     throw $e;
 });
 

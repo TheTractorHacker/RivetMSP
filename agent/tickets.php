@@ -1,5 +1,8 @@
 <?php
 
+// MSP-TENANT-1 (r3): declared before the layout include so a role without the module gets a real HTTP 403, not a 200 page after the header
+$page_required_module = 'module_support';
+
 // Default Column Sortby Filter
 $sort = "ticket_number";
 $order = "DESC";
@@ -752,7 +755,7 @@ $sql_ticket_tags_filter = mysqli_query($mysqli, "SELECT * FROM tags WHERE tag_ty
                                     <option value="" <?php if ($ticket_project_filter_id == "") { echo "selected"; } ?>>Any</option>
 
                                     <?php
-                                    $sql_projects = mysqli_query($mysqli, "SELECT * FROM projects WHERE project_completed_at IS NULL and project_archived_at IS NULL ORDER BY project_name ASC");
+                                    $sql_projects = mysqli_query($mysqli, "SELECT * FROM projects WHERE project_completed_at IS NULL and project_archived_at IS NULL " . clientScopeSql('project_client_id', true) . " ORDER BY project_name ASC");
                                     while ($row = mysqli_fetch_assoc($sql_projects)) {
                                         $project_id = intval($row['project_id']);
                                         $project_prefix = nullable_htmlentities($row['project_prefix']);

@@ -60,7 +60,9 @@ $ok('C Re-anchor refuses the same way', !$res['ok'] && !is_file($anchor));
 $res = $chain()->reanchor(true, true);
 $ok('C with the confirmation it starts a NEW chain, reported as such (and the edit is not vouched for as old)', $res['ok'] && !empty($res['new_chain']) && is_file($anchor) && $res['checked'] === 0);
 $s = $chain()->seal();
-$ok('C after that the entries are sealed from the genesis on, and verify is ok', count($s) === 5 && $chain()->verify()['status'] === 'ok');
+// RT1121-R5: the confirmed re-anchor now seals the backlog itself (entries written while sealing was blocked), so the following seal() has nothing left to do
+$v = $chain()->verify();
+$ok('C after that the entries are sealed from the genesis on, and verify is ok', count($s) <= 5 && $v['status'] === 'ok' && $v['checked'] === 5 && $v['unsealed'] === 0);
 
 // a sealed row turned back into an unsealed one below a sealed row
 $legacy(); $id = $row3();

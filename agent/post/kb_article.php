@@ -476,6 +476,7 @@ if (isset($_POST['import_kb_article_docx'])) {
             }
         }
         if (is_dir($docx_upload_dir)) {
+            @unlink($docx_upload_dir . '/index.php');   // RT1121-R3: mkdirMissing() put the 403 stub there, rmdir needs an empty directory
             @rmdir($docx_upload_dir);
         }
         mysqli_query($mysqli, "DELETE FROM kb_articles WHERE kb_article_id = $kb_article_id");
@@ -530,7 +531,7 @@ if (isset($_POST['import_kb_article_pdf'])) {
         redirect();
     }
 
-    $pdf_ref_name = checkFileUpload($pdf_file, ['pdf']);
+    $pdf_ref_name = checkImageUpload($pdf_file, ['pdf']);   // round 5: content check, not just the extension
 
     if (!is_string($pdf_ref_name) || !preg_match('/^[a-zA-Z0-9_-]+\.pdf$/', $pdf_ref_name)) {
         flash_alert("Only PDF files can be imported", 'error');
@@ -669,6 +670,7 @@ if (isset($_POST['import_kb_article_pdf'])) {
             }
         }
         if (is_dir($pdf_upload_dir)) {
+            @unlink($pdf_upload_dir . '/index.php');   // RT1121-R3: mkdirMissing() put the 403 stub there, rmdir needs an empty directory
             @rmdir($pdf_upload_dir);
         }
         mysqli_query($mysqli, "DELETE FROM kb_articles WHERE kb_article_id = $kb_article_id");

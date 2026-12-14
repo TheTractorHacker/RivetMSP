@@ -19,6 +19,11 @@ if (isset($_POST['add_document'])) {
 
     enforceClientAccess();
 
+    // MSP-TENANT-2 (r5): the optional contact / asset links must belong to this client; checked BEFORE the INSERT
+    require_once dirname(__DIR__, 2) . '/includes/same_client.php';
+    assertSameClient('contact', $contact_id, $client_id);
+    assertSameClient('asset', $asset_id, $client_id);
+
     // Document add query
     mysqli_query($mysqli,"INSERT INTO documents SET document_name = '$name', document_description = '$description', document_content = '', document_content_raw = '$content_raw', document_folder_id = $folder, document_created_by = $session_user_id, document_client_id = $client_id");
 
@@ -380,6 +385,10 @@ if (isset($_POST['link_file_to_document'])) {
 
     enforceClientAccess();
 
+    // MSP-TENANT-2 (r4): the linked record must be in this record's client; checked before any name is read
+    require_once dirname(__DIR__, 2) . '/includes/same_client.php';
+    assertLinkSameClient('file', $file_id, $client_id);
+
     // Get File Name for logging
     $file_name = sanitizeInput(getFieldById('files', $file_id, 'file_name'));
 
@@ -411,10 +420,17 @@ if (isset($_GET['unlink_file_from_document'])) {
 
     enforceClientAccess();
 
+    require_once dirname(__DIR__, 2) . '/includes/same_client.php';
+
     // Get File Name for logging
-    $file_name = sanitizeInput(getFieldById('files', $file_id, 'file_name'));
+    $file_name = sanitizeInput(linkChildLabel($mysqli, 'file', $file_id, $client_id));
 
     mysqli_query($mysqli,"DELETE FROM document_files WHERE file_id = $file_id AND document_id = $document_id");
+    // MSP-TENANT-2 (r5): nothing matched (wrong pair of ids) => no audit entry, no success message
+    if (mysqli_affected_rows($mysqli) < 1) {
+        flash_alert('No such link; nothing was changed.', 'error');
+        redirect();
+    }
 
     logAction("Document", "Unlink", "$session_name unlinked file $file_name from document $document_name", $client_id, $document_id);
 
@@ -440,6 +456,10 @@ if (isset($_POST['link_vendor_to_document'])) {
     $client_id = intval($row['document_client_id']);
 
     enforceClientAccess();
+
+    // MSP-TENANT-2 (r4): the linked record must be in this record's client; checked before any name is read
+    require_once dirname(__DIR__, 2) . '/includes/same_client.php';
+    assertLinkSameClient('vendor', $vendor_id, $client_id);
 
     // Get Vendor Name for logging
     $vendor_name = sanitizeInput(getFieldById('vendors', $vendor_id, 'vendor_name'));
@@ -472,10 +492,17 @@ if (isset($_GET['unlink_vendor_from_document'])) {
 
     enforceClientAccess();
 
+    require_once dirname(__DIR__, 2) . '/includes/same_client.php';
+
     // Get Vendor Name for logging
-    $vendor_name = sanitizeInput(getFieldById('vendors', $vendor_id, 'vendor_name'));
+    $vendor_name = sanitizeInput(linkChildLabel($mysqli, 'vendor', $vendor_id, $client_id));
 
     mysqli_query($mysqli,"DELETE FROM vendor_documents WHERE vendor_id = $vendor_id AND document_id = $document_id");
+    // MSP-TENANT-2 (r5): nothing matched (wrong pair of ids) => no audit entry, no success message
+    if (mysqli_affected_rows($mysqli) < 1) {
+        flash_alert('No such link; nothing was changed.', 'error');
+        redirect();
+    }
 
     logAction("Document", "Unlink", "$session_name unlinked vendor $vendor_name from document $document_name", $client_id, $document_id);
 
@@ -502,6 +529,10 @@ if (isset($_POST['link_contact_to_document'])) {
     $client_id = intval($row['document_client_id']);
 
     enforceClientAccess();
+
+    // MSP-TENANT-2 (r4): the linked record must be in this record's client; checked before any name is read
+    require_once dirname(__DIR__, 2) . '/includes/same_client.php';
+    assertLinkSameClient('contact', $contact_id, $client_id);
 
     // Get Contact Name for logging
     $contact_name = sanitizeInput(getFieldById('contacts', $contact_id, 'contact_name'));
@@ -534,10 +565,17 @@ if (isset($_GET['unlink_contact_from_document'])) {
 
     enforceClientAccess();
 
+    require_once dirname(__DIR__, 2) . '/includes/same_client.php';
+
     // Get Contact Name for logging
-    $contact_name = sanitizeInput(getFieldById('contacts', $contact_id, 'contact_name'));
+    $contact_name = sanitizeInput(linkChildLabel($mysqli, 'contact', $contact_id, $client_id));
 
     mysqli_query($mysqli,"DELETE FROM contact_documents WHERE contact_id = $contact_id AND document_id = $document_id");
+    // MSP-TENANT-2 (r5): nothing matched (wrong pair of ids) => no audit entry, no success message
+    if (mysqli_affected_rows($mysqli) < 1) {
+        flash_alert('No such link; nothing was changed.', 'error');
+        redirect();
+    }
 
     logAction("Document", "Unlink", "$session_name unlinked contact $contact_name from document $document_name", $client_id, $document_id);
 
@@ -563,6 +601,10 @@ if (isset($_POST['link_asset_to_document'])) {
     $client_id = intval($row['document_client_id']);
 
     enforceClientAccess();
+
+    // MSP-TENANT-2 (r4): the linked record must be in this record's client; checked before any name is read
+    require_once dirname(__DIR__, 2) . '/includes/same_client.php';
+    assertLinkSameClient('asset', $asset_id, $client_id);
 
     // Get Asset Name for logging
     $asset_name = sanitizeInput(getFieldById('assets', $asset_id, 'asset_name'));
@@ -594,10 +636,17 @@ if (isset($_GET['unlink_asset_from_document'])) {
 
     enforceClientAccess();
 
+    require_once dirname(__DIR__, 2) . '/includes/same_client.php';
+
     // Get Asset Name for logging
-    $asset_name = sanitizeInput(getFieldById('assets', $asset_id, 'asset_name'));
+    $asset_name = sanitizeInput(linkChildLabel($mysqli, 'asset', $asset_id, $client_id));
 
     mysqli_query($mysqli,"DELETE FROM asset_documents WHERE asset_id = $asset_id AND document_id = $document_id");
+    // MSP-TENANT-2 (r5): nothing matched (wrong pair of ids) => no audit entry, no success message
+    if (mysqli_affected_rows($mysqli) < 1) {
+        flash_alert('No such link; nothing was changed.', 'error');
+        redirect();
+    }
 
     logAction("Document", "Unlink", "$session_name unlinked asset $asset_name from document $document_name", $client_id, $document_id);
 
@@ -623,6 +672,10 @@ if (isset($_POST['link_software_to_document'])) {
     $client_id = intval($row['document_client_id']);
 
     enforceClientAccess();
+
+    // MSP-TENANT-2 (r4): the linked record must be in this record's client; checked before any name is read
+    require_once dirname(__DIR__, 2) . '/includes/same_client.php';
+    assertLinkSameClient('software', $software_id, $client_id);
 
     // Get Software Name for logging
     $software_name = sanitizeInput(getFieldById('software', $software_id, 'software_name'));
@@ -655,10 +708,17 @@ if (isset($_GET['unlink_software_from_document'])) {
 
     enforceClientAccess();
 
+    require_once dirname(__DIR__, 2) . '/includes/same_client.php';
+
     // Get Software Name for logging
-    $software_name = sanitizeInput(getFieldById('software', $software_id, 'software_name'));
+    $software_name = sanitizeInput(linkChildLabel($mysqli, 'software', $software_id, $client_id));
 
     mysqli_query($mysqli,"DELETE FROM software_documents WHERE software_id = $software_id AND document_id = $document_id");
+    // MSP-TENANT-2 (r5): nothing matched (wrong pair of ids) => no audit entry, no success message
+    if (mysqli_affected_rows($mysqli) < 1) {
+        flash_alert('No such link; nothing was changed.', 'error');
+        redirect();
+    }
 
     logAction("Document", "Unlink", "$session_name unlinked software $software_name from document $document_name", $client_id, $document_id);
 

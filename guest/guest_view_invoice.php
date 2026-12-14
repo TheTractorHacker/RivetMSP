@@ -19,7 +19,7 @@ $sql = mysqli_query(
     LEFT JOIN locations ON clients.client_id = locations.location_client_id AND location_primary = 1
     LEFT JOIN contacts ON clients.client_id = contacts.contact_client_id AND contact_primary = 1
     WHERE invoice_id = $invoice_id
-    AND invoice_url_key = '$url_key'"
+    AND invoice_url_key = BINARY '$url_key'"
 );
 
 if (mysqli_num_rows($sql) !== 1) {
@@ -104,7 +104,7 @@ $invoice_badge_color = getInvoiceBadgeColor($invoice_status);
 
 //Update status to Viewed only if invoice_status = "Sent"
 if ($invoice_status == 'Sent') {
-    mysqli_query($mysqli, "UPDATE invoices SET invoice_status = 'Viewed' WHERE invoice_id = $invoice_id");
+    mysqli_query($mysqli, "UPDATE invoices SET invoice_status = 'Viewed' WHERE invoice_id = $invoice_id AND invoice_status = 'Sent'");   // R2: never reverts a status a concurrent payment just set
 }
 
 // MSP-DS-162: at most one "viewed" notification per invoice per hour

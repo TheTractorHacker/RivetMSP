@@ -24,7 +24,7 @@ if (isset($_POST['set_kb_article_review'])) {
     $review_due_at_raw = sanitizeInput($_POST['review_due_at'] ?? '');
     $review_due_at = $review_due_at_raw === '' ? "NULL" : "'" . mysqli_real_escape_string($mysqli, $review_due_at_raw) . "'";
 
-    $reviewer_user_id_raw = intval($_POST['reviewer_user_id'] ?? 0);
+    $reviewer_user_id_raw = staffUserIdOrZero($mysqli, intval($_POST['reviewer_user_id'] ?? 0));
     $reviewer_user_id = $reviewer_user_id_raw > 0 ? $reviewer_user_id_raw : "NULL";
 
     mysqli_query(

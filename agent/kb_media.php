@@ -17,9 +17,11 @@
  * docs, scoped per-department (kb_article_client_id), and until now they were
  * linked directly by their raw filesystem path (agent/kb_article.php's
  * "View"/"Download" dropdown items), bypassing every department check entirely.
- * The stored filename is NOT a secret (checkFileUpload() names files
- * md5(contents) + 2 random chars - guessable by anyone who already holds a copy
- * of the same document), so authentication + authorization is the only control.
+ * The stored filename is NOT treated as a secret: checkFileUpload() now names new
+ * uploads with a 128-bit random token (bin2hex(random_bytes(16))), but older uploads
+ * keep their legacy md5(contents) + 2 random chars names, which anyone who holds a
+ * copy of the same document can guess. Authentication + authorization is therefore
+ * the only control.
  *
  * THE RULE RE-DERIVED ON EVERY REQUEST, never cached, never trusted from the URL
  * beyond "which object is being asked for": a live agent session

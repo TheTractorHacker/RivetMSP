@@ -85,7 +85,7 @@ if (isset($_POST['add_user'])) {
     // Check for and process image/photo
     $extended_alert_description = '';
     if (isset($_FILES['file']['tmp_name'])) {
-        if ($new_file_name = checkFileUpload($_FILES['file'], array('jpg', 'jpeg', 'gif', 'png', 'webp'))) {
+        if ($new_file_name = checkImageUpload($_FILES['file'], array('jpg', 'jpeg', 'gif', 'png', 'webp'))) {
 
             $file_tmp_path = $_FILES['file']['tmp_name'];
 
@@ -235,7 +235,7 @@ if (isset($_POST['edit_user'])) {
     // Check for and process image/photo
     $extended_alert_description = '';
     if (isset($_FILES['file']['tmp_name'])) {
-        if ($new_file_name = checkFileUpload($_FILES['file'], array('jpg', 'jpeg', 'gif', 'png', 'webp'))) {
+        if ($new_file_name = checkImageUpload($_FILES['file'], array('jpg', 'jpeg', 'gif', 'png', 'webp'))) {
 
             $file_tmp_path = $_FILES['file']['tmp_name'];
 
@@ -276,6 +276,7 @@ if (isset($_POST['edit_user'])) {
 
     if (!empty($two_fa) && $two_fa == 'disable') {
         mysqli_query($mysqli, "UPDATE users SET user_token = '' WHERE user_id = '$user_id'");
+        secTrustMarkersClear((int) $user_id);   // round 7: a second-factor reset ends "trusted address"
         // A 2FA reset invalidates API tokens minted under the old second factor (nightly MSP-4)
         mysqli_query($mysqli, "DELETE FROM api_tokens WHERE token_user_id = $user_id");
         secRecoveryCodesDelete($mysqli, intval($user_id));
@@ -376,6 +377,7 @@ if (isset($_POST['disable_2fa'])) {
     }
     $user_name = sanitizeInput(getFieldById('users', $user_id, 'user_name'));
     mysqli_query($mysqli, "UPDATE users SET user_token = NULL WHERE user_id = $user_id");
+    secTrustMarkersClear((int) $user_id);   // round 7: a second-factor reset ends "trusted address"
     mysqli_query($mysqli, "DELETE FROM api_tokens WHERE token_user_id = $user_id");
     secRecoveryCodesDelete($mysqli, $user_id);
     logAction("User", "Edit", "$session_name disabled 2FA for $user_name", 0, $user_id);
@@ -427,8 +429,19 @@ if (isset($_POST['archive_user'])) {
     $user_name = sanitizeInput(getFieldById('users', $user_id, 'user_name'));
 
     // Un-assign / Re-assign tickets
-    mysqli_query($mysqli, "UPDATE tickets SET ticket_assigned_to = $ticket_assign WHERE ticket_assigned_to = $user_id AND ticket_closed_at IS NULL AND ticket_resolved_at IS NULL");
-    mysqli_query($mysqli, "UPDATE recurring_tickets SET recurring_ticket_assigned_to = $ticket_assign WHERE recurring_ticket_assigned_to = $user_id");
+    // R7: a new assignee restricted to other clients (user_client_permissions) is not handed those clients' tickets: they are left unassigned instead
+    $reassign_sets = [['tickets', 'ticket_client_id', 'ticket_assigned_to', "AND ticket_closed_at IS NULL AND ticket_resolved_at IS NULL"], ['recurring_tickets', 'recurring_ticket_client_id', 'recurring_ticket_assigned_to', '']];
+    foreach ($reassign_sets as [$rt_table, $rt_client, $rt_assigned, $rt_extra]) {
+        if ($ticket_assign > 0) {
+            $rc = mysqli_query($mysqli, "SELECT DISTINCT $rt_client FROM $rt_table WHERE $rt_assigned = $user_id $rt_extra");
+            while ($rc && ($rcr = mysqli_fetch_row($rc))) {
+                if (!staffMayWorkClient($mysqli, $ticket_assign, (int) $rcr[0])) {
+                    mysqli_query($mysqli, "UPDATE $rt_table SET $rt_assigned = 0 WHERE $rt_assigned = $user_id $rt_extra AND $rt_client = " . (int) $rcr[0]);
+                }
+            }
+        }
+        mysqli_query($mysqli, "UPDATE $rt_table SET $rt_assigned = $ticket_assign WHERE $rt_assigned = $user_id $rt_extra");
+    }
 
     // Archive user query
     mysqli_query($mysqli, "UPDATE users SET user_name = '$user_name (archived)', user_password = '$password', user_status = 0, user_specific_encryption_ciphertext = '', user_archived_at = NOW() WHERE user_id = $user_id");

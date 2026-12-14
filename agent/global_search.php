@@ -4,6 +4,7 @@ require_once "includes/inc_all.php";
 require_once dirname(__DIR__) . "/includes/search_scope.php";
 $gs_deny_sales = searchModuleDeny(lookupUserPermission("module_sales"));
 $gs_deny_support = searchModuleDeny(lookupUserPermission("module_support"));
+$gs_deny_client = searchModuleDeny(lookupUserPermission("module_client")); // MSP-TENANT-5 (r4): clients/contacts are module_client data (contacts.php, client_overview.php refuse the role)
 
 // Initialize the HTML Purifier to prevent XSS
 require "../plugins/htmlpurifier/HTMLPurifier.standalone.php";
@@ -32,6 +33,7 @@ if (isset($_GET['query'])) {
         LEFT JOIN locations ON clients.client_id = locations.location_client_id AND location_primary = 1
         WHERE client_archived_at IS NULL
             AND (client_name LIKE '%$query%' OR client_abbreviation LIKE '%$query%')
+            $gs_deny_client
             $access_permission_query
         ORDER BY client_id DESC LIMIT 5"
     );
@@ -44,6 +46,7 @@ if (isset($_GET['query'])) {
             OR contact_email LIKE '%$query%'
             OR contact_phone LIKE '%$phone_query%'
             OR contact_mobile LIKE '%$phone_query%')
+            $gs_deny_client
             $access_permission_query
         ORDER BY contact_id DESC LIMIT 5"
     );
@@ -60,6 +63,7 @@ if (isset($_GET['query'])) {
         LEFT JOIN clients ON vendor_client_id = client_id
         WHERE vendor_archived_at IS NULL
             AND (vendor_name LIKE '%$query%' OR vendor_phone LIKE '%$phone_query%'$vendor_role_clause)
+            $gs_deny_support
             $access_permission_query
         ORDER BY vendor_id DESC LIMIT 5"
     );
@@ -68,6 +72,7 @@ if (isset($_GET['query'])) {
         LEFT JOIN clients ON domain_client_id = client_id
         WHERE domain_archived_at IS NULL
             AND domain_name LIKE '%$query%'
+            $gs_deny_support
             $access_permission_query
         ORDER BY domain_id DESC LIMIT 5"
     );
@@ -118,7 +123,7 @@ if (isset($_GET['query'])) {
         $sql_problems = mysqli_query($mysqli, "SELECT problem_id, title, status FROM problems
             WHERE (title LIKE '%$query%' OR description LIKE '%$query%') ORDER BY problem_id DESC LIMIT 5");
         $sql_changes = mysqli_query($mysqli, "SELECT change_id, title, status, risk FROM changes
-            WHERE (title LIKE '%$query%' OR reason LIKE '%$query%') ORDER BY change_id DESC LIMIT 5");
+            WHERE (title LIKE '%$query%' OR reason LIKE '%$query%')" . clientScopeSql('client_id', true) . " ORDER BY change_id DESC LIMIT 5");
     }
 
     $sql_recurring_tickets = mysqli_query($mysqli, "SELECT * FROM recurring_tickets
@@ -166,6 +171,7 @@ if (isset($_GET['query'])) {
         LEFT JOIN asset_interfaces ON interface_asset_id = asset_id AND interface_primary = 1
         WHERE asset_archived_at IS NULL
             AND (asset_name LIKE '%$query%' OR asset_description LIKE '%$query%' OR asset_type LIKE '%$query%' OR asset_make LIKE '%$query%' OR asset_model LIKE '%$query%' OR asset_serial LIKE '%$query%' OR asset_os LIKE '%$query%' OR interface_ip LIKE '%$query%' OR interface_nat_ip LIKE '%$query%' OR interface_mac LIKE '%$query%' OR asset_status LIKE '%$query%')
+            $gs_deny_support
             $access_permission_query
         ORDER BY asset_name DESC LIMIT 5"
     );
@@ -348,7 +354,7 @@ if (isset($_GET['query'])) {
                                     <td><?php echo $vendor_description; ?></td>
                                     <td><?php echo $vendor_phone; ?></td>
                                     <td data-gs-vendor-roles="1"><?php echo $vendor_roles_display; ?></td>
-                                    <td><a href="vendors.php?client_id=<?php echo $client_id; ?>"><?php echo $client_name; ?></a></td>
+                                    <td><?php if ($gs_deny_client === '') { ?><a href="vendors.php?client_id=<?php echo $client_id; ?>"><?php echo $client_name; ?></a><?php } else { echo '-'; /* RT1121-R5: no client names for a role without module_client */ } ?></td>
                                 </tr>
 
                             <?php } ?>
@@ -896,7 +902,8 @@ if (isset($_GET['query'])) {
                                 $asset_contact_id = intval($row['asset_contact_id']);
                                 $device_icon = getAssetIcon($asset_type);
 
-                                $contact_name = nullable_htmlentities($row['contact_name']);
+                                // RT1121-R5: a role without module_client never sees a contact's name (its link would 403 anyway)
+                                $contact_name = $gs_deny_client === '' ? nullable_htmlentities($row['contact_name']) : '';
                                 $contact_id = nullable_htmlentities($row['contact_id']);
                                 if (empty($contact_name)) {
                                     $contact_name_display = "-";

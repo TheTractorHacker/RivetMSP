@@ -11,7 +11,8 @@ $ok("agent reply still moves the ticket to Waiting on Customer", str_contains($t
 foreach (['worksheets', 'outtakes'] as $f) {
     $s = file_get_contents("$root/api/v1/$f.php");
     $ok("$f.php no longer inserts lowercase 'note'", !str_contains($s, "'note', \$uid"));
-    $ok("$f.php inserts 'Internal'", str_contains($s, "'Internal', \$uid"));
+    if ($f === 'outtakes') { $s .= file_get_contents("$root/includes/outtake_functions.php"); }   // the signing note moved into signOuttakeForm()
+    $ok("$f.php inserts 'Internal'", str_contains($s, "'Internal', \$uid") || str_contains($s, "ticket_reply_type = 'Internal'"));
 }
 // behavioural: the allow-list the customer views use
 $allow = ['Public', 'Client'];

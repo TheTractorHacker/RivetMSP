@@ -1,5 +1,8 @@
 <?php
 
+// MSP-TENANT-1 (r4): declared before the layout include so a role without the module gets a real HTTP 403, not a 200 page after the header
+$page_required_module = 'module_support';
+
 // Project Kanban - task status lanes (To Do / In Progress / Blocked / Done)
 // Mirrors project_details.php's include + permission pattern and the ticket
 // kanban's SortableJS approach (rewired to vanilla fetch()).

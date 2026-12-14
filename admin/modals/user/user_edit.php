@@ -23,7 +23,7 @@ $user_initials = nullable_htmlentities(initials($user_name));
 $sql_passkeys = mysqli_query($mysqli, "SELECT * FROM user_passkeys WHERE passkey_user_id = $user_id ORDER BY passkey_created_at DESC");
 
 // Get remember tokens
-$remember_count = intval(mysqli_fetch_row(mysqli_query($mysqli, "SELECT COUNT(*) FROM remember_tokens WHERE remember_token_user_id = $user_id"))[0]);
+$remember_count = intval(mysqli_fetch_row(mysqli_query($mysqli, "SELECT COUNT(*) FROM remember_tokens WHERE remember_token_token NOT LIKE 'used:%' AND remember_token_user_id = $user_id"))[0]);
 
 // Get User Client Access Permissions
 $user_client_access_sql = mysqli_query($mysqli,"SELECT client_id FROM user_client_permissions WHERE user_id = $user_id");

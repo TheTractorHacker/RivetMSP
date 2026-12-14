@@ -8,6 +8,10 @@ if (getenv('RIVETMSP_TEST_DB') !== '1' || !preg_match('/scratch/i', (string) get
 $fail = 0; $ok = function (string $n, bool $c) use (&$fail) { echo ($c ? 'ok   ' : 'FAIL ') . $n . "\n"; $fail += $c ? 0 : 1; };
 $root = dirname(__DIR__);
 $cfg = $root . '/config.php';
+// RT1121-R3: the child has its own environment, so it must carry the private-socket ini; without one it would fall back to the host socket
+if ((string) getenv('PHP_INI_SCAN_DIR') === '' || (string) getenv('RIVETMSP_PRIVATE_SOCKET') === '') { fwrite(STDERR, "run through tests/lib/with_scratch_db.sh with a private socket\n"); exit(2); }
+// RT1121-R4: no guest/portal runner may hold its config.php stub while this test writes the real-looking one
+require __DIR__ . '/lib/config_stub.php'; $stubLock = rivetConfigStubExclusive($root);
 if (file_exists($cfg)) { fwrite(STDERR, "refusing: $cfg already exists in this checkout\n"); exit(2); }
 mysqli_report(MYSQLI_REPORT_OFF);
 $run = function (array $over = []) use ($root) {
@@ -18,7 +22,7 @@ $run = function (array $over = []) use ($root) {
     $cmd = [PHP_BINARY, 'setup_cli.php'];
     foreach ($a as $k => $v) { $cmd[] = "--$k=$v"; }
     $cmd[] = '--non-interactive';
-    $p = proc_open($cmd, [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, $root . '/scripts', ['RIVETMSP_SKIP_KEYFILE' => '1', 'ITFLOW_DB_PASSWORD' => getenv('RIVETMSP_TEST_DB_PASS'), 'ITFLOW_ADMIN_PASSWORD' => 'Correct-Horse-Battery-9!x', 'PATH' => getenv('PATH')]);
+    $p = proc_open($cmd, [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, $root . '/scripts', ['PHP_INI_SCAN_DIR' => (string) getenv('PHP_INI_SCAN_DIR'), 'RIVETMSP_PRIVATE_SOCKET' => (string) getenv('RIVETMSP_PRIVATE_SOCKET'), 'TMPDIR' => (string) (getenv('TMPDIR') ?: '/tmp'), 'TZ' => 'UTC', 'RIVETMSP_SKIP_KEYFILE' => '1', 'RIVETMSP_KEYFILE' => (string) getenv('RIVETMSP_KEYFILE'), 'ITFLOW_DB_PASSWORD' => getenv('RIVETMSP_TEST_DB_PASS'), 'ITFLOW_ADMIN_PASSWORD' => 'Correct-Horse-Battery-9!x', 'PATH' => getenv('PATH')]);
     $out = stream_get_contents($pipes[1]) . stream_get_contents($pipes[2]); proc_close($p);
     return $out;
 };

@@ -4,6 +4,9 @@
 $sort = "revenue_date";
 $order = "DESC";
 
+// RT1121-R5: declared before the layout include so a role without the module gets a real HTTP 403, not a 200 page after the header
+$page_required_module = 'module_financial';
+
 require_once "includes/inc_all.php";
 
 // Perms
@@ -16,6 +19,7 @@ $sql = mysqli_query(
     LEFT JOIN accounts ON revenue_account_id = account_id
     WHERE (account_name LIKE '%$q%' OR revenue_payment_method LIKE '%$q%' OR category_name LIKE '%$q%' OR revenue_reference LIKE '%$q%' OR revenue_amount LIKE '%$q%')
     AND DATE(revenue_date) BETWEEN '$dtf' AND '$dtt'
+    " . clientScopeSql('revenue_client_id', true) . "
     ORDER BY $sort $order LIMIT $record_from, $record_to");
 
 $num_rows = mysqli_fetch_row(mysqli_query($mysqli, "SELECT FOUND_ROWS()"));

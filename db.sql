@@ -280,6 +280,9 @@ CREATE TABLE `asset_interfaces` (
   `interface_ip` varchar(200) DEFAULT NULL,
   `interface_nat_ip` varchar(200) DEFAULT NULL,
   `interface_ipv6` varchar(200) DEFAULT NULL,
+  `interface_subnet` varchar(64) DEFAULT NULL,
+  `interface_gateway` varchar(200) DEFAULT NULL,
+  `interface_dns` varchar(255) DEFAULT NULL,
   `interface_notes` text DEFAULT NULL,
   `interface_primary` tinyint(1) DEFAULT 0,
   `interface_created_at` datetime NOT NULL DEFAULT current_timestamp(),
@@ -338,6 +341,7 @@ CREATE TABLE `asset_rmm_links` (
   `tactical_agent_id` varchar(200) DEFAULT NULL,
   `mesh_node_id` varchar(200) DEFAULT NULL,
   `hostname` varchar(200) DEFAULT NULL,
+  `display_name` varchar(100) DEFAULT NULL,
   `rmm_status` varchar(20) DEFAULT 'unknown',
   `last_seen` datetime DEFAULT NULL,
   `os_name` varchar(200) DEFAULT NULL,
@@ -3981,6 +3985,7 @@ INSERT IGNORE INTO `rmm_hardening_settings` (`id`) VALUES (1);
 -- RivetCore migrations 0056 (execution contexts and the approval chain: the columns above, rmm_exec_policy with its id-0 row, exec_approval_enforcement default 0)
 -- and 0057 (rmm_exec_suspensions), rc.80. RMM execution security hardening; every behaviour behind them is off until an administrator turns it on.
 --
+DROP TABLE IF EXISTS `rmm_exec_policy`;
 CREATE TABLE `rmm_exec_policy` (
   `client_id` int(11) NOT NULL,
   `restricted_approval` varchar(12) DEFAULT NULL,
@@ -3992,6 +3997,7 @@ CREATE TABLE `rmm_exec_policy` (
   PRIMARY KEY (`client_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 INSERT IGNORE INTO `rmm_exec_policy` (client_id, restricted_approval, current_user_approval, allow_admin_self_approval, updated_by, exec_approval_enforcement) VALUES (0, 'none', 'none', 0, 0, 0);
+DROP TABLE IF EXISTS `rmm_exec_suspensions`;
 CREATE TABLE `rmm_exec_suspensions` (
   `suspension_id` int(11) NOT NULL AUTO_INCREMENT,
   `scope_type` varchar(10) NOT NULL,

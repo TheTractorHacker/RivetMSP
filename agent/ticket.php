@@ -1,5 +1,8 @@
 <?php
 
+// MSP-TENANT-1 (r4): declared before the layout include so a role without the module gets a real HTTP 403, not a 200 page after the header
+$page_required_module = 'module_support';
+
 // If client_id is in URI then show client Side Bar and client header
 if (isset($_GET['client_id'])) {
     require_once "includes/inc_all_client.php";
@@ -1300,8 +1303,9 @@ if (isset($_GET['ticket_id'])) {
                             <?php
                             // RMM status for the primary asset (Syncro-Beta)
                             if ($config_module_enable_rmm && lookupUserPermission("module_rmm") >= 1) {
+                                require_once dirname(__DIR__) . '/includes/rmm_display_name.php';
                                 $rmm_tklink = mysqli_fetch_assoc(mysqli_query($mysqli,
-                                    "SELECT arl.id, arl.rmm_status, arl.hostname, arl.last_seen, arl.os_name, arl.logged_in_user
+                                    "SELECT arl.id, arl.rmm_status, arl.hostname, arl.display_name, arl.last_seen, arl.os_name, arl.logged_in_user
                                       FROM asset_rmm_links arl WHERE arl.asset_id=$asset_id LIMIT 1"
                                 ));
                                 if ($rmm_tklink) {
@@ -1310,7 +1314,7 @@ if (isset($_GET['ticket_id'])) {
                                     <div class="mt-2 pt-2 border-top small">
                                         <div class="d-flex align-items-center mb-1">
                                             <i class="fas fa-fw fa-server text-secondary me-2"></i>
-                                            <span class="me-2"><?= nullable_htmlentities($rmm_tklink['hostname']) ?></span>
+                                            <span class="me-2"><?= nullable_htmlentities(rivetRmmDeviceLabel($rmm_tklink)) ?></span>
                                             <span class="badge <?= $rmm_badge ?>"><?= ucfirst($rmm_tklink['rmm_status']) ?></span>
                                         </div>
                                         <div class="text-muted">

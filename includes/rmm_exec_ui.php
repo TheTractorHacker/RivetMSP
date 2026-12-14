@@ -48,6 +48,12 @@ function rivetRmmExecReasonLabel(?string $reason): string
         'capability_missing' => 'The device does not announce this context',
         'context_invalid' => 'The context is not valid',
         'execution_suspended' => 'Script execution is suspended',
+        'expired_while_fenced' => 'The job expired while script execution was suspended for this device',
+        'suspended_after_delivery' => 'Script execution was suspended after the job was handed to the device',
+        'ran_after_suspension' => 'The agent ran the job after script execution had been suspended',
+        'late_start' => 'The agent started the job after its allowed start time',
+        'late_result' => 'The agent reported the result after the job\'s deadline',
+        'start_not_confirmed' => 'The agent never confirmed that it started the job',
         'session_ended' => 'The user session ended before the job finished',
         'actual_context_differs' => 'The agent ran it in a different context than requested',
         'actual_context_invalid' => 'The agent reported an unknown context',
@@ -291,7 +297,25 @@ function rivetRmmExecLegacyGate(\mysqli $mysqli, int $userId, int $assetId, int 
         $rmm = rivetRmmModule($mysqli);
         $audit = $rmm->execAudit();
         $meta = ['source' => $origin, 'requested_by' => $userId, 'asset_id' => $assetId, 'context' => 'system', 'device_id' => 0];
-        $s = $rmm->executionGate()->check(['device_id' => 0, 'client_id' => $clientId, 'location_id' => $locationId]);
+        // Round 8: a suspension can be scoped to a DEVICE or a GROUP, and Core decides those by device id, so the asset's own agent device(s) are checked (any one suspended
+        // stops the run); an asset with no agent device is checked at instance/client/site level as before
+        $devRows = [];
+        if ($assetId > 0) {
+            $dr = mysqli_query($mysqli, 'SELECT device_id, client_id, location_id FROM endpoint_agent_devices WHERE asset_id = ' . (int) $assetId . ' AND retired_at IS NULL AND revoked_at IS NULL');
+            while ($dr && ($d = mysqli_fetch_assoc($dr))) {
+                $devRows[] = ['device_id' => (int) $d['device_id'], 'client_id' => (int) $d['client_id'], 'location_id' => (int) $d['location_id']];
+            }
+        }
+        // ALWAYS also the asset's own client and site (a device row's client/location can be stale or 0, and a client- or site-scoped suspension must still apply)
+        $devRows[] = ['device_id' => 0, 'client_id' => $clientId, 'location_id' => $locationId];
+        $s = null;
+        foreach ($devRows as $devRow) {
+            $s = $rmm->executionGate()->check($devRow);
+            if ($s !== null) {
+                $meta['device_id'] = (int) $devRow['device_id'];
+                break;
+            }
+        }
         if ($s !== null) {
             $audit->event(ExecAudit::EVENT_RUN_REFUSED, 'Job Refused (Execution Suspended)', "$what was refused: script execution is suspended (suspension #" . (int) $s['suspension_id'] . ')', $userId, $clientId, $assetId,
                 'rmm_job', null, $meta + ['reason' => 'suspended', 'suspension_id' => (int) $s['suspension_id']]);
@@ -308,7 +332,8 @@ function rivetRmmExecLegacyGate(\mysqli $mysqli, int $userId, int $assetId, int 
         $audit->event(ExecAudit::EVENT_RUN_QUEUED, null, "$what was allowed (legacy Tactical RMM path)", $userId, $clientId, $assetId, 'rmm_job', null, $meta + ['via' => 'tactical']);
     } catch (\Throwable $e) {
         error_log('rmm exec legacy gate: ' . get_class($e));
-        // fail closed only on the part that can be read: an unreadable suspension table is reported by Core as a suspension (unreadable) above; anything else lets the legacy run proceed as before
+        // Round 8: fail CLOSED. A suspension is the emergency stop, so an error while deciding must not let a script run.
+        return 'Script execution could not be checked just now, so nothing was run. Try again, and tell an administrator if it keeps happening.';
     }
 
     return null;

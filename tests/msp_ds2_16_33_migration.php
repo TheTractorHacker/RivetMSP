@@ -22,7 +22,8 @@ ds_t('fresh db.sql: domains.domain_route_mail default 0 not null', $col('domains
 ds_t('fresh db.sql: report_schedules.schedule_created_by nullable', $col('report_schedules', 'schedule_created_by')[1] === 'YES');
 
 // upgrade path: the tables exactly as the OLD db.sql (7992dd4ff) defines them
-$old = shell_exec('cd ' . escapeshellarg(dirname(__DIR__)) . ' && git show 7992dd4ff:db.sql');
+require_once __DIR__ . '/lib/old_db_sql.php';
+$old = rivetOldDbSql('7992dd4ff');
 ds_t('old db.sql readable', is_string($old) && strlen($old) > 1000);
 foreach (['domains', 'report_schedules'] as $t) {
     preg_match('/CREATE TABLE `' . $t . '` \(.*?\n\) ENGINE[^\n]*;/s', $old, $mm);

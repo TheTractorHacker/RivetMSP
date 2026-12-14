@@ -21,5 +21,5 @@ ds2_t('re-run is clean', str_contains($out, 'MIGRATION_DONE') && !str_contains($
 // the write path: the API stores Public for agent replies, Internal for signing notes
 $t = file_get_contents(__DIR__ . '/../api/v1/tickets.php');
 ds2_t('API stores Public for an agent reply', str_contains($t, "\$stored_reply_type = \$type === 'reply' ? 'Public' : \$type;"));
-foreach (['worksheets', 'outtakes'] as $f) { ds2_t("$f.php stores Internal", str_contains(file_get_contents(__DIR__ . "/../api/v1/$f.php"), "'Internal', \$uid")); }
+foreach (['worksheets', 'outtakes'] as $f) { ds2_t("$f.php stores Internal", (($c = file_get_contents(__DIR__ . "/../api/v1/$f.php") . ($f === 'outtakes' ? file_get_contents(__DIR__ . '/../includes/outtake_functions.php') : '')) !== '' && (str_contains($c, "'Internal', \$uid") || str_contains($c, "ticket_reply_type = 'Internal'")))); }
 ds2_done();

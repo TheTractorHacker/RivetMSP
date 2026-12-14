@@ -36,6 +36,11 @@ $ok("client file PDF opens inline too (got $st)", $st === 200 && stripos($h, 'ap
 [$st, $h, $b] = scratchHttp($app, 'GET', '/agent/pdf_view.php?type=ticket&id=1', null, 'anon');
 $ok("not signed in: no PDF (got $st)", !str_starts_with($b, '%PDF-') && $st !== 200);
 $t = file_get_contents(dirname(__DIR__) . '/agent/ticket.php');
-$ok('ticket attachments link PDFs to the viewer route', str_contains($t, 'pdf_view.php?type=ticket&id=$att_id') && str_contains($t, "pdf_view.php?type=ticket&id=' . intval(\$ticket_attachment['ticket_attachment_id'])"));
+$ok('ticket attachments open through the login-checked inline endpoint (ticket_attachment.php)', str_contains($t, 'ticket_attachment.php?id='));
 $ok('the files page links PDFs to the viewer route', str_contains(file_get_contents(dirname(__DIR__) . '/agent/files.php'), "pdf_view.php?type=file&id="));
+$pv = file_get_contents(dirname(__DIR__) . '/agent/pdf_view.php');
+$ok("client Files PDFs also need the Clients module permission", preg_match("/if \\(\\\$type === 'file'\\) \\{\\s*enforceUserPermission\\('module_client'\\)/", $pv) === 1);
+$ok('resolved path must stay inside uploads/ (realpath containment)', str_contains($pv, 'realpath(') && str_contains($pv, '$uploads_root'));
+[$st, $h] = scratchHttp($app, 'GET', '/agent/pdf_view.php?type=ticket&id=1', null, 'ann');
+$ok('viewer response is private/no-store with no referrer', stripos($h, 'no-store') !== false && stripos($h, 'referrer-policy: no-referrer') !== false);
 exit($fail ? 1 : 0);

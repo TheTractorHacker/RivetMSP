@@ -21,7 +21,7 @@ $sql = mysqli_query(
     LEFT JOIN contacts ON clients.client_id = contacts.contact_client_id AND contact_primary = 1
     LEFT JOIN locations ON clients.client_id = locations.location_client_id AND location_primary = 1
     WHERE quote_id = $quote_id
-    AND quote_url_key = '$url_key'"
+    AND quote_url_key = BINARY '$url_key'"
 );
 
 if (mysqli_num_rows($sql) !== 1) {
@@ -99,17 +99,21 @@ if ($quote_status == "Sent") {
 }
 
 //Update status to Viewed only if invoice_status = "Sent"
+// MSP-TENANT-5 (r2): conditional on the stored status, so an accept/decline that committed since the SELECT above is never put back to Viewed
 if ($quote_status == 'Sent') {
-    mysqli_query($mysqli, "UPDATE quotes SET quote_status = 'Viewed' WHERE quote_id = $quote_id");
+    mysqli_query($mysqli, "UPDATE quotes SET quote_status = 'Viewed' WHERE quote_id = $quote_id AND quote_status = 'Sent'");
 }
+// the history row and the notification below use the CURRENT status, not the one read at the top of the request
+$quote_status_now = mysqli_fetch_row(mysqli_query($mysqli, "SELECT quote_status FROM quotes WHERE quote_id = $quote_id LIMIT 1"));
+$quote_status_hist = $quote_status_now ? sanitizeInput($quote_status_now[0]) : $quote_status;
 
 // MSP-DS-162: at most one "viewed" notification per quote per hour
 $recently_viewed = mysqli_num_rows(mysqli_query($mysqli, "SELECT 1 FROM history WHERE history_quote_id = $quote_id AND history_description LIKE 'Quote viewed%' AND history_created_at > (NOW() - INTERVAL 1 HOUR) LIMIT 1")) > 0;
 
 //Mark viewed in history
-mysqli_query($mysqli, "INSERT INTO history SET history_status = '$quote_status', history_description = 'Quote viewed - $ip - $os - $browser', history_quote_id = $quote_id");
+mysqli_query($mysqli, "INSERT INTO history SET history_status = '$quote_status_hist', history_description = 'Quote viewed - $ip - $os - $browser', history_quote_id = $quote_id");
 
-if (!$recently_viewed && ($quote_status == "Draft" || $quote_status == "Sent" || $quote_status == "Viewed")) {
+if (!$recently_viewed && ($quote_status_hist == "Draft" || $quote_status_hist == "Sent" || $quote_status_hist == "Viewed")) {
 
     appNotify("Quote Viewed", "Quote $quote_prefix$quote_number has been viewed by $client_name_escaped - $ip - $os - $browser", "/agent/quote.php?quote_id=$quote_id", $client_id);
 }

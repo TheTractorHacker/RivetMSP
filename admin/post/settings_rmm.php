@@ -133,6 +133,35 @@ if (isset($_POST['save_rmm_integration'])) {
         redirect();
     }
 
+    // MSP-DATA-2: a new or changed address must be a public host unless this integration kind may use a private (LAN) one. A value that is
+    // already stored and unchanged is not re-judged, so existing on-prem Tactical/Level installs keep working.
+    $rmm_prev = $integration_id > 0 ? mysqli_fetch_assoc(mysqli_query($mysqli, "SELECT api_url, web_url FROM rmm_integrations WHERE id=$integration_id LIMIT 1")) : null;
+    $rmm_allow = rivetOutboundPostedToggle($mysqli, 'rmm');
+    $rmm_problem = rivetOutboundUrlProblem($mysqli, 'rmm', $raw_url, $rmm_prev['api_url'] ?? null, true, $rmm_allow);
+    if ($rmm_problem !== null) {
+        flash_alert(nullable_htmlentities($rmm_problem), 'warning');
+        redirect();
+    }
+    // RT1121-R3: web_url is never fetched by the server (a browser "Connect" link for Tactical/Action1, the organization id for Level), so it is
+    // checked by shape only: no outbound host policy, but never a script/data URL or userinfo, and a Level id is a plain slug.
+    $web_raw = rtrim(sanitizeInput($_POST['integration_web_url'] ?? ''), '/');
+    // RT1121-R4: a value that is already stored and unchanged is not re-judged (an existing Level row holding a URL, a Tactical dashboard host with an underscore
+    // that the browser accepted), so renaming or rotating the key of such an integration keeps working; only a new or changed value must pass the shape check.
+    if ($web_raw !== '' && $web_raw !== rtrim((string) ($rmm_prev['web_url'] ?? ''), '/')) {
+        if ($type === 'level') {
+            $web_ok = (bool) preg_match('/^[A-Za-z0-9._-]{1,100}$/', $web_raw);
+        } else {
+            $wp = parse_url($web_raw);
+            $web_ok = filter_var($web_raw, FILTER_VALIDATE_URL) !== false && is_array($wp) && in_array(strtolower((string) ($wp['scheme'] ?? '')), ['http', 'https'], true)
+                && !empty($wp['host']) && !isset($wp['user']) && !isset($wp['pass']) && !preg_match('/[\x00-\x20\x7f\\<>"\']/', $web_raw);
+        }
+        if (!$web_ok) {
+            flash_alert($type === 'level' ? 'The Level organization ID may contain only letters, numbers, dots, dashes and underscores.' : 'The dashboard link must be a valid http(s) address.', 'warning');
+            redirect();
+        }
+    }
+    rivetOutboundSavePostedToggle($mysqli, 'rmm');
+
     if ($integration_id > 0) {
         $set = "name='$name', type='$type', api_url='$api_url', web_url='$web_url', enabled=$enabled";
         if (isset($_POST['integration_default_client_id'])) {
@@ -216,8 +245,8 @@ if (isset($_POST['test_rmm_connection'])) {
         $client = getRmmClient($integration_id);
         $ok     = $client->testConnection();
         echo json_encode(['success' => $ok]);
-    } catch (RuntimeException $e) {
-        echo json_encode(['success' => false, 'error' => $e->getMessage()]);
+    } catch (\Throwable $e) {
+        echo json_encode(['success' => false, 'error' => rivetSafeIntegrationError($e)]);   // MSP-DATA-2: fixed text, details go to the log
     }
     exit;
 }

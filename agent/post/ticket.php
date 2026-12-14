@@ -21,7 +21,13 @@ if (isset($_POST['add_ticket'])) {
     enforceUserPermission('module_support', 2);
 
     $client_id = intval($_POST['client_id']);
-    $assigned_to = resolveTicketAssignee(intval($_POST['assigned_to']), $client_id);
+    // R7: an explicitly chosen technician who is restricted to other clients is refused with a reason, not silently swapped for the default technician
+    $explicit_assignee = intval($_POST['assigned_to']);
+    if ($explicit_assignee > 0 && staffUserIdOrZero($mysqli, $explicit_assignee) > 0 && !staffMayWorkClient($mysqli, $explicit_assignee, $client_id)) {
+        flash_alert('That technician is restricted to other clients; nothing was changed.', 'error');
+        redirect();
+    }
+    $assigned_to = resolveTicketAssignee($explicit_assignee, $client_id);
     $ticket_status = resolveTicketCreationStatus($assigned_to);
     $contact_id = intval($_POST['contact_id']);
     $category_id = resolveTicketCategory(intval($_POST['category_id']));
@@ -67,13 +73,17 @@ if (isset($_POST['add_ticket'])) {
 
     enforceClientAccess();
 
-    // Every linked object must belong to the ticket's client (MSP-DS-11)
-    assertSameClient('contact', $contact_id, $client_id);
-    assertSameClient('asset', $asset_id, $client_id);
-    assertSameClient('asset', $_POST['additional_assets'] ?? [], $client_id);
-    assertSameClient('vendor', $vendor_id, $client_id);
-    assertSameClient('location', $location_id, $client_id);
-    assertSameClient('project', $project_id, $client_id);
+    // Every linked object must belong to the ticket's client (MSP-DS-11).
+    // R7: a value unchanged from what the ticket already stores (a legacy cross-client link) stays saveable; only a changed/added one is checked
+    // A new ticket has no stored links yet, so every submitted link is checked
+    $stored_ticket_links = [];
+    $stored_extra_assets = [];
+    assertSameClientUnlessUnchanged('contact', $contact_id, intval($stored_ticket_links['ticket_contact_id'] ?? 0), $client_id);
+    assertSameClientUnlessUnchanged('asset', $asset_id, intval($stored_ticket_links['ticket_asset_id'] ?? 0), $client_id);
+    assertSameClientListUnlessUnchanged('asset', $_POST['additional_assets'] ?? [], $stored_extra_assets, $client_id);
+    assertSameClientUnlessUnchanged('vendor', $vendor_id, intval($stored_ticket_links['ticket_vendor_id'] ?? 0), $client_id);
+    assertSameClientUnlessUnchanged('location', $location_id, intval($stored_ticket_links['ticket_location_id'] ?? 0), $client_id);
+    assertSameClientUnlessUnchanged('project', $project_id, intval($stored_ticket_links['ticket_project_id'] ?? 0), $client_id);
 
     // Add the primary contact as the ticket contact if "Use primary contact" is checked
     if ($use_primary_contact == 1) {
@@ -298,6 +308,10 @@ if (isset($_POST['edit_ticket'])) {
     $ticket_id = intval($_POST['ticket_id']);
     $contact_id = intval($_POST['contact_id']);
     $assigned_to = intval($_POST['assigned_to']);
+    if ($assigned_to > 0 && staffUserIdOrZero($mysqli, $assigned_to) === 0) {
+        flash_alert("Invalid agent!", 'error');
+        redirect();
+    }
     $notify = intval($_POST['contact_notify'] ?? 0);
     $category_id = intval($_POST['category_id']);
     $ticket_subject = sanitizeInput($_POST['subject']);
@@ -329,13 +343,24 @@ if (isset($_POST['edit_ticket'])) {
         enforceClientAccess();
     }
 
-    // Every linked object must belong to the ticket's client (MSP-DS-11)
-    assertSameClient('contact', $contact_id, $client_id);
-    assertSameClient('asset', $asset_id, $client_id);
-    assertSameClient('asset', $_POST['additional_assets'] ?? [], $client_id);
-    assertSameClient('vendor', $vendor_id, $client_id);
-    assertSameClient('location', $location_id, $client_id);
-    assertSameClient('project', $project_id, $client_id);
+    // Every linked object must belong to the ticket's client (MSP-DS-11).
+    // R7: a value unchanged from what the ticket already stores (a legacy cross-client link) stays saveable; only a changed/added one is checked
+    $stored_ticket_links = mysqli_fetch_assoc(mysqli_query($mysqli, "SELECT ticket_contact_id, ticket_asset_id, ticket_vendor_id, ticket_location_id, ticket_project_id FROM tickets WHERE ticket_id = $ticket_id LIMIT 1")) ?: [];
+    $stored_extra_assets = [];
+    $se = mysqli_query($mysqli, "SELECT asset_id FROM ticket_assets WHERE ticket_id = $ticket_id");
+    while ($se && ($sr = mysqli_fetch_row($se))) { $stored_extra_assets[] = (int) $sr[0]; }
+    assertSameClientUnlessUnchanged('contact', $contact_id, intval($stored_ticket_links['ticket_contact_id'] ?? 0), $client_id);
+    assertSameClientUnlessUnchanged('asset', $asset_id, intval($stored_ticket_links['ticket_asset_id'] ?? 0), $client_id);
+    assertSameClientListUnlessUnchanged('asset', $_POST['additional_assets'] ?? [], $stored_extra_assets, $client_id);
+    assertSameClientUnlessUnchanged('vendor', $vendor_id, intval($stored_ticket_links['ticket_vendor_id'] ?? 0), $client_id);
+    assertSameClientUnlessUnchanged('location', $location_id, intval($stored_ticket_links['ticket_location_id'] ?? 0), $client_id);
+    assertSameClientUnlessUnchanged('project', $project_id, intval($stored_ticket_links['ticket_project_id'] ?? 0), $client_id);
+
+    // Round 5: a CHANGED assignee must be staff who may work this client (an unchanged one is left alone)
+    if ($assigned_to > 0 && $assigned_to !== intval(getFieldById('tickets', $ticket_id, 'ticket_assigned_to')) && !staffMayWorkClient($mysqli, $assigned_to, $client_id)) {
+        flash_alert("That technician is restricted to other clients; nothing was changed.", 'error');   // RT1121-R6: say why (was a bare 'Invalid agent!')
+        redirect();
+    }
 
     // Category is the source of truth for delivery method when it maps to one;
     // leave ticket_delivery_method untouched for categories with no mapping.
@@ -906,15 +931,23 @@ if (isset($_GET['delete_ticket_watcher'])) {
     $client_id = intval($row['ticket_client_id']);
     $ticket_id = intval($row['ticket_id']);
 
+    // R7: an unknown watcher id (LEFT JOIN gives no ticket) must not write history/log rows for ticket 0
+    if (!$row || $ticket_id < 1) {
+        flash_alert('No such link; nothing was changed.', 'error');
+        redirect();
+    }
+
     // Don't Enforce Client Access if Ticket doesn't have an assigned client
     if ($client_id) {
         enforceClientAccess();
     }
 
     mysqli_query($mysqli, "DELETE FROM ticket_watchers WHERE watcher_id = $watcher_id");
-    if (mysqli_affected_rows($mysqli) > 0 && $ticket_id) {
-        ticketRotateGuestKey($mysqli, $ticket_id);   // MSP-DS-134: the removed watcher's emailed link stops working
+    if (mysqli_affected_rows($mysqli) < 1) {
+        flash_alert('No such link; nothing was changed.', 'error');
+        redirect();
     }
+    ticketRotateGuestKey($mysqli, $ticket_id);   // MSP-DS-134: the removed watcher's emailed link stops working
 
     // History
     mysqli_query($mysqli, "INSERT INTO ticket_history SET ticket_history_status = '$ticket_status_name', ticket_history_description = '$session_name removed ticket $watcher_email as a watcher', ticket_history_ticket_id = $ticket_id");
@@ -936,18 +969,21 @@ if (isset($_GET['delete_ticket_additional_asset'])) {
     $asset_id = intval($_GET['delete_ticket_additional_asset']);
     $ticket_id = intval($_GET['ticket_id']);
 
-    // Get ticket / asset details for logging
-    $sql = mysqli_query($mysqli, "SELECT asset_name, ticket_prefix, ticket_number, ticket_status_name, ticket_client_id FROM assets
-        JOIN tickets ON ticket_id = $ticket_id
-        JOIN ticket_statuses ON ticket_status = ticket_status_id
-        WHERE asset_id = $asset_id"
+    // R7 (MSP-TENANT-2): read the TICKET first (not via a JOIN on any asset id), so a bogus/foreign asset id can neither name another client's
+    // asset nor write history/log rows onto a ticket of another tenant.
+    $sql = mysqli_query($mysqli, "SELECT ticket_prefix, ticket_number, ticket_status_name, ticket_client_id FROM tickets
+        LEFT JOIN ticket_statuses ON ticket_status = ticket_status_id
+        WHERE ticket_id = $ticket_id"
     );
     $row = mysqli_fetch_assoc($sql);
+    if (!$row) {
+        flash_alert('Ticket not found; nothing was changed.', 'error');
+        redirect();
+    }
 
     $ticket_prefix = sanitizeInput($row['ticket_prefix']);
     $ticket_number = intval($row['ticket_number']);
     $ticket_status_name = sanitizeInput($row['ticket_status_name']);
-    $asset_name = sanitizeInput($row['asset_name']);
     $client_id = intval($row['ticket_client_id']);
 
     // Don't Enforce Client Access if Ticket doesn't have an assigned client
@@ -955,7 +991,15 @@ if (isset($_GET['delete_ticket_additional_asset'])) {
         enforceClientAccess();
     }
 
+    // An unlink of a legacy cross-client link keeps working, but a record of another client is only ever shown as "#<id>"
+    require_once dirname(__DIR__, 2) . '/includes/same_client.php';
+    $asset_name = sanitizeInput(linkChildLabel($mysqli, 'asset', $asset_id, $client_id));
+
     mysqli_query($mysqli, "DELETE FROM ticket_assets WHERE ticket_id = $ticket_id AND asset_id = $asset_id");
+    if (mysqli_affected_rows($mysqli) < 1) {
+        flash_alert('No such link; nothing was changed.', 'error');
+        redirect();
+    }
 
     // History
     mysqli_query($mysqli, "INSERT INTO ticket_history SET ticket_history_status = '$ticket_status_name', ticket_history_description = '$session_name removed additional asset $asset_name', ticket_history_ticket_id = $ticket_id");
@@ -984,8 +1028,12 @@ if (isset($_POST['edit_ticket_asset'])) {
         enforceClientAccess();
     }
 
-    assertSameClient('asset', $asset_id, $client_id);
-    assertSameClient('asset', $_POST['additional_assets'] ?? [], $client_id);
+    // R7: unchanged legacy links stay saveable; only a changed primary asset / newly added additional assets must belong to the client
+    $stored_extra_assets = [];
+    $se = mysqli_query($mysqli, "SELECT asset_id FROM ticket_assets WHERE ticket_id = $ticket_id");
+    while ($se && ($sr = mysqli_fetch_row($se))) { $stored_extra_assets[] = (int) $sr[0]; }
+    assertSameClientUnlessUnchanged('asset', $asset_id, intval(getFieldById('tickets', $ticket_id, 'ticket_asset_id')), $client_id);
+    assertSameClientListUnlessUnchanged('asset', $_POST['additional_assets'] ?? [], $stored_extra_assets, $client_id);
 
     mysqli_query($mysqli, "UPDATE tickets SET ticket_asset_id = $asset_id WHERE ticket_id = $ticket_id");
 
@@ -1132,9 +1180,9 @@ if (isset($_POST['quick_assign_ticket'])) {
         $agent_name  = 'No One';
         $ticket_reply = 'Ticket unassigned.';
     } else {
-        $agent_sql  = mysqli_query($mysqli, "SELECT user_name, user_email FROM users WHERE user_id = $assigned_to AND user_archived_at IS NULL LIMIT 1");
+        $agent_sql  = mysqli_query($mysqli, "SELECT user_name, user_email FROM users WHERE user_id = $assigned_to AND user_type = 1 AND user_archived_at IS NULL LIMIT 1");
         $agent      = mysqli_fetch_assoc($agent_sql);
-        if (!$agent) { echo json_encode(['ok' => false, 'error' => 'Invalid agent']); exit; }
+        if (!$agent || !staffMayWorkClient($mysqli, $assigned_to, $client_id)) { echo json_encode(['ok' => false, 'error' => 'Invalid agent']); exit; }
         $agent_name  = sanitizeInput($agent['user_name']);
         $agent_email = sanitizeInput($agent['user_email']);
         $ticket_reply = "Ticket re-assigned to $agent_name.";
@@ -1267,7 +1315,7 @@ if (isset($_POST['assign_ticket'])) {
     $ticket_status = intval($_POST['ticket_status']);
 
     // New > Open as assigned
-    if ($ticket_status == 1 && $assigned_to !== 0) {
+    if ($ticket_status == 1 && $assigned_to !== 0) {   // R7: $assigned_to is this handler's variable ($assign_to exists only in bulk_assign_ticket); an unassign keeps a New ticket New
         $ticket_status = 2;
     }
 
@@ -1277,7 +1325,7 @@ if (isset($_POST['assign_ticket'])) {
         $agent_name = "No One";
     } else {
         // Get & verify assigned agent details
-        $agent_details_sql = mysqli_query($mysqli, "SELECT user_name, user_email FROM users WHERE users.user_id = $assigned_to");
+        $agent_details_sql = mysqli_query($mysqli, "SELECT user_name, user_email FROM users WHERE users.user_id = $assigned_to AND user_type = 1 AND user_archived_at IS NULL");
         $agent_details = mysqli_fetch_assoc($agent_details_sql);
 
         $agent_name = sanitizeInput($agent_details['user_name']);
@@ -1307,6 +1355,12 @@ if (isset($_POST['assign_ticket'])) {
 
     if (!$ticket_subject) {
         flash_alert("Invalid ticket!", 'error');
+        redirect();
+    }
+
+    // Round 5: a technician restricted to other clients is not a valid assignee for this client's ticket (and is not e-mailed its subject)
+    if ($assigned_to > 0 && !staffMayWorkClient($mysqli, $assigned_to, $client_id)) {
+        flash_alert("That technician is restricted to other clients; nothing was changed.", 'error');   // RT1121-R6: say why (was a bare 'Invalid agent!')
         redirect();
     }
 
@@ -1492,8 +1546,14 @@ if (isset($_POST['bulk_assign_ticket'])) {
     // POST variables
     $assign_to = intval($_POST['assign_to']);
 
-    // Get a Ticket Count
-    $ticket_count = count($_POST['ticket_ids']);
+    // RT1121-R6: counts only the tickets that were actually assigned (restricted-client tickets are skipped, not reported as assigned)
+    $ticket_count = 0;
+    $skipped_count = 0;
+    $agent_name = '';
+    $agent_email = '';
+    $tickets_assigned_body = '';
+    $assigned_ids = [];          // R7: only the tickets actually assigned (for the notification / mail)
+    $notify_client_id = null;    // R7: client of the assigned tickets; 0 when they span clients (a skipped ticket's client must not label the notification)
 
     // Assign Tech to Selected Tickets
     if (!empty($_POST['ticket_ids'])) {
@@ -1502,6 +1562,9 @@ if (isset($_POST['bulk_assign_ticket'])) {
 
             $sql = mysqli_query($mysqli, "SELECT * FROM tickets LEFT JOIN ticket_statuses ON ticket_status = ticket_status_id WHERE ticket_id = $ticket_id");
             $row = mysqli_fetch_assoc($sql);
+            if (!$row) {
+                continue;
+            }
 
             $ticket_prefix = sanitizeInput($row['ticket_prefix']);
             $ticket_number = intval($row['ticket_number']);
@@ -1515,7 +1578,12 @@ if (isset($_POST['bulk_assign_ticket'])) {
                 enforceClientAccess();
             }
 
-            if ($ticket_status == 1 && $assigned_to !== 0) {
+            if ($assign_to > 0 && !staffMayWorkClient($mysqli, $assign_to, $client_id)) {
+                $skipped_count++;   // round 5: a technician restricted to other clients is not assigned this client's ticket
+                continue;
+            }
+
+            if ($ticket_status == 1 && $assign_to !== 0) {   // bulk handler: the variable is $assign_to (an unassign keeps a New ticket New)
                 $ticket_status = 2;
             }
 
@@ -1525,7 +1593,7 @@ if (isset($_POST['bulk_assign_ticket'])) {
                 $agent_name = "No One";
             } else {
                 // Get & verify assigned agent details
-                $agent_details_sql = mysqli_query($mysqli, "SELECT user_name, user_email FROM users LEFT JOIN user_settings ON users.user_id = user_settings.user_id WHERE users.user_id = $assign_to");
+                $agent_details_sql = mysqli_query($mysqli, "SELECT user_name, user_email FROM users LEFT JOIN user_settings ON users.user_id = user_settings.user_id WHERE users.user_id = $assign_to AND user_type = 1 AND user_archived_at IS NULL");
                 $agent_details = mysqli_fetch_assoc($agent_details_sql);
 
                 $agent_name = sanitizeInput($agent_details['user_name']);
@@ -1548,13 +1616,16 @@ if (isset($_POST['bulk_assign_ticket'])) {
             customAction('ticket_assign', $ticket_id);
 
             $tickets_assigned_body .= "$ticket_prefix$ticket_number - $ticket_subject<br>";
+            $ticket_count++;
+            $assigned_ids[] = $ticket_id;
+            $notify_client_id = ($notify_client_id === null || $notify_client_id === $client_id) ? $client_id : 0;
         } // End For Each Ticket ID Loop
 
-        // Notification
-        if ($session_user_id != $assign_to && $assign_to != 0) {
+        // Notification (only when something was actually assigned)
+        if ($ticket_count > 0 && $session_user_id != $assign_to && $assign_to != 0) {
 
             // App Notification
-            notifyUser($assign_to, 'Ticket', "$ticket_count Tickets have been assigned to you by $session_name", "tickets.php?status=Open&assigned=$assign_to", $client_id);
+            notifyUser($assign_to, 'Ticket', "$ticket_count Tickets have been assigned to you by $session_name", "tickets.php?status=Open&assigned=$assign_to", intval($notify_client_id));
 
             // Agent Email Notification
             if (!empty($config_smtp_host) || !empty($config_smtp_provider)) {
@@ -1576,7 +1647,7 @@ if (isset($_POST['bulk_assign_ticket'])) {
                         'recipient' => $agent_email,
                         'recipient_name' => $agent_name,
                         'subject' => $subject,
-                        'ticket_ids' => array_map('intval', (array) $_POST['ticket_ids']),   // one summary for several tickets: dropped only when every one has email off
+                        'ticket_ids' => $assigned_ids,   // one summary for several tickets: dropped only when every one has email off
                         'body' => $body,
                     ]
                 ];
@@ -1585,7 +1656,11 @@ if (isset($_POST['bulk_assign_ticket'])) {
         }
     }
 
-    flash_alert("You assigned <b>$ticket_count</b> Tickets to <b>$agent_name</b>");
+    if ($ticket_count === 0) {
+        flash_alert($skipped_count > 0 ? 'That technician is restricted to other clients; no tickets were assigned.' : 'No tickets were assigned.', 'error');
+    } else {
+        flash_alert("You assigned <b>$ticket_count</b> Tickets to <b>$agent_name</b>" . ($skipped_count > 0 ? " ($skipped_count skipped: technician restricted to other clients)" : ''), $skipped_count > 0 ? 'warning' : 'success');
+    }
 
     redirect();
 
@@ -2235,6 +2310,7 @@ if (isset($_POST['bulk_add_asset_ticket'])) {
     enforceUserPermission('module_support', 2);
 
     $assigned_to = resolveTicketAssignee(intval($_POST['bulk_assigned_to']));
+    $assigned_to_requested = $assigned_to;   // RT1121-R6: re-checked against each asset's own client below
     $ticket_status = resolveTicketCreationStatus($assigned_to);
     $subject = sanitizeInput($_POST['bulk_subject']);
     $priority = sanitizeInput($_POST['bulk_priority']);
@@ -2287,6 +2363,11 @@ if (isset($_POST['bulk_add_asset_ticket'])) {
             }
 
             assertSameClient('project', $project_id, $client_id);
+
+            // RT1121-R6: a technician restricted to other clients is not assigned to this asset's client's ticket
+            $assigned_to = ($assigned_to_requested > 0 && staffMayWorkClient($mysqli, $assigned_to_requested, $client_id)) ? $assigned_to_requested : 0;
+            if ($assigned_to_requested > 0 && $assigned_to === 0) { $bulk_left_unassigned = ($bulk_left_unassigned ?? 0) + 1; }   // R7: reported in the flash
+            $ticket_status = resolveTicketCreationStatus($assigned_to);
 
             $subject_asset_prepended = "$asset_name - $subject";
 
@@ -2347,7 +2428,7 @@ if (isset($_POST['bulk_add_asset_ticket'])) {
 
         logAction("Ticket", "Bulk Create", "$session_name created $asset_count tickets for $asset_count");
 
-        flash_alert("You created <b>$asset_count</b> tickets for the selected assets");
+        flash_alert("You created <b>$asset_count</b> tickets for the selected assets" . (!empty($bulk_left_unassigned) ? " ($bulk_left_unassigned left unassigned: the chosen technician is restricted to other clients)" : ''), !empty($bulk_left_unassigned) ? 'warning' : 'success');
 
     }
 
@@ -2908,6 +2989,18 @@ if (isset($_POST['change_client_ticket'])) {
     // MSP-DS-136: nothing of the old client stays on the ticket (watchers, guest link, contract, asset/location/vendor/project)
     if ($current_client_id !== $client_id) {
         ticketDetachFromOldClient($mysqli, $ticket_id);
+        // RT1121-R7: a technician who may not work the NEW client (restricted to other clients) must not stay assigned to, or attached to, a ticket now in it
+        $moved = mysqli_fetch_assoc(mysqli_query($mysqli, "SELECT ticket_assigned_to FROM tickets WHERE ticket_id = $ticket_id"));
+        $moved_assignee = intval($moved['ticket_assigned_to'] ?? 0);
+        if ($moved_assignee > 0 && !staffMayWorkClient($mysqli, $moved_assignee, $client_id)) {
+            mysqli_query($mysqli, "UPDATE tickets SET ticket_assigned_to = 0 WHERE ticket_id = $ticket_id LIMIT 1");
+        }
+        $techs_res = mysqli_query($mysqli, "SELECT tech_id, tech_user_id FROM ticket_techs WHERE tech_ticket_id = $ticket_id");
+        while ($techs_res && ($trow = mysqli_fetch_row($techs_res))) {
+            if (!staffMayWorkClient($mysqli, intval($trow[1]), $client_id)) {
+                mysqli_query($mysqli, "DELETE FROM ticket_techs WHERE tech_id = " . intval($trow[0]) . " AND tech_ticket_id = $ticket_id");
+            }
+        }
     } elseif ($current_contact_id !== $contact_id) {
         // same client, different contact: the previous contact's emailed guest link must stop working (review RR10, same as edit_ticket)
         ticketRotateGuestKey($mysqli, $ticket_id);
@@ -3261,6 +3354,7 @@ if (isset($_POST['add_invoice_from_ticket'])) {
 
     enforceClientAccess();
 
+    $ticket_invoice_locked = false;
     if ($invoice_id == 0) {
 
         $invoice_prefix = sanitizeInput($config_invoice_prefix);
@@ -3285,15 +3379,21 @@ if (isset($_POST['add_invoice_from_ticket'])) {
         mysqli_query($mysqli, "INSERT INTO invoices SET invoice_prefix = '$invoice_prefix_sql', invoice_number = $invoice_number, invoice_scope = '$scope', invoice_date = '$date', invoice_due = DATE_ADD('$date', INTERVAL $client_net_terms day), invoice_currency_code = '$company_currency_sql', invoice_category_id = $category, invoice_status = 'Draft', invoice_url_key = '$url_key', invoice_client_id = $client_id");
         $invoice_id = mysqli_insert_id($mysqli);
     } else {
+        // R2 MONEY-4: onto an existing invoice this handler is a line edit like add_invoice_item: it takes the invoice row lock (the one add_payment holds) BEFORE the
+        // checks and keeps it until the new total is written, so a payment cannot slip in between "check the balance" and "write the total".
+        $row = invoiceLockForUpdate($mysqli, $invoice_id);
+        $ticket_invoice_locked = true;
         // The invoice must belong to the ticket's client (nightly MSP-1) and must still be editable (Paid is a closed record)
-        $sql_invoice = mysqli_query($mysqli, "SELECT invoice_prefix, invoice_number FROM invoices WHERE invoice_id = $invoice_id AND invoice_client_id = $client_id");
-        $row = mysqli_fetch_assoc($sql_invoice);
-        if (!$row) {
+        if (!$row || intval($row['invoice_client_id']) !== $client_id) {
+            if ($row) {
+                mysqli_rollback($mysqli);
+            }
             flash_alert("Invoice not found for this ticket's client", 'error');
             redirect();
         }
         $block_reason = invoiceChangeBlockReason($mysqli, $invoice_id);
         if ($block_reason !== null) {
+            mysqli_rollback($mysqli);
             flash_alert($block_reason, 'error');
             redirect();
         }
@@ -3306,6 +3406,7 @@ if (isset($_POST['add_invoice_from_ticket'])) {
         $from_ticket_line = floatval($_POST['qty'] ?? 0) * floatval($_POST['price'] ?? 0);
         $line_block = invoiceLineBlockReason($mysqli, $invoice_id, $from_ticket_line + $from_ticket_line * $from_ticket_tax_pct / 100);
         if ($line_block !== null) {
+            mysqli_rollback($mysqli);
             flash_alert($line_block, 'error');
             redirect();
         }
@@ -3356,6 +3457,9 @@ if (isset($_POST['add_invoice_from_ticket'])) {
     mysqli_query($mysqli, "INSERT INTO ticket_replies SET ticket_reply = 'Created invoice <a href=\"invoice.php?invoice_id=$invoice_id\">$invoice_prefix_sql$invoice_number</a> for this ticket.', ticket_reply_type = 'System', ticket_reply_time_worked = '00:01:00', ticket_reply_by = $session_user_id, ticket_reply_ticket_id = $ticket_id");
 
     mysqli_query($mysqli, "UPDATE tickets SET ticket_invoice_id = $invoice_id WHERE ticket_id = $ticket_id");
+    if ($ticket_invoice_locked) {
+        mysqli_commit($mysqli);   // R2 MONEY-4: releases the invoice row lock taken above
+    }
 
     logAction("Invoice", "Create", "$session_name created invoice $invoice_prefix$invoice_number from Ticket $ticket_prefix$ticket_number", $client_id, $invoice_id);
 
@@ -4138,11 +4242,20 @@ if (isset($_POST['add_ticket_schedule'])) {
     $notes        = sanitizeInput($_POST['schedule_notes'] ?? '');
 
     // Multi-tech: collect selected tech IDs; fall back to unassigned (0) if none checked
-    $raw_tech_ids = isset($_POST['schedule_tech_ids']) ? array_map('intval', (array)$_POST['schedule_tech_ids']) : [];
+    // Round 4: only active staff (a portal login or an archived user is dropped, as in the assign handlers)
+    $raw_tech_ids = isset($_POST['schedule_tech_ids']) ? array_values(array_filter(array_map(static fn ($t) => staffUserIdOrZero($mysqli, intval($t)), (array)$_POST['schedule_tech_ids']))) : [];
     if (empty($raw_tech_ids)) $raw_tech_ids = [0];
 
     $client_id = intval(getFieldById('tickets', $ticket_id, 'ticket_client_id'));
     if ($client_id) enforceClientAccess();
+
+    // RT1121-R6: appointments only for technicians who may work this ticket's client
+    foreach ($raw_tech_ids as $chk_tech_id) {
+        if ($chk_tech_id > 0 && !staffMayWorkClient($mysqli, $chk_tech_id, $client_id)) {
+            flash_alert('That technician is restricted to other clients; nothing was changed.', 'error');
+            redirect("ticket.php?ticket_id=$ticket_id");
+        }
+    }
 
     foreach ($raw_tech_ids as $tech_id) {
         mysqli_query($mysqli, "INSERT INTO ticket_schedules
@@ -4165,7 +4278,7 @@ if (isset($_POST['edit_ticket_schedule_entry'])) {
     $schedule_id  = intval($_POST['schedule_id']);
     $ticket_id    = intval($_POST['ticket_id']);
     $onsite       = intval($_POST['schedule_onsite']);
-    $tech_id      = intval($_POST['schedule_tech_id'] ?? 0);
+    $tech_id      = staffUserIdOrZero($mysqli, intval($_POST['schedule_tech_id'] ?? 0));   // round 4: staff only (0 = unassigned)
     $start        = sanitizeInput($_POST['schedule_start']);
     $end_raw      = sanitizeInput($_POST['schedule_end'] ?? '');
     $end_sql      = $end_raw ? "'$end_raw'" : 'NULL';
@@ -4173,6 +4286,13 @@ if (isset($_POST['edit_ticket_schedule_entry'])) {
 
     $client_id = intval(getFieldById('tickets', $ticket_id, 'ticket_client_id'));
     if ($client_id) enforceClientAccess();
+
+    // R7: an unchanged (legacy / later-restricted) technician stays saveable so the appointment can still be moved; only a CHANGED technician is checked
+    $stored_sched_tech = intval(mysqli_fetch_row(mysqli_query($mysqli, "SELECT schedule_tech_id FROM ticket_schedules WHERE schedule_id = $schedule_id AND schedule_ticket_id = $ticket_id"))[0] ?? 0);
+    if ($tech_id > 0 && $tech_id !== $stored_sched_tech && !staffMayWorkClient($mysqli, $tech_id, $client_id)) {   // RT1121-R6
+        flash_alert('That technician is restricted to other clients; nothing was changed.', 'error');
+        redirect("ticket.php?ticket_id=$ticket_id");
+    }
 
     mysqli_query($mysqli, "UPDATE ticket_schedules SET
         schedule_start   = '$start',
@@ -4228,10 +4348,15 @@ if (isset($_POST['add_ticket_tech'])) {
     enforceUserPermission('module_support', 2);
 
     $ticket_id = intval($_POST['ticket_id']);
-    $user_id   = intval($_POST['tech_user_id']);
+    $user_id   = staffUserIdOrZero($mysqli, intval($_POST['tech_user_id']));   // round 4: active staff only (a portal login must not become a ticket technician)
 
     $client_id = intval(getFieldById('tickets', $ticket_id, 'ticket_client_id'));
     if ($client_id) enforceClientAccess();
+
+    if ($user_id > 0 && !staffMayWorkClient($mysqli, $user_id, $client_id)) {
+        flash_alert("That technician is restricted to other clients", 'error');
+        redirect("ticket.php?ticket_id=$ticket_id");
+    }
 
     if ($user_id > 0) {
         mysqli_query($mysqli, "INSERT IGNORE INTO ticket_techs
@@ -4256,6 +4381,10 @@ if (isset($_GET['delete_ticket_tech'])) {
     if ($client_id) enforceClientAccess();
 
     mysqli_query($mysqli, "DELETE FROM ticket_techs WHERE tech_id = $tech_id AND tech_ticket_id = $ticket_id");
+    if (mysqli_affected_rows($mysqli) < 1) {   // R7: nothing removed => no log row, no success flash
+        flash_alert('No such link; nothing was changed.', 'error');
+        redirect("ticket.php?ticket_id=$ticket_id");
+    }
 
     logAction("Ticket", "Edit", "Removed technician from ticket #$ticket_id", $client_id, $ticket_id);
     flash_alert("Technician removed", 'error');

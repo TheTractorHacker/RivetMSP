@@ -7,22 +7,19 @@ $m = new mysqli('localhost', getenv('RIVETMSP_TEST_DB_USER'), getenv('RIVETMSP_T
 $m->query("SET SESSION sql_mode=''");
 $fail = 0; $ok = function (string $n, bool $c) use (&$fail) { echo ($c ? 'ok   ' : 'FAIL ') . $n . "\n"; $fail += $c ? 0 : 1; };
 $root = dirname(__DIR__);
-foreach (['api/v1/auth.php' => '$uid_rl', 'login.php' => '$mfa_uid'] as $file => $var) {
-    $src = file_get_contents("$root/$file");
-    preg_match('/"UPDATE users SET\s+user_failed_login_count = IF\((.*?\))"\s*\n?\s*\);/s', $src, $mm);
-    $ok("$file: reservation statement found", !empty($mm[0]));
-    $sql = 'UPDATE users SET user_failed_login_count = IF(' . $mm[1];
-    $sql = str_replace($var, '1', $sql);
-    $m->query("DELETE FROM users"); $m->query("INSERT INTO users (user_id, user_name, user_email, user_password, user_role_id, user_type, user_status, user_failed_login_count, user_failed_login_at) VALUES (1,'a','a@x','x',1,1,1,0,NULL)");
-    $got = 0; for ($i = 0; $i < 12; $i++) { $m->query($sql); if ($m->affected_rows >= 1) { $got++; } }
-    $ok("$file: only 5 attempts are granted inside the window, then locked ($got of 12)", $got === 5);
-    // the window is evaluated in UTC by the database: an old failure (10 minutes ago, UTC) releases the lock regardless of PHP's zone
-    $m->query("UPDATE users SET user_failed_login_at = UTC_TIMESTAMP() - INTERVAL 10 MINUTE WHERE user_id = 1");
-    $m->query($sql);
-    $ok("$file: after the 5-minute window the account is usable again with the counter restarted", $m->affected_rows >= 1 && (int) $m->query("SELECT user_failed_login_count FROM users WHERE user_id=1")->fetch_row()[0] === 1);
-    $m->query("UPDATE users SET user_failed_login_count = 5, user_failed_login_at = UTC_TIMESTAMP() - INTERVAL 1 MINUTE WHERE user_id = 1");
-    $m->query($sql);
-    $ok("$file: a failure from 1 minute ago still locks (no timezone shift)", $m->affected_rows < 1);
+// MSP-AUTH-1/-2: the reservation is ONE function now (secSecondFactorReserve), used by the web code step, the step-1 code, the API code step and
+// re-authentication; the real function is exercised here.
+require_once "$root/includes/security_policy.php";
+$m->query("DELETE FROM users"); $m->query("INSERT INTO users (user_id, user_name, user_email, user_password, user_role_id, user_type, user_status, user_failed_login_count, user_failed_login_at) VALUES (1,'a','a@x','x',1,1,1,0,NULL)");
+$got = 0; for ($i = 0; $i < 12; $i++) { if (secSecondFactorReserve($m, 1)) { $got++; } }
+$ok("secSecondFactorReserve: only 5 attempts are granted inside the window, then locked ($got of 12)", $got === 5);
+// the window is evaluated in UTC by the database: an old failure (10 minutes ago, UTC) releases the lock regardless of PHP's zone
+$m->query("UPDATE users SET user_failed_login_at = UTC_TIMESTAMP() - INTERVAL 10 MINUTE WHERE user_id = 1");
+$ok("secSecondFactorReserve: after the 5-minute window the account is usable again with the counter restarted", secSecondFactorReserve($m, 1) && (int) $m->query("SELECT user_failed_login_count FROM users WHERE user_id=1")->fetch_row()[0] === 1);
+$m->query("UPDATE users SET user_failed_login_count = 5, user_failed_login_at = UTC_TIMESTAMP() - INTERVAL 1 MINUTE WHERE user_id = 1");
+$ok("secSecondFactorReserve: a failure from 1 minute ago still locks (no timezone shift)", !secSecondFactorReserve($m, 1));
+foreach (['api/v1/auth.php', 'login.php'] as $file) {
+    $ok("$file reserves through secSecondFactorReserve()", str_contains(file_get_contents("$root/$file"), 'secSecondFactorReserve('));
 }
 $api = file_get_contents("$root/api/v1/auth.php");
 $ok('api: no strtotime() on the failure time', !str_contains($api, 'strtotime($user[\'user_failed_login_at\']'));

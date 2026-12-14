@@ -26,7 +26,8 @@ if (isset($_POST['decrypt_with_master_key'])) {
 // in credential_restore_staging_meta, written by the upload_backup POST handler.
 $backup_loaded = false;
 $check = mysqli_query($mysqli, "SHOW TABLES LIKE 'credential_restore_staging'");
-if ($check && mysqli_num_rows($check) > 0) {
+$check_clients = mysqli_query($mysqli, "SHOW TABLES LIKE 'credential_restore_staging_clients'");   // RT1121-R2: both staging tables or none
+if ($check && mysqli_num_rows($check) > 0 && $check_clients && mysqli_num_rows($check_clients) > 0) {
     $meta_check = mysqli_query($mysqli, "SHOW TABLES LIKE 'credential_restore_staging_meta'");
     $staging_owner_user_id = null;
     if ($meta_check && mysqli_num_rows($meta_check) > 0) {

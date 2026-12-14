@@ -132,6 +132,11 @@ if (!empty($rmm_ui_scripts)) {
     $__rmm_js = __DIR__ . '/../js/rmm_panel.js';
     echo '<script src="/js/rmm_panel.js?v=' . (file_exists($__rmm_js) ? filemtime($__rmm_js) : time()) . '" defer></script>' . "\n";
 }
+// js/rmm_display_name.js (the device custom name's pencil): the asset page's RMM panel, the RMM Assets list and the vendor RMM card draw it.
+if (!empty($rmm_ui_scripts) || !empty($rmm_name_scripts)) {
+    $__rmm_name_js = __DIR__ . '/../js/rmm_display_name.js';
+    echo '<script src="/js/rmm_display_name.js?v=' . (file_exists($__rmm_name_js) ? filemtime($__rmm_name_js) : time()) . '" defer></script>' . "\n";
+}
 // js/rmm_launch.js (opening a remote session in a tab opened inside the click): the pages that launch one (the asset panel, the agent device page, the Remote tab, the
 // legacy asset page) all load it before their own script. Pages that do not launch a session never request it.
 if (!empty($rmm_ui_scripts) || !empty($rmm_rem_scripts) || !empty($rmm_launch_scripts)) {

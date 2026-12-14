@@ -22,6 +22,11 @@ enforceUserPermission('module_support');
 $type = $_GET['type'] ?? '';
 $id   = intval($_GET['id'] ?? 0);
 
+// Client Files live under the Clients module, so opening one needs that module's permission too (a ticket attachment only needs Support)
+if ($type === 'file') {
+    enforceUserPermission('module_client');
+}
+
 $path = '';
 $name = 'document.pdf';
 
@@ -56,10 +61,14 @@ if ($type === 'ticket' && $id > 0) {
     }
 }
 
-if ($path === '' || !is_file($path)) {
+// Same containment the shared serve code uses: the resolved file must sit inside uploads/ (no symlink or ../ out of it)
+$real = $path === '' ? false : realpath($path);
+$uploads_root = realpath($_SERVER['DOCUMENT_ROOT'] . '/uploads');
+if ($real === false || $uploads_root === false || !str_starts_with($real, $uploads_root . DIRECTORY_SEPARATOR) || !is_file($real)) {
     http_response_code(404);
     exit('File not found');
 }
+$path = $real;
 
 $fh = fopen($path, 'rb');
 $magic = $fh ? fread($fh, 5) : '';
@@ -77,6 +86,8 @@ header('Content-Type: application/pdf');
 header('Content-Disposition: inline; filename="' . $safe . '"');
 header('X-Content-Type-Options: nosniff');
 header('Content-Length: ' . filesize($path));
-header('Cache-Control: private, max-age=0');
+header('Cache-Control: private, no-store');
+header('Referrer-Policy: no-referrer');
+header('X-Frame-Options: SAMEORIGIN');
 readfile($path);
 exit;
