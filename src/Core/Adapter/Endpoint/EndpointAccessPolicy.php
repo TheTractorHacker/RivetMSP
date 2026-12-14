@@ -64,16 +64,23 @@ final class EndpointAccessPolicy implements AccessPolicyInterface
         }
     }
 
+    /** @var array<int,array{0:int,1:?array<string,mixed>}> the user row each check needs and when it was read: kept for 2 seconds, so one request (an asset page asks about a dozen abilities) reads it once while a long-running worker never trusts a stale row. */
+    private array $userRows = [];
+
     private function decide(?int $userId, string $ability): bool
     {
         if ($userId === null || $userId <= 0 || !in_array($ability, RmmAbility::all(), true)) {
             return false;
         }
-        $u = $this->database->fetchOne(
-            'SELECT u.user_status, u.user_archived_at, u.user_type, u.user_role_id, r.role_is_admin
-             FROM users u LEFT JOIN user_roles r ON r.role_id = u.user_role_id WHERE u.user_id = ?',
-            [$userId]
-        );
+        $now = time();
+        if (!isset($this->userRows[$userId]) || $now - $this->userRows[$userId][0] > 2) {
+            $this->userRows[$userId] = [$now, $this->database->fetchOne(
+                'SELECT u.user_status, u.user_archived_at, u.user_type, u.user_role_id, r.role_is_admin
+                 FROM users u LEFT JOIN user_roles r ON r.role_id = u.user_role_id WHERE u.user_id = ?',
+                [$userId]
+            )];
+        }
+        $u = $this->userRows[$userId][1];
         if ($u === null || (int) $u['user_status'] !== 1 || $u['user_archived_at'] !== null || (int) $u['user_type'] !== 1) {
             return false;
         }
