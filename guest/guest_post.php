@@ -15,7 +15,7 @@ if (isset($_POST['accept_quote'], $_POST['url_key'])) {
     $url_key = sanitizeInput($_POST['url_key']);
 
     // Select only the necessary fields
-    $sql = mysqli_query($mysqli, "SELECT quote_prefix, quote_number, quote_status, quote_expire, client_name, client_id FROM quotes LEFT JOIN clients ON quote_client_id = client_id WHERE quote_id = $quote_id AND quote_url_key = '$url_key'");
+    $sql = mysqli_query($mysqli, "SELECT quote_prefix, quote_number, quote_status, quote_expire, client_name, client_id FROM quotes LEFT JOIN clients ON quote_client_id = client_id WHERE quote_id = $quote_id AND quote_url_key = BINARY '$url_key'");
 
     if (mysqli_num_rows($sql) == 1) {
         $row = mysqli_fetch_assoc($sql);
@@ -30,7 +30,13 @@ if (isset($_POST['accept_quote'], $_POST['url_key'])) {
             redirect();
         }
 
-        mysqli_query($mysqli, "UPDATE quotes SET quote_status = 'Accepted' WHERE quote_id = $quote_id");
+        // MSP-TENANT-5: answer the quote atomically. The state check above and this UPDATE are separate statements, so two concurrent requests (accept + decline,
+        // or two accepts) both passed the check; only the request whose UPDATE really changes a Sent/Viewed quote may record history, notify and mail.
+        mysqli_query($mysqli, "UPDATE quotes SET quote_status = 'Accepted' WHERE quote_id = $quote_id AND quote_status IN ('Sent', 'Viewed')");
+        if (mysqli_affected_rows($mysqli) !== 1) {
+            flash_alert("This quote can no longer be changed", 'danger');
+            redirect();
+        }
         mysqli_query($mysqli, "INSERT INTO history SET history_status = 'Accepted', history_description = 'Client accepted Quote!', history_quote_id = $quote_id");
 
         // Notification
@@ -86,7 +92,7 @@ if (isset($_POST['decline_quote'], $_POST['url_key'])) {
     $url_key = sanitizeInput($_POST['url_key']);
 
     // Select only the necessary fields
-    $sql = mysqli_query($mysqli, "SELECT quote_prefix, quote_number, quote_status, quote_expire, client_name, client_id FROM quotes LEFT JOIN clients ON quote_client_id = client_id WHERE quote_id = $quote_id AND quote_url_key = '$url_key'");
+    $sql = mysqli_query($mysqli, "SELECT quote_prefix, quote_number, quote_status, quote_expire, client_name, client_id FROM quotes LEFT JOIN clients ON quote_client_id = client_id WHERE quote_id = $quote_id AND quote_url_key = BINARY '$url_key'");
 
     if (mysqli_num_rows($sql) == 1) {
         $row = mysqli_fetch_assoc($sql);
@@ -101,7 +107,13 @@ if (isset($_POST['decline_quote'], $_POST['url_key'])) {
             redirect();
         }
 
-        mysqli_query($mysqli, "UPDATE quotes SET quote_status = 'Declined' WHERE quote_id = $quote_id");
+        // MSP-TENANT-5: answer the quote atomically. The state check above and this UPDATE are separate statements, so two concurrent requests (accept + decline,
+        // or two accepts) both passed the check; only the request whose UPDATE really changes a Sent/Viewed quote may record history, notify and mail.
+        mysqli_query($mysqli, "UPDATE quotes SET quote_status = 'Declined' WHERE quote_id = $quote_id AND quote_status IN ('Sent', 'Viewed')");
+        if (mysqli_affected_rows($mysqli) !== 1) {
+            flash_alert("This quote can no longer be changed", 'danger');
+            redirect();
+        }
         mysqli_query($mysqli, "INSERT INTO history SET history_status = 'Declined', history_description = 'Client declined Quote!', history_quote_id = $quote_id");
 
         // Notification
@@ -158,7 +170,7 @@ if (isset($_POST['approve_change'], $_POST['url_key'])) {
     $url_key = sanitizeInput($_POST['url_key']);
 
     $sql = mysqli_query($mysqli, "SELECT changes.*, clients.client_name FROM changes LEFT JOIN clients ON clients.client_id = changes.client_id
-        WHERE changes.change_id = $change_id AND changes.url_key = '$url_key' AND changes.requires_client_approval = 1 AND changes.client_id > 0");
+        WHERE changes.change_id = $change_id AND changes.url_key = BINARY '$url_key' AND changes.requires_client_approval = 1 AND changes.client_id > 0");
 
     if (mysqli_num_rows($sql) == 1) {
         $row = mysqli_fetch_assoc($sql);
@@ -190,7 +202,7 @@ if (isset($_POST['reject_change'], $_POST['url_key'])) {
     $url_key = sanitizeInput($_POST['url_key']);
 
     $sql = mysqli_query($mysqli, "SELECT changes.*, clients.client_name FROM changes LEFT JOIN clients ON clients.client_id = changes.client_id
-        WHERE changes.change_id = $change_id AND changes.url_key = '$url_key' AND changes.requires_client_approval = 1 AND changes.client_id > 0");
+        WHERE changes.change_id = $change_id AND changes.url_key = BINARY '$url_key' AND changes.requires_client_approval = 1 AND changes.client_id > 0");
 
     if (mysqli_num_rows($sql) == 1) {
         $row = mysqli_fetch_assoc($sql);
@@ -222,11 +234,11 @@ if (isset($_POST['reopen_ticket'], $_POST['url_key'])) {
     $url_key = sanitizeInput($_POST['url_key']);
 
     // Select only the necessary fields
-    $sql = mysqli_query($mysqli, "SELECT ticket_id FROM tickets WHERE ticket_id = $ticket_id AND ticket_url_key = '$url_key' AND ticket_resolved_at IS NOT NULL AND ticket_closed_at IS NULL");
+    $sql = mysqli_query($mysqli, "SELECT ticket_id FROM tickets WHERE ticket_id = $ticket_id AND ticket_url_key = BINARY '$url_key' AND ticket_resolved_at IS NOT NULL AND ticket_closed_at IS NULL");
 
     if (mysqli_num_rows($sql) == 1) {
         // Update the ticket
-        mysqli_query($mysqli, "UPDATE tickets SET " . ticketReopenSql() . "ticket_status = 2, ticket_resolved_at = NULL WHERE ticket_id = $ticket_id AND ticket_url_key = '$url_key'");
+        mysqli_query($mysqli, "UPDATE tickets SET " . ticketReopenSql() . "ticket_status = 2, ticket_resolved_at = NULL WHERE ticket_id = $ticket_id AND ticket_url_key = BINARY '$url_key'");
 
         // Add reply
         mysqli_query($mysqli, "INSERT INTO ticket_replies SET ticket_reply = 'Ticket reopened by client (guest URL).', ticket_reply_type = 'Internal', ticket_reply_by = 0, ticket_reply_ticket_id = $ticket_id");
@@ -249,12 +261,12 @@ if (isset($_POST['close_ticket'], $_POST['url_key'])) {
     $url_key = sanitizeInput($_POST['url_key']);
 
     // Select only the necessary fields
-    $sql = mysqli_query($mysqli, "SELECT ticket_id FROM tickets WHERE ticket_id = $ticket_id AND ticket_url_key = '$url_key' AND ticket_resolved_at IS NOT NULL AND ticket_closed_at IS NULL");
+    $sql = mysqli_query($mysqli, "SELECT ticket_id FROM tickets WHERE ticket_id = $ticket_id AND ticket_url_key = BINARY '$url_key' AND ticket_resolved_at IS NOT NULL AND ticket_closed_at IS NULL");
 
     if (mysqli_num_rows($sql) == 1) {
 
         // Update the ticket
-        mysqli_query($mysqli, "UPDATE tickets SET ticket_status = 5, ticket_closed_at = NOW() WHERE ticket_id = $ticket_id AND ticket_url_key = '$url_key'");
+        mysqli_query($mysqli, "UPDATE tickets SET ticket_status = 5, ticket_closed_at = NOW() WHERE ticket_id = $ticket_id AND ticket_url_key = BINARY '$url_key'");
 
         // Add reply
         mysqli_query($mysqli, "INSERT INTO ticket_replies SET ticket_reply = 'Ticket closed by client (guest URL).', ticket_reply_type = 'Internal', ticket_reply_by = 0, ticket_reply_ticket_id = $ticket_id");
@@ -288,7 +300,7 @@ if (isset($_POST['add_ticket_feedback'], $_POST['url_key'])) {
     }
 
     // Select only the necessary fields
-    $sql = mysqli_query($mysqli, "SELECT ticket_id FROM tickets WHERE ticket_id = $ticket_id AND ticket_url_key = '$url_key' AND ticket_closed_at IS NOT NULL");
+    $sql = mysqli_query($mysqli, "SELECT ticket_id FROM tickets WHERE ticket_id = $ticket_id AND ticket_url_key = BINARY '$url_key' AND ticket_closed_at IS NOT NULL");
 
     if (mysqli_num_rows($sql) == 1) {
         applyCsatRating($mysqli, $ticket_id, $rating, $comment, 'a guest', $config_ticket_csat_low_rating_threshold);
@@ -316,10 +328,10 @@ if (isset($_POST['add_ticket_csat_comment'], $_POST['url_key'])) {
     // comment yet (the one-click email star links can't carry free text, so the
     // comment is a separate follow-up step on the landing page) - never lets this
     // action set/overwrite the rating itself.
-    $sql = mysqli_query($mysqli, "SELECT ticket_id FROM tickets WHERE ticket_id = $ticket_id AND ticket_url_key = '$url_key' AND ticket_csat_rating IS NOT NULL AND (ticket_csat_comment IS NULL OR ticket_csat_comment = '')");
+    $sql = mysqli_query($mysqli, "SELECT ticket_id FROM tickets WHERE ticket_id = $ticket_id AND ticket_url_key = BINARY '$url_key' AND ticket_csat_rating IS NOT NULL AND (ticket_csat_comment IS NULL OR ticket_csat_comment = '')");
 
     if (mysqli_num_rows($sql) == 1 && $comment !== '') {
-        mysqli_query($mysqli, "UPDATE tickets SET ticket_csat_comment = '$comment' WHERE ticket_id = $ticket_id AND ticket_url_key = '$url_key'");
+        mysqli_query($mysqli, "UPDATE tickets SET ticket_csat_comment = '$comment' WHERE ticket_id = $ticket_id AND ticket_url_key = BINARY '$url_key'");
         flash_alert("Comment added - thank you");
     }
 
@@ -333,7 +345,7 @@ if (isset($_GET['approve_ticket_task'])) {
     $approval_id = intval($_GET['approval_id']);
     $url_key = sanitizeInput($_GET['approval_url_key']);
 
-    $approval_row = mysqli_fetch_assoc(mysqli_query($mysqli, "SELECT * FROM task_approvals LEFT JOIN tasks on task_id = approval_task_id WHERE approval_id = $approval_id AND approval_task_id = $task_id AND approval_url_key = '$url_key' AND approval_status = 'pending' AND approval_scope = 'client'"));
+    $approval_row = mysqli_fetch_assoc(mysqli_query($mysqli, "SELECT * FROM task_approvals LEFT JOIN tasks on task_id = approval_task_id WHERE approval_id = $approval_id AND approval_task_id = $task_id AND approval_url_key = BINARY '$url_key' AND approval_status = 'pending' AND approval_scope = 'client'"));
 
     $task_name = nullable_htmlentities($approval_row['task_name']);
     $scope = nullable_htmlentities($approval_row['approval_scope']);
@@ -347,7 +359,7 @@ if (isset($_GET['approve_ticket_task'])) {
     }
 
     // Approve
-    mysqli_query($mysqli, "UPDATE task_approvals SET approval_status = 'approved', approval_approved_by = $required_user WHERE approval_id = $approval_id AND approval_task_id = $task_id AND approval_url_key = '$url_key' AND approval_status = 'pending' AND approval_scope = 'client'");
+    mysqli_query($mysqli, "UPDATE task_approvals SET approval_status = 'approved', approval_approved_by = $required_user WHERE approval_id = $approval_id AND approval_task_id = $task_id AND approval_url_key = BINARY '$url_key' AND approval_status = 'pending' AND approval_scope = 'client'");
 
     // Notify tech
     if (inapp_notification_allowed_for_user($created_by, 'Ticket')) {
@@ -379,7 +391,7 @@ if (isset($_GET['export_quote_pdf'])) {
         LEFT JOIN clients ON quote_client_id = client_id
         LEFT JOIN contacts ON clients.client_id = contacts.contact_client_id AND contact_primary = 1
         LEFT JOIN locations ON clients.client_id = locations.location_client_id AND location_primary = 1
-        WHERE quote_id = $quote_id AND quote_url_key = '$url_key'
+        WHERE quote_id = $quote_id AND quote_url_key = BINARY '$url_key'
         LIMIT 1"
     );
 
@@ -580,7 +592,7 @@ if (isset($_GET['export_invoice_pdf'])) {
         LEFT JOIN clients ON invoice_client_id = client_id
         LEFT JOIN contacts ON clients.client_id = contacts.contact_client_id AND contact_primary = 1
         LEFT JOIN locations ON clients.client_id = locations.location_client_id AND location_primary = 1
-        WHERE invoice_id = $invoice_id AND invoice_url_key = '$url_key'
+        WHERE invoice_id = $invoice_id AND invoice_url_key = BINARY '$url_key'
         LIMIT 1"
     );
 
@@ -823,7 +835,7 @@ if (isset($_POST['guest_quote_upload_file'])) {
     }
 
     // Select only the necessary fields
-    $sql = mysqli_query($mysqli, "SELECT quote_prefix, quote_number, quote_status, quote_expire, client_id FROM quotes LEFT JOIN clients ON quote_client_id = client_id WHERE quote_id = $quote_id AND quote_url_key = '$url_key'");
+    $sql = mysqli_query($mysqli, "SELECT quote_prefix, quote_number, quote_status, quote_expire, client_id FROM quotes LEFT JOIN clients ON quote_client_id = client_id WHERE quote_id = $quote_id AND quote_url_key = BINARY '$url_key'");
 
     // MSP-DS-162: uploads only while the quote is open (Sent/Viewed, not expired) or accepted; at most 5 files per request and 20 per quote
     $upload_row = mysqli_num_rows($sql) == 1 ? mysqli_fetch_assoc($sql) : null;
@@ -861,7 +873,7 @@ if (isset($_POST['guest_quote_upload_file'])) {
                     'size' => $_FILES['file']['size'][$i]
                 ];
 
-                if ($file_reference_name = checkFileUpload($single_file, array('pdf'))) {
+                if ($file_reference_name = checkImageUpload($single_file, ['pdf'], false)) {   // round 5: finfo + %PDF- content check, not just the extension
 
                     $file_tmp_path = $_FILES['file']['tmp_name'][$i];
 

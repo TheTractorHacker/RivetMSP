@@ -20,6 +20,7 @@
  */
 
 require_once __DIR__ . '/rmm_bootstrap.php';
+require_once __DIR__ . '/rmm_display_name.php';   // rivetRmmDeviceLabel(): the device's custom name
 
 // ------------------------------------------------------------------ device clock (RivetCore 1.0.0-rc.23)
 
@@ -619,6 +620,13 @@ function rivetRmmUiPanel(\mysqli $mysqli, int $assetId, int $userId, ?int $devic
     $featureSwitches = $rmm->settings()->features();
     $usable = $dev['revoked_at'] === null && $dev['retired_at'] === null && $dev['link_state'] === 'linked';
 
+    // the custom name lives on the device's link row (asset_rmm_links.tactical_agent_id = 'rivetit:<device id>'); a missing column (DB 2.6.147 not applied) reads as no name
+    $nameLink = ['id' => 0, 'display_name' => ''];
+    $nlr = mysqli_query($mysqli, "SELECT id, display_name FROM asset_rmm_links WHERE asset_id = $assetId AND tactical_agent_id = 'rivetit:" . $deviceId . "' ORDER BY id DESC LIMIT 1");
+    if ($nlr && ($nlrow = mysqli_fetch_assoc($nlr))) {
+        $nameLink = ['id' => (int) $nlrow['id'], 'display_name' => trim((string) $nlrow['display_name'])];
+    }
+
     return [
         'device_id' => $deviceId,
         'asset_id' => $assetId,
@@ -631,6 +639,9 @@ function rivetRmmUiPanel(\mysqli $mysqli, int $assetId, int $userId, ?int $devic
             // RMM Phase 5 (RivetCore 1.0.0-rc.21): the asset page shows the Deployment tab only for this
             'software_deploy' => !empty($featureSwitches['software_deploy'])],
         'hostname' => (string) $dev['hostname'],
+        'display_name' => $nameLink['display_name'],   // the technician's custom name (asset_rmm_links, DB 2.6.147), '' when none
+        'name_link_id' => $nameLink['id'],
+        'can_name' => $nameLink['id'] > 0 && lookupUserPermission('module_rmm') >= 2,
         'platform' => $platform,
         'os_label' => (string) ($dev['os_version'] ?? ''),
         'arch' => (string) ($dev['arch'] ?? ''),

@@ -1,5 +1,8 @@
 <?php
 define('FROM_API', true);
+// RT1121-R3: only this front controller defines it. The legacy api/v1/<resource>/<verb>.php scripts (validate_api_key.php) refuse to run without it,
+// whatever the web server does with PATH_INFO URLs such as /api/v1/clients/update.php/x.
+define('API_VIA_ROUTER', true);
 
 // Module switch: while the RMM module is off (the default), device and technician endpoints are answered here, before config.php and any database work.
 require __DIR__ . '/rmm_gate.php';
@@ -92,7 +95,8 @@ if ($resource === 'auth') {
     // Tight per-IP limit on the unauthenticated login path. FAILS CLOSED if Redis is
     // down (logout stays available) so the throttle can't be lifted by taking Redis
     // away. auth.php also enforces a per-user failed-login lockout.
-    $auth_ip = getIP();
+    require_once $DOCUMENT_ROOT . '/includes/redis_guards.php';
+    $auth_ip = rivetIpKey((string) getIP());   // an IPv6 caller is limited per /64, not per address (a /64 holds 2^64 of them)
     if (!api_rate_limit('auth_ip:' . $auth_ip, 30, 60, ($_SERVER['REQUEST_METHOD'] ?? '') !== 'DELETE')) {
         header('Retry-After: 60');
         api_error(429, 'Rate limit exceeded');
@@ -120,6 +124,7 @@ if ($resource === 'openapi' || $resource === 'docs') {
         $spec_path = __DIR__ . '/openapi.yaml';
         if (!is_readable($spec_path)) api_error(404, 'Spec not found');
         header('Content-Type: application/yaml; charset=utf-8');
+        header('X-Content-Type-Options: nosniff');
         readfile($spec_path);
         exit;
     }
@@ -194,15 +199,18 @@ if (preg_match('/^Bearer\s+(\S+)$/i', $authHeader, $m)) {
 // Legacy api_key auth: accept header (preferred — keeps key out of server logs) or ?api_key= query param
 $legacy_api_key_auth = false;
 $legacy_key_raw = null;
+$legacy_key_in_url_or_body = false;
 if (!empty($_SERVER['HTTP_X_API_KEY'])) {
     $legacy_key_raw = $_SERVER['HTTP_X_API_KEY'];
 } elseif (isset($_GET['api_key'])) {
     $legacy_key_raw = $_GET['api_key'];
+    $legacy_key_in_url_or_body = true;
 } elseif ($_SERVER['REQUEST_METHOD'] === 'POST') {
     // Some clients send the api_key in the JSON body instead of the query string
     $json_body = json_decode(file_get_contents('php://input'), true);
     if (is_array($json_body) && isset($json_body['api_key'])) {
         $legacy_key_raw = $json_body['api_key'];
+        $legacy_key_in_url_or_body = true;
     }
 }
 // api_key_client_id, when non-zero, is the "Client Access" restriction an admin
@@ -212,12 +220,60 @@ if (!empty($_SERVER['HTTP_X_API_KEY'])) {
 // api_client_scope_ok() in includes/api_permissions.php now fold this in.
 $api_key_client_id = null;
 if (!$api_user_id && $legacy_key_raw !== null) {
-    $legacy_key = mysqli_real_escape_string($mysqli, hash('sha256', $legacy_key_raw));
-    $legacy_sql = mysqli_query($mysqli,
-        "SELECT * FROM api_keys WHERE api_key_secret = '$legacy_key' AND api_key_expire > NOW() LIMIT 1"
-    );
-    $legacy_key_row = mysqli_fetch_assoc($legacy_sql);
+    // MSP-AUTH-15a / -15d: a failed legacy key is counted per address (Redis, 20 per 5 minutes, then 429) and logged as API / Failed; a key that
+    // is not a plain string (api_key[]=x, a JSON array) is just a wrong key, not a TypeError (HTTP 500).
+    // Round 2: the key is looked up FIRST. A valid key is never refused because its address has failed before (shared egress, NAT, an integration
+    // platform); only a value that is not a live key is counted, and the count is the atomic
+    // increment itself (parallel guesses cannot overshoot 20). Rows in `logs` are bounded: the first failure and the one that reaches the limit,
+    // per address and window (without Redis: one per address per minute through APCu, or 1 in 50).
+    require_once $DOCUMENT_ROOT . '/includes/redis_guards.php';
+    $legacy_ip  = (string) getIP();
+    $legacy_ipk = rivetIpAggregateKey($legacy_ip);   // round 5: counted and logged per IPv6 /48 (IPv4: the address), so rotating /64s cannot write a row per request or reset the count
+    if ($legacy_key_in_url_or_body) {
+        header('Deprecation: true');   // keys in a URL or a request body end up in access logs and proxies: send X-Api-Key instead
+    }
+    // Round 3: an EXPIRED key is answered exactly like an unknown one (same 401, and it is counted), so the response cannot confirm that a leaked old value was
+    // once a key; the difference is in the server-side log row only.
+    $legacy_key_row = null;
+    $legacy_key_expired = false;
+    // Round 4: a LIVE key is never counted and never refused for its address's history (the 1-hour "good address" marker lapsed under continuous use and
+    // locked a working integration out with 429, and any valid key from an address lifted the bound for every other value from it). The key is looked up FIRST
+    // (one equality lookup on its SHA-256: keys are at least 32 random characters, enforced when one is created, so it is no guessing oracle); only a value
+    // that is NOT a live key is counted (the atomic increment is the count, 20 per 5 minutes, then 429 for further wrong values). There is deliberately no
+    // pre-lookup refusal: any such bound would be a way for a same-egress attacker to lock the real key holder out. Without Redis an APCu counter does the job.
+    if (is_string($legacy_key_raw) && $legacy_key_raw !== '') {
+        $legacy_key = mysqli_real_escape_string($mysqli, hash('sha256', $legacy_key_raw));
+        $legacy_sql = mysqli_query($mysqli, "SELECT *, (api_key_expire > NOW()) AS legacy_live FROM api_keys WHERE api_key_secret = '$legacy_key' LIMIT 1");
+        $legacy_found = $legacy_sql ? mysqli_fetch_assoc($legacy_sql) : null;
+        if ($legacy_found) {
+            if (!empty($legacy_found['legacy_live'])) {
+                $legacy_key_row = $legacy_found;
+            } else {
+                $legacy_key_expired = true;
+            }
+        }
+    }
+    if (!$legacy_key_row) {
+        $legacy_n = rivetFailAdd('apikey:ip:' . $legacy_ipk, 300);
+        if ($legacy_n === null && function_exists('apcu_add') && function_exists('apcu_enabled') && apcu_enabled()) {
+            $apk = 'rivet_apikey_ip:' . rivetFailScope() . $legacy_ipk;
+            @apcu_add($apk, 0, 300);
+            $legacy_n = (int) @apcu_inc($apk);
+        }
+        // log rows are bounded: the first failure and the one that reaches the soft limit per address and window; without any counter one per address key per minute
+        $legacy_log = $legacy_n === null ? rivetLogOnce('apikey:' . $legacy_ipk, 60) : ($legacy_n === 1 || $legacy_n === 20);
+        if ($legacy_log) {
+            $session_ip = $legacy_ip;
+            logAction('API', 'Failed', ($legacy_key_expired ? 'Rejected EXPIRED API key presented from ' : 'Rejected API key presented from ') . $legacy_ip);
+        }
+        if ($legacy_n !== null && $legacy_n > 20) {
+            header('Retry-After: 300');
+            api_error(429, 'Too many failed attempts');
+        }
+        api_error(401, 'Unauthorized');
+    }
     if ($legacy_key_row) {
+        // MSP-TENANT-7: a legacy key has no identity of its own - it acts as the lowest-id active staff user (documented in docs/API.md). A per-key user needs a schema change.
         $admin = mysqli_fetch_assoc(mysqli_query($mysqli,
             "SELECT user_id, user_name FROM users
              WHERE user_type = 1 AND user_status = 1 AND user_archived_at IS NULL

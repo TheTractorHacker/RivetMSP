@@ -1,4 +1,5 @@
 <?php
+// Run: SCRATCH_TABLES="settings" bash tests/lib/with_scratch_db.sh php tests/msp_ticket_attachment_scope.php   (needs an empty scratch DB: it makes its own three small tables)
 declare(strict_types=1);
 // Self-contained (RivetMSP's tests/ has no shared bootstrap): ok-counter below. See the RivetIT twin tests/ticket_attachment_serve_core.php.
 $GLOBALS['dsF_fails'] = 0;

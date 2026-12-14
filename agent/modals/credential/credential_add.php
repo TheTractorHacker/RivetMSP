@@ -206,7 +206,7 @@ ob_start();
                             <option value="">- Select Asset -</option>
                             <?php
 
-                            $sql = mysqli_query($mysqli, "SELECT * FROM assets LEFT JOIN locations on asset_location_id = location_id WHERE asset_client_id = $client_id AND asset_archived_at IS NULL ORDER BY asset_name ASC");
+                            $sql = mysqli_query($mysqli, "SELECT * FROM assets LEFT JOIN locations on asset_location_id = location_id WHERE asset_client_id = $client_id AND asset_archived_at IS NULL " . moduleDenySql('module_support') . " ORDER BY asset_name ASC");
                             while ($row = mysqli_fetch_assoc($sql)) {
                                 $asset_id_select = intval($row['asset_id']);
                                 $asset_name = nullable_htmlentities($row['asset_name']);

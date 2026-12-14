@@ -22,6 +22,11 @@ if (isset($_POST['upload_files'])) {
 
     enforceClientAccess();
 
+    // MSP-TENANT-2 (r5): the optional contact / asset the files are attached to must belong to this client
+    require_once dirname(__DIR__, 2) . '/includes/same_client.php';
+    assertSameClient('contact', $contact_id, $client_id);
+    assertSameClient('asset', $asset_id, $client_id);
+
     // Create client directory if it doesn't exist
     if (!is_dir($client_dir)) {
         mkdir($client_dir, 0755, true);
@@ -602,6 +607,10 @@ if (isset($_POST['link_asset_to_file'])) {
 
     enforceClientAccess();
 
+    // MSP-TENANT-2 (r4): the linked record must be in this record's client; checked before any name is read
+    require_once dirname(__DIR__, 2) . '/includes/same_client.php';
+    assertLinkSameClient('asset', $asset_id, $client_id);
+
     // Get Asset Name for Logging
     $asset_name = sanitizeInput(getFieldById('assets', $asset_id, 'asset_name'));
 
@@ -633,10 +642,17 @@ if (isset($_GET['unlink_asset_from_file'])) {
 
     enforceClientAccess();
 
+    require_once dirname(__DIR__, 2) . '/includes/same_client.php';
+
     // Get Asset Name for Logging
-    $asset_name = sanitizeInput(getFieldById('assets', $asset_id, 'asset_name'));
+    $asset_name = sanitizeInput(linkChildLabel($mysqli, 'asset', $asset_id, $client_id));
 
     mysqli_query($mysqli,"DELETE FROM asset_files WHERE asset_id = $asset_id AND file_id = $file_id");
+    // MSP-TENANT-2 (r5): nothing matched (wrong pair of ids) => no audit entry, no success message
+    if (mysqli_affected_rows($mysqli) < 1) {
+        flash_alert('No such link; nothing was changed.', 'error');
+        redirect();
+    }
 
     logAction("File", "Link", "$session_name unlinked asset $asset_name from file $file_name", $client_id, $file_id);
 

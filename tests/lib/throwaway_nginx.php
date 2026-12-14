@@ -15,7 +15,8 @@ function throwaway_nginx(string $variant, array $files, callable $run): ?bool
     file_put_contents("$conf/snippets/fastcgi-php.conf", "fastcgi_param SCRIPT_FILENAME \$document_root\$fastcgi_script_name;\n");
     file_put_contents("$conf/fastcgi_params", "fastcgi_param QUERY_STRING \$query_string;\n");
     file_put_contents("$conf/mime.types", "types { text/css css; text/plain txt; }\n");
-    $port = 20000 + random_int(0, 9000);
+    require_once __DIR__ . '/scratch_app.php';
+    $port = scratchFreePort();   // RT1121-R7: below the ephemeral range, per checkout and process (was 20000 + random_int(0, 9000))
     $head = "pid $d/nginx.pid; error_log $d/logs/error.log; worker_processes 1; events {}\nhttp { access_log off; include $conf/mime.types; default_type application/octet-stream; client_body_temp_path $d/t1; proxy_temp_path $d/t2; fastcgi_temp_path $d/t3; uwsgi_temp_path $d/t4; scgi_temp_path $d/t5;\n  limit_req_zone \$binary_remote_addr zone=itflow_login:1m rate=100r/s;\n";
     if ($variant === 'deploy') {
         $tpl = file_get_contents($root . '/deploy/templates/itflow-locations.conf');
@@ -29,7 +30,15 @@ function throwaway_nginx(string $variant, array $files, callable $run): ?bool
     $test = (string) shell_exec("$nginx -t -c $conf/nginx.conf -p $d/ 2>&1");
     $result = false;
     if (str_contains($test, 'successful')) {
-        shell_exec("$nginx -c $conf/nginx.conf -p $d/ 2>&1"); usleep(300000);
+        $started = (string) shell_exec("$nginx -c $conf/nginx.conf -p $d/ 2>&1"); usleep(300000);
+        if (preg_match('/bind\(\) .*failed|emerg/', $started)) {   // the probed port was taken in the meantime: try a few more
+            for ($try = 0; $try < 4 && preg_match('/bind\(\) .*failed|emerg/', $started); $try++) {
+                $newPort = scratchFreePort();
+                file_put_contents("$conf/nginx.conf", str_replace("127.0.0.1:$port;", "127.0.0.1:$newPort;", (string) file_get_contents("$conf/nginx.conf")));
+                $port = $newPort;
+                $started = (string) shell_exec("$nginx -c $conf/nginx.conf -p $d/ 2>&1"); usleep(300000);
+            }
+        }
         $code = function (string $path) use ($port): int { $ch = curl_init("http://127.0.0.1:$port$path"); curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 5, CURLOPT_PATH_AS_IS => true]); curl_exec($ch); $c = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE); curl_close($ch); return $c; };
         $run($code);
         shell_exec('kill $(cat ' . escapeshellarg("$d/nginx.pid") . ') 2>/dev/null');

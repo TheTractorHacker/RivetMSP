@@ -430,6 +430,8 @@ function payrollArchiveDuplicateRun(mysqli $mysqli, int $run_id, int $actor_user
         $d = mysqli_real_escape_string($mysqli, $desc);
         mysqli_query($mysqli, "INSERT INTO `logs` SET log_type = 'Payroll', log_action = 'Archive', log_description = '$d', log_user_id = $actor_user_id, log_entity_id = $run_id");
         $mysqli->commit();
+        // MSP-MONEY-2: the archive is a payroll event: it also goes to the hash-chained audit trail (after the commit, never inside the transaction)
+        if (class_exists(\RivetMSP\Core\CoreBridge::class)) { \RivetMSP\Core\CoreBridge::recordAction('Payroll', 'Archive', $desc, intval($actor_user_id), intval($run_id)); }
     } catch (Throwable $e) {
         try { $mysqli->rollback(); } catch (Throwable $e2) { }
         return [false, 'The archive could not be completed (the database was busy). Nothing was changed - try again.'];
@@ -505,6 +507,8 @@ function payrollArchiveDuplicatePeriod(mysqli $mysqli, int $period_id, int $acto
         $d = mysqli_real_escape_string($mysqli, $desc);
         mysqli_query($mysqli, "INSERT INTO `logs` SET log_type = 'Payroll', log_action = 'Archive', log_description = '$d', log_user_id = $actor_user_id, log_entity_id = $period_id");
         $mysqli->commit();
+        // MSP-MONEY-2: the archive is a payroll event: it also goes to the hash-chained audit trail (after the commit, never inside the transaction)
+        if (class_exists(\RivetMSP\Core\CoreBridge::class)) { \RivetMSP\Core\CoreBridge::recordAction('Payroll', 'Archive', $desc, intval($actor_user_id), intval($period_id)); }
     } catch (Throwable $e) {
         try { $mysqli->rollback(); } catch (Throwable $e2) { }
         return [false, 'The archive could not be completed (the database was busy). Nothing was changed - try again.'];
@@ -589,6 +593,8 @@ function payrollArchiveDuplicatePeriodWithRuns(mysqli $mysqli, int $period_id, i
         $d = mysqli_real_escape_string($mysqli, $desc);
         mysqli_query($mysqli, "INSERT INTO `logs` SET log_type = 'Payroll', log_action = 'Archive', log_description = '$d', log_user_id = $actor_user_id, log_entity_id = $period_id");
         $mysqli->commit();
+        // MSP-MONEY-2: the archive is a payroll event: it also goes to the hash-chained audit trail (after the commit, never inside the transaction)
+        if (class_exists(\RivetMSP\Core\CoreBridge::class)) { \RivetMSP\Core\CoreBridge::recordAction('Payroll', 'Archive', $desc, intval($actor_user_id), intval($period_id)); }
     } catch (Throwable $e) {
         try { $mysqli->rollback(); } catch (Throwable $e2) { }
         return [false, 'The archive could not be completed (the database was busy). Nothing was changed - try again.'];

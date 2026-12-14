@@ -126,6 +126,7 @@ if (!$stripe_public_key || !$stripe_secret_key) {
             <b>Add a new payment method</b><br><br>
 
             <input type="hidden" id="stripe_publishable_key" value="<?php echo $stripe_public_key ?>">
+            <input type="hidden" id="stripe_csrf_token" value="<?php echo htmlspecialchars($_SESSION['csrf_token'] ?? '', ENT_QUOTES); ?>">
             <script src="https://js.stripe.com/v3/"></script>
             <script src="../js/autopay_setup_stripe.js"></script>
             <div id="checkout">

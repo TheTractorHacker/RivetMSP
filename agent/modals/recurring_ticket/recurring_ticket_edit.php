@@ -129,6 +129,7 @@ ob_start();
                             $sql_users_select = mysqli_query($mysqli, "SELECT user_id, user_name FROM users
                                 WHERE user_type = 1
                                 AND user_archived_at IS NULL
+                                " . assigneePickerClientSql($client_id, intval($recurring_ticket_assigned_to)) . "
                                 ORDER BY user_name ASC"
                             );
                             while ($row = mysqli_fetch_assoc($sql_users_select)) {

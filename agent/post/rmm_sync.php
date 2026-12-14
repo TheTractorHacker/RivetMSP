@@ -134,6 +134,57 @@ if ($action === 'assign_client') {
         exit;
     }
 
+    // RT1121-R4: only an asset this integration actually synced can be assigned here (the action is "assign an RMM-synced asset", not a general asset mover)...
+    $linked = mysqli_query($mysqli, "SELECT 1 FROM asset_rmm_links WHERE asset_id = $asset_id AND integration_id = $integration_id LIMIT 1");
+    if (!$linked || mysqli_num_rows($linked) === 0) {
+        echo json_encode(['success' => false, 'error' => 'That asset is not synced from this RMM integration']);
+        exit;
+    }
+    // ...and moving it to ANOTHER client is refused while it still carries links that belong to the old client (contact, location, vendor, credentials,
+    // documents, files, software, services, linked contacts, interface networks, cabling, relationships): they would otherwise show up under the new client's records.
+    if ((int) $asset_row['asset_client_id'] > 0 && (int) $asset_row['asset_client_id'] !== $target_client_id) {
+        $has_links = false;
+        $own = mysqli_fetch_assoc(mysqli_query($mysqli, "SELECT asset_contact_id, asset_location_id, asset_vendor_id FROM assets WHERE asset_id = $asset_id"));
+        if ($own && ((int) $own['asset_contact_id'] > 0 || (int) $own['asset_location_id'] > 0 || (int) $own['asset_vendor_id'] > 0)) {
+            $has_links = true;
+        }
+        foreach (['asset_credentials', 'asset_documents', 'asset_files', 'contact_assets', 'asset_vendors', 'software_assets', 'service_assets',
+                  'ticket_assets', 'recurring_ticket_assets', 'software_key_asset_assignments'] as $link_table) {
+            if ($has_links) { break; }
+            $q = mysqli_query($mysqli, "SELECT 1 FROM `$link_table` WHERE asset_id = $asset_id LIMIT 1");
+            $has_links = $q && mysqli_num_rows($q) > 0;
+        }
+        // RT1121-R5: single-column references to the asset from client-bound records (the credential 'linked asset', a rack unit, the ticket's main asset)
+        foreach ([['credentials', 'credential_asset_id'], ['rack_units', 'unit_asset_id'], ['tickets', 'ticket_asset_id'], ['recurring_tickets', 'recurring_ticket_asset_id']] as [$ref_table, $ref_col]) {
+            if ($has_links) { break; }
+            $q = mysqli_query($mysqli, "SELECT 1 FROM `$ref_table` WHERE `$ref_col` = $asset_id LIMIT 1");
+            $has_links = $q && mysqli_num_rows($q) > 0;
+        }
+        if (!$has_links) {
+            $q = mysqli_query($mysqli, "SELECT 1 FROM asset_interfaces WHERE interface_asset_id = $asset_id AND interface_network_id IS NOT NULL AND interface_network_id > 0 LIMIT 1");
+            $has_links = $q && mysqli_num_rows($q) > 0;
+        }
+        // RT1121-R5: tickets and recurring tickets that point at the asset (single column or join table) belong to the old client as well.
+        foreach ([
+            "SELECT 1 FROM tickets WHERE ticket_asset_id = $asset_id LIMIT 1",
+            "SELECT 1 FROM ticket_assets WHERE asset_id = $asset_id LIMIT 1",
+            "SELECT 1 FROM recurring_tickets WHERE recurring_ticket_asset_id = $asset_id LIMIT 1",
+            "SELECT 1 FROM recurring_ticket_assets WHERE asset_id = $asset_id LIMIT 1",
+            "SELECT 1 FROM credentials WHERE credential_asset_id = $asset_id LIMIT 1",
+            // RT1121-R6: interface-to-interface cabling (either end), and generic Relationships rows (src or dst), keep the old client's records attached
+            "SELECT 1 FROM asset_interface_links l JOIN asset_interfaces i ON i.interface_id IN (l.interface_a_id, l.interface_b_id) WHERE i.interface_asset_id = $asset_id LIMIT 1",
+            "SELECT 1 FROM entity_links WHERE (src_type = 'asset' AND src_id = $asset_id) OR (dst_type = 'asset' AND dst_id = $asset_id) LIMIT 1",
+        ] as $link_sql) {
+            if ($has_links) { break; }
+            $q = mysqli_query($mysqli, $link_sql);
+            $has_links = !$q || mysqli_num_rows($q) > 0;   // a failed probe refuses the move (fail closed)
+        }
+        if ($has_links) {
+            echo json_encode(['success' => false, 'error' => 'This asset still has a contact, location, network, credential, ticket, document or other link from its current client. Remove those links first, then move it.']);
+            exit;
+        }
+    }
+
     mysqli_query($mysqli, "UPDATE assets SET asset_client_id=$target_client_id WHERE asset_id=$asset_id");
 
     logAction('RMM', 'Asset Assigned',

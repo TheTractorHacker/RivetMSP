@@ -49,7 +49,7 @@ function rivetRmmGrpAssetDevices(\mysqli $mysqli, array $assetIds, string $clien
         return $out;
     }
     $in = implode(',', array_map('intval', $assetIds));
-    $scope = ($clientAccess !== '' && !$isAdmin) ? ' AND (a.asset_client_id = 0 OR a.asset_client_id IN (' . preg_replace('/[^0-9,]/', '', $clientAccess) . '))' : '';
+    $scope = ($clientAccess !== '' && !$isAdmin) ? ' AND a.asset_client_id IN (' . preg_replace('/[^0-9,]/', '', $clientAccess) . ')' : '';
     $seen = [];
     $r = mysqli_query($mysqli, "SELECT a.asset_id, a.asset_name, d.device_id, d.hostname FROM assets a LEFT JOIN endpoint_agent_devices d ON d.asset_id = a.asset_id AND d.retired_at IS NULL AND d.revoked_at IS NULL
         WHERE a.asset_id IN ($in)$scope ORDER BY a.asset_id, d.device_id");

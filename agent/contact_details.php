@@ -1,4 +1,7 @@
 <?php
+// RT1121-R5: declared before the layout include so a role without the module gets a real HTTP 403, not a 200 page after the header
+$page_required_module = 'module_client';
+
 
 // If client_id is in URI then show client Side Bar and client header
 if (isset($_GET['client_id'])) {
@@ -16,7 +19,7 @@ if (isset($_GET['contact_id'])) {
 
     $sql = mysqli_query($mysqli, "SELECT * FROM contacts
         LEFT JOIN clients ON client_id = contact_client_id
-        LEFT JOIN locations ON location_id = contact_location_id
+        LEFT JOIN locations ON location_id = contact_location_id AND location_client_id = contact_client_id
         LEFT JOIN users ON user_id = contact_user_id
         WHERE contact_id = $contact_id
         $client_query
@@ -74,7 +77,7 @@ if (isset($_GET['contact_id'])) {
         LEFT JOIN asset_interfaces ON interface_asset_id = asset_id AND interface_primary = 1
         LEFT JOIN asset_tags ON asset_tag_asset_id = asset_id
         LEFT JOIN tags ON tag_id = asset_tag_tag_id
-        WHERE asset_contact_id = $contact_id
+        WHERE asset_contact_id = $contact_id " . moduleDenySql('module_support') . "
         GROUP BY asset_id
         ORDER BY asset_name ASC"
     );
@@ -84,7 +87,7 @@ if (isset($_GET['contact_id'])) {
     $sql_linked_software = mysqli_query($mysqli, "SELECT * FROM software_contacts, software
         WHERE software_contacts.contact_id = $contact_id
         AND software_contacts.software_id = software.software_id
-        AND software_archived_at IS NULL
+        AND software_archived_at IS NULL " . moduleDenySql('module_support') . "
         ORDER BY software_name ASC"
     );
     $software_count = mysqli_num_rows($sql_linked_software);
@@ -101,7 +104,7 @@ if (isset($_GET['contact_id'])) {
         FROM credentials
         LEFT JOIN credential_tags ON credential_tags.credential_id = credentials.credential_id
         LEFT JOIN tags ON tags.tag_id = credential_tags.tag_id
-        WHERE credential_contact_id = $contact_id
+        WHERE credential_contact_id = $contact_id " . moduleDenySql('module_credential') . "
         GROUP BY credentials.credential_id
         ORDER BY credential_name ASC
     ");
@@ -111,12 +114,12 @@ if (isset($_GET['contact_id'])) {
     $sql_related_tickets = mysqli_query($mysqli, "SELECT * FROM tickets
         LEFT JOIN users ON ticket_assigned_to = user_id
         LEFT JOIN ticket_statuses ON ticket_status = ticket_status_id
-        WHERE ticket_contact_id = $contact_id ORDER BY ticket_id DESC");
+        WHERE ticket_contact_id = $contact_id " . moduleDenySql('module_support') . " ORDER BY ticket_id DESC");
     $ticket_count = mysqli_num_rows($sql_related_tickets);
 
     // Related Recurring Tickets Query
     $sql_related_recurring_tickets = mysqli_query($mysqli, "SELECT * FROM recurring_tickets
-        WHERE recurring_ticket_contact_id = $contact_id
+        WHERE recurring_ticket_contact_id = $contact_id " . moduleDenySql('module_support') . "
         ORDER BY recurring_ticket_next_run DESC"
     );
     $recurring_ticket_count = mysqli_num_rows($sql_related_recurring_tickets);
@@ -151,7 +154,7 @@ if (isset($_GET['contact_id'])) {
      // Linked Services
     $sql_linked_services = mysqli_query($mysqli, "SELECT * FROM service_contacts, services
         WHERE service_contacts.contact_id = $contact_id
-        AND service_contacts.service_id = services.service_id
+        AND service_contacts.service_id = services.service_id " . moduleDenySql('module_support') . "
         ORDER BY service_name ASC"
     );
     $service_count = mysqli_num_rows($sql_linked_services);
@@ -163,7 +166,7 @@ if (isset($_GET['contact_id'])) {
         LEFT JOIN users ON document_created_by = user_id
         WHERE contact_documents.contact_id = $contact_id
         AND contact_documents.document_id = documents.document_id
-        AND document_archived_at IS NULL
+        AND document_archived_at IS NULL " . moduleDenySql('module_support') . "
         ORDER BY document_name ASC"
     );
     $document_count = mysqli_num_rows($sql_linked_documents);
@@ -174,7 +177,7 @@ if (isset($_GET['contact_id'])) {
     $sql_linked_files = mysqli_query($mysqli, "SELECT * FROM contact_files, files
         WHERE contact_files.contact_id = $contact_id
         AND contact_files.file_id = files.file_id
-        AND file_archived_at IS NULL
+        AND file_archived_at IS NULL " . moduleDenySql('module_support') . "
         ORDER BY file_name ASC"
     );
     $file_count = mysqli_num_rows($sql_linked_files);
@@ -283,75 +286,56 @@ if (isset($_GET['contact_id'])) {
                 <li class="breadcrumb-item active"><?php echo $contact_name; ?></li>
             </ol>
 
+<?php
+            // Each menu entry is shown only to a role that can really use it: the modals and handlers behind them need WRITE level on the owning module
+            // (support for tickets/assets/documents/files, credential for credentials), so a read-only role is not offered buttons that answer 403.
+            $cd_w_support = lookupUserPermission("module_support") >= 2;
+            $cd_w_cred = lookupUserPermission("module_credential") >= 2;
+            $cd_new = [];
+            $cd_link = [];
+            if ($cd_w_support) {
+                $cd_new[] = '<a class="dropdown-item text-dark ajax-modal" href="#" data-modal-url="modals/ticket/ticket_add.php?' . $client_url . '&contact_id=' . $contact_id . '" data-modal-size="lg"><i class="fa fa-fw fa-life-ring me-2"></i>New Ticket</a>';
+                $cd_new[] = '<a class="dropdown-item text-dark ajax-modal" href="#" data-modal-url="modals/recurring_ticket/recurring_ticket_add.php?' . $client_url . '&contact_id=' . $contact_id . '" data-modal-size="lg"><i class="fa fa-fw fa-recycle me-2"></i>New Recurring Ticket</a>';
+                $cd_new[] = '<a class="dropdown-item text-dark ajax-modal" href="#" data-modal-url="modals/asset/asset_add.php?' . $client_url . '&contact_id=' . $contact_id . '"><i class="fa fa-fw fa-desktop me-2"></i>New Asset</a>';
+            }
+            if ($cd_w_cred) {
+                $cd_new[] = '<a class="dropdown-item text-dark ajax-modal" href="#" data-modal-url="modals/credential/credential_add.php?' . $client_url . '&contact_id=' . $contact_id . '"><i class="fa fa-fw fa-key me-2"></i>New Credential</a>';
+            }
+            if ($cd_w_support) {
+                $cd_new[] = '<a class="dropdown-item text-dark ajax-modal" href="#" data-modal-url="modals/document/document_add.php?' . $client_url . '&contact_id=' . $contact_id . '" data-modal-size="lg"><i class="fa fa-fw fa-file-alt me-2"></i>New Document</a>';
+                $cd_new[] = '<a class="dropdown-item text-dark ajax-modal" href="#" data-modal-url="modals/file/file_upload.php?' . $client_url . '&contact_id=' . $contact_id . '"><i class="fa fa-fw fa-upload me-2"></i>Upload file(s)</a>';
+            }
+            $cd_new[] = '<a class="dropdown-item text-dark ajax-modal" href="#" data-modal-url="modals/contact/contact_note_add.php?id=' . $contact_id . '"><i class="fas fa-fw fa-sticky-note me-2"></i>New Note</a>';
+            if ($cd_w_support) {
+                $cd_link[] = '<a class="dropdown-item text-dark ajax-modal" href="#" data-modal-url="modals/contact/contact_link_asset.php?id=' . $contact_id . '"><i class="fa fa-fw fa-desktop me-2"></i>Asset</a>';
+                $cd_link[] = '<a class="dropdown-item text-dark ajax-modal" href="#" data-modal-url="modals/contact/contact_link_software.php?id=' . $contact_id . '"><i class="fa fa-fw fa-cube me-2"></i>License</a>';
+            }
+            if ($cd_w_cred) {
+                $cd_link[] = '<a class="dropdown-item text-dark ajax-modal" href="#" data-modal-url="modals/contact/contact_link_credential.php?id=' . $contact_id . '"><i class="fa fa-fw fa-key me-2"></i>Credential</a>';
+            }
+            if ($cd_w_support) {
+                $cd_link[] = '<a class="dropdown-item text-dark ajax-modal" href="#" data-modal-url="modals/contact/contact_link_service.php?id=' . $contact_id . '"><i class="fa fa-fw fa-stream me-2"></i>Service</a>';
+                $cd_link[] = '<a class="dropdown-item text-dark ajax-modal" href="#" data-modal-url="modals/contact/contact_link_document.php?id=' . $contact_id . '"><i class="fa fa-fw fa-folder me-2"></i>Document</a>';
+                $cd_link[] = '<a class="dropdown-item text-dark ajax-modal" href="#" data-modal-url="modals/contact/contact_link_file.php?id=' . $contact_id . '"><i class="fa fa-fw fa-paperclip me-2"></i>File</a>';
+            }
+            $cd_divider = '<div class="dropdown-divider"></div>';
+?>
             <div class="btn-group mb-3">
                 <div class="dropdown dropleft me-2">
                     <button type="button" class="btn btn-primary" data-bs-toggle="dropdown" data-boundary="window"><i class="fas fa-plus me-2"></i>New</button>
                     <div class="dropdown-menu">
-                        <a class="dropdown-item text-dark ajax-modal" href="#" data-modal-url="modals/ticket/ticket_add.php?<?= $client_url ?>&contact_id=<?= $contact_id ?>" data-modal-size="lg">
-                            <i class="fa fa-fw fa-life-ring me-2"></i>New Ticket
-                        </a>
-                        <div class="dropdown-divider"></div>
-                        <a class="dropdown-item text-dark ajax-modal" href="#" data-modal-url="modals/recurring_ticket/recurring_ticket_add.php?<?= $client_url ?>&contact_id=<?= $contact_id ?>" data-modal-size="lg">
-                            <i class="fa fa-fw fa-recycle me-2"></i>New Recurring Ticket
-                        </a>
-                        <div class="dropdown-divider"></div>
-                        <a class="dropdown-item text-dark ajax-modal" href="#" data-modal-url="modals/asset/asset_add.php?<?= $client_url ?>&contact_id=<?= $contact_id ?>">
-                            <i class="fa fa-fw fa-desktop me-2"></i>New Asset
-                        </a>
-                        <div class="dropdown-divider"></div>
-                        <a class="dropdown-item text-dark ajax-modal" href="#" data-modal-url="modals/credential/credential_add.php?<?= $client_url ?>&contact_id=<?= $contact_id ?>">
-                            <i class="fa fa-fw fa-key me-2"></i>New Credential
-                        </a>
-                        <div class="dropdown-divider"></div>
-                        <a class="dropdown-item text-dark ajax-modal" href="#" data-modal-url="modals/document/document_add.php?<?= $client_url ?>&contact_id=<?= $contact_id ?>" data-modal-size="lg">
-                            <i class="fa fa-fw fa-file-alt me-2"></i>New Document
-                        </a>
-                        <div class="dropdown-divider"></div>
-                        <a class="dropdown-item text-dark ajax-modal" href="#" data-modal-url="modals/file/file_upload.php?<?= $client_url ?>&contact_id=<?= $contact_id ?>">
-                            <i class="fa fa-fw fa-upload me-2"></i>Upload file(s)
-                        </a>
-                        <div class="dropdown-divider"></div>
-                        <a class="dropdown-item text-dark ajax-modal" href="#"
-                            data-modal-url="modals/contact/contact_note_add.php?id=<?= $contact_id ?>">
-                            <i class="fas fa-fw fa-sticky-note me-2"></i>New Note
-                        </a>
+                        <?= implode($cd_divider, $cd_new) ?>
                     </div>
                 </div>
+<?php if ($cd_link) { ?>
 
                 <div class="dropdown dropleft">
                     <button type="button" class="btn btn-outline-primary" data-bs-toggle="dropdown" data-boundary="window"><i class="fas fa-link me-2"></i>Link</button>
                     <div class="dropdown-menu">
-                        <a class="dropdown-item text-dark ajax-modal" href="#"
-                            data-modal-url="modals/contact/contact_link_asset.php?id=<?= $contact_id ?>">
-                            <i class="fa fa-fw fa-desktop me-2"></i>Asset
-                        </a>
-                        <div class="dropdown-divider"></div>
-                        <a class="dropdown-item text-dark ajax-modal" href="#"
-                            data-modal-url="modals/contact/contact_link_software.php?id=<?= $contact_id ?>">
-                            <i class="fa fa-fw fa-cube me-2"></i>License
-                        </a>
-                        <div class="dropdown-divider"></div>
-                        <a class="dropdown-item text-dark ajax-modal" href="#"
-                            data-modal-url="modals/contact/contact_link_credential.php?id=<?= $contact_id ?>">
-                            <i class="fa fa-fw fa-key me-2"></i>Credential
-                        </a>
-                        <div class="dropdown-divider"></div>
-                        <a class="dropdown-item text-dark ajax-modal" href="#"
-                            data-modal-url="modals/contact/contact_link_service.php?id=<?= $contact_id ?>">
-                            <i class="fa fa-fw fa-stream me-2"></i>Service
-                        </a>
-                        <div class="dropdown-divider"></div>
-                        <a class="dropdown-item text-dark ajax-modal" href="#"
-                            data-modal-url="modals/contact/contact_link_document.php?id=<?= $contact_id ?>">
-                            <i class="fa fa-fw fa-folder me-2"></i>Document
-                        </a>
-                        <div class="dropdown-divider"></div>
-                        <a class="dropdown-item text-dark ajax-modal" href="#"
-                            data-modal-url="modals/contact/contact_link_file.php?id=<?= $contact_id ?>">
-                            <i class="fa fa-fw fa-paperclip me-2"></i>File
-                        </a>
+                        <?= implode($cd_divider, $cd_link) ?>
                     </div>
                 </div>
+<?php } ?>
             </div>
 
             <div class="card card-dark">
@@ -422,10 +406,12 @@ if (isset($_GET['contact_id'])) {
                 <div class="card-header py-2">
                     <h3 class="card-title mt-2"><i class="fa fa-fw fa-desktop me-2"></i>Related Assets</h3>
                     <div class="card-tools">
+<?php if (lookupUserPermission("module_support") >= 2) { ?>
                         <button type="button" class="btn btn-primary ajax-modal"
                             data-modal-url="modals/contact/contact_link_asset.php?id=<?= $contact_id ?>">
                             <i class="fas fa-link me-2"></i>Link Asset
                         </button>
+<?php } ?>
                     </div>
                 </div>
                 <div class="card-body">
@@ -556,12 +542,14 @@ if (isset($_GET['contact_id'])) {
                                                     data-modal-url="modals/asset/asset_copy.php?id=<?= $asset_id ?>">
                                                     <i class="fas fa-fw fa-copy me-2"></i>Copy
                                                 </a>
+                                                <?php if (lookupUserPermission("module_client") >= 2 && lookupUserPermission("module_support") >= 2) { // MSP-TENANT-1 (r4): the handler needs write level ?>
                                                 <div class="dropdown-divider"></div>
                                                 <a class="dropdown-item"
                                                     href="post.php?unlink_asset_from_contact&contact_id=<?= $contact_id ?>&asset_id=<?= $asset_id ?>&csrf_token=<?= $_SESSION['csrf_token'] ?>"
                                                     class="btn btn-secondary btn-sm" title="Unlink">
                                                     <i class="fas fa-fw fa-unlink me-2"></i>Unlink
                                                 </a>
+                                                <?php } ?>
                                                 <?php if ($session_is_admin) { ?>
                                                     <div class="dropdown-divider"></div>
                                                     <a class="dropdown-item text-danger" href="post.php?archive_asset=<?= $asset_id ?>&csrf_token=<?php echo $_SESSION['csrf_token'] ?>">
@@ -595,9 +583,11 @@ if (isset($_GET['contact_id'])) {
                 <div class="card-header py-2">
                     <h3 class="card-title mt-2"><i class="fa fa-fw fa-key me-2"></i>Credentials</h3>
                     <div class="card-tools">
+<?php if (lookupUserPermission("module_credential") >= 2) { ?>
                         <button type="button" class="btn btn-primary ajax-modal" data-modal-url="modals/contact/contact_link_credential.php?id=<?= $contact_id ?>">
                             <i class="fas fa-link me-2"></i>Link Credential
                         </button>
+<?php } ?>
                     </div>
                 </div>
                 <div class="card-body">
@@ -699,12 +689,14 @@ if (isset($_GET['contact_id'])) {
                                                 <a class="dropdown-item share-link-trigger" href="#" data-bs-toggle="modal" data-bs-target="#shareModal" data-client-id="<?php echo $client_id; ?>" data-item-type="Credential" data-item-ref-id="<?php echo $credential_id; ?>">
                                                     <i class="fas fa-fw fa-share-alt me-2"></i>Share
                                                 </a>
+                                                <?php if (lookupUserPermission("module_client") >= 2 && lookupUserPermission("module_credential") >= 2) { // MSP-TENANT-1 (r4): the handler needs write level ?>
                                                 <div class="dropdown-divider"></div>
                                                 <a class="dropdown-item"
                                                     href="post.php?unlink_credential_from_contact&contact_id=<?php echo $contact_id; ?>&credential_id=<?php echo $credential_id; ?>&csrf_token=<?= $_SESSION['csrf_token'] ?>"
                                                     class="btn btn-secondary btn-sm" title="Unlink">
                                                     <i class="fas fa-fw fa-unlink me-2"></i>Unlink
                                                 </a>
+                                                <?php } ?>
                                                 <?php if ($session_is_admin) { ?>
                                                     <div class="dropdown-divider"></div>
                                                     <a class="dropdown-item text-danger text-bold" href="post.php?delete_credential=<?php echo $credential_id; ?>&csrf_token=<?= $_SESSION['csrf_token'] ?>">
@@ -735,9 +727,11 @@ if (isset($_GET['contact_id'])) {
                 <div class="card-header py-2">
                     <h3 class="card-title mt-2"><i class="fa fa-fw fa-cube me-2"></i>Related Licenses</h3>
                     <div class="card-tools">
+<?php if (lookupUserPermission("module_support") >= 2) { ?>
                         <button type="button" class="btn btn-primary ajax-modal" data-modal-url="modals/contact/contact_link_software.php?id=<?= $contact_id ?>">
                             <i class="fas fa-link me-2"></i>Link License
                         </button>
+<?php } ?>
                     </div>
                 </div>
                 <div class="card-body">
@@ -796,7 +790,9 @@ if (isset($_GET['contact_id'])) {
                                     <td><?php echo $software_license_type; ?></td>
                                     <td><?php echo "$seat_count / $software_seats"; ?></td>
                                     <td class="text-center">
+                                        <?php if (lookupUserPermission("module_client") >= 2 && lookupUserPermission("module_support") >= 2) { ?>
                                         <a href="post.php?unlink_software_from_contact&contact_id=<?php echo $contact_id; ?>&software_id=<?php echo $software_id; ?>&csrf_token=<?= $_SESSION['csrf_token'] ?>" class="btn btn-secondary btn-sm" title="Remove License"><i class="fas fa-fw fa-unlink"></i></a>
+                                        <?php } ?>
                                     </td>
                                 </tr>
 
@@ -886,11 +882,13 @@ if (isset($_GET['contact_id'])) {
                 <div class="card-header py-2">
                     <h3 class="card-title mt-2"><i class="fa fa-fw fa-life-ring me-2"></i>Related Tickets</h3>
                     <div class="card-tools">
+                        <?php if (lookupUserPermission('module_support') >= 2) { /* RT1121-R5: the modal is module_support write */ ?>
                         <button type="button" class="btn btn-primary ajax-modal"
                             data-modal-url="modals/ticket/ticket_add.php?<?= $client_url ?>&contact_id=<?= $contact_id ?>"
                             data-modal-size="lg">
                             <i class="fas fa-plus me-2"></i>New Ticket
                         </button>
+                        <?php } ?>
                     </div>
                 </div>
                 <div class="card-body">
@@ -980,9 +978,11 @@ if (isset($_GET['contact_id'])) {
                 <div class="card-header py-2">
                     <h3 class="card-title mt-2"><i class="fa fa-fw fa-stream me-2"></i>Linked Services</h3>
                     <div class="card-tools">
+<?php if (lookupUserPermission("module_support") >= 2) { ?>
                         <button type="button" class="btn btn-primary ajax-modal" data-modal-url="modals/contact/contact_link_service.php?id=<?= $contact_id ?>">
                             <i class="fas fa-link me-2"></i>Link Service
                         </button>
+<?php } ?>
                     </div>
                 </div>
                 <div class="card-body">
@@ -1018,7 +1018,9 @@ if (isset($_GET['contact_id'])) {
                                     <td><?php echo $service_category; ?></td>
                                     <td><?php echo $service_importance; ?></td>
                                     <td class="text-center">
+                                        <?php if (lookupUserPermission("module_client") >= 2 && lookupUserPermission("module_support") >= 2) { ?>
                                         <a href="post.php?unlink_service_from_contact&contact_id=<?php echo $contact_id; ?>&service_id=<?php echo $service_id; ?>&csrf_token=<?= $_SESSION['csrf_token'] ?>" class="btn btn-secondary btn-sm" title="Unlink"><i class="fas fa-fw fa-unlink"></i></a>
+                                        <?php } ?>
                                     </td>
                                 </tr>
 
@@ -1038,9 +1040,11 @@ if (isset($_GET['contact_id'])) {
                 <div class="card-header py-2">
                     <h3 class="card-title mt-2"><i class="fa fa-fw fa-folder me-2"></i>Linked Documents</h3>
                     <div class="card-tools">
+<?php if (lookupUserPermission("module_support") >= 2) { ?>
                         <button type="button" class="btn btn-primary ajax-modal" data-modal-url="modals/contact/contact_link_document.php?id=<?= $contact_id ?>">
                             <i class="fas fa-link me-2"></i>Link Document
                         </button>
+<?php } ?>
                     </div>
                 </div>
                 <div class="card-body">
@@ -1084,7 +1088,9 @@ if (isset($_GET['contact_id'])) {
                                             data-modal-url="modals/document/document_view.php?id=<?= $document_id ?>">
                                             <i class="fas fa-fw fa-eye"></i>
                                         </a>
+                                        <?php if (lookupUserPermission("module_support") >= 2) { ?>
                                         <a href="post.php?unlink_contact_from_document&contact_id=<?php echo $contact_id; ?>&document_id=<?php echo $document_id; ?>&csrf_token=<?= $_SESSION['csrf_token'] ?>" class="btn btn-secondary btn-sm" title="Unlink"><i class="fas fa-fw fa-unlink"></i></a>
+                                        <?php } ?>
                                     </td>
                                 </tr>
 
@@ -1104,9 +1110,11 @@ if (isset($_GET['contact_id'])) {
                 <div class="card-header py-2">
                     <h3 class="card-title mt-2"><i class="fa fa-fw fa-folder me-2"></i>Linked Files</h3>
                     <div class="card-tools">
+<?php if (lookupUserPermission("module_support") >= 2) { ?>
                         <button type="button" class="btn btn-primary ajax-modal" data-modal-url="modals/contact/contact_link_file.php?id=<?= $contact_id ?>">
                             <i class="fas fa-link me-2"></i>Link File
                         </button>
+<?php } ?>
                     </div>
                 </div>
                 <div class="card-body">
@@ -1147,7 +1155,9 @@ if (isset($_GET['contact_id'])) {
                                     <td><?php echo $file_size_KB; ?> KB</td>
                                     <td><?php echo $file_created_at; ?></td>
                                     <td class="text-center">
+                                        <?php if (lookupUserPermission("module_client") >= 2 && lookupUserPermission("module_support") >= 2) { ?>
                                         <a href="post.php?unlink_contact_from_file&contact_id=<?php echo $contact_id; ?>&file_id=<?php echo $file_id; ?>&csrf_token=<?= $_SESSION['csrf_token'] ?>" class="btn btn-secondary btn-sm" title="Unlink"><i class="fas fa-fw fa-unlink"></i></a>
+                                        <?php } ?>
                                     </td>
                                 </tr>
 

@@ -11,6 +11,10 @@ function secAudit(...$a) { global $audits; $audits[] = $a[0]; }
 $src = file_get_contents(__DIR__ . '/../includes/security_policy.php');
 preg_match('/    function secReauthPassword\(.*?\n    }\n/s', $src, $m);
 eval($m[0]);
+preg_match('/    function secNotifyReauthLocked\(.*?\n    }\n/s', $src, $m3);   // round 2: the lock also notifies the owner (once an hour, needs Redis)
+eval($m3[0]);
+preg_match('/    function secReauthPasswordResult\(.*?\n    }\n/s', $src, $m2);   // MSP-AUTH-11: secReauthPassword() is a wrapper over it
+eval($m2[0]);
 $mysqli->query("SET SESSION sql_mode=''");
 $h = password_hash('correct horse', PASSWORD_DEFAULT);
 $mysqli->query("INSERT INTO users (user_id,user_name,user_email,user_password,user_type,user_status) VALUES (1,'a','a@x',  '" . $mysqli->real_escape_string($h) . "',1,1)");

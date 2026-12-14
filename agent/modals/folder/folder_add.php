@@ -5,7 +5,15 @@ require_once '../../../includes/modal_header.php';
 $client_id = intval($_GET['client_id'] ?? 0);
 $current_folder_id = intval($_GET['current_folder_id'] ?? 0);
 $folder_location = intval($_GET['folder_location'] ?? 0); // 0/1 = files & documents, 2 = credentials
-$folder_name = nullable_htmlentities(getFieldByID('folders', $current_folder_id, 'folder_name') ?? '/');
+// The parent folder must belong to this client (defence in depth beside modal_header's owner map): another client's folder name is never shown.
+$folder_name = '/';
+if ($current_folder_id > 0) {
+    $fa_row = mysqli_fetch_assoc(mysqli_query($mysqli, "SELECT folder_name FROM folders WHERE folder_id = $current_folder_id AND folder_client_id = $client_id"));
+    $folder_name = nullable_htmlentities($fa_row['folder_name'] ?? '/');
+    if (!$fa_row) {
+        $current_folder_id = 0;
+    }
+}
 
 ob_start();
 

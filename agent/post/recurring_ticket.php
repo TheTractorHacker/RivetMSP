@@ -18,6 +18,17 @@ if (isset($_POST['add_recurring_ticket'])) {
 
     enforceClientAccess();
 
+    // MSP-TENANT-2 (r5): linked records must belong to this client, checked BEFORE the write
+    require_once dirname(__DIR__, 2) . '/includes/same_client.php';
+    assertSameClient('contact', $contact_id, $client_id);
+    assertSameClient('asset', $asset_id, $client_id);
+    assertSameClient('asset', $_POST['additional_assets'] ?? [], $client_id);
+    // RT1121-R6: a technician restricted to other clients is not assigned (or notified about) this client's recurring ticket
+    if ($assigned_to > 0 && !staffMayWorkClient($mysqli, $assigned_to, $client_id)) {
+        flash_alert('That technician is restricted to other clients; nothing was changed.', 'error');
+        redirect();
+    }
+
     $start_date = sanitizeInput($_POST['start_date']);
 
     mysqli_query($mysqli, "INSERT INTO recurring_tickets SET recurring_ticket_subject = '$subject', recurring_ticket_details = '$details', recurring_ticket_priority = '$priority', recurring_ticket_frequency = '$frequency', recurring_ticket_billable = $billable, recurring_ticket_start_date = '$start_date', recurring_ticket_next_run = '$start_date', recurring_ticket_assigned_to = $assigned_to, recurring_ticket_created_by = $session_user_id, recurring_ticket_client_id = $client_id, recurring_ticket_contact_id = $contact_id, recurring_ticket_asset_id = $asset_id, recurring_ticket_category = $category_id");
@@ -54,6 +65,21 @@ if (isset($_POST['edit_recurring_ticket'])) {
     $client_id = intval(getFieldById('recurring_tickets', $recurring_ticket_id, 'recurring_ticket_client_id'));
 
     enforceClientAccess();
+
+    // MSP-TENANT-2 (r5): linked records must belong to this client, checked BEFORE the write
+    require_once dirname(__DIR__, 2) . '/includes/same_client.php';
+    assertSameClientUnlessUnchanged('contact', $contact_id, intval(getFieldById('recurring_tickets', $recurring_ticket_id, 'recurring_ticket_contact_id')), $client_id);
+    assertSameClientUnlessUnchanged('asset', $asset_id, intval(getFieldById('recurring_tickets', $recurring_ticket_id, 'recurring_ticket_asset_id')), $client_id);
+    // RT1121-R6: additional assets already attached (legacy) stay saveable; only newly added ones must belong to the client
+    $stored_extra = [];
+    $se = mysqli_query($mysqli, "SELECT asset_id FROM recurring_ticket_assets WHERE recurring_ticket_id = $recurring_ticket_id");
+    while ($se && ($sr = mysqli_fetch_row($se))) { $stored_extra[] = (int) $sr[0]; }
+    assertSameClient('asset', array_values(array_diff(array_map('intval', (array) ($_POST['additional_assets'] ?? [])), $stored_extra)), $client_id);
+    // RT1121-R6: a changed technician must be allowed to work this client (an unchanged legacy assignee stays saveable)
+    if ($assigned_to > 0 && $assigned_to !== intval(getFieldById('recurring_tickets', $recurring_ticket_id, 'recurring_ticket_assigned_to')) && !staffMayWorkClient($mysqli, $assigned_to, $client_id)) {
+        flash_alert('That technician is restricted to other clients; nothing was changed.', 'error');
+        redirect();
+    }
 
     mysqli_query($mysqli, "UPDATE recurring_tickets SET recurring_ticket_subject = '$subject', recurring_ticket_details = '$details', recurring_ticket_priority = '$priority', recurring_ticket_frequency = '$frequency', recurring_ticket_billable = $billable, recurring_ticket_next_run = '$next_run_date', recurring_ticket_assigned_to = $assigned_to, recurring_ticket_asset_id = $asset_id, recurring_ticket_contact_id = $contact_id, recurring_ticket_category = $category_id WHERE recurring_ticket_id = $recurring_ticket_id");
 
@@ -457,8 +483,13 @@ if (isset($_POST['bulk_assign_recurring_ticket'])) {
     // POST variables
     $assign_to = intval($_POST['assign_to']);
 
-    // Get a Recurring Ticket Count
-    $recurring_ticket_count = count($_POST['recurring_ticket_ids']);
+    // R7: counts only the rows actually assigned; a row of a client the technician is restricted from is skipped (no mid-loop abort after earlier rows changed)
+    $recurring_ticket_count = 0;
+    $skipped_count = 0;
+    $agent_name = $assign_to == 0 ? 'No One' : '';
+    $agent_email = '';
+    $tickets_assigned_body = '';
+    $notify_client_id = null;
 
     // Assign Tech to Selected Recurring Tickets
     if (!empty($_POST['recurring_ticket_ids'])) {
@@ -467,6 +498,9 @@ if (isset($_POST['bulk_assign_recurring_ticket'])) {
 
             $sql = mysqli_query($mysqli, "SELECT * FROM recurring_tickets WHERE recurring_ticket_id = $recurring_ticket_id");
             $row = mysqli_fetch_assoc($sql);
+            if (!$row) {
+                continue;
+            }
 
             $recurring_ticket_name = sanitizeInput($row['recurring_ticket_name']);
             $recurring_ticket_subject = sanitizeInput($row['recurring_ticket_subject']);
@@ -480,7 +514,7 @@ if (isset($_POST['bulk_assign_recurring_ticket'])) {
                 $agent_name = "No One";
             } else {
                 // Get & verify assigned agent details
-                $agent_details_sql = mysqli_query($mysqli, "SELECT user_name, user_email FROM users LEFT JOIN user_settings ON users.user_id = user_settings.user_id WHERE users.user_id = $assign_to");
+                $agent_details_sql = mysqli_query($mysqli, "SELECT user_name, user_email FROM users LEFT JOIN user_settings ON users.user_id = user_settings.user_id WHERE users.user_id = $assign_to AND user_type = 1 AND user_archived_at IS NULL");
                 $agent_details = mysqli_fetch_assoc($agent_details_sql);
 
                 $agent_name = sanitizeInput($agent_details['user_name']);
@@ -490,6 +524,10 @@ if (isset($_POST['bulk_assign_recurring_ticket'])) {
                     flash_alert("Invalid agent!", 'error');
                     redirect();
                 }
+                if (!staffMayWorkClient($mysqli, $assign_to, $client_id)) {   // RT1121-R6 / R7: skip and count, like bulk_assign_ticket
+                    $skipped_count++;
+                    continue;
+                }
             }
 
             // Update recurring ticket
@@ -498,13 +536,15 @@ if (isset($_POST['bulk_assign_recurring_ticket'])) {
             logAction("Recurring_Ticket", "Edit", "$session_name reassigned recurring ticket $recurring_ticket_subject to $agent_name", $client_id, $recurring_ticket_id);
 
             $tickets_assigned_body .= "$recurring_ticket_subject<br>";
+            $recurring_ticket_count++;
+            $notify_client_id = ($notify_client_id === null || $notify_client_id === $client_id) ? $client_id : 0;
         } // End For Each Ticket ID Loop
 
         // Notification
-        if ($session_user_id != $assign_to && $assign_to != 0) {
+        if ($recurring_ticket_count > 0 && $session_user_id != $assign_to && $assign_to != 0) {
 
             // App Notification
-            notifyUser($assign_to, 'Recurring Ticket', "$recurring_ticket_count Recurring Tickets have been assigned to you by $session_name", "recurring_tickets.php?assigned=$assign_to", $client_id);
+            notifyUser($assign_to, 'Recurring Ticket', "$recurring_ticket_count Recurring Tickets have been assigned to you by $session_name", "recurring_tickets.php?assigned=$assign_to", intval($notify_client_id));
 
             // Agent Email Notification
             if ((!empty($config_smtp_host) || !empty($config_smtp_provider))) {
@@ -534,7 +574,11 @@ if (isset($_POST['bulk_assign_recurring_ticket'])) {
         }
     }
 
-    flash_alert("Assigned <strong>$recurring_ticket_count</strong> Recurring Tickets to <strong>$agent_name</strong>");
+    if ($recurring_ticket_count === 0) {
+        flash_alert($skipped_count > 0 ? 'That technician is restricted to other clients; nothing was changed.' : 'No recurring tickets were assigned.', 'error');
+    } else {
+        flash_alert("Assigned <strong>$recurring_ticket_count</strong> Recurring Tickets to <strong>$agent_name</strong>" . ($skipped_count > 0 ? " ($skipped_count skipped: technician restricted to other clients)" : ''), $skipped_count > 0 ? 'warning' : 'success');
+    }
 
     redirect();
 

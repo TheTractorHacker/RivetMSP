@@ -18,6 +18,10 @@ if(isset($_POST['add_location'])){
 
     enforceClientAccess();
 
+    // MSP-TENANT-2 (r5): linked records must belong to this client, checked BEFORE the write
+    require_once dirname(__DIR__, 2) . '/includes/same_client.php';
+    assertSameClient('contact', $contact, $client_id);
+
     if(!file_exists("../uploads/clients/$client_id")) {
         mkdir("../uploads/clients/$client_id");
     }
@@ -41,7 +45,7 @@ if(isset($_POST['add_location'])){
     }
 
     if (isset($_FILES['file']['tmp_name'])) {
-        if ($new_file_name = checkFileUpload($_FILES['file'], array('jpg', 'jpeg', 'gif', 'png', 'webp'))) {
+        if ($new_file_name = checkImageUpload($_FILES['file'], array('jpg', 'jpeg', 'gif', 'png', 'webp'))) {
 
             $file_tmp_path = $_FILES['file']['tmp_name'];
 
@@ -117,6 +121,10 @@ if(isset($_POST['edit_location'])){
 
     enforceClientAccess();
 
+    // MSP-TENANT-2 (r5): linked records must belong to this client, checked BEFORE the write
+    require_once dirname(__DIR__, 2) . '/includes/same_client.php';
+    assertSameClientUnlessUnchanged('contact', $contact, intval(getFieldById('locations', $location_id, 'location_contact_id')), $client_id);
+
     if(!file_exists("../uploads/clients/$client_id")) {
         mkdir("../uploads/clients/$client_id");
     }
@@ -141,7 +149,7 @@ if(isset($_POST['edit_location'])){
         }
     }
 
-    if ($new_file_name = checkFileUpload($_FILES['file'], array('jpg', 'jpeg', 'gif', 'png', 'webp'))) {
+    if ($new_file_name = checkImageUpload($_FILES['file'], array('jpg', 'jpeg', 'gif', 'png', 'webp'))) {
 
         $file_tmp_path = $_FILES['file']['tmp_name'];
 

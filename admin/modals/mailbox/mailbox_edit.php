@@ -16,6 +16,8 @@ $mb_encryption = $row['mailbox_imap_encryption'] ?? '';
 $mb_parse_unknown = intval($row['mailbox_parse_unknown_senders']);
 $mb_default_client_id = intval($row['mailbox_default_client_id']);
 $mb_active     = intval($row['mailbox_active']);
+$mb_sa_all     = \RivetMSP\Mail\MailSettings::all($mysqli);
+$mb_sa_own     = (string) ($mb_sa_all['sender_auth_mode_mb_' . $mailbox_id] ?? '');
 
 $mb_is_oauth   = in_array($mb_type, ['google_oauth', 'microsoft_oauth'], true);
 $mb_has_token  = !empty($row['mailbox_oauth_refresh_token_enc']);
@@ -193,6 +195,22 @@ ob_start();
                 </select>
             </div>
             <small class="form-text text-muted">If set, tickets from senders that don't match a contact are routed to this client instead of a guest ticket.</small>
+        </div>
+
+        <div class="form-group">
+            <label>Sender verification</label>
+            <select class="form-control" name="sender_auth_mode_mb">
+                <?php foreach (['' => 'Use the default (Mail intake settings)', 'off' => 'Off', 'warn' => 'Warn only', 'enforce' => 'Hold unverified mail for review'] as $sa_v => $sa_l) { ?>
+                <option value="<?= $sa_v ?>" <?= $mb_sa_own === $sa_v ? 'selected' : '' ?>><?= $sa_l ?></option>
+                <?php } ?>
+            </select>
+            <small class="form-text text-muted">Uses the mail provider's SPF/DKIM/DMARC verdict. Do not choose Hold for IMAP behind a forwarder that does not add an Authentication-Results header.</small>
+        </div>
+
+        <div class="form-group">
+            <label>Trusted authserv-id(s) for this mailbox</label>
+            <input type="text" class="form-control" name="sender_auth_authserv_ids_mb" maxlength="250" value="<?= nullable_htmlentities((string) ($mb_sa_all['sender_auth_authserv_ids_mb_' . $mailbox_id] ?? '')) ?>" placeholder="Blank: use the list in Mail intake settings">
+            <small class="form-text text-muted">Replaces the global list for this mailbox only (the built-in Google and Microsoft ids still apply). Enter <code>none</code> to ignore the global list for this mailbox.</small>
         </div>
 
         <div class="form-group">

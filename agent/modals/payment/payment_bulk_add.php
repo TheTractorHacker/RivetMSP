@@ -15,21 +15,33 @@ $sql = mysqli_query(
 $row = mysqli_fetch_assoc($sql);
 $client_name = nullable_htmlentities($row['client_name']);
 $client_currency_code = nullable_htmlentities($row['client_currency_code']);
+$client_currency_raw = (string) $row['client_currency_code'];
 $contact_name = nullable_htmlentities($row['contact_name']);
 $contact_email = nullable_htmlentities($row['contact_email']);
 
-//Add up all the payments for the invoice and get the total amount paid to the invoice
-$sql_invoice_amounts = mysqli_query($mysqli, "SELECT SUM(invoice_amount) AS invoice_amounts FROM invoices WHERE invoice_client_id = $client_id AND invoice_status != 'Draft' AND invoice_status != 'Cancelled' AND invoice_status != 'Non-Billable'");
-$row = mysqli_fetch_assoc($sql_invoice_amounts);
-
-$invoice_amounts = floatval($row['invoice_amounts']);
-
-$sql_amount_paid = mysqli_query($mysqli, "SELECT SUM(payment_amount) AS amount_paid FROM payments, invoices WHERE payment_invoice_id = invoice_id AND invoice_client_id = $client_id");
-$row = mysqli_fetch_assoc($sql_amount_paid);
-
-$amount_paid = floatval($row['amount_paid']);
-
-$balance = $invoice_amounts - $amount_paid;
+// R3 M2: the balance is worked out PER CURRENCY over the same invoices the handler applies a batch payment to (open for payment, balance above zero), so the
+// amount offered always belongs to one currency and the payment goes to that currency's invoices.
+$sql_open = mysqli_query($mysqli, "SELECT invoice_currency_code,
+        invoice_amount - IFNULL((SELECT SUM(payment_amount) FROM payments WHERE payment_invoice_id = invoice_id), 0) AS invoice_balance
+    FROM invoices WHERE invoice_client_id = $client_id AND invoice_status IN ('Sent', 'Viewed', 'Partial', 'Overdue')");
+$balances = [];   // currency => balance in cents
+while ($inv = mysqli_fetch_assoc($sql_open)) {
+    $cents = moneyToCents($inv['invoice_balance']);
+    if ($cents > 0) {
+        $cur = strtoupper((string) $inv['invoice_currency_code']);
+        $balances[$cur] = ($balances[$cur] ?? 0) + $cents;
+    }
+}
+ksort($balances);
+// Default: the client's own currency when it has open invoices, else the company currency, else the first one
+$default_currency = array_key_first($balances);
+foreach ([strtoupper((string) $row['client_currency_code']), strtoupper((string) $session_company_currency)] as $candidate) {
+    if (isset($balances[$candidate])) {
+        $default_currency = $candidate;
+        break;
+    }
+}
+$balance = $default_currency !== null ? $balances[$default_currency] / 100 : 0;
 
 ob_start();
 
@@ -45,7 +57,6 @@ ob_start();
     <input type="hidden" name="csrf_token" value="<?= $_SESSION['csrf_token'] ?>">
     <input type="hidden" name="client_id" value="<?php echo $client_id; ?>">
     <input type="hidden" name="balance" value="<?php echo $balance; ?>">
-    <input type="hidden" name="currency_code" value="<?php echo $client_currency_code; ?>">
     <div class="modal-body">
 
         <div class="alert alert-info">
@@ -76,13 +87,32 @@ ob_start();
                         <div class="input-group-prepend">
                             <span class="input-group-text"><i class="fa fa-fw fa-dollar-sign"></i></span>
                         </div>
-                        <input type="text" class="form-control" inputmode="decimal" pattern="[0-9]*\.?[0-9]{0,2}" name="amount" value="<?php echo number_format($balance, 2, '.', ''); ?>" placeholder="0.00" required>
+                        <input type="text" class="form-control" inputmode="decimal" pattern="[0-9]*\.?[0-9]{0,2}" name="amount" id="bulk_amount" value="<?php echo number_format($balance, 2, '.', ''); ?>" placeholder="0.00" required>
                     </div>
                 </div>
 
             </div>
 
         </div>
+
+        <div class="form-group">
+            <label>Currency <strong class="text-danger">*</strong></label>
+            <select class="form-control" name="currency" id="bulk_currency" required>
+                <?php if (!$balances) { ?>
+                    <option value="">- No open invoices -</option>
+                <?php } ?>
+                <?php foreach ($balances as $cur => $cents) { ?>
+                    <option value="<?php echo nullable_htmlentities($cur); ?>" data-balance="<?php echo number_format($cents / 100, 2, '.', ''); ?>"<?php if ($cur === $default_currency) { echo ' selected'; } ?>><?php echo nullable_htmlentities($cur); ?> - open balance <?php echo number_format($cents / 100, 2); ?></option>
+                <?php } ?>
+            </select>
+            <small class="text-muted">The payment is applied to this currency's open invoices only, oldest first.</small>
+        </div>
+        <script>
+            document.getElementById('bulk_currency').addEventListener('change', function () {
+                var o = this.options[this.selectedIndex];
+                if (o && o.dataset.balance) { document.getElementById('bulk_amount').value = o.dataset.balance; }
+            });
+        </script>
 
         <div class="form-group">
             <label>Account <strong class="text-danger">*</strong></label>

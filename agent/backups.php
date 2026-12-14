@@ -1,4 +1,7 @@
 <?php
+// RT1121-R5: declared before the layout include so a role without the module gets a real HTTP 403, not a 200 page after the header
+$page_required_module = 'module_rmm';
+
 require_once "includes/inc_all.php";
 enforceUserPermission('module_rmm');
 require_once "../includes/comet.php";
@@ -106,7 +109,7 @@ if ($comet_users) {
     });
 }
 
-$sql_clients = mysqli_query($mysqli, "SELECT DISTINCT client_id, client_name FROM clients WHERE client_archived_at IS NULL ORDER BY client_name");
+$sql_clients = mysqli_query($mysqli, "SELECT DISTINCT client_id, client_name FROM clients WHERE client_archived_at IS NULL $access_permission_query ORDER BY client_name");
 ?>
 
 <div class="d-flex align-items-center mb-3">

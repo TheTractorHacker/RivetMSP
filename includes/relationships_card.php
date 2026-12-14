@@ -56,7 +56,8 @@ $rel_types = \RivetMSP\Links\EntityTypes::all();
 <div class="card card-dark mt-3" id="relationships-card" data-rel-type="<?php echo $rel_h($rel_type); ?>" data-rel-id="<?php echo (int) $rel_id; ?>" data-rel-client="<?php echo (int) $rel_client; ?>">
     <div class="card-header d-flex align-items-center">
         <h3 class="card-title mb-0"><i class="fas fa-fw fa-project-diagram me-2"></i>Relationships</h3>
-        <?php if ($rel_view['can_write'] && !$rel_in_modal) { ?>
+        <?php /* RT1121-R5: the link_add modal is gated by module_support (modal_header.php), so the button needs it too, not just can_write on the host record */ ?>
+        <?php if ($rel_view['can_write'] && !$rel_in_modal && lookupUserPermission('module_support') >= 1) { ?>
             <button type="button" class="btn btn-primary btn-sm ms-auto ajax-modal" data-rel-open-link="1"
                     data-modal-url="modals/relationships/link_add.php?type=<?php echo $rel_h($rel_type); ?>&id=<?php echo (int) $rel_id; ?>">
                 <i class="fas fa-fw fa-link me-1"></i>Link item

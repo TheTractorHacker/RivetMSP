@@ -24,7 +24,12 @@ if (isset($_POST['edit_favicon_settings'])) {
 
     // Check to see if a file is attached
     if (isset($_FILES['file']['tmp_name'])) {
-        if ($new_file_name = checkFileUpload($_FILES['file'], array('ico'))) {
+        $favicon_checked = checkImageUpload($_FILES['file'], array('ico'));
+        if ($favicon_checked === false && ($_FILES['file']['tmp_name'] ?? '') !== '') {
+            // RT1121-R3: checkImageUpload() has already flashed why; do not follow it with "Favicon Updated"
+            redirect();
+        }
+        if ($new_file_name = $favicon_checked) {
             $file_tmp_path = $_FILES['file']['tmp_name'];
 
             // Delete old file

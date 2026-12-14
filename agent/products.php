@@ -4,6 +4,9 @@
 $sort = "product_name";
 $order = "ASC";
 
+// RT1121-R5: declared before the layout include so a role without the module gets a real HTTP 403, not a 200 page after the header
+$page_required_module = 'module_sales';
+
 require_once "includes/inc_all.php";
 
 // Perms
@@ -283,6 +286,10 @@ $num_rows = mysqli_fetch_row(mysqli_query($mysqli, "SELECT FOUND_ROWS()"));
                                             <a class="dropdown-item ajax-modal" href="#"
                                                 data-modal-url="modals/product/product_stock_add.php?id=<?= $product_id ?>">
                                                 <i class="fas fa-fw fa-box-open me-2"></i>Add Stock
+                                            </a>
+                                            <a class="dropdown-item ajax-modal" href="#"
+                                                data-modal-url="modals/product/product_stock_remove.php?id=<?= $product_id ?>">
+                                                <i class="fas fa-fw fa-box me-2"></i>Remove Stock
                                             </a>
                                             <div class="dropdown-divider"></div>
                                             <?php } ?>

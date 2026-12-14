@@ -368,5 +368,8 @@ if (!empty($session_is_admin) && $config_core_rmm_enabled && lookupUserPermissio
 
 <?php
 // require_once "modals/client/client_credit_add.php"; --Credit Not Ready 2025-08-27
-require_once "modals/client/client_delete.php";
+// MSP-TENANT-1 (r2): the delete dialog (and its financial-footprint queries) is only rendered for a role that can open the delete action
+if (lookupUserPermission('module_client') >= 3) {
+    require_once "modals/client/client_delete.php";
+}
 require_once "modals/client/client_download_pdf.php";

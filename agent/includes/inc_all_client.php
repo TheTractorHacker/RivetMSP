@@ -7,6 +7,11 @@ require_once $_SERVER['DOCUMENT_ROOT'] . '/includes/page_title.php';
 
 // Perms
 enforceUserPermission('module_client');
+// MSP-TENANT-1 (r2): a page that needs another module too declares it BEFORE this include ($page_required_module), so a refusal is a real HTTP 403 and not a
+// 200 page that has already sent the client header
+if (!empty($page_required_module)) {
+    enforceUserPermission($page_required_module, !empty($page_required_level) ? (int) $page_required_level : 1);   // RT1121-R5: optional $page_required_level (2 = write)
+}
 
 if (isset($_GET['client_id'])) {
     $client_id = intval($_GET['client_id']);

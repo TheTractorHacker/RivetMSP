@@ -47,6 +47,8 @@ ob_start();
             <small class="text-muted d-block">From</small>
             <?= nullable_htmlentities($row['mail_request_from_name']) ?>
             &lt;<?= nullable_htmlentities($row['mail_request_from_email']) ?>&gt;
+            <?php $mr_verdict = rivetMailRequestVerdict($mysqli, $mail_request_id, $row['mail_request_reason'] ?? ''); /* RT1121-R5 */ ?>
+            <?= rivetMailRequestVerdictBadge($mr_verdict) ?>
         </div>
         <div class="col-6">
             <small class="text-muted d-block">Received</small>

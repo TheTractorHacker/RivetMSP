@@ -93,6 +93,12 @@ if (getenv('RIVETIT_TEST_DB_NAME')) {
     dsF_ok(array_column($m['devices'], 'hostname') === ['in-A-host'], 'mapping: only the visible asset with an agent becomes a device');
     dsF_ok($m['unknown'] === [9002, 99], 'mapping: an asset in another department and a missing one are both "unknown" (never says which)');
     dsF_ok(array_column($m['no_agent'], 'asset_id') === [9003, 9004], 'mapping: an asset with no agent (or only a retired one) is reported as no-agent');
+    $db->query("INSERT INTO assets SET asset_id = 9005, asset_name = 'unassigned', asset_client_id = 0");
+    $db->query("INSERT INTO endpoint_agent_devices SET install_id = 'tgrp-5', asset_id = 9005, client_id = 0, hostname = 'unassigned-host'");
+    $m = rivetRmmGrpAssetDevices($db, [9005], '1', false);
+    dsF_ok($m['devices'] === [] && $m['unknown'] === [9005], 'mapping: a client-restricted technician cannot target an unassigned (client 0) asset');
+    $m = rivetRmmGrpAssetDevices($db, [9005], '1', true);
+    dsF_ok(count($m['devices']) === 1, 'mapping: an administrator still can');
     $m = rivetRmmGrpAssetDevices($db, [9001, 9002], '1', true);
     dsF_ok(count($m['devices']) === 2, 'mapping: an administrator sees every department');
     dsF_ok(rivetRmmGrpAssetDevices($db, [], '1', false) === ['devices' => [], 'no_agent' => [], 'unknown' => []], 'mapping: nothing selected, nothing returned');
@@ -126,15 +132,16 @@ dsF_ok(!str_contains(rivetRmmGrpPage($vm, ['csrf' => 'T', 'perm' => ['manage' =>
 // ---- device approvals
 $pend = [
     ['device_id' => 1, 'hostname' => 'none', 'candidates' => []],
-    ['device_id' => 2, 'hostname' => 'one', 'candidates' => [['asset_id' => 50, 'in_scope' => true, 'owned_by_device_id' => null]]],
+    ['device_id' => 2, 'hostname' => 'one', 'candidates' => [['asset_id' => 50, 'in_scope' => true, 'owned_by_device_id' => null, 'matched_by' => ['serial']]]],
     ['device_id' => 3, 'hostname' => 'two', 'candidates' => [['asset_id' => 51, 'in_scope' => true], ['asset_id' => 52, 'in_scope' => true]]],
     ['device_id' => 4, 'hostname' => 'owned', 'candidates' => [['asset_id' => 53, 'in_scope' => true, 'owned_by_device_id' => 9]]],
     ['device_id' => 5, 'hostname' => 'refused', 'candidates' => []],
+    ['device_id' => 6, 'hostname' => 'name-only', 'candidates' => [['asset_id' => 54, 'in_scope' => true, 'owned_by_device_id' => null, 'matched_by' => ['hostname']]]],
 ];
 $seen = [];
 $resolve = function (int $id, string $action, ?int $asset) use (&$seen): array { $seen[] = [$id, $action, $asset]; return $id === 5 ? ['ok' => false, 'message' => 'Administrator access is required.'] : ['ok' => true, 'message' => 'Done.', 'mesh_note' => $id === 1 ? 'Its Mesh node was approved too.' : '']; };
-$res = rivetRmmDappApproveMany($pend, [1, 2, 3, 4, 5, 99], $resolve);
-dsF_ok($st($res) === 'done,done,skipped,skipped,failed,failed', 'approve many: none -> new asset, one -> link, several/owned left alone, Core refusal and unknown id reported');
+$res = rivetRmmDappApproveMany($pend, [1, 2, 3, 4, 5, 99, 6], $resolve);
+dsF_ok($st($res) === 'done,done,skipped,skipped,failed,failed,skipped', 'approve many: none -> new asset, one serial/MAC match -> link, a hostname-only match, several or owned left alone, Core refusal and unknown id reported');
 dsF_ok($seen === [[1, 'create_asset', null], [2, 'link', 50], [5, 'create_asset', null]], 'approve many: Core is called only for the devices it may decide');
 dsF_ok(str_contains($res[0]['message'], 'Mesh node was approved too') && !isset($res[5]['mesh_note']), 'approve many: Core\'s mesh_note is shown when returned');
 dsF_ok(str_contains($res[5]['message'], 'Not waiting for approval'), 'approve many: a device not in the visible waiting list is refused');

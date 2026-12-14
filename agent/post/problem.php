@@ -104,6 +104,11 @@ if (isset($_POST['unlink_problem_ticket'])) {
     $ticket_id = intval($_POST['ticket_id']);
 
     enforceClientAccess(ticketClientIdForProblemLink($mysqli, $ticket_id));
+    // RT1121-R6: a wrong problem/ticket pair is not a link: say so, change nothing and write no log or audit row
+    if (intval(getFieldById('tickets', $ticket_id, 'ticket_problem_id')) !== $problem_id || $problem_id <= 0) {
+        flash_alert('No such link; nothing was changed.', 'error');
+        redirect("problem_details.php?id=$problem_id");
+    }
     rivetItsmProblems()->unlinkTicket($problem_id, $ticket_id);
 
     logAction("Support", "Edit", "$session_name unlinked ticket #$ticket_id from problem #$problem_id", 0, $problem_id);

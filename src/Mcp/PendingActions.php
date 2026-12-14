@@ -335,7 +335,8 @@ final class PendingActions
     private function audit(string $event, ?int $actor, int $id, string $summary, array $meta = []): void
     {
         try {
-            (new AuditService(new MysqliDatabaseAdapter($this->db), new ServerRequestContext()))
+            // R6: through the chain wrapper (insert and seal under the chain lock), not RivetCore's bare insert: a bare insert racing a sealing writer left an unsealed row below the head
+            (new \RivetMSP\Audit\ChainedAudit(new AuditService(new MysqliDatabaseAdapter($this->db), new ServerRequestContext()), $this->db))
                 ->log($event, $actor, 'mcp_pending_action', (string) $id, str_replace('mcp.action_', '', $event), $summary, $meta);
         } catch (\Throwable $e) {
             error_log('MCP action audit failed: ' . $e::class);

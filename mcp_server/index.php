@@ -107,6 +107,16 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') {
     exit;
 }
 
+// MSP-AUTH-15b: a coarse per-address limit on the unauthenticated surface (initialize / tools/list answer without a token by design). Generous,
+// because hosted MCP clients share egress addresses; fails open without Redis like every abuse guard here. The anonymous 200 + isError answer
+// for a missing token is left as it is: changing it to 401 would change how MCP clients start their OAuth flow.
+require_once $DOCUMENT_ROOT . '/includes/redis_guards.php';
+if (!rivetRateLimit('mcp:ip:' . rivetIpKey((string) getIP()), 600, 60)['allowed']) {
+    http_response_code(429);
+    header('Retry-After: 60');
+    exit;
+}
+
 // Server-generated correlation id for this request; used by the tool envelope and the audit row. Never taken
 // from a client header - a client-supplied X-Request-ID/Mcp-Request-Id is not a trust boundary we accept input on.
 $request_id = 'req_' . bin2hex(random_bytes(8));

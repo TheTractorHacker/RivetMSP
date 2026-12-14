@@ -4,7 +4,13 @@
  * ITFlow - Logout
  */
 
-if (isset($_GET['logout'])) {
+if (isset($_GET['logout']) || isset($_POST['logout'])) {
+
+    // MSP-AUTH-14: a logout needs the session's CSRF token (POST from the Sign out button, or a server-built link that carries it); a bare GET shows a confirm page
+    require_once __DIR__ . '/../includes/security_sessions.php';
+    if (!secLogoutAuthorized()) {
+        secLogoutConfirmPage();
+    }
 
     // Logging
     logAction("Logout", "Success", "$session_name logged out");
@@ -15,8 +21,9 @@ if (isset($_GET['logout'])) {
     // includes/auth_check.php uses to silently re-establish a full session -
     // without this, logging out wouldn't actually end the session.
     if (!empty($_COOKIE['rememberme'])) {
-        $remember_hash = mysqli_real_escape_string($mysqli, hash('sha256', $_COOKIE['rememberme']));
-        mysqli_query($mysqli, "DELETE FROM remember_tokens WHERE remember_token_token = '$remember_hash'");
+        if (is_string($_COOKIE['rememberme'])) {
+            secRememberMeSignOut($mysqli, $_COOKIE['rememberme'], (int) $session_user_id);   // round 4: also the chain's "used" markers, so an older rotated value cannot bring the session back
+        }
         setcookie('rememberme', '', time() - 3600, '/', null, true, true);
         unset($_COOKIE['rememberme']);
     }

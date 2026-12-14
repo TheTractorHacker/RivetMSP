@@ -1,5 +1,6 @@
 <?php
 // Comet Backup Server API helper
+require_once __DIR__ . '/net_guards.php';
 // Ref: https://docs.cometbackup.com/latest/api/api-guide
 // SDK: https://github.com/CometBackup/comet-php-sdk
 
@@ -125,17 +126,19 @@ function comet_api(string $endpoint, array $extra = []): ?array {
     curl_close($ch);
 
     if ($curl_err) {
-        comet_set_last_error("Could not connect to $url — $curl_err");
+        comet_set_last_error(rivetSafeIntegrationError($curl_err));  // RT1121-R2: fixed text; curl detail goes to the log
         return null;
     }
     if ($code !== 200 || !$resp) {
-        comet_set_last_error("Comet Server responded with HTTP $code at $url" . ($resp ? ' — ' . substr($resp, 0, 200) : ''));
+        error_log('comet: HTTP ' . $code . ' body ' . substr((string) $resp, 0, 200));   // RT1121-R2: the body is never shown (it could be an internal service's reply)
+        comet_set_last_error("Comet Server responded with HTTP $code. Check the address and that this is a Comet Server.");
         return null;
     }
 
     $data = json_decode($resp, true);
     if (!empty($data['Error']) || !empty($data['Status']) && intval($data['Status']) >= 400) {
-        comet_set_last_error('Comet Server error: ' . ($data['Message'] ?? $data['Error'] ?? 'Unknown error'));
+        error_log('comet error: ' . substr((string) ($data['Message'] ?? $data['Error'] ?? ''), 0, 300));
+        comet_set_last_error('Comet Server reported an error (details are in the server log).');
     }
 
     return $data;
@@ -174,11 +177,11 @@ function comet_start_session(): bool {
     curl_close($ch);
 
     if ($curl_err) {
-        comet_set_last_error("Could not connect to $url — $curl_err");
+        comet_set_last_error(rivetSafeIntegrationError($curl_err));  // RT1121-R2: fixed text; curl detail goes to the log
         return false;
     }
     if ($code !== 200 || !$raw) {
-        comet_set_last_error("Comet Server responded with HTTP $code at $url");
+        comet_set_last_error("Comet Server responded with HTTP $code.");
         return false;
     }
 
@@ -188,7 +191,8 @@ function comet_start_session(): bool {
         return true;
     }
 
-    comet_set_last_error('Login rejected: ' . ($resp['Message'] ?? 'invalid credentials or TOTP code.'));
+    error_log('comet login rejected: ' . substr((string) ($resp['Message'] ?? ''), 0, 300));
+    comet_set_last_error('Login rejected: invalid credentials or TOTP code.');
     return false;
 }
 

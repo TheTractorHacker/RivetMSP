@@ -1,5 +1,8 @@
 <?php
 
+// MSP-TENANT-1 (r4): declared before the layout include so a role without the module gets a real HTTP 403, not a 200 page after the header
+$page_required_module = 'module_support';
+
 /*
  * RivetMSP - Request Something (GitHub roadmap #6): a curated menu of tickets staff can raise in one click.
  * Picking a tile opens modals/ticket/ticket_add_v2.php?catalog_item_id=N, prefilled client-side from this page's

@@ -13,7 +13,7 @@ $ok(strpos($safe, '<') === false && strpos($safe, 'evil') === false, 'details lo
 $ok(str_contains(nullable_htmlentities('<b>x</b>'), '&lt;b&gt;'), 'subject is entity-escaped');
 $ok(str_contains($post, '$details_safe') && !str_contains($post, '<b>$subject</b><br>$details"'), 'email body uses the escaped values');
 $i = strpos($post, "isset(\$_POST['edit_profile'])");
-$blk = substr($post, $i, 1400);
+$blk = substr($post, $i, 2600);   // MSP-AUTH-4 added the password-policy check between the two
 $ok(str_contains($blk, 'secReauthPassword') && strpos($blk, 'secReauthPassword') < strpos($blk, 'UPDATE users SET user_password'), 'current password verified before the UPDATE');
 $ok(str_contains($form, 'name="current_password"'), 'profile form asks for the current password');
 echo "\n$pass passed, $fail failed\n"; exit($fail ? 1 : 0);

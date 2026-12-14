@@ -73,8 +73,9 @@ $present_groups = array_values(array_unique(array_filter(array_column($rows, 'gr
 $present_actions = array_values(array_unique(array_column($rules, 'action_type')));
 
 $runs = [];
+$audit_era = $ready ? rivetAuditEra($mysqli) : null;   // R3 M4: audit_events.created_at is UTC from the UTC era on
 if ($ready) {
-    $res = mysqli_query($mysqli, "SELECT created_at, action, summary FROM audit_events WHERE event_type = 'automation.rule_fired' ORDER BY audit_id DESC LIMIT 25");
+    $res = mysqli_query($mysqli, "SELECT audit_id, created_at, action, summary FROM audit_events WHERE event_type = 'automation.rule_fired' ORDER BY audit_id DESC LIMIT 25");
     while ($res && ($r = mysqli_fetch_assoc($res))) {
         $runs[] = $r;
     }
@@ -243,7 +244,7 @@ $page_data = [
                 <tbody>
                 <?php if (!$runs) { ?><tr><td colspan="3" class="text-center text-muted py-3">Nothing has run yet.</td></tr><?php } ?>
                 <?php foreach ($runs as $r) { ?>
-                    <tr><td class="text-nowrap text-secondary"><?= $h($r['created_at']) ?></td><td><?= $r['action'] === 'ok' ? '<span class="badge text-bg-success">ok</span>' : '<span class="badge text-bg-danger">failed</span>' ?></td><td class="small"><?= $h($r['summary']) ?></td></tr>
+                    <tr><td class="text-nowrap text-secondary"><?= $h(rivetAuditTime($r['created_at'], $r['audit_id'], $audit_era, true, 'Y-m-d H:i:s', (string) $r['created_at'])) ?></td><td><?= $r['action'] === 'ok' ? '<span class="badge text-bg-success">ok</span>' : '<span class="badge text-bg-danger">failed</span>' ?></td><td class="small"><?= $h($r['summary']) ?></td></tr>
                 <?php } ?>
                 </tbody>
             </table>

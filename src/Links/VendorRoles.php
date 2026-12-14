@@ -115,6 +115,9 @@ final class VendorRoles
         }
         $r = $this->db->real_escape_string($role);
         $this->db->query("DELETE FROM {$k['roles']} WHERE {$k['rpk']} = $id AND vendor_id = $vendorId AND vendor_role = '$r'");
+        if ($this->db->affected_rows < 1) {   // R7: no matching row => no chained audit entry
+            return ['ok' => false, 'error' => 'not_found', 'message' => 'No such vendor role; nothing was changed.'];
+        }
         $this->audit($actor, 'vendor_role.remove', $kind, $id, $vendorId, $role, "Removed vendor {$chk['vendor']} as $role from {$chk['name']}");
 
         return ['ok' => true];

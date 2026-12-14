@@ -65,7 +65,7 @@ if ($_SERVER['REQUEST_METHOD'] == "GET" && !isset($_GET['code'])) {
         'redirect_uri' => $redirect_uri,
         'response_type' => 'code',
         'response_mode' =>'query',
-        'scope' => 'https://graph.microsoft.com/User.Read',
+        'scope' => 'openid https://graph.microsoft.com/User.Read',   // MSP-AUTH-12: openid adds the id_token that names the directory (tid)
         'state' => $_SESSION['portal_ms_state']);
 
     header('Location: '.$auth_code_url.'?'.http_build_query($params));
@@ -102,9 +102,15 @@ if ($ms_state_ok) {
         http_build_query($params)
     );
     curl_setopt($ch, CURLOPT_RETURNTRANSFER, 1);
+    curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 5);   // MSP-AUTH-12: an unreachable or stalled Microsoft endpoint must not hold a PHP worker open
+    curl_setopt($ch, CURLOPT_TIMEOUT, 15);
     #curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, 0); // DEBUG ONLY - WAMP
 
-    $access_token_response = json_decode(curl_exec($ch), 1);
+    $access_token_response = json_decode((string) curl_exec($ch), 1);
+    curl_close($ch);
+    if (!is_array($access_token_response)) {
+        $access_token_response = [];
+    }
 
     // Check if we have an access token
     // If we do, send a request to Microsoft Graph API to get user info
@@ -115,9 +121,22 @@ if ($ms_state_ok) {
             'Content-type: application/json'));
         curl_setopt($ch, CURLOPT_URL, "https://graph.microsoft.com/v1.0/me/");
         curl_setopt($ch, CURLOPT_RETURNTRANSFER, 1);
+        curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 5);
+        curl_setopt($ch, CURLOPT_TIMEOUT, 15);
         #curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, 0); // DEBUG ONLY - WAMP
 
-        $msgraph_response = json_decode(curl_exec($ch), 1);
+        $msgraph_response = json_decode((string) curl_exec($ch), 1);
+        curl_close($ch);
+        if (!is_array($msgraph_response)) {
+            $msgraph_response = ['error' => ['message' => 'no usable answer from Microsoft Graph']];
+        }
+
+        // MSP-AUTH-12: the directory (tid) comes from the id_token that the token endpoint returned over TLS for this very code (OIDC Core 3.1.3.7)
+        $entra_tid = '';
+        if (is_string($access_token_response['id_token'] ?? null) && substr_count($access_token_response['id_token'], '.') === 2) {
+            $idc = json_decode((string) base64_decode(strtr(explode('.', $access_token_response['id_token'])[1], '-_', '+/')), true);
+            $entra_tid = is_array($idc) && is_string($idc['tid'] ?? null) ? strtolower($idc['tid']) : '';
+        }
 
         if (isset($msgraph_response['error'])) {
             // Something went wrong verifying the token/using the Graph API - quit
@@ -125,7 +144,7 @@ if ($ms_state_ok) {
             echo "Error with MS Graph API. Please try again or contact your administrator.";
             exit();
 
-        } elseif (isset($msgraph_response['id'])) {
+        } elseif (isset($msgraph_response['id']) && is_string($msgraph_response['id']) && is_string($msgraph_response['userPrincipalName'] ?? null)) {
 
             $upn = mysqli_real_escape_string($mysqli, $msgraph_response["userPrincipalName"]);
 
@@ -146,6 +165,16 @@ if ($ms_state_ok) {
             $contact_id = intval($row['contact_id']);
             $user_email = sanitizeInput($row['user_email']);
             $user_auth_method = sanitizeInput($row['user_auth_method']);
+
+            // MSP-AUTH-12: the account is bound to ONE Entra identity (directory + object id) the first time it signs in (trust on first use). After
+            // that a different tenant or object that merely carries the same userPrincipalName is refused. The binding is cleared when an
+            // administrator changes the contact's e-mail or sign-in method. It uses users.user_oidc_issuer / user_oidc_subject ('entra:<tid>' / oid).
+            $entra_bind = $user_auth_method == 'azure' ? secPortalEntraBind($mysqli, $user_id, $entra_tid, (string) $msgraph_response['id']) : true;
+            if ($user_auth_method == 'azure' && !$entra_bind) {
+                logAction("Client Login", "SSO Failed", "Entra sign-in for $upn refused: the directory (" . ($entra_tid !== '' ? $entra_tid : 'unknown') . ") is not an approved directory, or the identity does not match the one this portal account is bound to", $client_id, $user_id);
+                header('Location: /login.php?sso_error=entra');   // login.php shows a fixed message for this flag ($_SESSION['login_message'] is not read there)
+                exit;
+            }
 
             if ($user_auth_method == 'azure') {
 

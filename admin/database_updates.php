@@ -8906,7 +8906,24 @@ if (version_compare(LATEST_DATABASE_VERSION, CURRENT_DATABASE_VERSION, '>')) {
     }
 
     if ($rivetit_db_version() == '2.6.146') {
-        // DB 2.6.147: the asset Trash. asset_trashed_at = when the asset was deleted into the Trash (it is purged ASSET_TRASH_DAYS later; a trashed asset also has
+        // DB 2.6.147: a technician-set "custom name" (display name) for an RMM device, on its asset_rmm_links row. Display only: the hostname stays beside it and no sync writes this column.
+        // Additive and idempotent (ADD COLUMN IF NOT EXISTS).
+        mysqli_query($mysqli, "ALTER TABLE `asset_rmm_links` ADD COLUMN IF NOT EXISTS `display_name` varchar(100) DEFAULT NULL AFTER `hostname`");
+        mysqli_query($mysqli, "UPDATE `settings` SET `config_current_database_version` = '2.6.147'");
+    }
+
+    if ($rivetit_db_version() == '2.6.147') {
+        // DB 2.6.148: subnet, default gateway and DNS servers on a network interface (asset_interfaces), filled by hand or by an RMM that reports them.
+        mysqli_query($mysqli, "ALTER TABLE `asset_interfaces`
+            ADD COLUMN IF NOT EXISTS `interface_subnet` varchar(64) DEFAULT NULL AFTER `interface_ipv6`,
+            ADD COLUMN IF NOT EXISTS `interface_gateway` varchar(200) DEFAULT NULL AFTER `interface_subnet`,
+            ADD COLUMN IF NOT EXISTS `interface_dns` varchar(255) DEFAULT NULL AFTER `interface_gateway`");
+        mysqli_query($mysqli, "UPDATE `settings` SET `config_current_database_version` = '2.6.148'");
+    }
+
+
+    if ($rivetit_db_version() == '2.6.148') {
+        // DB 2.6.149: the asset Trash. asset_trashed_at = when the asset was deleted into the Trash (it is purged ASSET_TRASH_DAYS later; a trashed asset also has
         // asset_archived_at set, so every list that hides archived assets hides it too). asset_lc_wait / asset_lc_wait_at = why the daily job could not
         // retire (archived 30 days) or purge (trashed 30 days) the asset's device yet, and when it last tried (it retries once a day). Additive and idempotent.
         mysqli_query($mysqli, "ALTER TABLE `assets`
@@ -8915,7 +8932,7 @@ if (version_compare(LATEST_DATABASE_VERSION, CURRENT_DATABASE_VERSION, '>')) {
             ADD COLUMN IF NOT EXISTS `asset_lc_wait_at` datetime DEFAULT NULL AFTER `asset_lc_wait`");
         mysqli_query($mysqli, "ALTER TABLE `assets` ADD INDEX IF NOT EXISTS `idx_assets_trashed` (`asset_trashed_at`)");
         mysqli_query($mysqli, "ALTER TABLE `assets` ADD INDEX IF NOT EXISTS `idx_assets_archived` (`asset_archived_at`)");
-        mysqli_query($mysqli, "UPDATE `settings` SET `config_current_database_version` = '2.6.147'");
+        mysqli_query($mysqli, "UPDATE `settings` SET `config_current_database_version` = '2.6.149'");
     }
 
 // Core migrations catch-up, on EVERY Update Database run (idempotent: MigrationRunner keeps its own state in rivet_core_migrations). The version steps above run Core's
