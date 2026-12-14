@@ -758,7 +758,7 @@ if ($feed->ready()) {
         if ($fleet) { $fl = []; foreach ($fleet as $v => $n) { $fl[] = $h($v) . ' (' . $n . ')'; } echo '<p class="small mb-2" id="bn_fleet"><i class="fas fa-fw fa-server me-1 text-muted" aria-hidden="true"></i><strong>' . array_sum($fleet) . ' device' . (array_sum($fleet) === 1 ? '' : 's') . ':</strong> ' . implode(', ', $fl) . '</p>'; }
         $bnChip = static function (array $b) use ($h) {
             $os = (string) ($b['os'] ?? 'windows'); $arch = (string) $b['arch'] === 'amd64' ? 'x64' : (string) $b['arch'];
-            $cls = !(int) $b['active'] ? 'bg-secondary' : ((int) $b['is_current'] ? 'bg-success' : 'bg-info text-dark');
+            $cls = !(int) $b['active'] ? 'bg-secondary text-white' : ((int) $b['is_current'] ? 'bg-success text-white' : 'bg-info text-dark');
             $t = !(int) $b['active'] ? 'Inactive' : ((int) $b['is_current'] ? 'Current build' : 'Available');
             return '<span class="badge ' . $cls . ' me-1 mb-1" title="' . $h($t) . '">' . $h(($os === 'linux' ? 'Linux ' : 'Windows ') . $arch . ' ' . BinaryStore::human((int) $b['size_bytes'])) . '</span>'
                 . (($b['platform_ok'] ?? null) === false ? '<span class="badge bg-danger me-1 mb-1" title="The stored file is not a ' . $h($os) . ' executable. It is never served to a device; upload the right file under a new version.">Wrong platform</span>' : '');
@@ -768,7 +768,7 @@ if ($feed->ready()) {
             foreach ($builds as $b) { if ((int) $b['active']) { $anyActive = true; $allInactive = false; } if ((int) $b['is_current']) { $anyCurrent = true; } if ((string) $b['created_at'] > $newest) { $newest = (string) $b['created_at']; } }
             $rid = 'bnv_' . $i; ?>
             <tr>
-                <td class="fw-bold"><?= $h($ver) ?><?php if ($anyCurrent) { echo ' <span class="badge bg-success">Current</span>'; } elseif ($allInactive) { echo ' <span class="badge bg-secondary">Inactive</span>'; } ?></td>
+                <td class="fw-bold"><?= $h($ver) ?><?php if ($anyCurrent) { echo ' <span class="badge bg-success text-white">Current</span>'; } elseif ($allInactive) { echo ' <span class="badge bg-secondary text-white">Inactive</span>'; } ?></td>
                 <td><?php foreach ($builds as $b) { echo $bnChip($b); } ?></td>
                 <td class="small"><?= $h($dt($newest)) ?></td>
                 <td class="text-nowrap">
@@ -843,7 +843,7 @@ if ($feed->ready()) {
                     <td class="small font-monospace text-break"><?= $h($t['sha256']) ?></td>
                     <td class="small"><?= $t['arch_source'] === 'declared' ? '<span class="badge bg-warning text-dark" title="The package\'s own platform could not be read; the architecture is as you declared it.">declared by uploader</span>' : '<span class="badge bg-secondary">package summary</span>' ?></td>
                     <td><?= $h($dt($t['created_at'])) ?></td>
-                    <td><?php if (!$t['active']) { echo '<span class="badge bg-secondary">Inactive</span>'; } elseif ($t['is_current']) { echo '<span class="badge bg-success">Current</span>'; } else { echo '<span class="badge bg-info text-dark">Available</span>'; } ?></td>
+                    <td><?php if (!$t['active']) { echo '<span class="badge bg-secondary">Inactive</span>'; } elseif ($t['is_current']) { echo '<span class="badge bg-success text-white">Current</span>'; } else { echo '<span class="badge bg-info text-dark">Available</span>'; } ?></td>
                     <td class="text-nowrap">
                         <form action="post.php" method="post" class="d-inline-flex gap-1"><input type="hidden" name="csrf_token" value="<?= $csrf ?>"><input type="hidden" name="template_id" value="<?= (int) $t['template_id'] ?>">
                         <?php if ($t['active']) { ?>
