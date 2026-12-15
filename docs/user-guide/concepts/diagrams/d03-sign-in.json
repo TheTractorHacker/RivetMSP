@@ -1,0 +1,205 @@
+{
+  "title": "Signing in with a password: what is checked, in order",
+  "direction": "TB",
+  "nodes": [
+    {
+      "id": "a",
+      "kind": "start",
+      "who": "You",
+      "text": "Type your email and password on the sign-in page"
+    },
+    {
+      "id": "lk",
+      "kind": "security",
+      "who": "RivetMSP",
+      "text": "15 failed sign-ins from this address in 10 minutes? (checked on every request to the page, posts or not)",
+      "decision": true
+    },
+    {
+      "id": "x",
+      "kind": "security",
+      "who": "RivetMSP",
+      "text": "Did the browser label the form as from another site?",
+      "decision": true
+    },
+    {
+      "id": "th",
+      "kind": "security",
+      "who": "Redis",
+      "text": "Too many attempts from this address (any device), or from this network or this account (unless the device is trusted)?",
+      "decision": true
+    },
+    {
+      "id": "no",
+      "kind": "fail",
+      "who": "RivetMSP",
+      "text": "Refused: nothing is signed in. Wrong credentials and account or network throttles all show the same message; the lockout, cross-site and address-limit refusals show their own"
+    },
+    {
+      "id": "pw",
+      "kind": "security",
+      "who": "Database",
+      "text": "Login key right (staff only) and password right?",
+      "decision": true
+    },
+    {
+      "id": "role",
+      "kind": "decision",
+      "who": "RivetMSP",
+      "text": "Staff login or client portal login? (a dual email chooses within 2 minutes)",
+      "decision": true
+    },
+    {
+      "id": "mfa",
+      "kind": "security",
+      "who": "RivetMSP",
+      "text": "Authenticator set up: code or recovery code right, or valid remember-me cookie (after the right password)?",
+      "decision": true
+    },
+    {
+      "id": "mfaf",
+      "kind": "fail",
+      "who": "RivetMSP",
+      "text": "Wrong code: try again. 5 attempts in a row less than 5 minutes apart lock the code check for 5 minutes. An unreadable authenticator seed is refused (403)"
+    },
+    {
+      "id": "sess",
+      "kind": "store",
+      "who": "Database",
+      "text": "New session id, CSRF token and Active sessions row; idle and maximum-length clocks start"
+    },
+    {
+      "id": "enrol",
+      "kind": "security",
+      "who": "RivetMSP",
+      "text": "Two-factor required, not set up and grace period over?",
+      "decision": true
+    },
+    {
+      "id": "e1",
+      "kind": "end",
+      "who": "RivetMSP",
+      "text": "Only your Account pages open; you are sent to two-factor set-up"
+    },
+    {
+      "id": "e2",
+      "kind": "ok",
+      "who": "RivetMSP",
+      "text": "You land on your start page"
+    },
+    {
+      "id": "pdec",
+      "kind": "security",
+      "who": "RivetMSP",
+      "text": "Portal switched on and this contact signs in with a local password?",
+      "decision": true
+    },
+    {
+      "id": "pok",
+      "kind": "ok",
+      "who": "RivetMSP",
+      "text": "Portal session: 8 hours idle, 24 hours in all, no second step"
+    },
+    {
+      "id": "n1",
+      "kind": "note",
+      "text": "Passkeys (staff only) and single sign-on (portal only) skip this form and use their own pages."
+    }
+  ],
+  "edges": [
+    {
+      "from": "a",
+      "to": "lk"
+    },
+    {
+      "from": "lk",
+      "to": "no",
+      "label": "yes"
+    },
+    {
+      "from": "lk",
+      "to": "x",
+      "label": "no"
+    },
+    {
+      "from": "x",
+      "to": "no",
+      "label": "yes"
+    },
+    {
+      "from": "x",
+      "to": "th",
+      "label": "no"
+    },
+    {
+      "from": "th",
+      "to": "no",
+      "label": "yes"
+    },
+    {
+      "from": "th",
+      "to": "pw",
+      "label": "no"
+    },
+    {
+      "from": "pw",
+      "to": "no",
+      "label": "no"
+    },
+    {
+      "from": "pw",
+      "to": "role",
+      "label": "yes"
+    },
+    {
+      "from": "role",
+      "to": "mfa",
+      "label": "staff"
+    },
+    {
+      "from": "role",
+      "to": "pdec",
+      "label": "client"
+    },
+    {
+      "from": "mfa",
+      "to": "mfaf",
+      "label": "no"
+    },
+    {
+      "from": "mfa",
+      "to": "sess",
+      "label": "yes, or no authenticator"
+    },
+    {
+      "from": "sess",
+      "to": "enrol"
+    },
+    {
+      "from": "enrol",
+      "to": "e1",
+      "label": "yes"
+    },
+    {
+      "from": "enrol",
+      "to": "e2",
+      "label": "no"
+    },
+    {
+      "from": "pdec",
+      "to": "no",
+      "label": "no"
+    },
+    {
+      "from": "pdec",
+      "to": "pok",
+      "label": "yes"
+    },
+    {
+      "from": "n1",
+      "to": "a",
+      "dashed": true
+    }
+  ],
+  "notes": "This is the path of the sign-in page (login.php) for a password sign-in."
+}

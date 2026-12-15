@@ -1,0 +1,38 @@
+{
+  "title": "A CRM lead becomes a client, and a follow-up reminder fires",
+  "direction": "TB",
+  "nodes": [
+    {"id": "a", "kind": "start", "who": "You", "text": "Add a lead: New Lead with Is Lead ticked"},
+    {"id": "b", "kind": "store", "who": "Database", "text": "One client row flagged as a lead, with source, stage, owner and score"},
+    {"id": "c", "kind": "action", "who": "You", "text": "Drag the card to a stage on the board (or use Convert to Client in the list menu)"},
+    {"id": "d", "kind": "security", "who": "RivetMSP", "text": "Allowed? Client Modify, access to this client, valid page token", "decision": true},
+    {"id": "e", "kind": "fail", "who": "RivetMSP", "text": "Refused: nothing changes"},
+    {"id": "f", "kind": "decision", "who": "RivetMSP", "text": "Is the new stage Converted?", "decision": true},
+    {"id": "g", "kind": "ok", "who": "RivetMSP", "text": "Stage saved. It is still a lead"},
+    {"id": "h", "kind": "action", "who": "RivetMSP", "text": "Switch the lead flag off, set status Converted, write an audit row. Same record, nothing copied"},
+    {"id": "j", "kind": "ok", "who": "RivetMSP", "text": "Listed under Clients. Contacts, locations and deals keep their client"},
+    {"id": "k", "kind": "action", "who": "You", "text": "Fill in the hourly rate, payment terms and tax ID in Edit Client (the Billing tab appears only when the accounting module is on)"},
+    {"id": "l", "kind": "start", "who": "You", "text": "Log an activity on a contact with a Reminder time"},
+    {"id": "m", "kind": "store", "who": "Database", "text": "Activity saved with its reminder time"},
+    {"id": "n", "kind": "decision", "who": "Cron", "text": "Reminder time passed, not completed, not yet reminded?", "decision": true},
+    {"id": "q", "kind": "end", "who": "Cron", "text": "Nothing yet. Checked again on the next main cron run"},
+    {"id": "o", "kind": "action", "who": "RivetMSP", "text": "Notify the owner; with no owner, notify all staff who can see the client"},
+    {"id": "p", "kind": "end", "who": "Database", "text": "Mark as reminded, so it never fires twice"}
+  ],
+  "edges": [
+    {"from": "a", "to": "b"},
+    {"from": "b", "to": "c"},
+    {"from": "c", "to": "d"},
+    {"from": "d", "to": "e", "label": "no"},
+    {"from": "d", "to": "f", "label": "yes"},
+    {"from": "f", "to": "g", "label": "no"},
+    {"from": "f", "to": "h", "label": "yes"},
+    {"from": "h", "to": "j"},
+    {"from": "j", "to": "k"},
+    {"from": "l", "to": "m"},
+    {"from": "m", "to": "n"},
+    {"from": "n", "to": "q", "label": "no"},
+    {"from": "n", "to": "o", "label": "yes"},
+    {"from": "o", "to": "p"}
+  ]
+}

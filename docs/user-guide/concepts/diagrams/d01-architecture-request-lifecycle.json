@@ -1,0 +1,251 @@
+{
+ "title": "One request through RivetMSP: who may get in, and what is checked on the way",
+ "direction": "TB",
+ "nodes": [
+  {
+   "id": "a",
+   "kind": "start",
+   "who": "You",
+   "text": "Open a RivetMSP address in your browser or app"
+  },
+  {
+   "id": "b",
+   "kind": "decision",
+   "who": "RivetMSP",
+   "text": "Which part of the site is it?",
+   "decision": true
+  },
+  {
+   "id": "g",
+   "kind": "security",
+   "who": "RivetMSP",
+   "text": "Guest link: do the record and the private key in the address match one record (and, for shared items, has the link not expired)?"
+  },
+  {
+   "id": "gok",
+   "kind": "ok",
+   "who": "RivetMSP",
+   "text": "Show only that record. No sign-in, no account"
+  },
+  {
+   "id": "c",
+   "kind": "security",
+   "who": "RivetMSP",
+   "text": "Client portal: is the portal session valid (8 hours idle, 24 hours total), the portal on, and the client and contact active?"
+  },
+  {
+   "id": "t",
+   "kind": "security",
+   "who": "RivetMSP",
+   "text": "API and MCP: is the token valid (bearer token, legacy API key or MCP access token) and its owner an active technician?"
+  },
+  {
+   "id": "s",
+   "kind": "security",
+   "who": "RivetMSP",
+   "text": "Technician pages: is the session valid and within its time limits? If not, try the remember-me cookie, else sign-in page"
+  },
+  {
+   "id": "u",
+   "kind": "security",
+   "who": "Database",
+   "text": "Reload the user every request: technician type, active, not archived. Re-read role and client list"
+  },
+  {
+   "id": "set",
+   "kind": "store",
+   "who": "Database",
+   "text": "Load company settings and feature switches"
+  },
+  {
+   "id": "mfa",
+   "kind": "security",
+   "who": "RivetMSP",
+   "text": "Two-factor required but not set up (and past any grace period)? Then only account pages are open"
+  },
+  {
+   "id": "adm",
+   "kind": "security",
+   "who": "RivetMSP",
+   "text": "Administration pages only: does the role have Admin Access?",
+   "decision": true
+  },
+  {
+   "id": "pg",
+   "kind": "action",
+   "who": "RivetMSP",
+   "text": "Show the page, or hand the form to its save handler"
+  },
+  {
+   "id": "csrf",
+   "kind": "security",
+   "who": "RivetMSP",
+   "text": "Save: does the form's CSRF token match your session? (each save handler checks this itself)"
+  },
+  {
+   "id": "perm",
+   "kind": "security",
+   "who": "RivetMSP",
+   "text": "Does your role reach the needed level on the module? (checked by the save handler)"
+  },
+  {
+   "id": "cl",
+   "kind": "security",
+   "who": "RivetMSP",
+   "text": "If the action touches one client: is it inside your allowed clients (if you have a list)? (most handlers check this)"
+  },
+  {
+   "id": "save",
+   "kind": "action",
+   "who": "RivetMSP",
+   "text": "Make the change"
+  },
+  {
+   "id": "log",
+   "kind": "store",
+   "who": "Database",
+   "text": "Write the activity log entry (where the action logs one); for security, configuration and money actions also the audit trail, when auditing is on"
+  },
+  {
+   "id": "no",
+   "kind": "fail",
+   "who": "RivetMSP",
+   "text": "Refused: sign-in page, 401 for API and MCP, access denied, or an error answer"
+  },
+  {
+   "id": "rd",
+   "kind": "note",
+   "text": "Redis (live updates, rate limits) is a side channel. If it is down the page still works, live pushes are skipped."
+  }
+ ],
+ "edges": [
+  {
+   "from": "a",
+   "to": "b"
+  },
+  {
+   "from": "b",
+   "to": "g",
+   "label": "guest/"
+  },
+  {
+   "from": "g",
+   "to": "gok",
+   "label": "yes"
+  },
+  {
+   "from": "g",
+   "to": "no",
+   "label": "no"
+  },
+  {
+   "from": "b",
+   "to": "c",
+   "label": "client/"
+  },
+  {
+   "from": "b",
+   "to": "t",
+   "label": "api/v1, MCP"
+  },
+  {
+   "from": "b",
+   "to": "s",
+   "label": "agent/, admin/"
+  },
+  {
+   "from": "s",
+   "to": "u",
+   "label": "yes"
+  },
+  {
+   "from": "s",
+   "to": "no",
+   "label": "no"
+  },
+  {
+   "from": "adm",
+   "to": "no",
+   "label": "no"
+  },
+  {
+   "from": "pg",
+   "to": "csrf",
+   "label": "a save"
+  },
+  {
+   "from": "csrf",
+   "to": "perm",
+   "label": "yes"
+  },
+  {
+   "from": "csrf",
+   "to": "no",
+   "label": "no"
+  },
+  {
+   "from": "perm",
+   "to": "cl",
+   "label": "yes"
+  },
+  {
+   "from": "perm",
+   "to": "no",
+   "label": "no"
+  },
+  {
+   "from": "cl",
+   "to": "save",
+   "label": "yes"
+  },
+  {
+   "from": "cl",
+   "to": "no",
+   "label": "no"
+  },
+  {
+   "from": "save",
+   "to": "log"
+  },
+  {
+   "from": "u",
+   "to": "no",
+   "label": "not active or not type 1"
+  },
+  {
+   "from": "set",
+   "to": "mfa"
+  },
+  {
+   "from": "c",
+   "to": "no",
+   "label": "no"
+  },
+  {
+   "from": "t",
+   "to": "no",
+   "label": "no"
+  },
+  {
+   "from": "u",
+   "to": "set",
+   "label": "active, type 1"
+  },
+  {
+   "from": "mfa",
+   "to": "adm",
+   "label": "no, or an account page"
+  },
+  {
+   "from": "mfa",
+   "to": "no",
+   "label": "yes: sent to 2FA set-up"
+  },
+  {
+   "from": "adm",
+   "to": "pg",
+   "label": "yes, or not an admin page"
+  }
+ ],
+ "notes": "Client portal and API requests follow their own checks (steps 5 and 6) and then the same module and client rules where they apply. Save handlers run their own CSRF, module and client checks; the order and presence differ per handler."
+}

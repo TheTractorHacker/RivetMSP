@@ -1,0 +1,138 @@
+{
+  "title": "Building a new agent version on your own build host",
+  "direction": "TB",
+  "nodes": [
+    {
+      "id": "a",
+      "kind": "start",
+      "who": "You",
+      "text": "Administrator asks for a build: version, source ref, and whether to publish automatically"
+    },
+    {
+      "id": "b",
+      "kind": "security",
+      "who": "RivetMSP",
+      "text": "Version higher than every hosted and GitHub version, ref allowed, no other open build of it, fewer than 3 open builds?",
+      "decision": true
+    },
+    {
+      "id": "x",
+      "kind": "fail",
+      "who": "RivetMSP",
+      "text": "Refused with the reason in words; nothing is queued"
+    },
+    {
+      "id": "c",
+      "kind": "store",
+      "who": "Database",
+      "text": "Build job queued"
+    },
+    {
+      "id": "d",
+      "kind": "security",
+      "who": "Build host",
+      "text": "Poll with the build host token; only this server is called, never the other way round"
+    },
+    {
+      "id": "e",
+      "kind": "action",
+      "who": "Build host",
+      "text": "Claim the job (15 minute lease), build in Docker, send progress"
+    },
+    {
+      "id": "f",
+      "kind": "action",
+      "who": "Build host",
+      "text": "Upload the files in 1 MiB chunks, then call complete"
+    },
+    {
+      "id": "g",
+      "kind": "security",
+      "who": "RivetMSP",
+      "text": "Files re-assembled and re-hashed; hashes match the list; executable type, CPU and embedded version right?",
+      "decision": true
+    },
+    {
+      "id": "h",
+      "kind": "decision",
+      "who": "RivetMSP",
+      "text": "Publish automatically?",
+      "decision": true
+    },
+    {
+      "id": "i",
+      "kind": "ok",
+      "who": "RivetMSP",
+      "text": "Published, to the chosen ring and rollout, as the requesting administrator (automatic) or the administrator who presses Publish (manual)"
+    },
+    {
+      "id": "j",
+      "kind": "action",
+      "who": "You",
+      "text": "Build waits as built for 7 days; press Publish"
+    },
+    {
+      "id": "k",
+      "kind": "fail",
+      "who": "RivetMSP",
+      "text": "Job failed; files in the quarantine folder are removed"
+    }
+  ],
+  "edges": [
+    {
+      "from": "a",
+      "to": "b"
+    },
+    {
+      "from": "b",
+      "to": "x",
+      "label": "no"
+    },
+    {
+      "from": "b",
+      "to": "c",
+      "label": "yes"
+    },
+    {
+      "from": "c",
+      "to": "d"
+    },
+    {
+      "from": "d",
+      "to": "e",
+      "label": "token accepted"
+    },
+    {
+      "from": "e",
+      "to": "f"
+    },
+    {
+      "from": "f",
+      "to": "g"
+    },
+    {
+      "from": "g",
+      "to": "k",
+      "label": "no"
+    },
+    {
+      "from": "g",
+      "to": "h",
+      "label": "yes"
+    },
+    {
+      "from": "h",
+      "to": "i",
+      "label": "yes"
+    },
+    {
+      "from": "h",
+      "to": "j",
+      "label": "no"
+    },
+    {
+      "from": "j",
+      "to": "i"
+    }
+  ]
+}

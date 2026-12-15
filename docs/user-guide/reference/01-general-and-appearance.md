@@ -17,6 +17,7 @@ All pages here are in the Administration area, which only roles with admin acces
 - [Custom fields](#custom-fields)
 - [Custom links](#custom-links)
 - [Calendar sync](#calendar-sync)
+- [Telemetry and the Installation ID](#telemetry-and-the-installation-id)
 - [Access Modules (permission list)](#access-modules-permission-list)
 
 ---
@@ -203,14 +204,14 @@ A switched-off module disappears from the menus and its hub tiles; its data stay
 - **What it affects:** The ticket, project and ticket-setup entries in the sidebar and the Settings hub (Ticketing, Projects).
 - **Default:** on.
 - **Example:** Off for a company that only documents IT.
-- **If set badly:** Technicians lose the tickets menu at once. Whether background jobs such as mail intake keep running was not verified.
+- **If set badly:** Technicians lose the tickets menu and the ticket settings tiles at once. Nothing else changes: mail intake (gated by Email-to-ticket parsing) and the mail queue keep running, because no background job reads this switch.
 - **See also:** [Service desk and tickets](../05-service-desk-tickets.md), [Ticketing setup and templates](../37-ticketing-setup-and-templates.md).
 
 #### Show Invoicing / Accounting
 - **What it affects:** Invoices, quotes, payments, accounting sync and the Billing menu; the Invoices, Quotes and Accounting tiles in Settings; the invoice-from-ticket shortcut in ticket lists. The nightly accounting sync job (`cron/accounting_sync.php`) runs only while it is on.
 - **Default:** on.
 - **Example:** Off if all billing happens in another system and you keep only **Show Ticket Charges** for time tracking.
-- **If set badly:** The accounting sync stops running while it is off, with no warning on the page. Whether recurring invoices and reminders also stop was not verified; check before you switch it off on a live system.
+- **If set badly:** Turning the module off stops only the accounting sync job, with no warning on the page. Recurring invoices, overdue reminders, late fees and AutoPay keep running, because the background job does not read this switch. The menus, tiles and invoice shortcuts are hidden.
 - **See also:** [Products, quotes and invoices](../15-products-quotes-invoices.md), [Contracts and recurring invoices](../16-contracts-and-recurring-invoices.md).
 
 #### Show Payroll
@@ -288,7 +289,7 @@ A custom link is one extra menu entry that opens a URL, for example your wiki or
 - **What it affects:** Which menu shows the link: **Main Side Nav** (the sidebar agents use), **Top Nav (Icon Required)** (the top bar), **Client Portal Nav** (the client portal menu), **Admin Nav** (the Administration sidebar) or **Reports Nav**.
 - **Default:** Main Side Nav.
 - **Example:** Choose Client Portal Nav to give clients a link to your status page.
-- **If set badly:** A link in Client Portal Nav is visible to every portal contact, so never point it at an internal page. The list page names the Top Nav as "Top Nav". The code that draws the sidebars reads only locations 1 to 4; whether the Reports Nav location is drawn anywhere was not verified.
+- **If set badly:** A link in Client Portal Nav is visible to every portal contact, so never point it at an internal page. The list page names the Top Nav as "Top Nav". All five locations are drawn: Main Side Nav in the agent sidebar, Top Nav in the top bar, Client Portal Nav in the portal header, Admin Nav in the Administration sidebar. Reports Nav links appear in the Reports section's own sidebar, not the main sidebar.
 - **See also:** [Client portal](../32-client-portal.md), [Tags, categories and links](../37-ticketing-setup-and-templates.md).
 
 ---
@@ -325,6 +326,36 @@ The **Redirect URI** box (read-only, with a Copy button) shows `https://<your ad
 - **Example:** Use "All" once after a technician reconnects a revoked token.
 - **If set badly:** "All" on a big history can time out partway; run it again, since each appointment is created or updated, not duplicated.
 - **See also:** [Dispatch, scheduling and calendar](../08-dispatch-scheduling-calendar.md).
+
+---
+
+## Telemetry and the Installation ID
+
+**Where:** Administration → Settings → Connections & data → **Telemetry**. **Permission:** administrator role. **Turn on:** nothing, always available.
+
+### In one minute
+
+RivetMSP does not collect or send telemetry. The Telemetry page has no switch to turn it on. It shows one line of information, the **Installation ID**, and a notice that nothing about this installation is ever sent anywhere. The ID is a random code that tells this install apart from any other, for example a beta install and a production install on the same server. People ask about it because the word "telemetry" suggests the ID is reported somewhere. It is not.
+
+### Details
+
+| On screen | What it is |
+|---|---|
+| **Installation ID** | The value of `$installation_id` in `config.php`: 32 random characters, created once by the setup wizard (or by the command-line setup, or by a database update on an install old enough not to have one). Read-only on this page. |
+| Notice "does not collect or send telemetry" | Fixed text. There is no setting behind it. |
+
+- **What is sent:** nothing. The upstream ITFlow project had an optional telemetry service. RivetMSP's code does not contact it: the nightly job and the setup wizard contain only comments saying so. A database column named `config_telemetry` still exists and is always 0; it does nothing.
+- **What the ID is used for, all locally:**
+  - It is written into the backup manifest, so a restore can tell which install a backup came from.
+  - It is part of the file name of the lock files that stop the mail, mail-intake and calendar-sync jobs from running twice at once.
+  - Sign-in lockout counters and other short-lived Redis keys are tagged with a digest of it, so two installs sharing one Redis database do not share lockouts.
+  - A one-way digest of it, not the ID itself, is added to each Stripe payment so one Stripe account shared by two installs does not mix up their invoices.
+  - It is the key for older calendar feed links; those links keep working until their owner makes a new link or the legacy period set on the user ends.
+- **Who can see it:** any administrator who opens the page, and anyone who can read `config.php` or a backup manifest.
+- **What goes wrong:** changing `$installation_id` makes old calendar feed links stop working, changes the lock file names and the Redis tags (counters start again), and changes the Stripe marker. Keep it when you restore onto a new server: copy `config.php` (see [Backup and disaster recovery](../operators/05-backup-and-disaster-recovery.md)). A wizard note says the menu entry for the last setup step is also called "Telemetry"; see [First-time setup](../00-first-time-setup.md).
+- **Not verified:** the page's tile on the Settings home still reads "Manage usage data sharing." That text is out of date; the page itself shows the notice above.
+
+Related: [Config file and environment variables](../operators/08-config-and-env-reference.md), [System settings and maintenance](../36-system-settings-maintenance.md), [FAQ](../answers/faq.md#does-rivetmsp-send-telemetry).
 
 ---
 

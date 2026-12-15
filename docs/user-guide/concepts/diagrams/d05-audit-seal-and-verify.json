@@ -1,0 +1,191 @@
+{
+ "title": "The audit trail: sealing each entry and the nightly check",
+ "direction": "TB",
+ "nodes": [
+  {
+   "id": "a",
+   "kind": "start",
+   "who": "RivetMSP",
+   "text": "Something auditable happens: a sign-in, a setting change, a credential reveal (only while 'Record the audit trail' is on)"
+  },
+  {
+   "id": "b",
+   "kind": "store",
+   "who": "Database",
+   "text": "Write the entry to the audit trail"
+  },
+  {
+   "id": "c",
+   "kind": "security",
+   "who": "RivetMSP",
+   "text": "Is the signed anchor file present and valid? (installs with a settings key; an install without one seals plain SHA-256 and is never blocked)",
+   "decision": true
+  },
+  {
+   "id": "d",
+   "kind": "fail",
+   "who": "RivetMSP",
+   "text": "The entry stays unsealed; the cron log says seal_blocked"
+  },
+  {
+   "id": "e",
+   "kind": "security",
+   "who": "RivetMSP",
+   "text": "Seal under the chain lock: keyed hash of the entry and the previous entry's hash"
+  },
+  {
+   "id": "f",
+   "kind": "external",
+   "who": "Log shipper",
+   "text": "Optional copy to a JSON-lines file or syslog"
+  },
+  {
+   "id": "g",
+   "kind": "start",
+   "who": "Cron",
+   "text": "First cron run of each UTC day: verify the chain"
+  },
+  {
+   "id": "h",
+   "kind": "security",
+   "who": "RivetMSP",
+   "text": "Is the settings key still the one that sealed the chain?",
+   "decision": true
+  },
+  {
+   "id": "i",
+   "kind": "fail",
+   "who": "RivetMSP",
+   "text": "Key changed or Key missing: alert, chain cannot be verified"
+  },
+  {
+   "id": "j",
+   "kind": "security",
+   "who": "RivetMSP",
+   "text": "Is the anchor file present with a valid signature?",
+   "decision": true
+  },
+  {
+   "id": "k",
+   "kind": "security",
+   "who": "RivetMSP",
+   "text": "Walk every sealed entry: do links and hashes agree?",
+   "decision": true
+  },
+  {
+   "id": "l",
+   "kind": "security",
+   "who": "RivetMSP",
+   "text": "Do the anchor head and the oldest-entry floor match the entries?",
+   "decision": true
+  },
+  {
+   "id": "q",
+   "kind": "decision",
+   "who": "RivetMSP",
+   "text": "Are there unsealed entries below the chain head?",
+   "decision": true
+  },
+  {
+   "id": "r",
+   "kind": "action",
+   "who": "RivetMSP",
+   "text": "Badge reads 'Entries not covered' and an alert is raised; the chain is not marked BROKEN and the head is still moved"
+  },
+  {
+   "id": "m",
+   "kind": "fail",
+   "who": "RivetMSP",
+   "text": "BROKEN: an alert is raised and the page shows the reason"
+  },
+  {
+   "id": "n",
+   "kind": "ok",
+   "who": "RivetMSP",
+   "text": "Intact: move the anchor to the new head, file first, then database"
+  }
+ ],
+ "edges": [
+  {
+   "from": "a",
+   "to": "b"
+  },
+  {
+   "from": "b",
+   "to": "c"
+  },
+  {
+   "from": "c",
+   "to": "d",
+   "label": "no"
+  },
+  {
+   "from": "c",
+   "to": "e",
+   "label": "yes"
+  },
+  {
+   "from": "e",
+   "to": "f"
+  },
+  {
+   "from": "f",
+   "to": "g",
+   "label": "overnight"
+  },
+  {
+   "from": "g",
+   "to": "h"
+  },
+  {
+   "from": "h",
+   "to": "i",
+   "label": "no"
+  },
+  {
+   "from": "h",
+   "to": "j",
+   "label": "yes"
+  },
+  {
+   "from": "j",
+   "to": "m",
+   "label": "no"
+  },
+  {
+   "from": "j",
+   "to": "k",
+   "label": "yes"
+  },
+  {
+   "from": "k",
+   "to": "m",
+   "label": "no"
+  },
+  {
+   "from": "k",
+   "to": "l",
+   "label": "yes"
+  },
+  {
+   "from": "l",
+   "to": "m",
+   "label": "no"
+  },
+  {
+   "from": "l",
+   "to": "q",
+   "label": "yes"
+  },
+  {
+   "from": "q",
+   "to": "r",
+   "label": "yes"
+  },
+  {
+   "from": "q",
+   "to": "n",
+   "label": "no"
+  }
+ ]
+}

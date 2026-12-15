@@ -1,0 +1,98 @@
+{
+ "title": "Calendar feed: how a link is checked",
+ "direction": "TB",
+ "nodes": [
+  {
+   "id": "a",
+   "kind": "start",
+   "who": "Calendar app",
+   "text": "Asks for the feed address with its token"
+  },
+  {
+   "id": "z",
+   "kind": "security",
+   "who": "RivetMSP",
+   "text": "Is the token at least 32 letters and digits long?",
+   "decision": true
+  },
+  {
+   "id": "b",
+   "kind": "security",
+   "who": "RivetMSP",
+   "text": "Does the token's fingerprint match an active, non-archived staff user?",
+   "decision": true
+  },
+  {
+   "id": "c",
+   "kind": "security",
+   "who": "RivetMSP",
+   "text": "Is Legacy calendar feed links still accepted?",
+   "decision": true
+  },
+  {
+   "id": "d",
+   "kind": "security",
+   "who": "RivetMSP",
+   "text": "Is this an old-style link of an active staff user whose window is still open?",
+   "decision": true
+  },
+  {
+   "id": "e",
+   "kind": "ok",
+   "who": "RivetMSP",
+   "text": "Send that user's appointments (read-only)"
+  },
+  {
+   "id": "f",
+   "kind": "fail",
+   "who": "RivetMSP",
+   "text": "Answer 401 Unauthorized"
+  }
+ ],
+ "edges": [
+  {
+   "from": "a",
+   "to": "z"
+  },
+  {
+   "from": "z",
+   "to": "b",
+   "label": "yes"
+  },
+  {
+   "from": "z",
+   "to": "f",
+   "label": "no"
+  },
+  {
+   "from": "b",
+   "to": "e",
+   "label": "yes"
+  },
+  {
+   "from": "b",
+   "to": "c",
+   "label": "no"
+  },
+  {
+   "from": "c",
+   "to": "f",
+   "label": "ended"
+  },
+  {
+   "from": "c",
+   "to": "d",
+   "label": "accepted"
+  },
+  {
+   "from": "d",
+   "to": "e",
+   "label": "yes"
+  },
+  {
+   "from": "d",
+   "to": "f",
+   "label": "no"
+  }
+ ]
+}

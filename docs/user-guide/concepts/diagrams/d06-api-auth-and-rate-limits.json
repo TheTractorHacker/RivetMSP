@@ -1,0 +1,233 @@
+{
+ "title": "An API call: how it is signed in, checked and throttled",
+ "direction": "TB",
+ "nodes": [
+  {
+   "id": "a",
+   "kind": "start",
+   "who": "You",
+   "text": "Send a request to /api/v1 (script, integration or the mobile app)"
+  },
+  {
+   "id": "s",
+   "kind": "decision",
+   "who": "RivetMSP",
+   "text": "Is it the sign-in call (POST /auth)?",
+   "decision": true
+  },
+  {
+   "id": "s1",
+   "kind": "security",
+   "who": "Redis",
+   "text": "More than 30 sign-in calls a minute from this address, or Redis not running?",
+   "decision": true
+  },
+  {
+   "id": "s2",
+   "kind": "security",
+   "who": "Redis",
+   "text": "Too many wrong passwords: 5 per address and account in 5 minutes, 40 per account in 10?",
+   "decision": true
+  },
+  {
+   "id": "s3",
+   "kind": "security",
+   "who": "Database",
+   "text": "Password right, and the authenticator code right if two-factor is set up and a code was sent, two-factor rule met?",
+   "decision": true
+  },
+  {
+   "id": "s5",
+   "kind": "action",
+   "who": "RivetMSP",
+   "text": "Right password, two-factor set up, no code sent: answer 200 with requires_2fa true and no token. Send the same request again with totp_code (6-digit code or recovery code)"
+  },
+  {
+   "id": "s4",
+   "kind": "ok",
+   "who": "RivetMSP",
+   "text": "A token is returned; only its hash is stored"
+  },
+  {
+   "id": "c",
+   "kind": "decision",
+   "who": "RivetMSP",
+   "text": "Which credential came with the request?",
+   "decision": true
+  },
+  {
+   "id": "t",
+   "kind": "security",
+   "who": "Database",
+   "text": "Token known, owner an active staff user, token used in the last 90 days?",
+   "decision": true
+  },
+  {
+   "id": "k",
+   "kind": "security",
+   "who": "Database",
+   "text": "Key known and not expired? (wrong values are counted: 20 per 5 minutes per address)",
+   "decision": true
+  },
+  {
+   "id": "ro",
+   "kind": "security",
+   "who": "RivetMSP",
+   "text": "Read-only key trying to change something?",
+   "decision": true
+  },
+  {
+   "id": "rl",
+   "kind": "security",
+   "who": "Redis",
+   "text": "Over the per-key limit (default 120 a minute) or per-address limit (three times that)?",
+   "decision": true
+  },
+  {
+   "id": "perm",
+   "kind": "security",
+   "who": "Database",
+   "text": "Does the person's role and client access allow this resource?",
+   "decision": true
+  },
+  {
+   "id": "ok",
+   "kind": "ok",
+   "who": "RivetMSP",
+   "text": "The request is answered with JSON"
+  },
+  {
+   "id": "f1",
+   "kind": "fail",
+   "who": "RivetMSP",
+   "text": "Refused: 401, 403 or 429 with a short error message (also for a read-only key on any POST, public ones included)"
+  },
+  {
+   "id": "f2",
+   "kind": "fail",
+   "who": "RivetMSP",
+   "text": "Refused: 429 with a Retry-After header (seconds to wait)"
+  },
+  {
+   "id": "n1",
+   "kind": "note",
+   "text": "Public pages (docs, openapi, branding, csat, crash reports) need no credential and have their own per-address limits. Agent and RivetPanel device calls use device credentials."
+  }
+ ],
+ "edges": [
+  {
+   "from": "a",
+   "to": "s"
+  },
+  {
+   "from": "s",
+   "to": "s1",
+   "label": "yes"
+  },
+  {
+   "from": "s",
+   "to": "c",
+   "label": "no"
+  },
+  {
+   "from": "s1",
+   "to": "f2",
+   "label": "yes"
+  },
+  {
+   "from": "s1",
+   "to": "s2",
+   "label": "no"
+  },
+  {
+   "from": "s2",
+   "to": "f1",
+   "label": "yes"
+  },
+  {
+   "from": "s2",
+   "to": "s3",
+   "label": "no"
+  },
+  {
+   "from": "s3",
+   "to": "f1",
+   "label": "no"
+  },
+  {
+   "from": "c",
+   "to": "t",
+   "label": "Bearer token"
+  },
+  {
+   "from": "c",
+   "to": "k",
+   "label": "X-Api-Key"
+  },
+  {
+   "from": "c",
+   "to": "f1",
+   "label": "none"
+  },
+  {
+   "from": "t",
+   "to": "rl",
+   "label": "yes"
+  },
+  {
+   "from": "t",
+   "to": "f1",
+   "label": "no"
+  },
+  {
+   "from": "k",
+   "to": "ro",
+   "label": "yes"
+  },
+  {
+   "from": "k",
+   "to": "f1",
+   "label": "no"
+  },
+  {
+   "from": "ro",
+   "to": "f1",
+   "label": "yes"
+  },
+  {
+   "from": "ro",
+   "to": "rl",
+   "label": "no"
+  },
+  {
+   "from": "rl",
+   "to": "f2",
+   "label": "yes"
+  },
+  {
+   "from": "rl",
+   "to": "perm",
+   "label": "no"
+  },
+  {
+   "from": "perm",
+   "to": "f1",
+   "label": "no"
+  },
+  {
+   "from": "perm",
+   "to": "ok",
+   "label": "yes"
+  },
+  {
+   "from": "s3",
+   "to": "s4",
+   "label": "yes, code accepted or not needed"
+  },
+  {
+   "from": "s3",
+   "to": "s5",
+   "label": "no code sent"
+  }
+ ]
+}

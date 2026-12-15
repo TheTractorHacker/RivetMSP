@@ -1,0 +1,38 @@
+{
+  "title": "A ticket from creation to close: category rules, SLA clock and the close checks",
+  "direction": "TB",
+  "nodes": [
+    {"id": "a", "kind": "start", "who": "You", "text": "A ticket is created: agent, portal, email, API, recurring or monitoring"},
+    {"id": "bl", "kind": "action", "who": "RivetMSP", "text": "Billable starts from the form or Default to Billable; a Non-billable category forces No"},
+    {"id": "ex", "kind": "decision", "who": "RivetMSP", "text": "Category flagged SLA exempt, or ticket created with Count toward SLA off?", "decision": true},
+    {"id": "nosla", "kind": "end", "who": "RivetMSP", "text": "No SLA: no due dates, never at risk or breached"},
+    {"id": "who", "kind": "decision", "who": "RivetMSP", "text": "Created by an agent in the app, by the remote assistant (MCP), or by monitoring with RMM tickets count toward SLA on?", "decision": true},
+    {"id": "late", "kind": "action", "who": "RivetMSP", "text": "No due dates yet: set on the first edit, priority change (not the quick list control), pause resume, Count toward SLA switch-on or category change"},
+    {"id": "pol", "kind": "action", "who": "RivetMSP", "text": "Pick the policy: the one kept on the ticket, the client's own, else the company default"},
+    {"id": "due", "kind": "store", "who": "Database", "text": "Response due and Resolution due = start + target minutes of business time + time paused"},
+    {"id": "work", "kind": "action", "who": "You", "text": "Work the ticket: replies, notes, time, charges. First public reply records the first response (resolve, merge or bulk reply also stamp it)"},
+    {"id": "pz", "kind": "decision", "who": "RivetMSP", "text": "Status flagged Pauses the SLA clock?", "decision": true},
+    {"id": "pause", "kind": "action", "who": "RivetMSP", "text": "Clock frozen. When the status changes, the paused business time is added back to the due dates"},
+    {"id": "cl", "kind": "security", "who": "RivetMSP", "text": "Unsigned outtake form, unfinalized required worksheet, or (Resolve and Close buttons, bulk resolve) open tasks?", "decision": true},
+    {"id": "no", "kind": "fail", "who": "RivetMSP", "text": "Resolve refused until the customer signs, the worksheet is finalized and tasks are done"},
+    {"id": "done", "kind": "ok", "who": "RivetMSP", "text": "Closed (Resolve button or a reply with status Resolved): resolved and closed times set; a one-minute system note is logged when an agent closes it"}
+  ],
+  "edges": [
+    {"from": "a", "to": "bl"},
+    {"from": "bl", "to": "ex"},
+    {"from": "ex", "to": "nosla", "label": "yes"},
+    {"from": "ex", "to": "who", "label": "no"},
+    {"from": "who", "to": "pol", "label": "yes"},
+    {"from": "who", "to": "late", "label": "no"},
+    {"from": "late", "to": "pol", "label": "when recalculated"},
+    {"from": "pol", "to": "due"},
+    {"from": "due", "to": "work"},
+    {"from": "work", "to": "pz"},
+    {"from": "pz", "to": "pause", "label": "yes"},
+    {"from": "pause", "to": "work", "label": "work goes on"},
+    {"from": "pz", "to": "cl", "label": "no, ready to close"},
+    {"from": "cl", "to": "no", "label": "yes"},
+    {"from": "cl", "to": "done", "label": "no"}
+  ],
+  "notes": "Monitoring (RMM) tickets start with Count toward SLA off unless the RMM setting turns it on, and then get due dates at creation."
+}

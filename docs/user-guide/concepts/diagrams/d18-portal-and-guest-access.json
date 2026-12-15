@@ -1,0 +1,172 @@
+{
+  "title": "Who can see what without a staff login?",
+  "direction": "TB",
+  "nodes": [
+    {
+      "id": "a",
+      "kind": "start",
+      "who": "You",
+      "text": "Open an emailed link, or sign in to the client portal"
+    },
+    {
+      "id": "sp",
+      "kind": "decision",
+      "who": "Browser",
+      "text": "A guest link or the portal?",
+      "decision": true
+    },
+    {
+      "id": "g1",
+      "kind": "security",
+      "who": "Database",
+      "text": "Do the record id and the secret key in the link both match exactly?",
+      "decision": true
+    },
+    {
+      "id": "g2",
+      "kind": "security",
+      "who": "Database",
+      "text": "Shared item only: switched on, not expired, views left?",
+      "decision": true
+    },
+    {
+      "id": "g3",
+      "kind": "action",
+      "who": "RivetMSP",
+      "text": "Show that one record. No sign-in is needed and nothing is signed in"
+    },
+    {
+      "id": "g4",
+      "kind": "security",
+      "who": "RivetMSP",
+      "text": "You press Accept, Pay, Sign, Rate or Approve: is the record in a state that allows it?",
+      "decision": true
+    },
+    {
+      "id": "g5",
+      "kind": "ok",
+      "who": "RivetMSP",
+      "text": "Action recorded and visible to your provider"
+    },
+    {
+      "id": "gf",
+      "kind": "fail",
+      "who": "RivetMSP",
+      "text": "Refused: an Oops page, a short error message, or a message that it can no longer be changed"
+    },
+    {
+      "id": "p1",
+      "kind": "security",
+      "who": "RivetMSP",
+      "text": "Portal switched on, and password or single sign-on identity right?",
+      "decision": true
+    },
+    {
+      "id": "p2",
+      "kind": "security",
+      "who": "RivetMSP",
+      "text": "Every request: contact and client active, password unchanged, under 8 hours idle and 24 hours in all?",
+      "decision": true
+    },
+    {
+      "id": "p3",
+      "kind": "security",
+      "who": "RivetMSP",
+      "text": "Do the contact's Primary, Billing and Technical ticks allow this page?",
+      "decision": true
+    },
+    {
+      "id": "p4",
+      "kind": "ok",
+      "who": "RivetMSP",
+      "text": "Page shown, limited to this one client"
+    },
+    {
+      "id": "pf",
+      "kind": "fail",
+      "who": "RivetMSP",
+      "text": "Signed out or sent to the sign-in page, or back to Home for a page the ticks do not allow"
+    }
+  ],
+  "edges": [
+    {
+      "from": "a",
+      "to": "sp"
+    },
+    {
+      "from": "sp",
+      "to": "g1",
+      "label": "guest link"
+    },
+    {
+      "from": "sp",
+      "to": "p1",
+      "label": "portal"
+    },
+    {
+      "from": "g1",
+      "to": "gf",
+      "label": "no"
+    },
+    {
+      "from": "g1",
+      "to": "g2",
+      "label": "yes"
+    },
+    {
+      "from": "g2",
+      "to": "gf",
+      "label": "no"
+    },
+    {
+      "from": "g2",
+      "to": "g3",
+      "label": "yes"
+    },
+    {
+      "from": "g3",
+      "to": "g4"
+    },
+    {
+      "from": "g4",
+      "to": "gf",
+      "label": "no"
+    },
+    {
+      "from": "g4",
+      "to": "g5",
+      "label": "yes"
+    },
+    {
+      "from": "p1",
+      "to": "pf",
+      "label": "no"
+    },
+    {
+      "from": "p1",
+      "to": "p2",
+      "label": "yes"
+    },
+    {
+      "from": "p2",
+      "to": "pf",
+      "label": "no"
+    },
+    {
+      "from": "p2",
+      "to": "p3",
+      "label": "yes"
+    },
+    {
+      "from": "p3",
+      "to": "pf",
+      "label": "no"
+    },
+    {
+      "from": "p3",
+      "to": "p4",
+      "label": "yes"
+    }
+  ],
+  "notes": "Guest links and the portal are separate: a guest link needs no sign-in at all, and a portal sign-in does not unlock guest links."
+}

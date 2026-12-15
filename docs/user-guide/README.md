@@ -145,6 +145,16 @@ Every screenshot also exists without the red call-outs, for reuse in your own ma
 
 `tools/` holds what rebuilds the guide's demonstration server and screenshots: `build-demo.sh` (the server and its sample data, from `tools/seed/`), `capture/*.cjs` (the screenshot scripts), `run-all.cjs`, `optimize-images.sh` and `check-guide.py`, which checks links, anchors, images and wording.
 
+## How it works, how to run it, and exact answers
+
+The task pages above explain how to do things. These three sections explain the system itself, and give exact answers.
+
+| Section | Read it when you want to know |
+|---|---|
+| [How RivetMSP works](concepts/README.md) | What runs where, how permissions are checked, how sign-in, encryption keys, the audit log, the API, mail, tickets, billing, backups and the endpoint agent really work. Each page has a flow chart and a one-minute version. |
+| [Running RivetMSP](operators/README.md) | Installing, hardening, upgrading, backing up and recovering the server; the command-line tools; every configuration option. |
+| [Answers](answers/README.md) | [Facts and limits](answers/facts-and-limits.md), the [FAQ](answers/faq.md), [troubleshooting](answers/troubleshooting.md) and the [glossary](answers/glossary.md): exact values and the answers people most often get wrong. |
+
 ## Settings reference
 
 Looking for what a single setting does? The [settings reference](reference/README.md) lists every administration setting in one line each, with a longer entry for the settings that matter or can cause trouble: general and appearance, mail, tickets, users and security, the client portal and templates, endpoints and RMM, integrations and automation, maintenance, and billing, contracts and payments.

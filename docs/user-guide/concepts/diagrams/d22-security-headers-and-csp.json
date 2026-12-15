@@ -1,0 +1,32 @@
+{
+  "title": "Which security headers does a page get?",
+  "direction": "TB",
+  "nodes": [
+    {"id": "a", "kind": "start", "who": "Browser", "text": "Asks for a page or file"},
+    {"id": "u", "kind": "decision", "who": "Web server", "text": "Is the address under /uploads/?", "decision": true},
+    {"id": "up", "kind": "security", "who": "Web server", "text": "Send as a download with nosniff and a policy that allows nothing and sandboxes"},
+    {"id": "w", "kind": "decision", "who": "RivetMSP", "text": "Which area is the page in?", "decision": true},
+    {"id": "app", "kind": "security", "who": "RivetMSP", "text": "Staff, admin and sign-in pages: frame denial, nosniff, referrer policy, nonce policy"},
+    {"id": "g", "kind": "security", "who": "RivetMSP", "text": "Guest pages: same headers and nonce policy; Stripe page adds Stripe sources"},
+    {"id": "c", "kind": "security", "who": "RivetMSP", "text": "Client portal: same headers; any queued policy gets a nonce added, else a fallback"},
+    {"id": "f", "kind": "security", "who": "RivetMSP", "text": "File viewers and reports: each sends its own headers (most with a strict policy; the PDF viewer sends only nosniff, no-referrer and same-site framing, with no policy)"},
+    {"id": "cfg", "kind": "store", "who": "config.php", "text": "Optional extra image sources and analytics switch"},
+    {"id": "ok", "kind": "ok", "who": "Browser", "text": "Blocks anything the policy does not allow"}
+  ],
+  "edges": [
+    {"from": "a", "to": "u"},
+    {"from": "u", "to": "up", "label": "yes"},
+    {"from": "u", "to": "w", "label": "no"},
+    {"from": "w", "to": "app", "label": "staff / admin / sign-in"},
+    {"from": "w", "to": "g", "label": "guest"},
+    {"from": "w", "to": "c", "label": "portal"},
+    {"from": "w", "to": "f", "label": "viewer / report"},
+    {"from": "cfg", "to": "app"},
+    {"from": "cfg", "to": "g"},
+    {"from": "up", "to": "ok"},
+    {"from": "app", "to": "ok"},
+    {"from": "g", "to": "ok"},
+    {"from": "c", "to": "ok"},
+    {"from": "f", "to": "ok"}
+  ]
+}

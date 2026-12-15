@@ -5,7 +5,7 @@ The Knowledge Base holds written how-to articles. A **Central** article is compa
 | | |
 |---|---|
 | **Where to find it** | **Knowledge Base** in the main sidebar (all articles, Central and client), or **Support** → **Knowledge Base** inside a client (that client's articles plus every Central article). |
-| **Who can use it** | Permission module **Knowledge Base** (`module_kb`). **Read** to view; **Modify** to import Word or PDF files, add embeds, set a review schedule and restore versions. In the current code creating, editing and deleting an article only needs **Read** (see the note under Tips). |
+| **Who can use it** | Permission module **Knowledge Base** (`module_kb`). **Read** to view articles, versions and attachments. **Modify** to create and edit articles, upload attachments, add and delete embeds, import Word or PDF files, set the review schedule, restore versions, and add and edit categories. **Full** to delete articles and categories. |
 | **Turn it on** | **Administration** → **Settings** → **Modules** → **Show Knowledge Base**. It is **off** by default. Give roles the Knowledge Base permission under **Administration** → **Roles**. |
 
 ## What it's for
@@ -93,7 +93,7 @@ When the date passes, the article gets a **Needs Review** badge in lists and on 
 
 1. Open the article and click **Version History**.
 2. Each row shows the version number, the editor and when it was saved, with **View** and **Restore**.
-3. **Restore** brings that text back.
+3. **Restore** brings that text back. It first saves the current text as a new version, so a restore can be undone. The editor shown on a row is the person who saved the next edit (the one who replaced that text), not the author of that stored text.
 
 ![Version history](images/documentation/13-07-kb-versions.png)
 
@@ -110,7 +110,7 @@ Click **Categories** on the list. You can add a category with a **Name**, an opt
 ### Import from Word or PDF
 
 1. Click **New** → **Import** → **Word Doc** (or **PDF**).
-2. Choose the file; Word files up to 32 MB. Optionally set a **Title**, **Client**, **Category** and **Visible to Client Portal**.
+2. Choose the file; Word and PDF files up to 32 MB, or the server's PHP upload limit if that is lower. Optionally set a **Title**, **Client**, **Category** and **Visible to Client Portal**.
 3. Click **Import Document**.
 
 ![Import Word document](images/documentation/13-09-kb-import-docx.png)
@@ -125,9 +125,37 @@ Use **Upload Attachment** for PDFs, images and other files (the allowed types ar
 
 *Figure 11 — The Embeds card (1) on an article; the embed opens in its own sandboxed page.*
 
+### How attachments, images and embeds are served
+
+**In one minute.** Files and pictures in articles are not opened straight from the upload folder, which has no sign-in. They go through small endpoints that check who you are and which article the file belongs to on every request. A file you may not read looks like a missing file (a 404 or 403), not a locked one.
+
+**Details.**
+
+| Endpoint | What it serves | Who may open it |
+|---|---|---|
+| agent/kb_media.php | An attachment (`att`), an article's inline image (`a` and `f`) or an editor-pool image (`f`) | A signed-in technician. Attachments and article images need Knowledge Base (`module_kb`) Read and the article's client in their client list (an administrator, or a person with no client restriction, sees all). Editor-pool images need only a signed-in technician, because they are also used in ticket replies and have no article. |
+| client/kb_media.php | The same three kinds, in the portal | A portal contact, only when the article is **Visible to Client Portal**, belongs to the contact's client or is company-wide, and is not archived. A pool image is served only if such an article uses it. |
+| agent/kb_embed.php and client/kb_embed.php | An article's **Add Embed** HTML, in the frame on the article page | Same article rules as above, re-checked for the embed's own article. Any failure is a 404 so you cannot tell "no such embed" from "not yours". |
+
+- All of them need **Show Knowledge Base** on ([settings reference](reference/05-portal-and-templates.md#knowledge-base-settings); the switch is also in [General settings](reference/01-general-and-appearance.md)); otherwise 404.
+- Pictures (JPG, PNG, GIF, WebP, BMP, AVIF), PDFs and MP4, WebM, Ogg and QuickTime video open in the browser; every other type, and always HTML, XHTML, XML and SVG, downloads instead. The type is read from the file's contents, not its name. Adding `download=1` forces a download. Responses are not cached and carry a locked-down content policy.
+- An embed runs in a sandbox: scripts are allowed, but it has no access to your cookies or the site's data, cannot load outside images, fonts or media (only data: ones), and cannot send data anywhere. A height outside 120 to 4000 pixels is replaced by 480 when you save the embed, and the viewer also clamps it to that range. An embed over 50 MB is refused.
+- These endpoints do not use Redis.
+
+<details><summary>Where this comes from in the code</summary>
+
+| Item | Code |
+|---|---|
+| Access rules, agent | agent/kb_media.php; agent/kb_embed.php; agent/includes/kb_media_auth.php, function kbMediaClientAccessOk |
+| Access rules, portal | client/kb_media.php (portal_article_scope); client/kb_embed.php |
+| Open or download, file types | agent/includes/kb_media_serve.php, function kbMediaServe |
+| Embed sandbox, height, size | agent/includes/kb_embed_serve.php, constants KB_EMBED_MIN_HEIGHT, KB_EMBED_MAX_HEIGHT, KB_EMBED_MAX_BYTES, function kbEmbedServe |
+
+</details>
+
 ### Show an article to clients
 
-Set **Visible to Client Portal** to **Yes**. Clients see **Knowledge Base** in the portal navigation (when the module is on) and can read the article. Articles set to **No** stay internal. The portal itself is covered in the portal guide.
+Set **Visible to Client Portal** to **Yes**. Clients see **Knowledge Base** in the portal navigation (when the Knowledge Base module and the client portal are both on; portal sessions end when the portal is switched off) and can read the article. Articles set to **No** stay internal. The portal itself is covered in the portal guide.
 
 ## Reference
 
@@ -137,7 +165,7 @@ Set **Visible to Client Portal** to **Yes**. Clients see **Knowledge Base** in t
 | Portal visibility | **Visible** or **Hidden** per article |
 | Review | Review Due Date and Reviewer; overdue articles are flagged **Needs Review** |
 | Versions | The previous text is stored as a numbered version each time an article is edited |
-| Word import | Up to 32 MB |
+| Word and PDF import | Up to 32 MB, or the server's PHP upload limit if that is lower |
 | Credential token | `[[credential:ID]]` |
 
 ## Tips and good practice
@@ -145,11 +173,12 @@ Set **Visible to Client Portal** to **Yes**. Clients see **Knowledge Base** in t
 - Keep Central articles short and procedural; put client-specific exceptions in client articles.
 - Give every article a reviewer and a review date, then check **Needs Review Only** monthly.
 - Never paste a password into an article. Use the credential token.
-- **Note (app behavior).** The article pages let anyone with **Read** access create, edit and delete articles, and manage categories. Importing, embeds, the review schedule and version restore ask for **Modify**. If that is too open for you, give the Knowledge Base permission only to roles that should write.
+- Give **Modify** only to roles that should write, and **Full** only to roles that may delete articles or categories.
 - The word "Central" appears on the badge and in the filter; "Company-wide" appears in the scope picker.
 
 ## Related guides
 
+- [Architecture: live ticket updates and the Redis side channel](concepts/01-architecture-and-request-lifecycle.md)
 - [Credentials and the vault](14-credentials-and-vault.md)
 - [Assets](11-assets.md)
 - Client portal guide

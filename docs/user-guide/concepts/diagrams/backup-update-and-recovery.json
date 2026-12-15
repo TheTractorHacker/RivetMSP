@@ -1,0 +1,207 @@
+{
+ "title": "Backups: made, copied off the server, tested and watched",
+ "direction": "TB",
+ "nodes": [
+  {
+   "id": "b1",
+   "kind": "start",
+   "who": "Cron",
+   "text": "The backup timer fires from 02:30 (up to 10 minutes of random delay) and runs backup.sh as root"
+  },
+  {
+   "id": "b2",
+   "kind": "security",
+   "who": "RivetMSP",
+   "text": "Is the script copy owned by root and closed to other users?",
+   "decision": true
+  },
+  {
+   "id": "b3",
+   "kind": "fail",
+   "who": "RivetMSP",
+   "text": "Refused with a syslog entry and a failed exit; the app is told the run failed when the web user can be resolved (best effort)"
+  },
+  {
+   "id": "b4",
+   "kind": "action",
+   "who": "Database",
+   "text": "Dump the database in one consistent snapshot, add uploads and a manifest"
+  },
+  {
+   "id": "b5",
+   "kind": "security",
+   "who": "RivetMSP",
+   "text": "Encrypt with the passphrase file; archive readable by root only"
+  },
+  {
+   "id": "b6",
+   "kind": "store",
+   "who": "Server",
+   "text": "Archive, its .sha256 checksum and a separate .settings-key file"
+  },
+  {
+   "id": "b7",
+   "kind": "decision",
+   "who": "RivetMSP",
+   "text": "Is a usable off-site config present? (skipped with --no-offsite)",
+   "decision": true
+  },
+  {
+   "id": "b8",
+   "kind": "external",
+   "who": "Off-site storage",
+   "text": "Copy archive and checksum, check the size, prune old copies"
+  },
+  {
+   "id": "b9",
+   "kind": "fail",
+   "who": "RivetMSP",
+   "text": "Copy failed or off-site config unusable (missing, insecure or unknown method): local archive kept, exit 3"
+  },
+  {
+   "id": "b10",
+   "kind": "store",
+   "who": "Database",
+   "text": "The run is recorded in the backup_runs table with the off-site result; the app raises backup.failed from that record"
+  },
+  {
+   "id": "b11",
+   "kind": "action",
+   "who": "Cron",
+   "text": "The drill timer fires from 03:30 (up to 5 minutes of delay), checks the checksum and decrypts to a private folder"
+  },
+  {
+   "id": "b12",
+   "kind": "security",
+   "who": "RivetMSP",
+   "text": "Restore into a scratch drill_ database with an account limited to such databases"
+  },
+  {
+   "id": "b13",
+   "kind": "action",
+   "who": "RivetMSP",
+   "text": "Compare schema, tables, row counts, one secret and uploads; drop the scratch copy"
+  },
+  {
+   "id": "b14",
+   "kind": "decision",
+   "who": "RivetMSP",
+   "text": "Did the drill pass?",
+   "decision": true
+  },
+  {
+   "id": "b15",
+   "kind": "ok",
+   "who": "RivetMSP",
+   "text": "Result and measured restore time shown on Admin > Backup"
+  },
+  {
+   "id": "b16",
+   "kind": "fail",
+   "who": "RivetMSP",
+   "text": "Drill failed: restore_drill.failed alert to the alert email or administrators, repeated at most every 24 hours"
+  },
+  {
+   "id": "b17",
+   "kind": "action",
+   "who": "Cron",
+   "text": "Separately, every 5 minutes cron.php runs the recovery watch (needs Enable Cron Job on), whether or not a drill ran"
+  },
+  {
+   "id": "b18",
+   "kind": "fail",
+   "who": "RivetMSP",
+   "text": "Newest good backup older than 26 hours: backup.stale alert; an enabled drill with no finished run for 48 hours: restore_drill.stale alert"
+  }
+ ],
+ "edges": [
+  {
+   "from": "b1",
+   "to": "b2"
+  },
+  {
+   "from": "b2",
+   "to": "b3",
+   "label": "no"
+  },
+  {
+   "from": "b2",
+   "to": "b4",
+   "label": "yes"
+  },
+  {
+   "from": "b4",
+   "to": "b5"
+  },
+  {
+   "from": "b5",
+   "to": "b6"
+  },
+  {
+   "from": "b6",
+   "to": "b7"
+  },
+  {
+   "from": "b7",
+   "to": "b8",
+   "label": "yes, usable"
+  },
+  {
+   "from": "b7",
+   "to": "b10",
+   "label": "no config (warning logged) or --no-offsite"
+  },
+  {
+   "from": "b8",
+   "to": "b10",
+   "label": "copied"
+  },
+  {
+   "from": "b8",
+   "to": "b9",
+   "label": "failed"
+  },
+  {
+   "from": "b10",
+   "to": "b11"
+  },
+  {
+   "from": "b11",
+   "to": "b12"
+  },
+  {
+   "from": "b12",
+   "to": "b13"
+  },
+  {
+   "from": "b13",
+   "to": "b14"
+  },
+  {
+   "from": "b14",
+   "to": "b15",
+   "label": "yes"
+  },
+  {
+   "from": "b14",
+   "to": "b16",
+   "label": "no"
+  },
+  {
+   "from": "b7",
+   "to": "b9",
+   "label": "config unusable"
+  },
+  {
+   "from": "b9",
+   "to": "b10",
+   "label": "run still recorded"
+  },
+  {
+   "from": "b17",
+   "to": "b18",
+   "label": "too old or no run"
+  }
+ ],
+ "notes": "The timer, the drill and the alerts are separate steps. Each can fail on its own, so each one reports on its own."
+}

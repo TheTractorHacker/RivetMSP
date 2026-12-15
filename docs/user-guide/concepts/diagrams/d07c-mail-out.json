@@ -1,0 +1,38 @@
+{
+  "title": "Outgoing email: from the queue to the recipient",
+  "direction": "TB",
+  "nodes": [
+    {"id": "a", "kind": "start", "who": "RivetMSP", "text": "Something sends an email: a reply, a notice, an invoice"},
+    {"id": "sw", "kind": "decision", "who": "RivetMSP", "text": "Names a ticket whose Email notifications switch is off?", "decision": true},
+    {"id": "swe", "kind": "end", "who": "RivetMSP", "text": "Dropped before it is queued (unless the agent chose Email this reply anyway)"},
+    {"id": "q", "kind": "store", "who": "Database", "text": "Queue row saved with its own Message-ID and the ticket id"},
+    {"id": "cr", "kind": "decision", "who": "Cron", "text": "Enable Cron Job on and an SMTP provider chosen?", "decision": true},
+    {"id": "cre", "kind": "end", "who": "Cron", "text": "The job exits; mail waits in the queue"},
+    {"id": "rp", "kind": "action", "who": "Cron", "text": "Rows stuck in sending for over 10 minutes go back to queued"},
+    {"id": "v", "kind": "security", "who": "RivetMSP", "text": "Sender and recipient addresses valid, recipient domain has an MX record?", "decision": true},
+    {"id": "ve", "kind": "fail", "who": "RivetMSP", "text": "Marked failed for good: no retries, app notification"},
+    {"id": "s", "kind": "action", "who": "RivetMSP", "text": "Send over SMTP with Auto-Submitted, X-Auto-Response-Suppress and X-RivetMSP-Auto headers; at most 120 a minute"},
+    {"id": "ok", "kind": "decision", "who": "Email server", "text": "Server accepts the message?", "decision": true},
+    {"id": "done", "kind": "ok", "who": "RivetMSP", "text": "Marked sent"},
+    {"id": "n5", "kind": "decision", "who": "RivetMSP", "text": "Was that the 5th failed attempt?", "decision": true},
+    {"id": "wt", "kind": "action", "who": "RivetMSP", "text": "Wait 5, 15, 60 or 240 minutes after failure 1, 2, 3 or 4, then try again (address checks run again; the first failure raises an app notification)"},
+    {"id": "gu", "kind": "fail", "who": "RivetMSP", "text": "Gave up: one alert, Outbound email gave up. The send button on the failed row resets it to queued"}
+  ],
+  "edges": [
+    {"from": "a", "to": "sw"},
+    {"from": "sw", "to": "swe", "label": "yes"},
+    {"from": "sw", "to": "q", "label": "no"},
+    {"from": "q", "to": "cr"},
+    {"from": "cr", "to": "cre", "label": "no"},
+    {"from": "cr", "to": "rp", "label": "yes"},
+    {"from": "rp", "to": "v"},
+    {"from": "v", "to": "ve", "label": "no"},
+    {"from": "v", "to": "s", "label": "yes"},
+    {"from": "s", "to": "ok"},
+    {"from": "ok", "to": "done", "label": "yes"},
+    {"from": "ok", "to": "n5", "label": "no"},
+    {"from": "n5", "to": "gu", "label": "yes"},
+    {"from": "n5", "to": "wt", "label": "no"},
+    {"from": "wt", "to": "v"}
+  ]
+}

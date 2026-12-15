@@ -1,0 +1,232 @@
+{
+ "title": "From an event to a webhook delivery or a rule action",
+ "direction": "TB",
+ "nodes": [
+  {
+   "id": "a",
+   "kind": "start",
+   "who": "RivetMSP",
+   "text": "Something happens: a ticket is created, a sign-in fails, an audit event is logged"
+  },
+  {
+   "id": "b",
+   "kind": "decision",
+   "who": "RivetMSP",
+   "text": "Is the event name well formed (lower-case letters, digits, dot, underscore, 1 to 150 characters)?",
+   "decision": true
+  },
+  {
+   "id": "c",
+   "kind": "action",
+   "who": "RivetMSP",
+   "text": "Queue one delivery job per switched-on webhook whose event list matches (up to 5 tries)"
+  },
+  {
+   "id": "d",
+   "kind": "action",
+   "who": "RivetMSP",
+   "text": "Queue one action job per switched-on rule whose event and conditions all match (up to 3 tries)"
+  },
+  {
+   "id": "e",
+   "kind": "store",
+   "who": "Database",
+   "text": "Job queue"
+  },
+  {
+   "id": "f",
+   "kind": "action",
+   "who": "Cron",
+   "text": "A worker runs due jobs: right after the page responds, and from cron"
+  },
+  {
+   "id": "g",
+   "kind": "security",
+   "who": "RivetMSP",
+   "text": "Webhook address checked again: https unless this destination allows http, public addresses plus your listed networks only",
+   "decision": true
+  },
+  {
+   "id": "h",
+   "kind": "action",
+   "who": "RivetMSP",
+   "text": "Sign the body with the signing secret and send: 10 second timeout, no redirects, TLS verified"
+  },
+  {
+   "id": "i",
+   "kind": "external",
+   "who": "Receiver",
+   "text": "Your receiver checks the signature and answers"
+  },
+  {
+   "id": "j",
+   "kind": "decision",
+   "who": "RivetMSP",
+   "text": "Did it answer with a 2xx code?",
+   "decision": true
+  },
+  {
+   "id": "k",
+   "kind": "ok",
+   "who": "RivetMSP",
+   "text": "Delivered; the attempt is recorded under Deliveries"
+  },
+  {
+   "id": "l",
+   "kind": "action",
+   "who": "RivetMSP",
+   "text": "Try again after 1, 5, 30 and 120 minutes"
+  },
+  {
+   "id": "m",
+   "kind": "fail",
+   "who": "RivetMSP",
+   "text": "After the last try the job is set aside as failed for good; retry it by hand"
+  },
+  {
+   "id": "r",
+   "kind": "decision",
+   "who": "RivetMSP",
+   "text": "Which action does the rule have: create a ticket, notify technicians or send a webhook?",
+   "decision": true
+  },
+  {
+   "id": "r2",
+   "kind": "security",
+   "who": "RivetMSP",
+   "text": "Rule webhook address checked again: must resolve to a public address (or a listed network)",
+   "decision": true
+  },
+  {
+   "id": "r4",
+   "kind": "decision",
+   "who": "RivetMSP",
+   "text": "Send the request: did the receiver answer 2xx (no timeout or error)?",
+   "decision": true
+  },
+  {
+   "id": "r3",
+   "kind": "ok",
+   "who": "RivetMSP",
+   "text": "Action done; a rule-fired record (ok) is written to the audit log and never triggers rules"
+  },
+  {
+   "id": "ign",
+   "kind": "end",
+   "who": "RivetMSP",
+   "text": "Ignored: nothing is queued and the action carries on"
+  },
+  {
+   "id": "rf",
+   "kind": "fail",
+   "who": "RivetMSP",
+   "text": "Rule action failed: a rule-fired record (failed) is written for each attempt; tried up to 3 times with the same waits, then set aside"
+  }
+ ],
+ "edges": [
+  {
+   "from": "a",
+   "to": "b"
+  },
+  {
+   "from": "b",
+   "to": "c",
+   "label": "yes"
+  },
+  {
+   "from": "b",
+   "to": "ign",
+   "label": "no"
+  },
+  {
+   "from": "c",
+   "to": "d"
+  },
+  {
+   "from": "d",
+   "to": "e"
+  },
+  {
+   "from": "e",
+   "to": "f"
+  },
+  {
+   "from": "f",
+   "to": "g",
+   "label": "webhook job"
+  },
+  {
+   "from": "f",
+   "to": "r",
+   "label": "rule job"
+  },
+  {
+   "from": "g",
+   "to": "l",
+   "label": "no"
+  },
+  {
+   "from": "g",
+   "to": "h",
+   "label": "yes"
+  },
+  {
+   "from": "h",
+   "to": "i"
+  },
+  {
+   "from": "i",
+   "to": "j"
+  },
+  {
+   "from": "j",
+   "to": "k",
+   "label": "yes"
+  },
+  {
+   "from": "j",
+   "to": "l",
+   "label": "no"
+  },
+  {
+   "from": "l",
+   "to": "m",
+   "label": "5th try failed"
+  },
+  {
+   "from": "r",
+   "to": "r2",
+   "label": "send a webhook"
+  },
+  {
+   "from": "r",
+   "to": "r3",
+   "label": "ticket or notify"
+  },
+  {
+   "from": "r2",
+   "to": "rf",
+   "label": "no"
+  },
+  {
+   "from": "r2",
+   "to": "r4",
+   "label": "yes"
+  },
+  {
+   "from": "r4",
+   "to": "r3",
+   "label": "yes"
+  },
+  {
+   "from": "r4",
+   "to": "rf",
+   "label": "no"
+  },
+  {
+   "from": "r",
+   "to": "rf",
+   "label": "ticket or notify fails"
+  }
+ ]
+}

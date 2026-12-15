@@ -1,0 +1,39 @@
+{
+  "title": "Deleting a client with money records, and the asset Archive and Trash clocks",
+  "direction": "TB",
+  "nodes": [
+    {"id": "a", "kind": "start", "who": "You", "text": "Delete a client"},
+    {"id": "b", "kind": "security", "who": "RivetMSP", "text": "Full on Client, Sales and Financial, and access to this client?", "decision": true},
+    {"id": "c", "kind": "decision", "who": "RivetMSP", "text": "Any invoices, payments, revenues, recurring invoices, sent quotes or trips?", "decision": true},
+    {"id": "d", "kind": "fail", "who": "RivetMSP", "text": "Refused. A financial-record refusal is logged. Archive the client instead"},
+    {"id": "e", "kind": "security", "who": "RivetMSP", "text": "Administrator who ticked the extra confirmation?", "decision": true},
+    {"id": "f", "kind": "store", "who": "Database", "text": "Audit row with the counts and totals is written first; if that fails, stop"},
+    {"id": "g", "kind": "end", "who": "RivetMSP", "text": "Client, its records and its uploaded files are deleted for good"},
+    {"id": "i", "kind": "start", "who": "You", "text": "Move an asset to the Trash (Support Full)"},
+    {"id": "j", "kind": "store", "who": "Database", "text": "Asset hidden everywhere, 30-day clock starts. Restore is possible"},
+    {"id": "k", "kind": "decision", "who": "Cron", "text": "In the Trash for 30 days?", "decision": true},
+    {"id": "n", "kind": "note", "text": "No: it stays in the Trash until someone restores it or 30 days pass"},
+    {"id": "l", "kind": "security", "who": "RivetMSP", "text": "Revoke the agent device first. If that is refused or remote management is off, delete nothing and retry next day", "decision": true},
+    {"id": "m", "kind": "end", "who": "Database", "text": "Asset deleted for good, audit row written"},
+    {"id": "s", "kind": "start", "who": "You", "text": "Archive an asset (Support Modify). Its agent keeps working"},
+    {"id": "t", "kind": "decision", "who": "Cron", "text": "Still archived 30 days later, not in the Trash, agent still live?", "decision": true},
+    {"id": "u", "kind": "ok", "who": "RivetMSP", "text": "Agent device is retired. The asset stays archived"}
+  ],
+  "edges": [
+    {"from": "a", "to": "b"},
+    {"from": "b", "to": "d", "label": "no"},
+    {"from": "b", "to": "c", "label": "yes"},
+    {"from": "c", "to": "g", "label": "no, nothing financial"},
+    {"from": "c", "to": "e", "label": "yes"},
+    {"from": "e", "to": "d", "label": "no"},
+    {"from": "e", "to": "f", "label": "yes"},
+    {"from": "f", "to": "g"},
+    {"from": "i", "to": "j"},
+    {"from": "j", "to": "k"},
+    {"from": "k", "to": "n", "label": "no"},
+    {"from": "k", "to": "l", "label": "yes"},
+    {"from": "l", "to": "m", "label": "device revoked"},
+    {"from": "s", "to": "t"},
+    {"from": "t", "to": "u", "label": "yes"}
+  ]
+}

@@ -1,0 +1,213 @@
+{
+ "title": "Updating: check, back up first, pull, migrate, reload",
+ "direction": "TB",
+ "nodes": [
+  {
+   "id": "u1",
+   "kind": "start",
+   "who": "Cron",
+   "text": "Once a day after 03:00 (app time zone), fetch the update source and notify technicians if behind"
+  },
+  {
+   "id": "u2",
+   "kind": "action",
+   "who": "You",
+   "text": "Press Update App on Administration > Update, or run update.sh as root"
+  },
+  {
+   "id": "u5",
+   "kind": "decision",
+   "who": "RivetMSP",
+   "text": "Was exactly one of a backup passphrase file or an explicit no-backup choice given?",
+   "decision": true
+  },
+  {
+   "id": "u5f",
+   "kind": "fail",
+   "who": "RivetMSP",
+   "text": "Neither or both given: refused, nothing is touched"
+  },
+  {
+   "id": "u3",
+   "kind": "security",
+   "who": "RivetMSP",
+   "text": "Is the tooling root-owned and closed to other users' writes?",
+   "decision": true
+  },
+  {
+   "id": "u4",
+   "kind": "fail",
+   "who": "RivetMSP",
+   "text": "Refused with the reason; the program files and database are not touched"
+  },
+  {
+   "id": "u6",
+   "kind": "action",
+   "who": "RivetMSP",
+   "text": "With a passphrase file, run backup.sh first (it also makes the off-site copy when one is configured; if backup.sh exits non-zero, even only for the off-site copy, the update stops here). With the no-backup choice, no backup is taken"
+  },
+  {
+   "id": "u6g",
+   "kind": "security",
+   "who": "RivetMSP",
+   "text": "Is the git folder free of other users' writes? (update.sh checks after the backup; the Update page helper, web-update.sh, checks before starting update.sh and update.sh checks again)",
+   "decision": true
+  },
+  {
+   "id": "u6f",
+   "kind": "fail",
+   "who": "RivetMSP",
+   "text": "Refused with the reason; the program files and database are not touched (a fresh backup is left behind only if a passphrase file was given)"
+  },
+  {
+   "id": "u7",
+   "kind": "action",
+   "who": "RivetMSP",
+   "text": "Move to the release channel branch (forward only) and git pull as the file owner"
+  },
+  {
+   "id": "u8",
+   "kind": "fail",
+   "who": "RivetMSP",
+   "text": "git pull failed (unreachable remote, missing fork remote, refused branch change, or git could not merge): stop, database untouched"
+  },
+  {
+   "id": "u9",
+   "kind": "action",
+   "who": "RivetMSP",
+   "text": "Refresh PHP libraries with composer install (skipped with a warning if composer.json or the composer command is missing; the update continues)"
+  },
+  {
+   "id": "u9f",
+   "kind": "fail",
+   "who": "RivetMSP",
+   "text": "composer install failed: code is new, database not updated; fix and re-run. (A failed RMM PostgreSQL script restore after composer only warns)"
+  },
+  {
+   "id": "u10",
+   "kind": "action",
+   "who": "RivetMSP",
+   "text": "Add the settings key to config.php if the file has none"
+  },
+  {
+   "id": "u11",
+   "kind": "action",
+   "who": "Database",
+   "text": "Apply every pending database step in order up to the latest version"
+  },
+  {
+   "id": "u12",
+   "kind": "fail",
+   "who": "RivetMSP",
+   "text": "A step failed or refused: code is new, database may be behind; investigate"
+  },
+  {
+   "id": "u13",
+   "kind": "action",
+   "who": "RivetMSP",
+   "text": "Reload PHP-FPM so old code is not served from cache"
+  },
+  {
+   "id": "u13f",
+   "kind": "fail",
+   "who": "RivetMSP",
+   "text": "No PHP-FPM unit found or reload failed: code and database are updated but old bytecode may be served; reload by hand"
+  },
+  {
+   "id": "u14",
+   "kind": "ok",
+   "who": "RivetMSP",
+   "text": "Update complete; check the Update page, then keep the pre-update backup"
+  }
+ ],
+ "edges": [
+  {
+   "from": "u1",
+   "to": "u2"
+  },
+  {
+   "from": "u7",
+   "to": "u8",
+   "label": "failed"
+  },
+  {
+   "from": "u7",
+   "to": "u9",
+   "label": "ok"
+  },
+  {
+   "from": "u9",
+   "to": "u10",
+   "label": "ok"
+  },
+  {
+   "from": "u10",
+   "to": "u11"
+  },
+  {
+   "from": "u11",
+   "to": "u12",
+   "label": "failed"
+  },
+  {
+   "from": "u11",
+   "to": "u13",
+   "label": "ok"
+  },
+  {
+   "from": "u13",
+   "to": "u14",
+   "label": "ok"
+  },
+  {
+   "from": "u6",
+   "to": "u6g",
+   "label": "backup ok"
+  },
+  {
+   "from": "u6g",
+   "to": "u7",
+   "label": "yes"
+  },
+  {
+   "from": "u6g",
+   "to": "u6f",
+   "label": "no"
+  },
+  {
+   "from": "u9",
+   "to": "u9f",
+   "label": "failed"
+  },
+  {
+   "from": "u13",
+   "to": "u13f",
+   "label": "failed"
+  },
+  {
+   "from": "u2",
+   "to": "u5"
+  },
+  {
+   "from": "u5",
+   "to": "u5f",
+   "label": "neither or both"
+  },
+  {
+   "from": "u5",
+   "to": "u3",
+   "label": "exactly one"
+  },
+  {
+   "from": "u3",
+   "to": "u4",
+   "label": "no"
+  },
+  {
+   "from": "u3",
+   "to": "u6",
+   "label": "yes"
+  }
+ ],
+ "notes": "This is the root update path (deploy/update.sh, also used by the page when the update helper is installed). Neither path can undo a database step; the pre-update backup is the way back."
+}

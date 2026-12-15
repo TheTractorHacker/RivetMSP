@@ -1,0 +1,144 @@
+{
+ "title": "Stored secrets: how a secret is sealed and read",
+ "direction": "TB",
+ "nodes": [
+  {
+   "id": "a",
+   "kind": "start",
+   "who": "You",
+   "text": "Save a secret, for example a mail password or an API key"
+  },
+  {
+   "id": "c",
+   "kind": "decision",
+   "who": "RivetMSP",
+   "text": "Is the v3 stage on? (the config.php flag if set, otherwise a key file is present)",
+   "decision": true
+  },
+  {
+   "id": "b",
+   "kind": "security",
+   "who": "RivetMSP",
+   "text": "Does the key file hold a usable active key?",
+   "decision": true
+  },
+  {
+   "id": "b2",
+   "kind": "security",
+   "who": "RivetMSP",
+   "text": "Is the config.php key present?",
+   "decision": true
+  },
+  {
+   "id": "x",
+   "kind": "fail",
+   "who": "RivetMSP",
+   "text": "Refuse to save: a secret is never stored in cleartext"
+  },
+  {
+   "id": "d",
+   "kind": "security",
+   "who": "RivetMSP",
+   "text": "Seal as v3:<key id>: with AES-256-GCM under the active key; the authenticated context is the purpose plus a name"
+  },
+  {
+   "id": "e",
+   "kind": "action",
+   "who": "RivetMSP",
+   "text": "Seal in the older ENC2 form under the config.php key"
+  },
+  {
+   "id": "f",
+   "kind": "store",
+   "who": "Database",
+   "text": "Store the sealed value"
+  },
+  {
+   "id": "g",
+   "kind": "start",
+   "who": "RivetMSP",
+   "text": "Later, a page or job needs the secret"
+  },
+  {
+   "id": "h",
+   "kind": "security",
+   "who": "RivetMSP",
+   "text": "Is the key id in the key file, and does the seal verify?",
+   "decision": true
+  },
+  {
+   "id": "i",
+   "kind": "fail",
+   "who": "RivetMSP",
+   "text": "The value reads as empty; one error per kind of failure is logged per request"
+  },
+  {
+   "id": "j",
+   "kind": "ok",
+   "who": "RivetMSP",
+   "text": "Use the secret. Where the caller supports it, an old-format value is saved back as v3"
+  }
+ ],
+ "edges": [
+  {
+   "from": "a",
+   "to": "c"
+  },
+  {
+   "from": "c",
+   "to": "b",
+   "label": "yes"
+  },
+  {
+   "from": "c",
+   "to": "b2",
+   "label": "no"
+  },
+  {
+   "from": "b",
+   "to": "x",
+   "label": "no"
+  },
+  {
+   "from": "b",
+   "to": "d",
+   "label": "yes"
+  },
+  {
+   "from": "b2",
+   "to": "x",
+   "label": "no"
+  },
+  {
+   "from": "b2",
+   "to": "e",
+   "label": "yes"
+  },
+  {
+   "from": "d",
+   "to": "f"
+  },
+  {
+   "from": "e",
+   "to": "f"
+  },
+  {
+   "from": "f",
+   "to": "g"
+  },
+  {
+   "from": "g",
+   "to": "h"
+  },
+  {
+   "from": "h",
+   "to": "i",
+   "label": "no"
+  },
+  {
+   "from": "h",
+   "to": "j",
+   "label": "yes"
+  }
+ ]
+}

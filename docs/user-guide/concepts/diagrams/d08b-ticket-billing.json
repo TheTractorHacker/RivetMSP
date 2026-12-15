@@ -1,0 +1,35 @@
+{
+  "title": "From closed ticket to invoice: time, charges and Ready to bill",
+  "direction": "TB",
+  "nodes": [
+    {"id": "a", "kind": "start", "who": "You", "text": "Log time on a reply, with a labor type chosen"},
+    {"id": "cn", "kind": "decision", "who": "RivetMSP", "text": "Labor type chosen, Charge now ticked and time logged above zero? (Show Ticket Charges only hides the box)", "decision": true},
+    {"id": "ch", "kind": "store", "who": "Database", "text": "Charge line saved: hours rounded up to the next half hour (minimum 0.5) times the labor type rate"},
+    {"id": "hand", "kind": "action", "who": "You", "text": "Optionally add or edit charges by hand (the card hides the buttons once the ticket is resolved)"},
+    {"id": "bi", "kind": "security", "who": "RivetMSP", "text": "Changing Billable needs Modify on tickets and on quotes and invoices", "decision": true},
+    {"id": "ov", "kind": "store", "who": "Database", "text": "Billable saved and marked as set by a person, so a later category change keeps it"},
+    {"id": "close", "kind": "action", "who": "You", "text": "Close the ticket once outtake forms are signed and required worksheets finalized"},
+    {"id": "rb", "kind": "decision", "who": "RivetMSP", "text": "Closed, billable, not archived and not linked to an invoice (dashboard tile test)?", "decision": true},
+    {"id": "no", "kind": "end", "who": "RivetMSP", "text": "Not counted as Ready to bill"},
+    {"id": "rd", "kind": "ok", "who": "RivetMSP", "text": "Ready to bill: dashboard estimate is logged time times client hourly rate"},
+    {"id": "inv", "kind": "security", "who": "RivetMSP", "text": "Invoice button needs Modify on both modules; a paid invoice cannot be added to", "decision": true},
+    {"id": "il", "kind": "store", "who": "Database", "text": "One invoice line: time rounded to the nearest 15 minutes times the client's hourly rate"},
+    {"id": "lk", "kind": "ok", "who": "RivetMSP", "text": "Ticket linked to the invoice and leaves Ready to bill"},
+    {"id": "n1", "kind": "note", "text": "Lines on the Charges card are not copied to the invoice."}
+  ],
+  "edges": [
+    {"from": "a", "to": "cn"},
+    {"from": "cn", "to": "ch", "label": "yes"},
+    {"from": "cn", "to": "hand", "label": "no"},
+    {"from": "ch", "to": "hand"},
+    {"from": "hand", "to": "bi"},
+    {"from": "bi", "to": "ov", "label": "allowed"},
+    {"from": "ov", "to": "close"},
+    {"from": "close", "to": "rb"},
+    {"from": "rb", "to": "no", "label": "no"},
+    {"from": "rb", "to": "rd", "label": "yes"},
+    {"from": "rd", "to": "inv"},
+    {"from": "inv", "to": "il", "label": "allowed"},
+    {"from": "il", "to": "lk"}
+  ]
+}

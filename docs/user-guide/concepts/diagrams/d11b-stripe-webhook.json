@@ -1,0 +1,137 @@
+{
+ "title": "Stripe webhook: how an event becomes a payment",
+ "direction": "TB",
+ "nodes": [
+  {
+   "id": "w1",
+   "kind": "external",
+   "who": "Stripe",
+   "text": "Sends a signed event to the guest/payment_webhook.php address"
+  },
+  {
+   "id": "w2",
+   "kind": "security",
+   "who": "RivetMSP",
+   "text": "Is there an active Stripe provider and a valid signature?",
+   "decision": true
+  },
+  {
+   "id": "w3",
+   "kind": "fail",
+   "who": "RivetMSP",
+   "text": "Refused: 400 for a bad signature or empty body, 503 when no active provider"
+  },
+  {
+   "id": "w4",
+   "kind": "security",
+   "who": "Database",
+   "text": "Has this event id been stored before?",
+   "decision": true
+  },
+  {
+   "id": "w5",
+   "kind": "end",
+   "who": "RivetMSP",
+   "text": "Acknowledged as duplicate; 503 if the first copy is still running"
+  },
+  {
+   "id": "w6",
+   "kind": "decision",
+   "who": "RivetMSP",
+   "text": "Which type of event is it?",
+   "decision": true
+  },
+  {
+   "id": "w7",
+   "kind": "action",
+   "who": "RivetMSP",
+   "text": "Refund or dispute: save a reversal row, history and notice; payment and invoice stay as they are"
+  },
+  {
+   "id": "w8",
+   "kind": "action",
+   "who": "RivetMSP",
+   "text": "Processing, failed, canceled or bank verification: update the charge attempt"
+  },
+  {
+   "id": "w9",
+   "kind": "security",
+   "who": "RivetMSP",
+   "text": "Succeeded: does it belong to this install, client and currency, and is it new?",
+   "decision": true
+  },
+  {
+   "id": "w10",
+   "kind": "fail",
+   "who": "RivetMSP",
+   "text": "Ignored; or invoice no longer payable: history Payment unrecorded and a notice"
+  },
+  {
+   "id": "w11",
+   "kind": "store",
+   "who": "Database",
+   "text": "Record one payment per PaymentIntent under the invoice lock; set Paid or Partial"
+  },
+  {
+   "id": "w12",
+   "kind": "ok",
+   "who": "RivetMSP",
+   "text": "Fee expense, notice, receipt email; event marked processed"
+  }
+ ],
+ "edges": [
+  {
+   "from": "w1",
+   "to": "w2"
+  },
+  {
+   "from": "w2",
+   "to": "w3",
+   "label": "no"
+  },
+  {
+   "from": "w2",
+   "to": "w4",
+   "label": "yes"
+  },
+  {
+   "from": "w4",
+   "to": "w5",
+   "label": "yes"
+  },
+  {
+   "from": "w4",
+   "to": "w6",
+   "label": "no"
+  },
+  {
+   "from": "w6",
+   "to": "w7",
+   "label": "refund or dispute"
+  },
+  {
+   "from": "w6",
+   "to": "w8",
+   "label": "processing, failed, canceled"
+  },
+  {
+   "from": "w6",
+   "to": "w9",
+   "label": "succeeded"
+  },
+  {
+   "from": "w9",
+   "to": "w10",
+   "label": "no"
+  },
+  {
+   "from": "w9",
+   "to": "w11",
+   "label": "yes"
+  },
+  {
+   "from": "w11",
+   "to": "w12"
+  }
+ ]
+}

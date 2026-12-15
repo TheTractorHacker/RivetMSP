@@ -1,0 +1,148 @@
+{
+ "title": "AutoPay: what happens on the due date",
+ "direction": "TB",
+ "nodes": [
+  {
+   "id": "a1",
+   "kind": "start",
+   "who": "Cron",
+   "text": "Find invoices from a recurring invoice that are due today, Sent or Viewed, with AutoPay set"
+  },
+  {
+   "id": "a2",
+   "kind": "decision",
+   "who": "RivetMSP",
+   "text": "Is the saved card there and its Stripe provider active?",
+   "decision": true
+  },
+  {
+   "id": "a3",
+   "kind": "end",
+   "who": "RivetMSP",
+   "text": "Nothing is charged; at most a line in the activity log"
+  },
+  {
+   "id": "a4",
+   "kind": "security",
+   "who": "RivetMSP",
+   "text": "Is the invoice below the provider's card Threshold?",
+   "decision": true
+  },
+  {
+   "id": "a5",
+   "kind": "fail",
+   "who": "RivetMSP",
+   "text": "Autopay skipped: history row and notice, collect another way"
+  },
+  {
+   "id": "a6",
+   "kind": "security",
+   "who": "RivetMSP",
+   "text": "Claim once per invoice and day, then claim a charge attempt under the invoice lock",
+   "decision": true
+  },
+  {
+   "id": "a7",
+   "kind": "end",
+   "who": "RivetMSP",
+   "text": "Refused: another attempt is live, or needs review; no charge"
+  },
+  {
+   "id": "a8",
+   "kind": "external",
+   "who": "Stripe",
+   "text": "Charge the remaining balance off-session with one fixed idempotency key"
+  },
+  {
+   "id": "a9",
+   "kind": "decision",
+   "who": "Stripe",
+   "text": "What did Stripe answer?",
+   "decision": true
+  },
+  {
+   "id": "a10",
+   "kind": "ok",
+   "who": "RivetMSP",
+   "text": "Succeeded: payment recorded once, status Paid, receipt, fee expense"
+  },
+  {
+   "id": "a11",
+   "kind": "action",
+   "who": "RivetMSP",
+   "text": "Processing (bank debit): history Payment pending; the webhook settles it"
+  },
+  {
+   "id": "a12",
+   "kind": "fail",
+   "who": "RivetMSP",
+   "text": "Declined or error: history Payment failed; not tried again on later days"
+  },
+  {
+   "id": "a13",
+   "kind": "fail",
+   "who": "RivetMSP",
+   "text": "Succeeded but amount differs: not recorded; Needs Review notice"
+  }
+ ],
+ "edges": [
+  {
+   "from": "a1",
+   "to": "a2"
+  },
+  {
+   "from": "a2",
+   "to": "a3",
+   "label": "no"
+  },
+  {
+   "from": "a2",
+   "to": "a4",
+   "label": "yes"
+  },
+  {
+   "from": "a4",
+   "to": "a5",
+   "label": "no"
+  },
+  {
+   "from": "a4",
+   "to": "a6",
+   "label": "yes"
+  },
+  {
+   "from": "a6",
+   "to": "a7",
+   "label": "refused"
+  },
+  {
+   "from": "a6",
+   "to": "a8",
+   "label": "claimed"
+  },
+  {
+   "from": "a8",
+   "to": "a9"
+  },
+  {
+   "from": "a9",
+   "to": "a10",
+   "label": "succeeded, amount matches"
+  },
+  {
+   "from": "a9",
+   "to": "a11",
+   "label": "processing"
+  },
+  {
+   "from": "a9",
+   "to": "a12",
+   "label": "failed or error"
+  },
+  {
+   "from": "a9",
+   "to": "a13",
+   "label": "amount differs"
+  }
+ ]
+}

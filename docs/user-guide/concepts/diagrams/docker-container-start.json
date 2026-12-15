@@ -1,0 +1,27 @@
+{
+  "title": "What the app container does at start",
+  "direction": "TB",
+  "nodes": [
+    {"id":"a","kind":"start","who":"Docker","text":"Starts the app container; the start script runs as root"},
+    {"id":"b","kind":"action","who":"RivetMSP","text":"Change the web user's numbers to DOCKER_UID and DOCKER_GID"},
+    {"id":"c","kind":"decision","who":"RivetMSP","text":"Database port answers within about 60 seconds?","decision":true},
+    {"id":"c2","kind":"note","who":"RivetMSP","text":"If not, a warning is logged and start continues"},
+    {"id":"d","kind":"action","who":"RivetMSP","text":"Create the uploads sub-folders (each with an empty index.php if missing) and backups/; give uploads/ and backups/ to the web user"},
+    {"id":"e","kind":"decision","who":"RivetMSP","text":"vendor folder missing?","decision":true},
+    {"id":"f","kind":"action","who":"RivetMSP","text":"Run composer install without dev packages"},
+    {"id":"g","kind":"decision","who":"RivetMSP","text":"No config.php, and both RESTORE_FROM and RESTORE_PASSPHRASE_FILE set?","decision":true},
+    {"id":"h","kind":"security","who":"RivetMSP","text":"Write a placeholder config.php with random admin password, passed in the environment not the command line"},
+    {"id":"h2","kind":"note","who":"RivetMSP","text":"If setup_cli.php does not finish cleanly, an incomplete config.php is removed and start continues"},
+    {"id":"i","kind":"action","who":"RivetMSP","text":"Run restore script with the passphrase file"},
+    {"id":"i2","kind":"note","who":"RivetMSP","text":"If restore.sh fails, config.php stays with setup still enabled, so /setup can retry; start continues"},
+    {"id":"j","kind":"action","who":"RivetMSP","text":"Hand over to the process supervisor"},
+    {"id":"k","kind":"end","who":"RivetMSP","text":"Redis, PHP-FPM, nginx and three cron loops run; the setup wizard shows if no config.php"}
+  ],
+  "edges": [
+    {"from":"a","to":"b"},{"from":"b","to":"c"},
+    {"from":"c","to":"d","label":"yes"},{"from":"c","to":"c2","label":"no"},{"from":"c2","to":"d"},
+    {"from":"d","to":"e"},{"from":"e","to":"f","label":"yes"},{"from":"e","to":"g","label":"no"},{"from":"f","to":"g"},
+    {"from":"g","to":"h","label":"yes"},{"from":"g","to":"j","label":"no"},
+    {"from":"h","to":"h2","label":"fails"},{"from":"h","to":"i"},{"from":"i","to":"i2","label":"fails"},{"from":"i","to":"j"},{"from":"h2","to":"j"},{"from":"i2","to":"j"},{"from":"j","to":"k"}
+  ]
+}

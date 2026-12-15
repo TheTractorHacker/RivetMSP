@@ -1,0 +1,147 @@
+{
+ "title": "Testing an event rule: a dry run that changes nothing",
+ "direction": "TB",
+ "nodes": [
+  {
+   "id": "a",
+   "kind": "start",
+   "who": "You",
+   "text": "Press Test, Check against a recent event, or Save and test"
+  },
+  {
+   "id": "b",
+   "kind": "security",
+   "who": "RivetMSP",
+   "text": "Are you an administrator, is it a POST, is the CSRF token valid?",
+   "decision": true
+  },
+  {
+   "id": "c",
+   "kind": "fail",
+   "who": "RivetMSP",
+   "text": "Refused with an error message; nothing is evaluated"
+  },
+  {
+   "id": "d",
+   "kind": "action",
+   "who": "RivetMSP",
+   "text": "Take the rule from the form (even unsaved) or from the saved rule"
+  },
+  {
+   "id": "e",
+   "kind": "decision",
+   "who": "You",
+   "text": "Which event do you check against?",
+   "decision": true
+  },
+  {
+   "id": "f",
+   "kind": "store",
+   "who": "Database",
+   "text": "Read the chosen ticket or recorded event (the drop-down lists the latest 8)"
+  },
+  {
+   "id": "x",
+   "kind": "fail",
+   "who": "RivetMSP",
+   "text": "Event or rule no longer exists: error message, nothing evaluated"
+  },
+  {
+   "id": "g",
+   "kind": "action",
+   "who": "RivetMSP",
+   "text": "Build the event data: sample values or the chosen real event"
+  },
+  {
+   "id": "h",
+   "kind": "action",
+   "who": "RivetMSP",
+   "text": "Compare each condition as text; a field the event lacks never matches"
+  },
+  {
+   "id": "i",
+   "kind": "action",
+   "who": "RivetMSP",
+   "text": "When the conditions match: fill the {placeholders} and describe what the action would do"
+  },
+  {
+   "id": "j",
+   "kind": "security",
+   "who": "RivetMSP",
+   "text": "When the conditions match, Send a webhook only: is the address allowed by the network rule?",
+   "decision": true
+  },
+  {
+   "id": "k",
+   "kind": "ok",
+   "who": "You",
+   "text": "See matched or not; when matched, would run, the action text and the address verdict; the event data used"
+  }
+ ],
+ "edges": [
+  {
+   "from": "a",
+   "to": "b"
+  },
+  {
+   "from": "b",
+   "to": "c",
+   "label": "no"
+  },
+  {
+   "from": "b",
+   "to": "d",
+   "label": "yes"
+  },
+  {
+   "from": "d",
+   "to": "e"
+  },
+  {
+   "from": "e",
+   "to": "g",
+   "label": "sample"
+  },
+  {
+   "from": "e",
+   "to": "f",
+   "label": "recent"
+  },
+  {
+   "from": "f",
+   "to": "g"
+  },
+  {
+   "from": "g",
+   "to": "h"
+  },
+  {
+   "from": "h",
+   "to": "i"
+  },
+  {
+   "from": "i",
+   "to": "j"
+  },
+  {
+   "from": "j",
+   "to": "k",
+   "label": "yes or not a webhook"
+  },
+  {
+   "from": "j",
+   "to": "k",
+   "label": "no: shown as blocked"
+  },
+  {
+   "from": "d",
+   "to": "x",
+   "label": "rule or event gone"
+  },
+  {
+   "from": "f",
+   "to": "x",
+   "label": "record deleted"
+  }
+ ]
+}

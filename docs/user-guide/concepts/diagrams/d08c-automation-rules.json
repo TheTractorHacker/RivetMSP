@@ -1,0 +1,24 @@
+{
+  "title": "A ticket automation rule: when it runs and what is logged",
+  "direction": "TB",
+  "nodes": [
+    {"id": "a", "kind": "start", "who": "RivetMSP", "text": "Ticket created or updated: runs at once"},
+    {"id": "cr", "kind": "start", "who": "Cron", "text": "Next pass of the main cron job: new RMM alert, asset offline or online (once per event), and the scheduled check of every open ticket"},
+    {"id": "en", "kind": "decision", "who": "Database", "text": "Is the rule enabled and its trigger the one that fired?", "decision": true},
+    {"id": "cond", "kind": "decision", "who": "RivetMSP", "text": "Do all conditions match? (none set: ticket created and updated rules match all)", "decision": true},
+    {"id": "skip", "kind": "end", "who": "RivetMSP", "text": "Nothing happens and nothing is logged"},
+    {"id": "act", "kind": "action", "who": "RivetMSP", "text": "Run the actions top to bottom, lowest rule order first"},
+    {"id": "g", "kind": "security", "who": "RivetMSP", "text": "Assign, escalate, close and resolve actions keep the checks: eligible technician, signed forms", "decision": true},
+    {"id": "log", "kind": "store", "who": "Database", "text": "A row in the Automation Run Log: time, rule, trigger, client, ticket or asset, result"}
+  ],
+  "edges": [
+    {"from": "a", "to": "en"},
+    {"from": "cr", "to": "en"},
+    {"from": "en", "to": "skip", "label": "no"},
+    {"from": "en", "to": "cond", "label": "yes"},
+    {"from": "cond", "to": "skip", "label": "no"},
+    {"from": "cond", "to": "act", "label": "yes"},
+    {"from": "act", "to": "g"},
+    {"from": "g", "to": "log", "label": "a result was produced (scheduled rules log only then)"}
+  ]
+}

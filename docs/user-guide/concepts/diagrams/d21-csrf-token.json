@@ -1,0 +1,89 @@
+{
+ "title": "The CSRF token: minted at sign-in, checked on every change",
+ "direction": "TB",
+ "nodes": [
+  {
+   "id": "a",
+   "kind": "start",
+   "who": "You",
+   "text": "Sign in (password, passkey, single sign-on or remember-me)"
+  },
+  {
+   "id": "b",
+   "kind": "store",
+   "who": "RivetMSP",
+   "text": "Make a new random token and keep it in your session"
+  },
+  {
+   "id": "c",
+   "kind": "action",
+   "who": "RivetMSP",
+   "text": "Put the token in every form and in the page for scripts"
+  },
+  {
+   "id": "d",
+   "kind": "start",
+   "who": "Browser",
+   "text": "You click Save, Delete or another action; the token is sent back"
+  },
+  {
+   "id": "e",
+   "kind": "security",
+   "who": "RivetMSP",
+   "text": "Is a token sent, and does it match the session's token?",
+   "decision": true
+  },
+  {
+   "id": "f",
+   "kind": "fail",
+   "who": "RivetMSP",
+   "text": "Refused: warning shown, nothing changed, back to the start page"
+  },
+  {
+   "id": "g",
+   "kind": "security",
+   "who": "RivetMSP",
+   "text": "Check module permission and client access (in most handlers this runs after the token check; a few upload endpoints check permission first)",
+   "decision": true
+  },
+  {
+   "id": "h",
+   "kind": "ok",
+   "who": "RivetMSP",
+   "text": "Make the change and write the activity log entry where the action logs one (security, configuration and money actions also go to the audit trail when auditing is on)"
+  }
+ ],
+ "edges": [
+  {
+   "from": "a",
+   "to": "b"
+  },
+  {
+   "from": "b",
+   "to": "c"
+  },
+  {
+   "from": "c",
+   "to": "d"
+  },
+  {
+   "from": "d",
+   "to": "e"
+  },
+  {
+   "from": "e",
+   "to": "f",
+   "label": "no"
+  },
+  {
+   "from": "e",
+   "to": "g",
+   "label": "yes"
+  },
+  {
+   "from": "g",
+   "to": "h",
+   "label": "allowed"
+  }
+ ]
+}

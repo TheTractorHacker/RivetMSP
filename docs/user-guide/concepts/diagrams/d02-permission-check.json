@@ -1,0 +1,144 @@
+{
+ "title": "Can this person do this? How a technician request is decided",
+ "direction": "TB",
+ "nodes": [
+  {
+   "id": "a",
+   "kind": "start",
+   "who": "You",
+   "text": "Select a button or open a page that needs a module"
+  },
+  {
+   "id": "adm",
+   "kind": "security",
+   "who": "RivetMSP",
+   "text": "Does your role have Admin Access?",
+   "decision": true
+  },
+  {
+   "id": "full",
+   "kind": "ok",
+   "who": "RivetMSP",
+   "text": "Module level is Full (3) everywhere"
+  },
+  {
+   "id": "lv",
+   "kind": "store",
+   "who": "Database",
+   "text": "Look up your role's level for the module: None, Read 1, Modify 2 or Full 3"
+  },
+  {
+   "id": "lc",
+   "kind": "security",
+   "who": "RivetMSP",
+   "text": "Is your level at least the level this action needs?",
+   "decision": true
+  },
+  {
+   "id": "deny",
+   "kind": "fail",
+   "who": "RivetMSP",
+   "text": "Stop at once: not permitted to do that. The message names the internal module key and read, write or full"
+  },
+  {
+   "id": "cs",
+   "kind": "store",
+   "who": "Database",
+   "text": "Read your allowed-clients list"
+  },
+  {
+   "id": "cd",
+   "kind": "security",
+   "who": "RivetMSP",
+   "text": "Is the list empty? Then every client is allowed",
+   "decision": true
+  },
+  {
+   "id": "cm",
+   "kind": "security",
+   "who": "RivetMSP",
+   "text": "Is this client on your list?",
+   "decision": true
+  },
+  {
+   "id": "cden",
+   "kind": "fail",
+   "who": "RivetMSP",
+   "text": "Back to the Clients list with \"Access Denied - You do not have permission to access that client!\". A client outside your list is written to the activity log"
+  },
+  {
+   "id": "ok",
+   "kind": "ok",
+   "who": "RivetMSP",
+   "text": "The action runs"
+  },
+  {
+   "id": "n1",
+   "kind": "note",
+   "text": "Some actions need two modules, for example deleting a payment needs Sales Full and Financial Full. Menus also need the company feature switch to be on."
+  },
+  {
+   "id": "n2",
+   "kind": "note",
+   "text": "Administrators skip the allowed-clients list in the web app. Over the API and MCP they do not."
+  }
+ ],
+ "edges": [
+  {
+   "from": "a",
+   "to": "adm"
+  },
+  {
+   "from": "adm",
+   "to": "full",
+   "label": "yes"
+  },
+  {
+   "from": "adm",
+   "to": "lv",
+   "label": "no"
+  },
+  {
+   "from": "lv",
+   "to": "lc"
+  },
+  {
+   "from": "lc",
+   "to": "deny",
+   "label": "no"
+  },
+  {
+   "from": "lc",
+   "to": "cs",
+   "label": "yes"
+  },
+  {
+   "from": "full",
+   "to": "ok"
+  },
+  {
+   "from": "cs",
+   "to": "cd"
+  },
+  {
+   "from": "cd",
+   "to": "ok",
+   "label": "yes"
+  },
+  {
+   "from": "cd",
+   "to": "cm",
+   "label": "no"
+  },
+  {
+   "from": "cm",
+   "to": "ok",
+   "label": "yes"
+  },
+  {
+   "from": "cm",
+   "to": "cden",
+   "label": "no"
+  }
+ ]
+}

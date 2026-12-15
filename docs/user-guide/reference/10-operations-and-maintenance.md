@@ -1,6 +1,6 @@
 # Backups, updates, jobs and server maintenance: settings reference
 
-This chapter lists every setting on the Maintenance pages that keep RivetMSP safe and running: **Backups** (schedule, passphrase, remote storage, recovery alerts, restore drill, sync watcher), **Scheduled jobs** (Cron Manager), **Redis**, **Update** (release channel) and the **App log** filters. The task-by-task steps are in [System settings and maintenance](../36-system-settings-maintenance.md); first-time restore is in [First-time setup](../00-first-time-setup.md#restore-a-backup-instead).
+This chapter lists every setting on the Maintenance pages that keep RivetMSP safe and running: **Backups** (schedule, passphrase, remote storage, recovery alerts, restore drill, sync watcher), **Scheduled jobs** (Cron Manager), **Redis**, **Server status** (read-only health page), **Update** (release channel) and the **App log** filters. The task-by-task steps are in [System settings and maintenance](../36-system-settings-maintenance.md); first-time restore is in [First-time setup](../00-first-time-setup.md#restore-a-backup-instead).
 
 **How to read this chapter.** Every setting has one row: what it does and its real default. Settings that touch data safety, mail, secrets, updates or server load also have a detailed block below the table (a **Details** link in the row jumps to it). Example values are example data only. The demo has no cron jobs, no Redis server, no S3 bucket and no git checkout, so those pages are described from the code and marked "not verified" where that matters.
 
@@ -24,7 +24,7 @@ This chapter lists every setting on the Maintenance pages that keep RivetMSP saf
 |---|---|---|
 | **Enable automatic backups via cron** <!--f:backup.php#config_backup_auto_enabled--> | Off (a new install; the demo is seeded on) | Lets the main cron job take a backup on the chosen frequency. Turn on for any live system. Needs cron enabled. [Details](#enable-automatic-backups-via-cron) |
 | **Frequency** <!--f:backup.php#config_backup_frequency--> | Daily | **Daily** or **Weekly (Sunday)**. Daily is safer; weekly only suits a system that changes rarely. [Details](#enable-automatic-backups-via-cron) |
-| **Keep last N backups** <!--f:backup.php#config_backup_retain_count--> | 7 | How many backup files stay in the server's `backups` folder, 1 to 90. Older automatic backups are deleted after each automatic run. Raise it if you want a longer history and have disk space. |
+| **Keep last N backups** <!--f:backup.php#config_backup_retain_count--> | 7 | How many backup files stay in the server's `backups` folder, 1 to 90. After each successful automatic run, every stored backup file (manual and automatic, including ones saved before an update) beyond the newest N by file date is deleted from the folder. Manual backups are not exempt. Raise it if you want a longer history and have disk space. |
 | **Backup encryption passphrase (required, 16+ characters)** <!--f:backup.php#config_backup_passphrase--> | None | Encrypts the whole backup zip (zip AES-256), including the manifest that carries the key to your stored secrets. Leave blank to keep the saved one. [Details](#backup-encryption-passphrase) |
 
 ### Enable automatic backups via cron
@@ -84,7 +84,7 @@ These have no stored setting. **Download Backup** builds a fresh zip for your br
 - **What it affects:** an off-server copy of every backup. The upload result (ok or failed, with the reason) is shown in the **Last backup run** tile under Recovery status and in the app log. A failed upload does not delete the local file.
 - **Default:** off. Path-style addressing is on and the region is us-east-1.
 - **Example:** `https://s3.example.com:9000`, bucket `msp-backups`, prefix `rivetmsp/`, path-style on.
-- **If set badly:** a wrong secret or bucket gives "S3 upload failed" in the app log while the page still says the local backup was saved. Use **Test Connection** (it uses what is typed in the form, including unsaved changes, and falls back to the saved secret when the box is blank) before relying on it. The files in the bucket are the same passphrase-encrypted zips, but still restrict the bucket.
+- **If set badly:** a wrong secret or bucket gives "S3 upload failed" in the app log while the page still says the local backup was saved. Use **Test Connection** (it uses what is typed in the form, including unsaved changes, and falls back to the saved secret only when the endpoint is unchanged; testing a different endpoint needs the secret typed in, and a bucket name is required) before relying on it. The files in the bucket are the same passphrase-encrypted zips, but still restrict the bucket.
 - **See also:** [Back up RivetMSP](../36-system-settings-maintenance.md#back-up-rivetmsp).
 
 ---
@@ -157,7 +157,7 @@ Per-integration rows (not global settings). **Mute** and **Unmute** switch alert
 
 ## Scheduled jobs (Cron Manager)
 
-**Where:** Administration → Maintenance → Scheduled jobs (page titled **Cron Manager**). **Permission:** Administrator role. **Turn on:** the main job needs **Enable Cron Job** (Settings → Notifications) and the installer's `/etc/cron.d/rivetit-<domain>` entry. Editing schedules also needs the server's Cron Manager helper (`/usr/local/sbin/rivetit-cron-schedule`).
+**Where:** Administration → Maintenance → Scheduled jobs (page titled **Cron Manager**). **Permission:** Administrator role. **Turn on:** the main job needs **Enable Cron Job** (Settings → Notifications) and the installer's `/etc/cron.d/itflow-<domain>` entry (any `/etc/cron.d` file whose name has only letters, digits, underscore and hyphen is also read). Editing schedules also needs the server's Cron Manager helper (`/usr/local/sbin/rivetit-cron-schedule`).
 
 ![The Cron Manager page](../images/reference/operations/04-scheduled-jobs.png)
 
@@ -214,7 +214,7 @@ A field filled from a server environment variable (`RIVETMSP_REDIS_*`) is read-o
 | **Limit (MB)** <!--f:settings_redis.php#redis_mb--> | The current Redis limit, or 256 when none is set | Maximum memory Redis may use, 64 to 65536. Applies immediately. |
 | **When full** <!--f:settings_redis.php#redis_policy--> | allkeys-lru | What Redis does at the limit: drop least-recently-used keys (`allkeys-lru`, `volatile-lru`), least-frequently-used keys (`allkeys-lfu`, `volatile-lfu`), or refuse writes (`noeviction`). [Details](#when-full) |
 
-**Clear cached data** has no fields: two buttons, **Rate-limit counters** and **Job locks**, each asks for confirmation. Rate-limit counters are rebuilt on demand. Clearing **Job locks** while a job is running lets a second copy start, so do it only when a lock is stuck.
+**Clear cached data** has no fields: two buttons, **Rate-limit counters** and **Job locks**, each asks for confirmation. Rate-limit counters are rebuilt on demand, but clearing them also deletes the sign-in lockout and throttle keys for this install, so it lifts active sign-in lockouts. Job locks are what block a job's **Run now** in the Cron Manager; a lock left by a crash expires on its own (1800 seconds for the main job), and clearing it is the recovery step. Clearing **Job locks** while a job is running lets a second copy start, so do it only when a lock is stuck.
 
 #### Use TLS and Verify the server certificate
 - **What it affects:** whether the password and data cross the network encrypted, and whether the app checks who it is talking to.
@@ -234,6 +234,36 @@ A field filled from a server environment variable (`RIVETMSP_REDIS_*`) is read-o
 - **Default:** allkeys-lru (shown even when the server reports `noeviction`).
 - **Example:** 256 MB with allkeys-lru.
 - **If set badly:** a limit with `noeviction` makes Redis refuse writes when full, so live updates and locks fail. If Redis cannot save the change to its own config file you are shown the lines to add to `redis.conf`, otherwise a restart undoes it.
+
+---
+
+## Server status
+
+**Where:** Administration → Maintenance → Server → Server status. **Permission:** Administrator role. **Turn on:** nothing. The page has no settings and no buttons that change anything; it is a read-only health check that re-runs every time you load it. The sandbox has not run it against a live server, so the figures are described from the code.
+
+It shows a header badge (**All healthy**, **Mostly healthy**, **Needs attention**) and two groups of checks. Redis, scheduled jobs and backups are not checked here; the buttons **Scheduled jobs**, **Redis**, **Backups** and **Update** go to their own pages.
+
+| Check | Limits (OK / WARN / FAIL) | What to do |
+|---|---|---|
+| Database version | OK when up to date; WARN when behind or unreadable | Press **Update database** on the Update page. |
+| Application version | Always OK | Shows the version only. |
+| PHP extensions | FAIL when any of mysqli, curl, mbstring, gd, zip, openssl, json is missing | Install the named extension and reload PHP. |
+| CPU load | WARN from 0.9 load per core, FAIL from 1.5 (1-minute load) | Find what is running. No limit applies if the core count is unknown. |
+| Memory | WARN from 85% used, FAIL from 95% | Add memory or stop heavy processes. |
+| Disk space | WARN under 15% or 5 GB free, FAIL under 5% or 2 GB free | Free space before backups fail. |
+
+- **If it shows WARN "Could not read":** CPU, memory or disk could not be read (for disk, PHP failed to read the space of the app folder).
+- **See also:** [Monitoring, Redis and cron, Part 4](../operators/10-monitoring-redis-and-cron.md#part-4-the-server-status-page).
+
+---
+
+## Debug
+
+**Where:** Administration → Maintenance → Debug. **Permission:** Administrator role. **Turn on:** nothing. The page has no settings and no buttons; it is a read-only report that re-runs every time you load it. The sandbox has not run it against a live server, so it is described from the code.
+
+It shows the application version, database version, git commit and branch, then system, PHP, shell command, HTTPS, host name, folder permission, database structure and size checks. Ticks and crosses compare against fixed values: PHP 8.5.0, `memory_limit` 128M, `upload_max_filesize` and `post_max_size` 500M, `max_execution_time` 300 seconds. It holds no passwords or keys, but it does show the host name, web root path and table names.
+
+- **See also:** [Monitoring, Redis and cron, Part 5](../operators/10-monitoring-redis-and-cron.md#part-5-the-debug-page).
 
 ---
 

@@ -1,0 +1,33 @@
+{
+  "title": "Update page: the git and file-write checks",
+  "direction": "TB",
+  "nodes": [
+    {"id":"a","kind":"start","who":"You","text":"Open Administration, Maintenance, Update"},
+    {"id":"b","kind":"security","who":"RivetMSP","text":"Is PHP exec() available?","decision":true},
+    {"id":"b1","kind":"fail","who":"RivetMSP","text":"Check exec fails; no other check runs"},
+    {"id":"c","kind":"security","who":"RivetMSP","text":"Does git run as the web user?","decision":true},
+    {"id":"c1","kind":"fail","who":"RivetMSP","text":"Check git fails; no other check runs"},
+    {"id":"d","kind":"security","who":"RivetMSP","text":"Is there a .git folder?","decision":true},
+    {"id":"d1","kind":"fail","who":"RivetMSP","text":"Check repo fails; no other check runs"},
+    {"id":"e","kind":"security","who":"RivetMSP","text":"Can git read the repository as the web user?","decision":true},
+    {"id":"e1","kind":"fail","who":"RivetMSP","text":"Check repo fails. Dubious ownership: Fix adds a system safe.directory. Any other read error: Fix says to check the web user can read .git. The next checks still run"},
+    {"id":"g","kind":"security","who":"RivetMSP","text":"Can the web user write to .git, objects, refs (heads, remotes), index, HEAD and FETCH_HEAD, where they exist?","decision":true},
+    {"id":"g1","kind":"fail","who":"RivetMSP","text":"Check gitwrite fails; Fix says to set up the shared group. The next check still runs"},
+    {"id":"h","kind":"security","who":"RivetMSP","text":"Can the web user write to the app folder, includes, admin, vendor/composer and the two database-version files?","decision":true},
+    {"id":"h1","kind":"fail","who":"RivetMSP","text":"Check treewrite fails; Fix says to give the shared group write access"},
+    {"id":"i","kind":"end","who":"RivetMSP","text":"Every failing check is shown together, each with its own Fix. Update App is refused if any of exec, git, repo, gitwrite or treewrite failed"}
+  ],
+  "edges": [
+    {"from":"a","to":"b"},
+    {"from":"b","to":"b1","label":"no"},{"from":"b","to":"c","label":"yes"},
+    {"from":"c","to":"c1","label":"no"},{"from":"c","to":"d","label":"yes"},
+    {"from":"d","to":"d1","label":"no"},{"from":"d","to":"e","label":"yes"},
+    {"from":"e","to":"e1","label":"no"},{"from":"e","to":"g","label":"yes"},
+    {"from":"e1","to":"g"},
+    {"from":"g","to":"g1","label":"no"},{"from":"g","to":"h","label":"yes"},
+    {"from":"g1","to":"h"},
+    {"from":"h","to":"h1","label":"no"},{"from":"h","to":"i","label":"yes"},
+    {"from":"h1","to":"i"},
+    {"from":"b1","to":"i"},{"from":"c1","to":"i"},{"from":"d1","to":"i"}
+  ]
+}

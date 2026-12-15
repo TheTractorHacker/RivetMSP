@@ -1,0 +1,124 @@
+{
+ "title": "Re-anchor: accepting the audit trail as it is now",
+ "direction": "TB",
+ "nodes": [
+  {
+   "id": "a",
+   "kind": "start",
+   "who": "You",
+   "text": "The check shows BROKEN after a restore or a move to a new host"
+  },
+  {
+   "id": "b",
+   "kind": "decision",
+   "who": "You",
+   "text": "Is the cause one you expect, such as a restore or a lost anchor file?",
+   "decision": true
+  },
+  {
+   "id": "x",
+   "kind": "fail",
+   "who": "You",
+   "text": "Do not re-anchor: find out what changed first"
+  },
+  {
+   "id": "c",
+   "kind": "security",
+   "who": "RivetMSP",
+   "text": "Is the password you typed correct? (counted: 5 tries per 5 minutes)",
+   "decision": true
+  },
+  {
+   "id": "d",
+   "kind": "security",
+   "who": "RivetMSP",
+   "text": "Is the settings key the one that sealed the chain?",
+   "decision": true
+  },
+  {
+   "id": "e",
+   "kind": "security",
+   "who": "RivetMSP",
+   "text": "Does every entry verify as it is now? Edited, reordered, inserted or middle-removed entries fail; entries removed from the very start or end pass and become the new baseline",
+   "decision": true
+  },
+  {
+   "id": "r",
+   "kind": "fail",
+   "who": "RivetMSP",
+   "text": "Refused with the reason; nothing is accepted"
+  },
+  {
+   "id": "f",
+   "kind": "action",
+   "who": "RivetMSP",
+   "text": "Write the signed anchor file first; if it is not writable, stop with nothing changed"
+  },
+  {
+   "id": "g",
+   "kind": "store",
+   "who": "Database",
+   "text": "Update the database copy, seal the backlog, verify, clear the alerts"
+  },
+  {
+   "id": "h",
+   "kind": "ok",
+   "who": "RivetMSP",
+   "text": "Intact. Logged with your name and the previous head"
+  }
+ ],
+ "edges": [
+  {
+   "from": "a",
+   "to": "b"
+  },
+  {
+   "from": "b",
+   "to": "x",
+   "label": "no"
+  },
+  {
+   "from": "b",
+   "to": "c",
+   "label": "yes"
+  },
+  {
+   "from": "c",
+   "to": "r",
+   "label": "no"
+  },
+  {
+   "from": "c",
+   "to": "d",
+   "label": "yes"
+  },
+  {
+   "from": "d",
+   "to": "r",
+   "label": "no"
+  },
+  {
+   "from": "d",
+   "to": "e",
+   "label": "yes"
+  },
+  {
+   "from": "e",
+   "to": "r",
+   "label": "no"
+  },
+  {
+   "from": "e",
+   "to": "f",
+   "label": "yes"
+  },
+  {
+   "from": "f",
+   "to": "g"
+  },
+  {
+   "from": "g",
+   "to": "h"
+  }
+ ]
+}

@@ -1,0 +1,35 @@
+{
+  "title": "Live ticket updates: how a reply reaches an open ticket page",
+  "direction": "TB",
+  "nodes": [
+    {"id":"a","kind":"start","who":"Browser","text":"Ticket page opens a live stream for that ticket"},
+    {"id":"b","kind":"security","who":"RivetMSP","text":"Signed in, allowed to use Support, and is this your ticket?","decision":true},
+    {"id":"c","kind":"fail","who":"RivetMSP","text":"No stream: not signed in goes to sign-in, no Support gets the permission message, ticket missing or not yours gets 404"},
+    {"id":"d","kind":"decision","who":"Redis","text":"Is Redis reachable?","decision":true},
+    {"id":"e","kind":"fail","who":"RivetMSP","text":"Send 'Live updates unavailable' and close; page still works"},
+    {"id":"f","kind":"security","who":"Redis","text":"Does this person already hold the maximum open streams?","decision":true},
+    {"id":"g","kind":"fail","who":"RivetMSP","text":"Answer 429, ask to retry after 60 seconds"},
+    {"id":"h","kind":"action","who":"RivetMSP","text":"Subscribe to this ticket's channel and wait; send a heartbeat whenever 15 seconds pass with no event"},
+    {"id":"i","kind":"action","who":"Someone (technician, portal contact, API, MCP, sync)","text":"Someone replies, changes status or chats; the save succeeds first"},
+    {"id":"j","kind":"external","who":"Redis","text":"Event is published to the ticket's channel"},
+    {"id":"k","kind":"security","who":"RivetMSP","text":"Portal stream only: is it a reply that is not Public or Client (such as an internal note)?","decision":true},
+    {"id":"l","kind":"action","who":"RivetMSP","text":"Drop the event; the customer never sees it"},
+    {"id":"m","kind":"action","who":"Browser","text":"Event arrives: status badge, chat line or new-reply notice updates"},
+    {"id":"n","kind":"end","who":"RivetMSP","text":"After about 45 seconds (up to about 60 if an event arrives late) the stream ends and the browser reconnects"}
+  ],
+  "edges": [
+    {"from":"a","to":"b"},
+    {"from":"b","to":"c","label":"no"},
+    {"from":"b","to":"d","label":"yes"},
+    {"from":"d","to":"e","label":"no"},
+    {"from":"d","to":"f","label":"yes"},
+    {"from":"f","to":"g","label":"yes"},
+    {"from":"f","to":"h","label":"no"},
+    {"from":"i","to":"j"},
+    {"from":"j","to":"h"},
+    {"from":"h","to":"k"},
+    {"from":"k","to":"l","label":"yes"},
+    {"from":"k","to":"m","label":"no"},
+    {"from":"m","to":"n"}
+  ]
+}

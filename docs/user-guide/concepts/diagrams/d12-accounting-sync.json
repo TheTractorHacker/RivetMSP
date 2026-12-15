@@ -1,0 +1,178 @@
+{
+ "title": "Accounting sync: what is pushed, when, and what if it fails",
+ "direction": "TB",
+ "nodes": [
+  {
+   "id": "s1",
+   "kind": "start",
+   "who": "RivetMSP",
+   "text": "Invoice marked Sent or emailed, quote sent, or an agent records a payment"
+  },
+  {
+   "id": "s2",
+   "kind": "security",
+   "who": "RivetMSP",
+   "text": "Is Accounting on, connected, enabled and Auto-push on?",
+   "decision": true
+  },
+  {
+   "id": "s3",
+   "kind": "end",
+   "who": "RivetMSP",
+   "text": "Nothing is queued"
+  },
+  {
+   "id": "s4",
+   "kind": "store",
+   "who": "Database",
+   "text": "Queue job as pending; asking again resets the same job"
+  },
+  {
+   "id": "s5",
+   "kind": "action",
+   "who": "Cron",
+   "text": "Take up to 50 due pending jobs, oldest first, and mark each processing"
+  },
+  {
+   "id": "s6",
+   "kind": "security",
+   "who": "RivetMSP",
+   "text": "Can an access token be obtained from the provider?",
+   "decision": true
+  },
+  {
+   "id": "s7",
+   "kind": "end",
+   "who": "RivetMSP",
+   "text": "Run stops and logs the error; jobs stay pending"
+  },
+  {
+   "id": "s8",
+   "kind": "decision",
+   "who": "RivetMSP",
+   "text": "Already pushed before?",
+   "decision": true
+  },
+  {
+   "id": "s9",
+   "kind": "action",
+   "who": "RivetMSP",
+   "text": "Find or create the customer and items, then build the document from its lines (a payment has no items)"
+  },
+  {
+   "id": "s10",
+   "kind": "decision",
+   "who": "RivetMSP",
+   "text": "A payment whose invoice is not pushed yet?",
+   "decision": true
+  },
+  {
+   "id": "s11",
+   "kind": "external",
+   "who": "QuickBooks or Xero",
+   "text": "Create invoice, estimate or payment with a fixed request key"
+  },
+  {
+   "id": "s12",
+   "kind": "decision",
+   "who": "RivetMSP",
+   "text": "Did it succeed?",
+   "decision": true
+  },
+  {
+   "id": "s13",
+   "kind": "ok",
+   "who": "RivetMSP",
+   "text": "Delivered; remote id saved; never created twice"
+  },
+  {
+   "id": "s14",
+   "kind": "action",
+   "who": "RivetMSP",
+   "text": "Retry later: 5 minutes, 30 minutes, 2 hours, 6 hours"
+  },
+  {
+   "id": "s15",
+   "kind": "fail",
+   "who": "RivetMSP",
+   "text": "Failed on the fifth attempt; an administrator must press Retry"
+  }
+ ],
+ "edges": [
+  {
+   "from": "s1",
+   "to": "s2"
+  },
+  {
+   "from": "s2",
+   "to": "s3",
+   "label": "no"
+  },
+  {
+   "from": "s2",
+   "to": "s4",
+   "label": "yes"
+  },
+  {
+   "from": "s4",
+   "to": "s5"
+  },
+  {
+   "from": "s5",
+   "to": "s6"
+  },
+  {
+   "from": "s6",
+   "to": "s7",
+   "label": "no"
+  },
+  {
+   "from": "s6",
+   "to": "s8",
+   "label": "yes"
+  },
+  {
+   "from": "s8",
+   "to": "s13",
+   "label": "yes"
+  },
+  {
+   "from": "s8",
+   "to": "s10",
+   "label": "no"
+  },
+  {
+   "from": "s9",
+   "to": "s11"
+  },
+  {
+   "from": "s10",
+   "to": "s14",
+   "label": "yes, queue the invoice and wait"
+  },
+  {
+   "from": "s10",
+   "to": "s9",
+   "label": "no"
+  },
+  {
+   "from": "s11",
+   "to": "s12"
+  },
+  {
+   "from": "s12",
+   "to": "s13",
+   "label": "yes"
+  },
+  {
+   "from": "s12",
+   "to": "s14",
+   "label": "no, attempts left"
+  },
+  {
+   "from": "s12",
+   "to": "s15",
+   "label": "no, fifth attempt"
+  }
+ ]
+}

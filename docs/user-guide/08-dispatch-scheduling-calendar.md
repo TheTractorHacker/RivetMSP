@@ -5,7 +5,7 @@ This page is about getting the right technician to the right place at the right 
 | | |
 |---|---|
 | **Where to find it** | Sidebar → **Work** → **Calendar**. Appointments are booked on a ticket (the **Appointments** card). Inside a client, **Calendar** in the client's own sidebar shows only that client's entries. Skills and automation rules are in Administration. |
-| **Who can use it** | Permission module **Access to ticketing, assets and documentation**: **Read** to see the calendar and appointments; **Modify** to book and change appointments, add and edit calendars and events; **Full** to delete a calendar. Skills, Outlook credentials and automation rules are administrator pages. |
+| **Who can use it** | Permission module **Access to ticketing, assets and documentation**: **Read** to see the calendar and appointments; **Modify** to book and change appointments, add and edit calendars and events; **Full** to delete a calendar (the **Delete** item in a calendar's menu is shown to administrators only). Skills, Outlook credentials and automation rules are administrator pages. |
 | **Turn it on** | The calendar and appointments are always available. The email option on events needs a mail server. Outlook sync needs an administrator to enter Microsoft credentials. Automatic dispatch needs an automation rule (see [Send new tickets to the right technician](#send-new-tickets-to-the-right-technician)). |
 
 ## What it's for
@@ -61,6 +61,8 @@ If you tick two technicians the app saves **one appointment for each**, with the
 
 *Figure 5 — The **Appointments** card. (1) **+** adds an appointment. (2) The technician. (3) The **Onsite** or **Remote** badge. (4) The pencil edits one entry.*
 
+Adding an appointment is refused with "That technician is restricted to other clients; nothing was changed." if a chosen technician cannot work this client. The "ticket must be open" rule is applied only by hiding **+** and the pencil on closed tickets; a resolved (not closed) ticket can still be booked.
+
 The booking does not notify the customer and does not change the ticket's status or assignee. Tell the customer in a normal reply.
 
 ### Change or remove an appointment
@@ -75,7 +77,7 @@ The booking does not notify the customer and does not change the ticket's status
 
 The pencil disappears once the ticket is closed. Removing an appointment takes it off the calendar (and out of the technician's Outlook calendar, if they have connected one), but the booking is archived rather than erased.
 
-> **Note.** An older style of single appointment, stored on the ticket itself, still shows on the calendar and the list for tickets that have one. The ticket's **Appointments** card is the one to use: it is what the calendar feed and the mobile app read.
+> **Note.** An older style of single appointment, stored on the ticket itself, still shows on the calendar and the list for tickets that have one. Use the ticket's **Appointments** card for new bookings. The calendar feed reads both kinds (see [Subscribe in another calendar app](#subscribe-in-another-calendar-app)).
 
 ### What appears on the calendar
 
@@ -87,10 +89,10 @@ The calendar draws several kinds of entry. Some belong to you, some are automati
 | **Tickets (Scheduled)** | The technician's own colour | A booked appointment, titled "TCK-61 scheduled - subject [Technician]{Status}". Without a personal colour it is red once past and grey while upcoming. |
 | **Tickets (Created)** | Red (New), blue (Open), grey (On Hold), black (Resolved or Closed) | One entry on the day each ticket was created. |
 | **Recurring Tickets** | Shown as "R Ticket (frequency)" | The next date a recurring ticket will run. |
-| **Invoices** / **Quotes** | Blue / purple | Shown on the date they were created. |
+| **Invoices** / **Quotes** | Blue / purple | Shown on the invoice or quote date, and only to people who have the sales module. |
 | **Vendors** / **Clients** | Brown | On the date they were added. Client entries appear only on the main calendar. |
 
-Inside a client's own calendar only that client's entries are shown.
+Inside a client's own calendar only that client's entries are shown. Ticket, invoice and quote entries are also limited to the clients you are allowed to see. Technician names in calendar titles are cut to 9 characters followed by "...".
 
 ### Add a calendar and an event
 
@@ -113,7 +115,7 @@ Use separate calendars to keep kinds of entry apart, for example **Team meetings
 
 *Figure 9 — **New Calendar**.*
 
-**Email Event** sends the client's primary contact a short "New Calendar Event" message with the title and start time. It was not verified on a live mail server.
+**Email Event** sends the client's primary contact a short "New Calendar Event" message with the title and start time. Editing the event sends a second message, "Calendar Event Rescheduled". It was not verified on a live mail server.
 
 > **Note.** The **Repeat** list is greyed out in this release, so an event cannot repeat. Add each date as its own event.
 
@@ -134,7 +136,7 @@ Each technician has a personal colour that tints their appointments on the calen
 
 Every signed-in user can have a private feed address. It lists your own scheduled tickets and appointments from the last 30 days onward and refreshes when your calendar app asks again. For safety the address is **created by you and shown only once**: the app keeps only a fingerprint of it, so it cannot show the address again later.
 
-1. In the **Calendar Sync** card click **Generate my link**. (If you already have a link the button says **Generate a new link**.)
+1. In the **Calendar Sync** card click **Generate my link**. (If you already have a personal link, or your older link still works, the button says **Generate a new link**.)
 2. The page reloads with a yellow note, **Copy your link now. For security it is shown only once.**, and the addresses. Copy what you need before you leave the page.
 3. For Outlook (Classic) use **Copy** under **Outlook (Classic)** and paste it into Outlook: **Calendar → Open Calendar → From Internet**.
 4. For Apple Calendar or the new Outlook click **Subscribe Now**.
@@ -150,11 +152,57 @@ Every signed-in user can have a private feed address. It lists your own schedule
 
 **Generate a new link** replaces the old one at once: a calendar app still using the previous address stops receiving visits, so you must paste the new address into it. Do it if you think someone else has seen the address. A link made by an older release keeps working until the date the card shows ("Your existing link keeps working until ..."); generate a new personal link before then. An administrator can end those older links early with **End legacy links now** in the **Legacy calendar feed links** card of Administration → Settings → **Security**. The link stops working if your account is archived or switched off.
 
-The feed contains only appointments where **you** are the technician, so an unassigned appointment is in nobody's feed. Treat the address as a password: anyone who has it can read your visits. The feed is read-only. Generating a link was tried in the demo; the feed was not tried with real calendar apps in this guide.
+The feed lists (a) appointments from the **Appointments** card where **you** are the technician and (b) old-style single appointments on tickets assigned to you. Appointments on archived tickets are left out, and an unassigned card appointment is in nobody's feed. The address is 256 random bits and carries the token in the web address, so it can appear in web server and proxy logs. A personal link has no expiry: it stays valid until you replace it or your account is disabled or archived, and it ignores the 7-day window of older links. Treat the address as a password: anyone who has it can read your visits. The feed is read-only. Generating a link was tried in the demo; the feed was not tried with real calendar apps in this guide.
+
+### Legacy calendar feed links
+
+#### In one minute
+
+Older releases made calendar feed addresses from your user number and the installation id, not from a random secret. Those old addresses were allowed to keep working for a short time after the upgrade so calendar apps did not stop overnight. The **Legacy calendar feed links** setting (`calendar_legacy_links`) is the switch for that grace period. It is on by default. An administrator can switch it off for good with **End legacy links now**. After that only links made with **Generate my link** work, and a calendar app still using an old address gets "Unauthorized" and shows no appointments until its owner pastes in a new address.
+
+#### How it works
+
+![Flow chart: a calendar app asks for the feed; a personal token of 32 or more characters is accepted; an old-style link is accepted only while the legacy setting is on and the user's window is open; everything else gets 401](concepts/diagrams/calendar-feed-link-check.png)
+
+<details><summary>Where this comes from in the code</summary>
+
+| Step | Code |
+|---|---|
+| 2 | agent/calendar_feed.php (401 when the token, after non-letters and non-digits are removed, is shorter than 32 characters); includes/calendar_feed_token.php, function calendarFeedTokenResolve (same check) |
+| 3 | includes/calendar_feed_token.php, function calendarFeedTokenResolve (sha256 of the token compared with the stored fingerprint; active, not archived, staff users only) |
+| 4 | includes/calendar_feed_token.php, function calendarFeedTokenResolve (reads the setting through secSetting); includes/security_policy.php, default `calendar_legacy_links` = 1 |
+| 5 | includes/calendar_feed_token.php, function calendarFeedTokenResolve (old-style link and `user_calendar_legacy_until` in the future; the user must also be active, not archived and staff) |
+| 6, 7 | agent/calendar_feed.php (401 "Unauthorized" when no user is resolved) |
+| End button | admin/post/settings_security.php, handler `end_calendar_legacy_links`; admin/settings_security.php, card "Legacy calendar feed links" |
+
+</details>
+
+##### The same flow as text
+
+1. **Calendar app:** Asks for the feed address with its token → go to step 2.
+2. **RivetMSP:** Is the token at least 32 letters and digits long? (security check) → yes: go to step 3; no: go to step 7.
+3. **RivetMSP:** Does the token's fingerprint match an active, non-archived staff user? (security check) → yes: go to step 6; no: go to step 4.
+4. **RivetMSP:** Is Legacy calendar feed links still accepted? (security check) → ended: go to step 7; accepted: go to step 5.
+5. **RivetMSP:** Is this an old-style link of an active staff user whose window is still open? (security check) → yes: go to step 6; no: go to step 7.
+6. **RivetMSP:** Send that user's appointments (read-only)
+7. **RivetMSP:** Answer 401 Unauthorized
+
+#### Details
+
+- **Default and values:** on (`1`). Any stored value other than 1 is saved as 0 (off).
+- **Where to change it:** Administration → Settings → **Security**, card **Legacy calendar feed links**. Administrators only. While the setting is on the card shows **Accepted**, how many staff accounts are "still on a legacy link inside the window", and the **End legacy links now** button (it asks you to confirm). Once off it shows **Ended** and "Only per-user tokens are accepted." The card has no button to switch the setting back on; the page's other save buttons do not change it. Not verified: whether any other route (such as a database edit) is supported for turning it back on.
+- **What the button does:** it turns the setting off and clears the end date of every user's grace period, in one step. It is written to the activity log and the audit log, with the number of users who still had a legacy end date stored (this includes windows that had already run out). The message shown afterwards is "Legacy calendar feed links ended. Staff who had not generated a new link must do so on the Calendar page."
+- **The window per user:** an old-style link works only for a user who has not made a new link and whose end date is still in the future. Upgrading to the release that introduced personal tokens gave every staff account a window of 7 days. Making a new link with **Generate my link** or **Generate a new link** clears the window at once. The user's own **Calendar Sync** card shows the date ("Your existing link keeps working until ...").
+- **What switching it off breaks:** only calendar apps still subscribed with an old-style address. Personal links made with **Generate my link** are not affected. Those users must open **Calendar**, generate a new link, and re-subscribe. The change is one-way for them: their old address cannot be used again.
+- **Why it matters:** an old-style address never changes unless its owner makes a new link, and the same installation id is used for everyone's address. Ending the grace period removes that older kind of link. This is a protection of calendar data, not a fix for a link that is already known to someone: for that, the owner generates a new link.
+- **What goes wrong:** a technician reports "my calendar is empty" or the app reports an authorization error. Check that they have generated a personal link since the upgrade, that their account is active and not archived, and that they pasted the new address (the old address is not shown again).
+- **Not covered:** the feed itself was not tried against real calendar apps in this guide.
+
+See also: [Subscribe in another calendar app](#subscribe-in-another-calendar-app) above and the [Security settings reference](reference/04-users-roles-and-security.md#legacy-calendar-feed-links-card).
 
 ### Sync with Outlook
 
-Instead of the feed, the app can push appointments to a technician's Outlook calendar. An administrator first enters the Azure app details under Administration → **Settings** → **Calendar sync** (**Tenant ID**, **Application (Client) ID**, **Client Secret**; the **Redirect URI** to copy into Azure is shown on the page). Each technician then clicks **Connect Outlook Calendar** under **Integrations**. After that, appointments assigned to them create, update and remove events in their Outlook calendar. The **Sync All Appointments to Outlook** card on the admin page has a **Scope** (**Upcoming appointments only** or all) and **Sync Now**, to re-send appointments after a reconnect; only appointments whose technician has connected Outlook are sent. A **Setup Guide** card on the page walks through the Azure registration.
+Instead of the feed, the app can push appointments to a technician's Outlook calendar. An administrator first enters the Azure app details under Administration → **Settings** → **Calendar sync** (**Tenant ID**, **Application (Client) ID**, **Client Secret**; the **Redirect URI** to copy into Azure is shown on the page). Each technician then clicks **Connect Outlook Calendar** under **Integrations**. After that, appointments assigned to them create, update and remove events in their Outlook calendar. The **Sync All Appointments to Outlook** card on the admin page has a **Scope** (**Upcoming appointments only** or all) and **Sync Now**, to re-send appointments after a reconnect; only appointments whose technician has connected Outlook are sent, and appointments with no technician are skipped. The sync is two-way: a scheduled job (`cron/outlook_schedule_sync.php`) pulls an event that the technician moved or deleted in Outlook back into the appointment, so that job must run. A **Setup Guide** card on the page walks through the Azure registration.
 
 ![The administrator's Outlook Calendar Sync page](images/field-work/08-11-outlook-sync-admin.png)
 
@@ -168,7 +216,7 @@ Automatic dispatch picks a technician for a ticket with this rule:
 2. If the ticket's category has a **Required Skill**, look at those people who hold that skill. If the category has none, or nobody holds it, look at all of them.
 3. From that group choose the one with the **fewest open tickets** (not resolved, not archived). A tie goes to the person with the lowest user number.
 
-The chosen technician becomes the ticket's assignee and gets a notification in the app. Nothing is booked on the calendar. If nobody qualifies the ticket is left as it was.
+The chosen technician becomes the ticket's assignee, replacing any assignee the ticket already had, and gets a notification in the app. Nothing is booked on the calendar. If nobody qualifies the ticket is left as it was, with no message. The action runs only when a rule's trigger (for example **Ticket created** or an update) and conditions match.
 
 Set it up in four steps:
 

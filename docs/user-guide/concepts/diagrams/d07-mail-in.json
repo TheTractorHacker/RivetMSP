@@ -1,0 +1,41 @@
+{
+  "title": "Incoming email: what is checked before it is routed",
+  "direction": "TB",
+  "nodes": [
+    {"id": "a", "kind": "start", "who": "Cron", "text": "The mail reader runs for each active mailbox"},
+    {"id": "b", "kind": "external", "who": "Email server", "text": "Fetch each unread message: Microsoft 365 over Graph, others over IMAP"},
+    {"id": "q", "kind": "decision", "who": "RivetMSP", "text": "Set aside earlier after repeated failures?", "decision": true},
+    {"id": "qe", "kind": "end", "who": "RivetMSP", "text": "Skipped and marked read"},
+    {"id": "p", "kind": "security", "who": "RivetMSP", "text": "Apply attachment size limits; virus scan if switched on"},
+    {"id": "s", "kind": "security", "who": "RivetMSP", "text": "Read the provider's sender verdict: top Authentication-Results header from a trusted server"},
+    {"id": "d", "kind": "decision", "who": "Database", "text": "Message-ID already imported?", "decision": true},
+    {"id": "de", "kind": "end", "who": "RivetMSP", "text": "Logged as duplicate; message moved out of the inbox"},
+    {"id": "m", "kind": "security", "who": "RivetMSP", "text": "Auto-reply, out of office, bounce or our own mail looping back?", "decision": true},
+    {"id": "me", "kind": "end", "who": "RivetMSP", "text": "Logged as suppressed. No ticket, no reply. A bounce also tells admins"},
+    {"id": "r", "kind": "security", "who": "RivetMSP", "text": "Sender over the hourly cap (default 20)?", "decision": true},
+    {"id": "re", "kind": "fail", "who": "RivetMSP", "text": "Held under Requests as Rate limited (up to 50 per sender per hour, no attachments); further mail is only logged. One alert per sender per alert window (default 6 h)"},
+    {"id": "h", "kind": "security", "who": "RivetMSP", "text": "Sender verification set to Hold, and sender not verified or not checked?", "decision": true},
+    {"id": "he", "kind": "fail", "who": "RivetMSP", "text": "Mail that would be filed by itself is held under Requests as Unverified sender"},
+    {"id": "go", "kind": "ok", "who": "RivetMSP", "text": "Go on to routing: reply, new ticket or Request"},
+    {"id": "x", "kind": "fail", "who": "RivetMSP", "text": "An error while processing is counted per message; at the failure limit (default 3) it is set aside: moved to ITFlow-Quarantine (an unplaceable message is flagged and marked read in place) and admins are alerted"},
+    {"id": "n1", "kind": "note", "text": "Warn (the default) files mail as usual and drops Cc watchers unless the sender is Verified. A note is left for Not verified mail; for Not checked mail only when Cc watchers were dropped (replies: at most once a day per sender). Off skips the verdict."}
+  ],
+  "edges": [
+    {"from": "a", "to": "b"},
+    {"from": "b", "to": "q"},
+    {"from": "q", "to": "qe", "label": "yes"},
+    {"from": "q", "to": "p", "label": "no"},
+    {"from": "p", "to": "s"},
+    {"from": "p", "to": "x", "label": "processing throws an error"},
+    {"from": "s", "to": "d"},
+    {"from": "d", "to": "de", "label": "yes"},
+    {"from": "d", "to": "m", "label": "no"},
+    {"from": "m", "to": "me", "label": "yes"},
+    {"from": "m", "to": "r", "label": "no"},
+    {"from": "r", "to": "re", "label": "yes"},
+    {"from": "r", "to": "h", "label": "no"},
+    {"from": "h", "to": "he", "label": "yes"},
+    {"from": "h", "to": "go", "label": "no"}
+  ],
+  "notes": "Applies to every mailbox type. The sender verdict is worked out first and used at the Hold step."
+}

@@ -1,0 +1,30 @@
+{
+ "title": "Rotating the encryption key, step by step",
+ "direction": "TB",
+ "nodes": [
+  {"id":"a","kind":"start","who":"You","text":"Dump the database and take an offline copy of the key file"},
+  {"id":"b","kind":"action","who":"You","text":"keys_cli add-key: a new key is added and made active"},
+  {"id":"c","kind":"action","who":"RivetMSP","text":"New values are sealed with the new key; old values still open"},
+  {"id":"d","kind":"action","who":"You","text":"rewrap_cli --dry-run: see what would move"},
+  {"id":"e","kind":"action","who":"RivetMSP","text":"rewrap_cli moves values to the new key in batches, with one audit entry per column"},
+  {"id":"f","kind":"decision","who":"You","text":"Did it finish clean and does status --inventory show every value on the new key?","decision":true},
+  {"id":"g","kind":"action","who":"You","text":"Take a fresh offline copy; keep the old key for one backup cycle"},
+  {"id":"h","kind":"security","who":"RivetMSP","text":"retire: does any stored value still use this key?","decision":true},
+  {"id":"x","kind":"fail","who":"RivetMSP","text":"Refused. With --force those values become unreadable"},
+  {"id":"i","kind":"ok","who":"RivetMSP","text":"The old key is removed from the key file"},
+  {"id":"j","kind":"end","who":"You","text":"Take another offline copy; delete the keys.json.bak files"}
+ ],
+ "edges": [
+  {"from":"a","to":"b"},
+  {"from":"b","to":"c"},
+  {"from":"c","to":"d"},
+  {"from":"d","to":"e"},
+  {"from":"e","to":"f"},
+  {"from":"f","to":"e","label":"no: run again"},
+  {"from":"f","to":"g","label":"yes"},
+  {"from":"g","to":"h"},
+  {"from":"h","to":"x","label":"yes"},
+  {"from":"h","to":"i","label":"no"},
+  {"from":"i","to":"j"}
+ ]
+}

@@ -1,0 +1,38 @@
+{
+  "title": "What the system cron runs and when",
+  "direction": "TB",
+  "nodes": [
+    {"id": "a", "kind": "start", "who": "Cron", "text": "System cron starts the main job, cron.php, every 5 minutes"},
+    {"id": "b", "kind": "decision", "who": "Redis", "text": "Is another copy holding the main-job lock (30 minutes)? No Redis: no lock", "decision": true},
+    {"id": "x", "kind": "end", "who": "RivetMSP", "text": "Exit at once, nothing runs"},
+    {"id": "c", "kind": "decision", "who": "RivetMSP", "text": "Is Enable Cron Job on?", "decision": true},
+    {"id": "y", "kind": "end", "who": "RivetMSP", "text": "Exit: already running"},
+    {"id": "d", "kind": "action", "who": "RivetMSP", "text": "Clean up old rows and delete logs older than the retention days"},
+    {"id": "e", "kind": "action", "who": "RivetMSP", "text": "Raise what is due: recurring tickets, invoices and expenses, reminders, late fees, auto-close, CSAT nudges"},
+    {"id": "f", "kind": "action", "who": "RivetMSP", "text": "Update check (first run after 03:00), auto-backup if due, recovery watch"},
+    {"id": "g", "kind": "security", "who": "RivetMSP", "text": "Seal new audit rows every run; verify the audit chain once a day", "decision": true},
+    {"id": "h", "kind": "action", "who": "RivetMSP", "text": "Webhooks and queued jobs, automation rules, RMM and UniFi sync"},
+    {"id": "i", "kind": "action", "who": "RivetMSP", "text": "Included scripts: accounting, Pax8, Intune, metrics, scheduled reports, MCP expiry, CRM reminders, asset Trash"},
+    {"id": "j", "kind": "ok", "who": "Database", "text": "App log row: Cron executed successfully"},
+    {"id": "k", "kind": "start", "who": "Cron", "text": "Separate cron lines: mail queue and mail reader each minute, restore drill 03:45, agent build check every 5 minutes"},
+    {"id": "l", "kind": "decision", "who": "RivetMSP", "text": "Is that job's own switch on? (Enable Cron Job, Email-to-ticket parsing, Restore drill)", "decision": true},
+    {"id": "m", "kind": "end", "who": "RivetMSP", "text": "Exit at once"},
+    {"id": "n", "kind": "ok", "who": "RivetMSP", "text": "Do the work, then exit"}
+  ],
+  "edges": [
+    {"from": "a", "to": "b"},
+    {"from": "b", "to": "y", "label": "yes"},
+    {"from": "b", "to": "c", "label": "no"},
+    {"from": "c", "to": "x", "label": "no"},
+    {"from": "c", "to": "d", "label": "yes"},
+    {"from": "d", "to": "e"},
+    {"from": "e", "to": "f"},
+    {"from": "f", "to": "g"},
+    {"from": "g", "to": "h"},
+    {"from": "h", "to": "i"},
+    {"from": "i", "to": "j"},
+    {"from": "k", "to": "l"},
+    {"from": "l", "to": "m", "label": "no"},
+    {"from": "l", "to": "n", "label": "yes"}
+  ]
+}

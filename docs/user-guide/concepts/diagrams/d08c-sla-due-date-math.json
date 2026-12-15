@@ -1,0 +1,40 @@
+{
+  "title": "How an SLA due date is counted in business time",
+  "direction": "TB",
+  "nodes": [
+    {"id": "a", "kind": "start", "who": "RivetMSP", "text": "Due dates are recalculated: edit, priority change (ticket page, edit form or bulk; not the quick list control), pause ends, switch-on, category change"},
+    {"id": "off", "kind": "decision", "who": "RivetMSP", "text": "Count toward SLA off for this ticket?", "decision": true},
+    {"id": "none", "kind": "end", "who": "RivetMSP", "text": "Due dates and policy cleared: no SLA"},
+    {"id": "pol", "kind": "action", "who": "RivetMSP", "text": "Pick the policy: stored on the ticket, the client's own, else the default (archived ones skipped)"},
+    {"id": "tgt", "kind": "decision", "who": "RivetMSP", "text": "Policy target above 0 minutes for this priority? (checked for response and resolution separately)", "decision": true},
+    {"id": "leg", "kind": "action", "who": "RivetMSP", "text": "Use the contract's hours as plain clock hours, plus time paused; empty if none"},
+    {"id": "tot", "kind": "action", "who": "RivetMSP", "text": "Total = target minutes as seconds + business seconds already spent paused, counted from the SLA start (creation, or the chosen start-from-now time)"},
+    {"id": "cal", "kind": "decision", "who": "RivetMSP", "text": "Policy has a calendar with at least one open window?", "decision": true},
+    {"id": "raw", "kind": "action", "who": "RivetMSP", "text": "Count every second: due = start + total"},
+    {"id": "walk", "kind": "action", "who": "RivetMSP", "text": "Walk forward day by day: skip holidays and closed days, spend the total only inside open windows"},
+    {"id": "save", "kind": "store", "who": "Database", "text": "Response due, Resolution due and the policy are saved on the ticket"},
+    {"id": "ps", "kind": "decision", "who": "RivetMSP", "text": "Ticket in a status that pauses the clock? (checked on a status change, ticket page view or cron)", "decision": true},
+    {"id": "stamp", "kind": "action", "who": "RivetMSP", "text": "Pause start is stamped; the saved due dates stay as they are while paused"},
+    {"id": "nochg", "kind": "end", "who": "RivetMSP", "text": "Nothing changes"},
+    {"id": "res", "kind": "action", "who": "RivetMSP", "text": "On leaving that status: business seconds between pause start and now are added to the paused total"}
+  ],
+  "edges": [
+    {"from": "a", "to": "off"},
+    {"from": "off", "to": "none", "label": "yes"},
+    {"from": "off", "to": "pol", "label": "no"},
+    {"from": "pol", "to": "tgt"},
+    {"from": "tgt", "to": "leg", "label": "no"},
+    {"from": "tgt", "to": "tot", "label": "yes"},
+    {"from": "leg", "to": "save"},
+    {"from": "tot", "to": "cal"},
+    {"from": "cal", "to": "raw", "label": "no"},
+    {"from": "cal", "to": "walk", "label": "yes"},
+    {"from": "raw", "to": "save"},
+    {"from": "walk", "to": "save"},
+    {"from": "save", "to": "ps"},
+    {"from": "ps", "to": "stamp", "label": "yes"},
+    {"from": "ps", "to": "nochg", "label": "no"},
+    {"from": "stamp", "to": "res"},
+    {"from": "res", "to": "a", "label": "recalculate"}
+  ]
+}

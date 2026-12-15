@@ -1,0 +1,142 @@
+{
+ "title": "Recurring invoices and contracts: when the next invoice appears",
+ "direction": "TB",
+ "nodes": [
+  {
+   "id": "r1",
+   "kind": "start",
+   "who": "Cron",
+   "text": "Scheduled job runs (only while Enable Cron Job is on)"
+  },
+  {
+   "id": "r2",
+   "kind": "decision",
+   "who": "RivetMSP",
+   "text": "Is a recurring invoice Active with Next Date equal to today?",
+   "decision": true
+  },
+  {
+   "id": "r3",
+   "kind": "end",
+   "who": "RivetMSP",
+   "text": "Nothing is created; a Next Date in the past never fires, staff get a notice"
+  },
+  {
+   "id": "r4",
+   "kind": "store",
+   "who": "Database",
+   "text": "Take the next invoice number"
+  },
+  {
+   "id": "r5",
+   "kind": "action",
+   "who": "RivetMSP",
+   "text": "Create invoice dated today, status Sent, due date set by client net terms; copy lines and saved total"
+  },
+  {
+   "id": "r6",
+   "kind": "action",
+   "who": "RivetMSP",
+   "text": "Last Sent becomes today; Next Date becomes today plus one month or one year"
+  },
+  {
+   "id": "r7",
+   "kind": "decision",
+   "who": "RivetMSP",
+   "text": "Are Recurring Invoice Emails and Email Notify both on?",
+   "decision": true
+  },
+  {
+   "id": "r8",
+   "kind": "action",
+   "who": "Email server",
+   "text": "Email link to primary contact and other billing contacts"
+  },
+  {
+   "id": "r9",
+   "kind": "ok",
+   "who": "RivetMSP",
+   "text": "Invoice exists; AutoPay is tried only on its due date"
+  },
+  {
+   "id": "c1",
+   "kind": "start",
+   "who": "You",
+   "text": "Set a linked contract to Expired or Cancelled, or delete it"
+  },
+  {
+   "id": "c2",
+   "kind": "security",
+   "who": "RivetMSP",
+   "text": "Is the person allowed? Sales Modify to edit, Sales Full to delete",
+   "decision": true
+  },
+  {
+   "id": "c3",
+   "kind": "action",
+   "who": "RivetMSP",
+   "text": "Every Active recurring invoice linked to the contract becomes Inactive, with a history row"
+  },
+  {
+   "id": "c4",
+   "kind": "end",
+   "who": "RivetMSP",
+   "text": "Billing stops until someone sets it Active and gives it a future Next Date"
+  }
+ ],
+ "edges": [
+  {
+   "from": "r1",
+   "to": "r2"
+  },
+  {
+   "from": "r2",
+   "to": "r3",
+   "label": "no"
+  },
+  {
+   "from": "r2",
+   "to": "r4",
+   "label": "yes"
+  },
+  {
+   "from": "r4",
+   "to": "r5"
+  },
+  {
+   "from": "r5",
+   "to": "r6"
+  },
+  {
+   "from": "r6",
+   "to": "r7"
+  },
+  {
+   "from": "r7",
+   "to": "r8",
+   "label": "yes"
+  },
+  {
+   "from": "r7",
+   "to": "r9",
+   "label": "no"
+  },
+  {
+   "from": "r8",
+   "to": "r9"
+  },
+  {
+   "from": "c1",
+   "to": "c2"
+  },
+  {
+   "from": "c2",
+   "to": "c3",
+   "label": "yes"
+  },
+  {
+   "from": "c3",
+   "to": "c4"
+  }
+ ]
+}

@@ -1,0 +1,145 @@
+{
+ "title": "Endpoint agent: enrolling a device",
+ "direction": "TB",
+ "nodes": [
+  {
+   "id": "a",
+   "kind": "start",
+   "who": "You",
+   "text": "Run the installer; it carries the server address and a one-time enrollment token"
+  },
+  {
+   "id": "tls",
+   "kind": "security",
+   "who": "RivetMSP",
+   "text": "Is the call over HTTPS and the module switched on?",
+   "decision": true
+  },
+  {
+   "id": "rl",
+   "kind": "security",
+   "who": "Database",
+   "text": "10 or more failed, or 60 or more total, enrollment attempts from this address in the last 10 minutes?",
+   "decision": true
+  },
+  {
+   "id": "tok",
+   "kind": "security",
+   "who": "Database",
+   "text": "Token secret right, not revoked, not expired, uses left?",
+   "decision": true
+  },
+  {
+   "id": "no",
+   "kind": "fail",
+   "who": "RivetMSP",
+   "text": "Refused with a specific code (426, 503, 429, 401 or 403). Failed token and device checks are recorded and audited; TLS, module-off and rate-limit refusals are not recorded"
+  },
+  {
+   "id": "match",
+   "kind": "security",
+   "who": "RivetMSP",
+   "text": "Exactly one unowned asset of this client matches by serial or MAC? (hostname alone never links)",
+   "decision": true
+  },
+  {
+   "id": "auto",
+   "kind": "security",
+   "who": "RivetMSP",
+   "text": "Matches no asset at all, and the setting creates an asset automatically?",
+   "decision": true
+  },
+  {
+   "id": "mk",
+   "kind": "action",
+   "who": "RivetMSP",
+   "text": "Asset created and device linked at once"
+  },
+  {
+   "id": "wait",
+   "kind": "action",
+   "who": "RivetMSP",
+   "text": "Device waits for approval (several matches, hostname only, other client, asset already owned): it checks in but is given no jobs"
+  },
+  {
+   "id": "dev",
+   "kind": "store",
+   "who": "Database",
+   "text": "Device row saved; device token shown once, only its hash is kept, valid 365 days"
+  },
+  {
+   "id": "end",
+   "kind": "end",
+   "who": "Agent",
+   "text": "Device token stored by the agent; it starts checking in"
+  }
+ ],
+ "edges": [
+  {
+   "from": "a",
+   "to": "tls"
+  },
+  {
+   "from": "tls",
+   "to": "no",
+   "label": "no"
+  },
+  {
+   "from": "tls",
+   "to": "rl",
+   "label": "yes"
+  },
+  {
+   "from": "rl",
+   "to": "no",
+   "label": "yes"
+  },
+  {
+   "from": "rl",
+   "to": "tok",
+   "label": "no"
+  },
+  {
+   "from": "tok",
+   "to": "no",
+   "label": "no"
+  },
+  {
+   "from": "tok",
+   "to": "match",
+   "label": "yes"
+  },
+  {
+   "from": "match",
+   "to": "dev",
+   "label": "yes"
+  },
+  {
+   "from": "wait",
+   "to": "dev"
+  },
+  {
+   "from": "dev",
+   "to": "end"
+  },
+  {
+   "from": "match",
+   "to": "auto",
+   "label": "no"
+  },
+  {
+   "from": "auto",
+   "to": "wait",
+   "label": "no"
+  },
+  {
+   "from": "auto",
+   "to": "mk",
+   "label": "yes"
+  },
+  {
+   "from": "mk",
+   "to": "dev"
+  }
+ ]
+}

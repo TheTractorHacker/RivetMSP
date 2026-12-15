@@ -50,12 +50,12 @@ The Edit pop-up also has the **Access** tab (the clients this person may see; no
 - **What it affects:** Open tickets (not resolved or closed) and all recurring tickets of that person move to the person you pick, or become unassigned. The account is renamed "(archived)", its password is replaced by a random one, its stored vault key copy is cleared, and every API and mobile token is deleted. History stays; there is no delete.
 - **Default:** **No one**.
 - **Example:** Archive Casey on the last day and pick the team lead: 7 open tickets and 2 recurring tickets now show the lead as assignee.
-- **If set badly:** Choosing **No one** leaves tickets unowned, which looks like a dispatch gap. On **Restore**, leaving the password blank brings the account back with the random password, so the person cannot sign in. Reading the code (`admin/post/users.php`): the role and status are saved before the new password is checked, so a password that fails the policy still restores the account (with an error message and no usable password). Not exercised in the demo.
+- **If set badly:** Choosing **No one** leaves tickets unowned, which looks like a dispatch gap. On **Restore**, leaving the password blank brings the account back with the random password, so the person cannot sign in. A new password that fails the policy is refused before anything is changed: the account stays archived and you see the policy message. Not exercised in the demo.
 - **See also:** [Disable or archive a user](../34-users-roles-security.md#disable-or-archive-a-user), [Restore an archived user](../34-users-roles-security.md#restore-an-archived-user).
 
 #### Administrator password re-entry
 
-- **What it affects:** A signed-in administrator session is not enough for changes that could hand someone else control. The form asks for the password of the administrator who is signed in (not the person being edited). The check is counted: 5 wrong tries in 5 minutes pause further password re-checks, including the vault step-up, for that account, and the owner is notified once an hour (Audit log: **Re-authentication Locked**).
+- **What it affects:** A signed-in administrator session is not enough for changes that could hand someone else control. The form asks for the password of the administrator who is signed in (not the person being edited). The check is counted: 5 wrong tries in 5 minutes pause further password re-checks, including the vault step-up, for that account. With Redis, the owner is also told once an hour (activity log entry **Re-authentication Locked**, plus an email if mail is configured). Without Redis no notice is sent, and the same lock also pauses the owner's own two-factor sign-in for 5 minutes.
 - **Default:** Asked only in the cases listed in the table rows above. Roles are covered under [Roles](#roles).
 - **Example:** Changing a technician to the Billing clerk role: type your password beside **Save**, or the save is refused with "Your current password is required".
 - **If set badly:** Entering the person's own password (instead of yours) fails. A refused save changes nothing; type the password again.
@@ -83,7 +83,7 @@ The Edit pop-up also has the **Access** tab (the clients this person may see; no
 
 ![The role pop-up, Details tab](../images/access/11-role-details.png)
 
-*Figure 7: New Role / Edit role, Details tab. The Permissions tab has one None / Read / Modify / Delete choice per module.*
+*Figure 7: New Role / Edit role, Details tab. The Permissions tab has one None / Read / Modify / Full choice per module.*
 
 | Setting | Default | What it does, and when to change it |
 |---|---|---|
@@ -106,7 +106,7 @@ The **Permissions** tab (shown only when Admin Access is No) sets, for each modu
 
 ## Security
 
-**Where:** Administration → Settings → Access & communication → Security. **Permission:** administrators only. **Turn on:** nothing. The page has four cards, each with its own save button: **Vault Encryption**, **Encryption keys**, **Security** and **Sign-in policy**.
+**Where:** Administration → Settings → Access & communication → Security. **Permission:** administrators only. **Turn on:** nothing. The page has five cards: **Vault Encryption**, **Encryption keys**, **Security**, **Legacy calendar feed links** and **Sign-in policy**. The legacy card has an action button instead of a save button.
 
 ![The Security card](../images/access/15-security-card.png)
 
@@ -122,10 +122,18 @@ The **Permissions** tab (shown only when Admin Access is No) sets, for each modu
 |---|---|---|
 | **Login Message** <!--f:settings_security.php#config_login_message--> | empty | Text shown on the technician sign-in page, for example a legal notice. |
 | **Require a login key to access the technician login page?** <!--f:settings_security.php#config_login_key_required--> | off | Technician sign-in works only from `/login.php?key=<secret>`. [Details](#login-key). |
-| **Login key secret value** <!--f:settings_security.php#config_login_key_secret--> | empty | The secret for the key above: 3 to 99 letters, digits or underscores. Stored encrypted. [Details](#login-key). |
+| **Login key secret value** <!--f:settings_security.php#config_login_key_secret--> | empty | The secret for the key above: 16 to 99 letters, digits or underscores (a shorter or different secret is refused and the Security card is not saved). Stored encrypted. [Details](#login-key). |
 | **2FA Remember Me Expire** <!--f:settings_security.php#config_login_remember_me_expire--> | 3 days | How long a "remember this device" token lasts. Administrators and vault users still need their second factor unless you [allow otherwise](#allow-remember-me-to-skip-two-factor). Shorter is safer. |
 | **Maximum session length** <!--f:settings_security.php#config_login_session_lifetime--> | 10080 minutes (7 days) | Hard limit after which a sign-in always ends. [Details](#maximum-session-length). |
 | **Log retention** <!--f:settings_security.php#config_log_retention--> | 90 days on a new install (2555 on installs upgraded from older versions); 0 keeps everything | Days before the activity, app and sign-in logs are deleted. Same value as the Activity log retention on Compliance; a compliance preset raises a shorter number. [Details](#preset-and-retention). |
+
+### Legacy calendar feed links card
+
+| Setting | Default | What it does, and when to change it |
+|---|---|---|
+| **Legacy calendar feed links** (`calendar_legacy_links`), button **End legacy links now** | on (**Accepted**) | While on, calendar feed addresses made by older releases keep working for each staff user until that user's 7-day window after the upgrade ends or they generate a new link. The button turns the setting off for everyone and cannot be undone from this page; then only personal links work (**Ended**). Press it once everyone has had time to move to a new link. |
+
+- **See also:** [Legacy calendar feed links](../08-dispatch-scheduling-calendar.md#legacy-calendar-feed-links) (what it breaks and how to fix it).
 
 ### Sign-in policy card
 
@@ -194,10 +202,10 @@ The **Vault Encryption** and **Encryption keys** cards have buttons rather than 
 
 #### Login key
 
-- **What it affects:** When on, the technician sign-in page works only with `/login.php?key=<secret>`. Without the key the sign-in is sent back, and the email box reads "Client Email". The secret is compared exactly and stored encrypted. The client portal sign-in is separate.
+- **What it affects:** When on, the technician sign-in page works only with `/login.php?key=<secret>`. Without the correct key the technician sign-in fails exactly like a wrong password (the key is checked before any password is verified), so it cannot be used to test passwords. Client portal sign-in on the same page is unaffected. The secret is compared exactly and stored encrypted. The client portal sign-in is separate.
 - **Default:** Off, secret empty. Saving an empty secret turns the switch off.
 - **Example (example data):** Secret `MYSECRET`; technicians bookmark `https://psa.example.com/login.php?key=MYSECRET`.
-- **If set badly:** The key is a URL, not a password: it ends up in browser history, bookmarks and the welcome email, which includes the sign-in link with the key. A technician who loses the link cannot sign in; no recovery path is visible in the app, so keep the key in your password manager.
+- **If set badly:** The key is a URL, not a password: it ends up in browser history, bookmarks and the welcome email, which includes the sign-in link with the key (with the key off the link ends in `?key=`, which is harmless). A technician who loses the link cannot sign in; no recovery path is visible in the app, so keep the key in your password manager.
 - **See also:** [Security settings](../34-users-roles-security.md#security-settings).
 
 #### Vault step-up and reveal limit
@@ -219,17 +227,17 @@ The **Vault Encryption** and **Encryption keys** cards have buttons rather than 
 | Setting | Default | What it does, and when to change it |
 |---|---|---|
 | **Preset** <!--f:settings_compliance.php#compliance_profile--> | No preset | Sets a minimum retention: ISO/IEC 27001, SOC 2, PCI DSS and NIST 800-171 / CMMC 365 days, HIPAA 2190 days. [Details](#preset-and-retention). |
-| **Record the audit trail** <!--f:settings_compliance.php#audit_recording--> | on | Writes sign-in events and settings changes to the Audit trail. A preset keeps it on; you cannot switch it off under a preset. |
+| **Record the audit trail** <!--f:settings_compliance.php#audit_recording--> | on (upgraded installs may start off) | Writes sign-in events and settings changes to the Audit trail. A preset keeps it on; you cannot switch it off under a preset. |
 | **Audit trail retention (days; 0 keeps forever)** <!--f:settings_compliance.php#audit_retention_days--> | 365 (0 to 36500) | Days before audit records are deleted. [Details](#preset-and-retention). |
 | **Activity log retention (days; 0 keeps forever)** <!--f:settings_compliance.php#log_retention_days--> | same as Security → Log retention (0 to 36500) | Days before the activity, app and sign-in logs, webhook delivery log and finished jobs are deleted. [Details](#preset-and-retention). |
 
 #### Preset and retention
 
-- **What it affects:** How long audit records and logs are kept. A preset is a **minimum**: any positive number below it is raised to it on save (a yellow message says so), and the cleanup respects it. 0 (keep forever) is always allowed. Webhook deliveries and finished jobs use shorter floors (7 days with no preset, 30 under a preset).
+- **What it affects:** How long audit records and logs are kept. A preset is a **minimum**: any positive number below it is raised to it on save (a yellow message says so), and the cleanup respects it. 0 (keep forever) is always allowed. Webhook deliveries and finished jobs follow the Activity log retention, with the same preset minimum. Whatever the preset, the audit trail is never deleted sooner than 90 days: with no preset, a lower positive number is raised to 90 at cleanup time and the page does not show it.
 - **Default:** No preset, audit trail 365 days, audit recording on.
 - **Example:** Choose HIPAA and type 365: it is saved as 2190 days. The "In effect now" table shows "raised from 365 days by the preset".
 - **If set badly:** Deleting is permanent: lowering the number removes older records at the next cleanup, and you cannot get them back. A preset helps with a retention requirement; it does not make you compliant and the figures are starting points, not legal advice.
-- **Note:** this page calls the cleanup hourly; the Security card describes it as nightly. Both agree that old records are removed by a background job, so make sure cron runs.
+- **Note:** the Compliance and Security pages call the cleanup "nightly" in one place and "hourly" in another; those labels disagree, so rely on this note. Activity logs are cleaned on every main cron run (every 5 minutes by default); the audit trail at most once a day and never to less than 90 days. Both need **Enable Cron Job** (Settings → Notifications) and `cron/cron.php` scheduled. The audit trail is not cleaned while the hash chain fails to verify (BROKEN, key changed or missing anchor); **Entries not covered** does not stop it.
 - **See also:** [Choose a retention preset](../35-compliance-admin.md#choose-a-retention-preset).
 
 ## Compliance status
@@ -243,13 +251,15 @@ The **Vault Encryption** and **Encryption keys** cards have buttons rather than 
 | Setting | Default | What it does, and when to change it |
 |---|---|---|
 | **Reviewed by** <!--f:compliance_status.php#reviewer_name--> | your name | Who did the review (required, up to 200 characters). Type the real reviewer if it was not you. |
-| **Reviewed on** <!--f:compliance_status.php#reviewed_on--> | today | Date of the review. It cannot be in the future. |
+| **Reviewed on** <!--f:compliance_status.php#reviewed_on--> | today | Date of the review. The form limits it to today; the server allows at most one day ahead to cover time zones. |
 | **Next due (optional)** <!--f:compliance_status.php#next_due_on--> | empty | When it is due again. Blank uses the item's own interval (90, 180 or 365 days). Not before the review date. |
 | **Note / evidence** <!--f:compliance_status.php#note--> | empty | Where the proof lives, up to 2000 characters, for example "Access review exported, stored in Policies library". |
 
+The automatic checks above the checklist have no settings of their own; their results come from other settings and records. How each result is decided, including the backup check, is in [What the catalog contains and how checks run](../35-compliance-admin.md#what-the-catalog-contains-and-how-checks-run).
+
 ## Identity provider
 
-**Where:** Administration → Settings → Access & communication → Identity provider. **Permission:** administrators only. **Turn on:** nothing. This page signs in **client portal contacts**; staff sign-in is not changed by it. Sandbox note: no provider was reachable from the demo, so this is documented from code.
+**Where:** Administration → Settings → Access & communication → Identity provider. **Permission:** administrators only. **Turn on:** the Client Portal must be enabled (Administration → Settings), otherwise the Identity provider entry is not listed. This page signs in **client portal contacts**; staff sign-in is not changed by it. Sandbox note: no provider was reachable from the demo, so this is documented from code.
 
 ![The Identity provider page](../images/reference/security/03-identity-provider.png)
 
@@ -314,7 +324,7 @@ The list shows **Name**, **Client**, **Secret** (masked), **Permission**, **Crea
 
 #### API key permission, client access and expiry
 
-- **What it affects:** What a key can do. A key acts as the first active administrator account (lowest user id), so a **Read & Write**, **ALL CLIENTS** key can do what an administrator does. **Read Only** answers any request that is not GET with HTTP 403 "This API key is read-only". **Client Access** limits it to one client (enforced now; older versions stored the choice but did not apply it).
+- **What it affects:** What a key can do. A key acts as the active staff user with the lowest user id (normally the first administrator). A **Read & Write**, **ALL CLIENTS** key can do whatever that user's role allows. **Read Only** answers any request that is not GET with HTTP 403 "This API key is read-only". **Client Access** limits it to one client (enforced now; older versions stored the choice but did not apply it).
 - **Default:** Read & Write, ALL CLIENTS, no default date.
 - **Example:** A reporting tool gets **Read Only**, one client, expiry in 90 days; a ticket-import script gets **Read & Write** and one client.
 - **If set badly:** The date is a day, read as the start of that day: a key made with today's date is already expired, and a key is valid until the beginning of its last date. The **Secret** column shows the last four characters of the stored hash, not of your key, so you cannot match it to a copy; name keys carefully. Also keep the decryption password with the key: it is shown only once. Rate and expiry checks also feed the compliance check on API key expiry.
@@ -322,7 +332,7 @@ The list shows **Name**, **Client**, **Secret** (masked), **Permission**, **Crea
 
 #### API rate limit
 
-- **What it affects:** Requests per minute for each key, token or user, plus three times that number per source address. Over the limit the API answers HTTP 429 with a Retry-After header, and one `api.rate_limited` event per key per minute goes to the Audit trail. Counted in Redis; if Redis is down the API keeps working with no limit.
+- **What it affects:** Requests per minute for each key, token or user, plus three times that number per source address. Over the limit the API answers HTTP 429 with a Retry-After header, and one `api.rate_limited` event per key per minute goes to the Audit trail. Counted in Redis, so the limit is active only when Redis is available; if Redis is down the API keeps working with no limit, except the sign-in endpoint, which answers 429 when Redis is down.
 - **Default:** 120; 0 turns it off.
 - **Example:** An integration polling every second (60 a minute) is fine at 120; a sync loop sending 300 a minute gets 429 errors.
 - **If set badly:** 0 or a Redis outage removes the abuse guard silently. A value that is too low breaks the mobile app and integrations behind one office address, which shares the 3x address limit.
@@ -369,7 +379,7 @@ The date range is under the filter button and defaults to the page's standard ra
 
 ## Audit trail
 
-**Where:** Administration → Maintenance → Audit trail. **Permission:** administrators only. **Turn on:** Compliance → **Record the audit trail** (on by default).
+**Where:** Administration → Maintenance → Audit trail. **Permission:** administrators only. **Turn on:** Compliance → **Record the audit trail**. The code default is on, but upgraded installs may start with it off; check the Compliance page.
 
 ![The Audit trail with hash chain and copy settings](../images/access/19-audit-trail.png)
 
@@ -389,7 +399,7 @@ The date range is under the filter button and defaults to the page's standard ra
 
 #### Anchor and re-anchor
 
-- **What it affects:** Next to its hashes the chain keeps a signed anchor file (newest sealed entry), so removing the newest rows is detectable. The badge reads **Intact**, **BROKEN**, **Nothing sealed yet**, **Key changed**, **Key missing** or **Entries not covered** (sealed entries verify, but unsealed ones sit below the head; the nightly check alerts and the cleanup still runs). **Set up the anchor (one time)** appears only when the last check found the anchor file missing (after an upgrade, restore or move): it checks every entry with the settings key, then writes the anchor, and refuses if an entry was changed back to unsealed. **Re-anchor** (in the folded **Re-anchor after a restore or an upgrade** section) accepts the rows as they are now as the new signed baseline: use it after restoring a backup, when the anchor file was lost, or to move an older chain onto the keyed one. Edited or reordered entries are refused; deleted ones are accepted.
+- **What it affects:** Next to its hashes the chain keeps a signed anchor file (newest sealed entry), so removing the newest rows is detectable. The badge reads **Intact**, **BROKEN**, **Nothing sealed yet**, **Key changed**, **Key missing** or **Entries not covered** (sealed entries verify, but unsealed ones sit below the head; the daily check alerts and the audit cleanup still runs; for the other statuses the audit cleanup is skipped). **Set up the anchor (one time)** appears only when the last check found the anchor file missing (after an upgrade, restore or move): it checks every entry with the settings key, then writes the anchor, and refuses if an entry was changed back to unsealed. **Re-anchor** (in the folded **Re-anchor after a restore or an upgrade** section) accepts the rows as they are now as the new signed baseline: use it after restoring a backup, when the anchor file was lost, or to move an older chain onto the keyed one. Edited or reordered entries are refused; deleted ones are accepted.
 - **Default:** Nothing happens until you type your password and press the button.
 - **Example:** After restoring last night's backup on a new server the badge reads BROKEN with "anchor file is missing". Check which entries disappeared are expected, then Re-anchor.
 - **If set badly:** Re-anchor can hide a cut if used without looking; do not use it to silence an alert you have not explained. **Start a new chain from here** is for an install whose entries were never sealed: the entries before today are then not protected against earlier edits. Both actions are written to the Audit log with your name, the previous head and (for a new chain) "NEW CHAIN STARTED". See `docs/AUDIT_CHAIN.md`.

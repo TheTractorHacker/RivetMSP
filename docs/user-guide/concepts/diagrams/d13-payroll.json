@@ -1,0 +1,134 @@
+{
+ "title": "Payroll: from hours to a finalized run",
+ "direction": "TB",
+ "nodes": [
+  {
+   "id": "y1",
+   "kind": "start",
+   "who": "You",
+   "text": "As an administrator: turn on Show Payroll, set overtime and workweek, enrol staff with a pay rate and deductions"
+  },
+  {
+   "id": "y2",
+   "kind": "action",
+   "who": "You",
+   "text": "Create a pay period; one that overlaps another live period is refused"
+  },
+  {
+   "id": "y3",
+   "kind": "security",
+   "who": "RivetMSP",
+   "text": "Is the period locked?",
+   "decision": true
+  },
+  {
+   "id": "y4",
+   "kind": "fail",
+   "who": "RivetMSP",
+   "text": "Hours and job hours cannot be changed on a locked period"
+  },
+  {
+   "id": "y5",
+   "kind": "action",
+   "who": "You",
+   "text": "Enter hours per workweek for hourly staff, and any job hours with a rate"
+  },
+  {
+   "id": "y6",
+   "kind": "action",
+   "who": "You",
+   "text": "Choose Run Payroll: one live draft run per period"
+  },
+  {
+   "id": "y7",
+   "kind": "action",
+   "who": "RivetMSP",
+   "text": "Per employee: hours up to the threshold at the rate, extra hours with the multiplier, or a flat salary"
+  },
+  {
+   "id": "y8",
+   "kind": "action",
+   "who": "RivetMSP",
+   "text": "Add job pay, subtract standing deductions; no tax is worked out"
+  },
+  {
+   "id": "y9",
+   "kind": "store",
+   "who": "Database",
+   "text": "Save a snapshot of every line, plus run totals"
+  },
+  {
+   "id": "y10",
+   "kind": "decision",
+   "who": "You",
+   "text": "Are the numbers right?",
+   "decision": true
+  },
+  {
+   "id": "y11",
+   "kind": "action",
+   "who": "You",
+   "text": "Correct hours on the run, then Recalculate (draft only)"
+  },
+  {
+   "id": "y12",
+   "kind": "ok",
+   "who": "RivetMSP",
+   "text": "Finalize: run and period are locked for good"
+  }
+ ],
+ "edges": [
+  {
+   "from": "y1",
+   "to": "y2"
+  },
+  {
+   "from": "y2",
+   "to": "y3"
+  },
+  {
+   "from": "y3",
+   "to": "y4",
+   "label": "yes"
+  },
+  {
+   "from": "y3",
+   "to": "y5",
+   "label": "no"
+  },
+  {
+   "from": "y5",
+   "to": "y6"
+  },
+  {
+   "from": "y6",
+   "to": "y7"
+  },
+  {
+   "from": "y7",
+   "to": "y8"
+  },
+  {
+   "from": "y8",
+   "to": "y9"
+  },
+  {
+   "from": "y9",
+   "to": "y10"
+  },
+  {
+   "from": "y10",
+   "to": "y11",
+   "label": "no"
+  },
+  {
+   "from": "y11",
+   "to": "y7"
+  },
+  {
+   "from": "y10",
+   "to": "y12",
+   "label": "yes"
+  }
+ ]
+}

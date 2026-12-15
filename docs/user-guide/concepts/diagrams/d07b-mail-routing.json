@@ -1,0 +1,40 @@
+{
+  "title": "Incoming email: reply, new ticket or Request",
+  "direction": "TB",
+  "nodes": [
+    {"id": "a", "kind": "start", "who": "RivetMSP", "text": "A message that passed the checks needs a home"},
+    {"id": "t1", "kind": "decision", "who": "Database", "text": "In-Reply-To or References match a Message-ID we stored?", "decision": true},
+    {"id": "t2", "kind": "decision", "who": "RivetMSP", "text": "Subject carries [your prefix + number] of an existing ticket?", "decision": true},
+    {"id": "t3", "kind": "decision", "who": "Database", "text": "Known contact or client domain, same client, open ticket, last 7 days, subject 95 percent alike?", "decision": true},
+    {"id": "c1", "kind": "decision", "who": "Database", "text": "Sender is a registered contact of one client?", "decision": true},
+    {"id": "c2", "kind": "decision", "who": "Database", "text": "Sender's domain listed by exactly one client with Route inbound mail on?", "decision": true},
+    {"id": "u", "kind": "decision", "who": "RivetMSP", "text": "Mailbox queues unknown senders, and the address has none of daemon, postmaster, bounce, mta?", "decision": true},
+    {"id": "ur", "kind": "ok", "who": "RivetMSP", "text": "Held under Requests as Unknown sender, for an admin to convert or dismiss"},
+    {"id": "ui", "kind": "end", "who": "RivetMSP", "text": "No match: logged as ignored and left flagged. An address with those words is handled as a bounce: admins told, nothing held"},
+    {"id": "nt", "kind": "ok", "who": "RivetMSP", "text": "New ticket: Low priority, source Email, email notifications always on"},
+    {"id": "rs", "kind": "security", "who": "RivetMSP", "text": "Sender is the ticket's contact or another contact of that client?", "decision": true},
+    {"id": "rq", "kind": "fail", "who": "RivetMSP", "text": "Held under Requests as Not the ticket contact. Never added to the ticket"},
+    {"id": "rc", "kind": "decision", "who": "RivetMSP", "text": "Ticket already closed?", "decision": true},
+    {"id": "rce", "kind": "end", "who": "Email server", "text": "The sender, whoever they are, is emailed to open a new ticket; nothing is held and the reply is not added"},
+    {"id": "ra", "kind": "ok", "who": "RivetMSP", "text": "Quoted history stripped; reply added; ticket status set to Open; assigned technician told"}
+  ],
+  "edges": [
+    {"from": "a", "to": "t1"},
+    {"from": "t1", "to": "rc", "label": "yes"},
+    {"from": "t1", "to": "t2", "label": "no"},
+    {"from": "t2", "to": "rc", "label": "yes"},
+    {"from": "t2", "to": "t3", "label": "no, or no such ticket"},
+    {"from": "t3", "to": "rc", "label": "yes"},
+    {"from": "t3", "to": "c1", "label": "no"},
+    {"from": "c1", "to": "nt", "label": "yes"},
+    {"from": "c1", "to": "c2", "label": "no"},
+    {"from": "c2", "to": "nt", "label": "yes: a contact is created"},
+    {"from": "c2", "to": "u", "label": "no"},
+    {"from": "u", "to": "ur", "label": "yes"},
+    {"from": "u", "to": "ui", "label": "no"},
+    {"from": "rc", "to": "rce", "label": "yes"},
+    {"from": "rc", "to": "rs", "label": "no"},
+    {"from": "rs", "to": "rq", "label": "no"},
+    {"from": "rs", "to": "ra", "label": "yes"}
+  ]
+}

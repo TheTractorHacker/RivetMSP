@@ -1,0 +1,214 @@
+{
+ "title": "An AI app uses Remote MCP: reads at once, changes only after a person approves",
+ "direction": "TB",
+ "nodes": [
+  {
+   "id": "a",
+   "kind": "start",
+   "who": "AI app",
+   "text": "Calls /mcp with a bearer token to list or run a tool"
+  },
+  {
+   "id": "b",
+   "kind": "security",
+   "who": "RivetMSP",
+   "text": "Remote MCP switched on, built-in sign-in on, not forced off by the server?",
+   "decision": true
+  },
+  {
+   "id": "c",
+   "kind": "security",
+   "who": "Redis",
+   "text": "More than 600 requests a minute from this address?",
+   "decision": true
+  },
+  {
+   "id": "d",
+   "kind": "security",
+   "who": "Database",
+   "text": "Token valid: not expired (15 minutes), consent not revoked, app enabled and trusted, person still active staff?",
+   "decision": true
+  },
+  {
+   "id": "f",
+   "kind": "security",
+   "who": "RivetMSP",
+   "text": "Under 60 calls a minute for this person (read and propose tools together)?",
+   "decision": true
+  },
+  {
+   "id": "e",
+   "kind": "decision",
+   "who": "RivetMSP",
+   "text": "Read tool or propose-a-change tool?",
+   "decision": true
+  },
+  {
+   "id": "f2",
+   "kind": "security",
+   "who": "RivetMSP",
+   "text": "Role allows the tool (Client, Support or Knowledge base, at Read)?",
+   "decision": true
+  },
+  {
+   "id": "g",
+   "kind": "security",
+   "who": "Database",
+   "text": "Only rows in the person's own client scope and not opted out of AI (client records, contacts, tickets, assets and client KB articles; KB articles with no client are open to anyone with Knowledge base Read)"
+  },
+  {
+   "id": "h",
+   "kind": "ok",
+   "who": "RivetMSP",
+   "text": "Read answered; the call is recorded as mcp.tool_call in the audit log (best effort)"
+  },
+  {
+   "id": "i",
+   "kind": "security",
+   "who": "RivetMSP",
+   "text": "Write actions on, token holds mcp:write, Support at Modify, client in scope? (a call that passes the role check is audited too)",
+   "decision": true
+  },
+  {
+   "id": "j",
+   "kind": "store",
+   "who": "Database",
+   "text": "Proposal queued, nothing changed. At most 25 waiting per person; an identical one is not queued twice"
+  },
+  {
+   "id": "k",
+   "kind": "action",
+   "who": "You",
+   "text": "A technician reviews it under AI actions and approves or rejects"
+  },
+  {
+   "id": "l",
+   "kind": "security",
+   "who": "RivetMSP",
+   "text": "Approver has Support at Modify and the client; is not the requester (unless allowed); requester and consent still valid?",
+   "decision": true
+  },
+  {
+   "id": "m",
+   "kind": "ok",
+   "who": "RivetMSP",
+   "text": "The change is made in one step and recorded in the audit log"
+  },
+  {
+   "id": "n",
+   "kind": "fail",
+   "who": "RivetMSP",
+   "text": "Refused, nothing changed: 404 (off), 429 with Retry-After (address limit), or a tool error such as PERMISSION_DENIED, RATE_LIMITED or NOT_FOUND"
+  },
+  {
+   "id": "o",
+   "kind": "fail",
+   "who": "Cron",
+   "text": "Not approved in time (24 hours by default): marked expired by a cron job"
+  }
+ ],
+ "edges": [
+  {
+   "from": "a",
+   "to": "b"
+  },
+  {
+   "from": "b",
+   "to": "n",
+   "label": "no"
+  },
+  {
+   "from": "b",
+   "to": "c",
+   "label": "yes"
+  },
+  {
+   "from": "c",
+   "to": "n",
+   "label": "yes"
+  },
+  {
+   "from": "c",
+   "to": "d",
+   "label": "no"
+  },
+  {
+   "from": "d",
+   "to": "n",
+   "label": "no"
+  },
+  {
+   "from": "e",
+   "to": "i",
+   "label": "propose"
+  },
+  {
+   "from": "g",
+   "to": "h"
+  },
+  {
+   "from": "i",
+   "to": "n",
+   "label": "no"
+  },
+  {
+   "from": "i",
+   "to": "j",
+   "label": "yes"
+  },
+  {
+   "from": "j",
+   "to": "k"
+  },
+  {
+   "from": "j",
+   "to": "o",
+   "label": "no answer"
+  },
+  {
+   "from": "k",
+   "to": "l",
+   "label": "approve"
+  },
+  {
+   "from": "l",
+   "to": "n",
+   "label": "no"
+  },
+  {
+   "from": "l",
+   "to": "m",
+   "label": "yes"
+  },
+  {
+   "from": "d",
+   "to": "f",
+   "label": "yes"
+  },
+  {
+   "from": "f",
+   "to": "n",
+   "label": "no"
+  },
+  {
+   "from": "f",
+   "to": "e",
+   "label": "yes"
+  },
+  {
+   "from": "e",
+   "to": "f2",
+   "label": "read"
+  },
+  {
+   "from": "f2",
+   "to": "n",
+   "label": "no"
+  },
+  {
+   "from": "f2",
+   "to": "g",
+   "label": "yes"
+  }
+ ]
+}

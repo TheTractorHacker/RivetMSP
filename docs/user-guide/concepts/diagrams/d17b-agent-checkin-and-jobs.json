@@ -1,0 +1,140 @@
+{
+ "title": "Endpoint agent: check-in and running a job",
+ "direction": "TB",
+ "nodes": [
+  {
+   "id": "ci",
+   "kind": "action",
+   "who": "Agent",
+   "text": "Check in every 300 seconds by default, with a sequence number, readings and check results"
+  },
+  {
+   "id": "auth",
+   "kind": "security",
+   "who": "RivetMSP",
+   "text": "Device token valid, device not revoked or retired, under 40 check-ins a minute (needs Redis)?",
+   "decision": true
+  },
+  {
+   "id": "no",
+   "kind": "fail",
+   "who": "RivetMSP",
+   "text": "Refused with an error code (401, 403, 413, 422, 426, 429 or 503). Readings are not stored; a rejected timestamp is noted on the device"
+  },
+  {
+   "id": "seq",
+   "kind": "decision",
+   "who": "Database",
+   "text": "Same sequence number seen before?",
+   "decision": true
+  },
+  {
+   "id": "dup",
+   "kind": "action",
+   "who": "Database",
+   "text": "Only last-seen is updated; readings are not stored twice"
+  },
+  {
+   "id": "proc",
+   "kind": "action",
+   "who": "RivetMSP",
+   "text": "Store readings and inventory; open or close alerts; answer with next check-in time, jobs waiting and any update offer"
+  },
+  {
+   "id": "jobs",
+   "kind": "security",
+   "who": "RivetMSP",
+   "text": "Device linked, no suspension in force, and the agent announced the run context?",
+   "decision": true
+  },
+  {
+   "id": "run",
+   "kind": "action",
+   "who": "Agent",
+   "text": "Fetch the signed job, check the signature, run it in the chosen context, report the result"
+  },
+  {
+   "id": "ctx",
+   "kind": "security",
+   "who": "RivetMSP",
+   "text": "Did the job run in the context that was asked for?",
+   "decision": true
+  },
+  {
+   "id": "ok",
+   "kind": "ok",
+   "who": "RivetMSP",
+   "text": "Result stored; job shows its true final state"
+  },
+  {
+   "id": "bad",
+   "kind": "fail",
+   "who": "RivetMSP",
+   "text": "Job stored as failed (context mismatch); the output is kept as evidence"
+  },
+  {
+   "id": "nojob",
+   "kind": "fail",
+   "who": "RivetMSP",
+   "text": "No job sent. Not linked: nothing offered. Execution suspended: script jobs cancelled. Context not announced: job fails as context_unsupported"
+  }
+ ],
+ "edges": [
+  {
+   "from": "ci",
+   "to": "auth"
+  },
+  {
+   "from": "auth",
+   "to": "no",
+   "label": "no"
+  },
+  {
+   "from": "auth",
+   "to": "seq",
+   "label": "yes"
+  },
+  {
+   "from": "seq",
+   "to": "proc",
+   "label": "no"
+  },
+  {
+   "from": "proc",
+   "to": "jobs"
+  },
+  {
+   "from": "jobs",
+   "to": "run",
+   "label": "yes"
+  },
+  {
+   "from": "run",
+   "to": "ctx"
+  },
+  {
+   "from": "ctx",
+   "to": "ok",
+   "label": "yes"
+  },
+  {
+   "from": "ctx",
+   "to": "bad",
+   "label": "no"
+  },
+  {
+   "from": "seq",
+   "to": "dup",
+   "label": "yes"
+  },
+  {
+   "from": "dup",
+   "to": "proc"
+  },
+  {
+   "from": "jobs",
+   "to": "nojob",
+   "label": "no"
+  }
+ ]
+}

@@ -1,0 +1,188 @@
+{
+ "title": "Quote to invoice to payment: what changes the status",
+ "direction": "TB",
+ "nodes": [
+  {
+   "id": "q1",
+   "kind": "start",
+   "who": "You",
+   "text": "Create a quote: status Draft"
+  },
+  {
+   "id": "q2",
+   "kind": "action",
+   "who": "You",
+   "text": "Email it or choose Mark Sent: status Sent"
+  },
+  {
+   "id": "q3",
+   "kind": "action",
+   "who": "Browser",
+   "text": "Client opens the quote link: status Viewed"
+  },
+  {
+   "id": "q4",
+   "kind": "security",
+   "who": "RivetMSP",
+   "text": "Is the quote Sent or Viewed and not past its expiry date?",
+   "decision": true
+  },
+  {
+   "id": "q5",
+   "kind": "fail",
+   "who": "RivetMSP",
+   "text": "Answer refused: the quote can no longer be changed"
+  },
+  {
+   "id": "q6",
+   "kind": "ok",
+   "who": "RivetMSP",
+   "text": "Client accepts or declines: Accepted or Declined"
+  },
+  {
+   "id": "q7",
+   "kind": "security",
+   "who": "RivetMSP",
+   "text": "Is the quote Accepted and not yet invoiced?",
+   "decision": true
+  },
+  {
+   "id": "i1",
+   "kind": "action",
+   "who": "RivetMSP",
+   "text": "Create a Draft invoice from the quote; quote becomes Invoiced"
+  },
+  {
+   "id": "i2",
+   "kind": "action",
+   "who": "You",
+   "text": "Email the invoice or choose Mark Sent (Draft only): status Sent; queued for accounting"
+  },
+  {
+   "id": "i3",
+   "kind": "security",
+   "who": "RivetMSP",
+   "text": "Add payment: invoice open, amount above zero and not over the balance?",
+   "decision": true
+  },
+  {
+   "id": "i4",
+   "kind": "action",
+   "who": "RivetMSP",
+   "text": "Payment saved under an invoice lock; status Partial or Paid"
+  },
+  {
+   "id": "i5",
+   "kind": "decision",
+   "who": "RivetMSP",
+   "text": "Is anything still owed?",
+   "decision": true
+  },
+  {
+   "id": "i6",
+   "kind": "action",
+   "who": "Cron",
+   "text": "Reminder emails after the due date; late fee if both switches are on"
+  },
+  {
+   "id": "i7",
+   "kind": "ok",
+   "who": "RivetMSP",
+   "text": "Paid: a closed record, no edits, cancel or delete"
+  },
+  {
+   "id": "i8",
+   "kind": "security",
+   "who": "You",
+   "text": "Delete a payment (Sales Full and Financial Full): invoice reopens; Stripe money is not refunded"
+  },
+  {
+   "id": "q8",
+   "kind": "fail",
+   "who": "RivetMSP",
+   "text": "Refused: only an accepted quote can be invoiced, and an invoiced quote cannot be invoiced again"
+  }
+ ],
+ "edges": [
+  {
+   "from": "q1",
+   "to": "q2"
+  },
+  {
+   "from": "q2",
+   "to": "q3"
+  },
+  {
+   "from": "q3",
+   "to": "q4"
+  },
+  {
+   "from": "q2",
+   "to": "q4"
+  },
+  {
+   "from": "q4",
+   "to": "q5",
+   "label": "no"
+  },
+  {
+   "from": "q4",
+   "to": "q6",
+   "label": "yes"
+  },
+  {
+   "from": "q6",
+   "to": "q7"
+  },
+  {
+   "from": "q7",
+   "to": "i1",
+   "label": "yes"
+  },
+  {
+   "from": "i1",
+   "to": "i2"
+  },
+  {
+   "from": "i2",
+   "to": "i3"
+  },
+  {
+   "from": "i3",
+   "to": "i4",
+   "label": "yes"
+  },
+  {
+   "from": "i4",
+   "to": "i5"
+  },
+  {
+   "from": "i5",
+   "to": "i6",
+   "label": "yes"
+  },
+  {
+   "from": "i6",
+   "to": "i3"
+  },
+  {
+   "from": "i5",
+   "to": "i7",
+   "label": "no"
+  },
+  {
+   "from": "i7",
+   "to": "i8"
+  },
+  {
+   "from": "i8",
+   "to": "i3"
+  },
+  {
+   "from": "q7",
+   "to": "q8",
+   "label": "no"
+  }
+ ],
+ "notes": "Status names are the ones shown on screen. A paid invoice is locked until a payment is deleted."
+}

@@ -1,0 +1,133 @@
+{
+ "title": "Pax8: cost pull and optional billing back",
+ "direction": "TB",
+ "nodes": [
+  {
+   "id": "p1",
+   "kind": "start",
+   "who": "Cron",
+   "text": "Scheduled job runs and reaches the Pax8 step"
+  },
+  {
+   "id": "p2",
+   "kind": "decision",
+   "who": "RivetMSP",
+   "text": "Is Pax8 enabled with credentials, and not synced in the last 24 hours?",
+   "decision": true
+  },
+  {
+   "id": "p3",
+   "kind": "end",
+   "who": "RivetMSP",
+   "text": "Nothing happens, including the billing step"
+  },
+  {
+   "id": "p4",
+   "kind": "external",
+   "who": "Pax8",
+   "text": "Pull every company; keep mappings already made"
+  },
+  {
+   "id": "p5",
+   "kind": "action",
+   "who": "RivetMSP",
+   "text": "For each mapped company replace its stored subscriptions and costs"
+  },
+  {
+   "id": "p6",
+   "kind": "decision",
+   "who": "RivetMSP",
+   "text": "Is Automated Billing on globally and for this client?",
+   "decision": true
+  },
+  {
+   "id": "p7",
+   "kind": "decision",
+   "who": "RivetMSP",
+   "text": "Is the subscription Active and its product's billing rule enabled?",
+   "decision": true
+  },
+  {
+   "id": "p8",
+   "kind": "action",
+   "who": "RivetMSP",
+   "text": "Add or update a line on the client's Pax8 recurring invoice at a fixed price or cost plus markup"
+  },
+  {
+   "id": "p9",
+   "kind": "action",
+   "who": "RivetMSP",
+   "text": "Cancelled subscriptions have their line archived, not deleted; total recalculated"
+  },
+  {
+   "id": "p10",
+   "kind": "ok",
+   "who": "RivetMSP",
+   "text": "The recurring invoice is made with Next Date set to the day it is created; set a future Next Date or it only raises a notice"
+  },
+  {
+   "id": "p11",
+   "kind": "end",
+   "who": "RivetMSP",
+   "text": "Subscription left unbilled and counted as skipped"
+  },
+  {
+   "id": "p12",
+   "kind": "end",
+   "who": "RivetMSP",
+   "text": "Costs are stored; no billing lines are written"
+  }
+ ],
+ "edges": [
+  {
+   "from": "p1",
+   "to": "p2"
+  },
+  {
+   "from": "p2",
+   "to": "p3",
+   "label": "no"
+  },
+  {
+   "from": "p2",
+   "to": "p4",
+   "label": "yes"
+  },
+  {
+   "from": "p4",
+   "to": "p5"
+  },
+  {
+   "from": "p5",
+   "to": "p6"
+  },
+  {
+   "from": "p6",
+   "to": "p12",
+   "label": "no"
+  },
+  {
+   "from": "p6",
+   "to": "p7",
+   "label": "yes"
+  },
+  {
+   "from": "p7",
+   "to": "p11",
+   "label": "no"
+  },
+  {
+   "from": "p7",
+   "to": "p8",
+   "label": "yes"
+  },
+  {
+   "from": "p8",
+   "to": "p9"
+  },
+  {
+   "from": "p9",
+   "to": "p10"
+  }
+ ]
+}

@@ -1,0 +1,21 @@
+{
+ "title": "Server status: what the page checks when you open it",
+ "direction": "TB",
+ "nodes": [
+  {"id":"a","kind":"start","who":"You","text":"Open Administration, Maintenance, Server status"},
+  {"id":"s","kind":"security","who":"RivetMSP","text":"Are you signed in?","decision":true},
+  {"id":"l","kind":"end","who":"RivetMSP","text":"Sent to the login page"},
+  {"id":"b","kind":"security","who":"RivetMSP","text":"Is your role flagged as Administrator?","decision":true},
+  {"id":"c","kind":"fail","who":"RivetMSP","text":"Refused: Tell your admin: Your role does not have admin access."},
+  {"id":"d","kind":"store","who":"Database","text":"Read the database version the install records"},
+  {"id":"e","kind":"action","who":"RivetMSP","text":"Compare it with the version the program files need"},
+  {"id":"f","kind":"action","who":"RivetMSP","text":"Check the seven required PHP extensions are loaded"},
+  {"id":"g","kind":"action","who":"RivetMSP","text":"Read CPU load, memory and free disk space of the server"},
+  {"id":"h","kind":"action","who":"RivetMSP","text":"Mark each check OK, WARN or FAIL against fixed limits"},
+  {"id":"i","kind":"ok","who":"Browser","text":"Show the header badge, counts and each check; nothing is changed"}
+ ],
+ "edges":[
+  {"from":"a","to":"s"},{"from":"s","to":"l","label":"no"},{"from":"s","to":"b","label":"yes"},{"from":"b","to":"c","label":"no"},{"from":"b","to":"d","label":"yes"},
+  {"from":"d","to":"e"},{"from":"e","to":"f"},{"from":"f","to":"g"},{"from":"g","to":"h"},{"from":"h","to":"i"}
+ ]
+}

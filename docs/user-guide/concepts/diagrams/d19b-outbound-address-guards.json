@@ -1,0 +1,146 @@
+{
+  "title": "An address you type into an integration: how it is checked",
+  "direction": "TB",
+  "nodes": [
+    {
+      "id": "a",
+      "kind": "start",
+      "who": "You",
+      "text": "Type or change an address (RMM, Comet, UniFi, AI, backup storage, sign-in provider) and save (backup storage: or test)"
+    },
+    {
+      "id": "b",
+      "kind": "decision",
+      "who": "RivetMSP",
+      "text": "Same as the address already stored?",
+      "decision": true
+    },
+    {
+      "id": "c",
+      "kind": "security",
+      "who": "RivetMSP",
+      "text": "Does the host name end with a dot?",
+      "decision": true
+    },
+    {
+      "id": "d",
+      "kind": "security",
+      "who": "RivetMSP",
+      "text": "Is the address well formed (https only for RMM, UniFi, sign-in provider), does it resolve, and are all its addresses public (switch off) or anything except the never-allowed ranges (switch on)?",
+      "decision": true
+    },
+    {
+      "id": "e",
+      "kind": "security",
+      "who": "RivetMSP",
+      "text": "Is any address link-local, cloud metadata, multicast or reserved (sign-in provider: also this server's loopback)? Never allowed, switch or not",
+      "decision": true
+    },
+    {
+      "id": "f",
+      "kind": "ok",
+      "who": "RivetMSP",
+      "text": "Address and switch are saved"
+    },
+    {
+      "id": "g",
+      "kind": "fail",
+      "who": "RivetMSP",
+      "text": "Refused with a fixed message; nothing is saved (sign-in provider: only when the provider is switched on; when it is saved as off, the settings are saved with a warning)"
+    },
+    {
+      "id": "h",
+      "kind": "decision",
+      "who": "RivetMSP",
+      "text": "Later, a request to this address: is it the sign-in provider (or a backup upload)?",
+      "decision": true
+    },
+    {
+      "id": "i",
+      "kind": "security",
+      "who": "RivetMSP",
+      "text": "Sign-in provider: check the address again, refuse this server's own loopback, connect only to the checked addresses. Backup upload: only the bucket-prefixed host is checked again, no pinning",
+      "decision": false
+    },
+    {
+      "id": "j",
+      "kind": "action",
+      "who": "RivetMSP",
+      "text": "Connect to the stored address as is; the save-time check is not repeated"
+    },
+    {
+      "id": "k",
+      "kind": "external",
+      "who": "Other server",
+      "text": "The integration's server answers"
+    }
+  ],
+  "edges": [
+    {
+      "from": "a",
+      "to": "b"
+    },
+    {
+      "from": "b",
+      "to": "f",
+      "label": "yes (not for the sign-in provider)"
+    },
+    {
+      "from": "b",
+      "to": "c",
+      "label": "no"
+    },
+    {
+      "from": "c",
+      "to": "g",
+      "label": "yes"
+    },
+    {
+      "from": "c",
+      "to": "d",
+      "label": "no"
+    },
+    {
+      "from": "d",
+      "to": "g",
+      "label": "no"
+    },
+    {
+      "from": "d",
+      "to": "e",
+      "label": "yes"
+    },
+    {
+      "from": "e",
+      "to": "g",
+      "label": "yes"
+    },
+    {
+      "from": "e",
+      "to": "f",
+      "label": "no"
+    },
+    {
+      "from": "f",
+      "to": "h"
+    },
+    {
+      "from": "h",
+      "to": "i",
+      "label": "yes"
+    },
+    {
+      "from": "h",
+      "to": "j",
+      "label": "no"
+    },
+    {
+      "from": "i",
+      "to": "k"
+    },
+    {
+      "from": "j",
+      "to": "k"
+    }
+  ]
+}
