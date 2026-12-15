@@ -52,7 +52,7 @@ $trash_pill = static function (?string $state, ?string $hostname): string {
                     <thead class="thead-light text-nowrap">
                     <tr>
                         <td class="bg-light" style="width:2rem"><input class="form-check-input" type="checkbox" id="trashSelectAll" aria-label="Select all"></td>
-                        <th>Name</th><th>Type</th><th>Department</th><th>Deleted by</th><th>Deleted at</th><th>Days left</th><th>Agent</th><th>Status</th><th class="text-center d-none d-md-table-cell">Action</th>
+                        <th>Name</th><th>Type</th><th>Client</th><th>Deleted by</th><th>Deleted at</th><th>Days left</th><th>Agent</th><th>Status</th><th class="text-center d-none d-md-table-cell">Action</th>
                     </tr>
                     </thead>
                     <tbody>
