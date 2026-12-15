@@ -27,6 +27,7 @@ if (isset($_POST['save_recovery_settings'])) {
     };
 
     RecoverySettings::set($mysqli, 'drill_enabled', isset($_POST['drill_enabled']) ? '1' : '0');
+    RecoverySettings::set($mysqli, 'drill_hour', $clamp('drill_hour', 0, 23));
     RecoverySettings::set($mysqli, 'drill_db_host', trim(preg_replace('/[^A-Za-z0-9_.:\-]/', '', (string) ($_POST['drill_db_host'] ?? ''))));
     RecoverySettings::set($mysqli, 'drill_db_user', trim(preg_replace('/[^A-Za-z0-9_.@\-]/', '', (string) ($_POST['drill_db_user'] ?? ''))));
     // Blank = keep the saved password (same convention as the S3 secret key and the backup passphrase on this page).
