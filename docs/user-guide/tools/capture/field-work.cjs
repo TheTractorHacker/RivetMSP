@@ -225,10 +225,12 @@ async function shotClip(page, rel, clip) {
     await go(page, `/agent/ticket.php?ticket_id=${t.display}`);
     await openCards(page, ['sidebarBody-worksheets']);
     await markCard(page, 'sidebarBody-worksheets', 'ws');
+    await page.setViewportSize({ width: 2000, height: 1000 }); await page.waitForTimeout(600);   // wide window: the side card is wide enough for the whole "Signed by <name>" pill
     await mark(page, page.locator('[data-ug="ws"] .badge:has-text("Signed")'), 'signed');
     await callout(page, [{ selector: S('signed'), n: 1 }]);
     await shot(page, `${G}/06-18-worksheet-signed`, { selector: S('ws') });
     await clearCallouts(page);
+    await page.setViewportSize({ width: 1440, height: 900 }); await page.waitForTimeout(400);
 
     // outtake form: attachments card with the unsigned form, the form page, the in-person signing pop-up
     await go(page, `/agent/ticket.php?ticket_id=${t.printer}`);
@@ -266,7 +268,12 @@ async function shotClip(page, rel, clip) {
     await mark(page, page.locator('[data-ug="attcard"] .dropdown-menu.show a:has-text("View")'), 'attview');
     await mark(page, page.locator('[data-ug="attcard"] .dropdown-menu.show a:has-text("Download")'), 'attdl');
     await callout(page, [{ selector: S('pdf'), n: 1 }, { selector: S('attview'), n: 2, side: 'tl' }, { selector: S('attdl'), n: 3, side: 'bl' }]);
-    await shot(page, `${G}/06-22-outtake-signed-pdf`, { selector: S('attcard') });
+    {   // the open menu hangs below the card: clip the card and the menu together
+      const cb = await page.locator(S('attcard')).boundingBox(); const mb = await page.locator('[data-ug="attcard"] .dropdown-menu.show').boundingBox();
+      const sy = await page.evaluate(() => window.scrollY); const x = Math.min(cb.x, mb.x) - 6, y = cb.y + sy - 6, x2 = Math.max(cb.x + cb.width, mb.x + mb.width) + 6, y2 = Math.max(cb.y + cb.height, mb.y + mb.height) + sy + 6;
+      await page.mouse.move(2, 2); await page.waitForTimeout(200);
+      await shotClip(page, `${G}/06-22-outtake-signed-pdf`, { x, y, width: x2 - x, height: y2 - y });
+    }
     await page.keyboard.press('Escape');
 
     // customer-facing signing page (token link)

@@ -233,19 +233,42 @@ async function step(name, fn) { if (ONLY.length && !ONLY.includes(name)) return;
   });
   await step('requests', async () => {
     await goto(page, '/agent/mail_requests.php');
-    await callout(page, [{ selector: 'tbody tr:first-child td:last-child', n: 1, side: 'tl' }]);
+    // 26.10.53: sender-verification badges beside the subject ("Unverified sender" = held; "Not checked" = no usable provider verdict)
+    await page.evaluate(() => { const rows = [...document.querySelectorAll('tbody tr')]; const r = rows.find((x) => /Unverified sender/.test(x.textContent)); if (r) r.querySelector('td:nth-child(2)').setAttribute('data-ug', 'vbadge'); const q = rows.find((x) => /Not checked/.test(x.textContent)); if (q) q.querySelector('td:nth-child(2)').setAttribute('data-ug', 'vbadge2'); });
+    await callout(page, [{ selector: 'tbody tr:first-child td:last-child', n: 1, side: 'tl' }, { selector: '[data-ug=vbadge]', n: 2, side: 'tl' }, { selector: '[data-ug=vbadge2]', n: 3, side: 'tl' }]);
     await shot(page, `${G}/42-requests-list`);
   });
   await step('request-view', async () => {
     await goto(page, '/agent/mail_requests.php');
-    await openModal(page, `modals/mail_request/mail_request_view.php?id=${mrid('Plant 1 camera is down')}`, 'lg');
+    await openModal(page, `modals/mail_request/mail_request_view.php?id=${mrid('Please update our bank details before Friday')}`, 'lg');
+    await callout(page, [{ selector: `${MODAL} .modal-body .badge`, n: 1, side: 'tr' }]);
     await shot(page, `${G}/43-request-view`, { selector: MODAL });
     await closeModal(page);
   });
   await step('request-convert', async () => {
     await goto(page, '/agent/mail_requests.php');
-    await openModal(page, `modals/mail_request/mail_request_convert.php?id=${mrid('Plant 1 camera is down')}`, '');
+    await openModal(page, `modals/mail_request/mail_request_convert.php?id=${mrid('Can you reset my VPN token?')}`, '');
+    await callout(page, [{ selector: `${MODAL} .modal-body .badge`, n: 1, side: 'tr' }]);
     await shot(page, `${G}/44-request-convert`, { selector: MODAL });
+    await closeModal(page);
+  });
+  // 26.10.53 additions (numbered after the last picture of this folder)
+  await step('change-client', async () => {
+    await goto(page, `/agent/ticket.php?ticket_id=${open1}`);
+    await openModal(page, `modals/ticket/ticket_change_client.php?ticket_id=${open1}`, '');
+    await page.waitForFunction(() => { const c = document.querySelector('.modal.show #contact_select'); return c && !/Loading/.test(c.textContent); }, null, { timeout: 30000 });
+    await settle(page, 800);
+    await callout(page, [{ selector: `${MODAL} select[name=new_client_id] + .ts-wrapper`, n: 1, side: 'tr' }, { selector: `${MODAL} select[name=new_contact_id] + .ts-wrapper`, n: 2, side: 'tr' }]);
+    await shot(page, `${G}/46-change-client-modal`, { selector: MODAL });
+    await closeModal(page);
+  });
+  await step('new-ticket-from-contact', async () => {
+    const cid = sql("SELECT client_id FROM clients WHERE client_name='Northshore Dental Group'");
+    const ct = sql("SELECT contact_id FROM contacts WHERE contact_name='Hannah Brooks' AND contact_client_id=" + cid);
+    await goto(page, `/agent/contact_details.php?client_id=${cid}&contact_id=${ct}`);
+    await openModal(page, `modals/ticket/ticket_add.php?client_id=${cid}&contact_id=${ct}`, 'lg');
+    await settle(page, 1200);
+    await shot(page, `${G}/47-new-ticket-from-contact`, { selector: MODAL });
     await closeModal(page);
   });
   await step('client-scoped', async () => {

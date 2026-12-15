@@ -335,6 +335,8 @@ async function runUrl(page, q) {
     { selector: 'table tbody tr:first-child small.text-success', n: 3, side: 'tr' },
     { selector: 'table tbody tr:first-child td:nth-child(3) a', n: 4, side: 'tr' },
     { selector: 'table tbody tr:first-child button.btn-secondary', n: 5, side: 'tl' },
+    { selector: 'table tbody tr:first-child td:nth-child(5)', n: 6, side: 'tr' },
+    { selector: 'table tbody tr:nth-child(2) td:nth-child(5) .badge', n: 7, side: 'tr' },
   ]);
   await shot(page, `${G}/21-locations-list`);
   await clearCallouts(page);
@@ -354,8 +356,22 @@ async function runUrl(page, q) {
   ]);
   await shot(page, `${G}/22-new-location`, { selector: '.modal.show .modal-content' });
   await clearCallouts(page);
+  // 48 (new in 26.10.53) the Contact tab with the WAN IP field
+  await page.click('.modal.show a.nav-link:has-text("Contact")'); await page.waitForTimeout(500);
+  await page.fill('.modal.show input[name=wan_ip]', '203.0.113.20, 203.0.113.21');
+  await callout(page, [{ selector: '.modal.show input[name=wan_ip]', n: 1, side: 'tr' }]);
+  await shot(page, `${G}/48-new-location-wan-ip`, { selector: '.modal.show .modal-content' });
+  await clearCallouts(page);
   await closeModal(page);
   await setSize(page, W, 1000);
+
+  // 47 (new in 26.10.53) a contact's Edit pop-up: Relationships is a button in the footer (no longer a card on the page)
+  await goto(page, hannah);
+  await openModal(page, page.locator('button[data-modal-url*="contact_edit.php"]').first());
+  await callout(page, [{ selector: '.modal.show .modal-footer .btn-outline-secondary', n: 1, side: 'tr' }]);
+  await shot(page, `${G}/47-contact-edit-relationships`, { selector: '.modal.show .modal-content' });
+  await clearCallouts(page);
+  await closeModal(page);
 
   // ================================================================ PAGE 04 ==========
   // 01 Runs list
@@ -460,12 +476,13 @@ async function runUrl(page, q) {
   // 09 Overview of all clients
   await goto(page, '/agent/compliance_clients.php');
   await check(page, { rows: 3, text: ['Client compliance', 'Shared'] });
+  const noStd = await mark(page.locator('summary', { hasText: 'with no standards' }), 'cc-nostd');   // a plain 'details summary' also matches an element in the sidebar
   await callout(page, [
     { selector: 'table tbody tr:first-child td:nth-child(2)', n: 1, side: 'tr' },
     { selector: 'table tbody tr:first-child td:nth-child(3)', n: 2, side: 'tr' },
     { selector: 'table thead th:nth-child(5)', n: 3, side: 'tr' },
     { selector: 'table tbody tr:first-child td:nth-child(8)', n: 4, side: 'tr' },
-    { selector: 'details summary', n: 5, side: 'tr' },
+    { selector: noStd, n: 5, side: 'tr' },
   ]);
   await shot(page, `${G}/40-compliance-overview`);
   await clearCallouts(page);

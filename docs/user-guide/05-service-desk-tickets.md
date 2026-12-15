@@ -16,9 +16,9 @@ A ticket is one request or fault from one contact, with the whole conversation, 
 - Close the ticket, collect a satisfaction rating and reopen it if the fix did not hold.
 - Mark work billable so it reaches an invoice (the billing side is covered in the next guide).
 
-![The Service Desk group open in the sidebar listing Tickets, Recurring Tickets, Request service, CSAT Ratings, Requests, Problems and Changes](images/service-desk/01-sidebar-service-desk.png)
+![The Service Desk group open in the sidebar listing Tickets, Recurring Tickets, Request service, CSAT Ratings, Requests, AI actions, Problems and Changes](images/service-desk/01-sidebar-service-desk.png)
 
-*Figure 1 — The Service Desk group. The badges are live counts: open tickets, recurring tickets and requests waiting. **CSAT Ratings** shows only while ratings are switched on. The catalog is labelled **Request service** in the sidebar and headed **Request Something** on its page.*
+*Figure 1 — The Service Desk group. The badges are live counts: open tickets, recurring tickets, requests waiting and AI actions waiting. **CSAT Ratings** shows only while ratings are switched on, and **AI actions** only when the AI assistant may propose changes (see [AI and the MCP server](30c-ai-and-remote-mcp.md)). The catalog is labelled **Request service** in the sidebar and headed **Request Something** on its page.*
 
 ## A quick tour
 
@@ -46,7 +46,7 @@ Each row shows the ticket number, the subject, the **Board** and **Category**, t
 4. Click **More Filters** for **Assigned to** (including **Me** and **Unassigned**), **On-site / remote**, **Due** (overdue, due today) and **Project**, then **Apply filters**.
 5. Click a column heading to sort. Click **Reset Filters** to start again.
 
-![The Status filter open, with All open, All closed, Everything and the five statuses](images/service-desk/04-ticket-list-status-filter.png)
+![The Status filter open, with All open, All closed, Everything and the six statuses of the demo](images/service-desk/04-ticket-list-status-filter.png)
 
 *Figure 3 — The **Status** filter. **All open** is the default; tick **Specific statuses** for anything else.*
 
@@ -60,9 +60,9 @@ The date range filters on the date field you pick next to it (the default is whe
 
 With **Modify**, the category, priority, status and technician pills in each open row are drop-downs. Click one and choose a value.
 
-![The status pill of a ticket open in the list, offering New, Open, On Hold, Resolved and Closed](images/service-desk/05-ticket-list-status-menu.png)
+![The status pill of a ticket open in the list, offering New, Open, On Hold, Resolved, Closed and Waiting on Customer](images/service-desk/05-ticket-list-status-menu.png)
 
-*Figure 5 — **Set Status**. The demo uses the five standard statuses. An administrator can add more under [Ticketing setup](37-ticketing-setup-and-templates.md).*
+*Figure 5 — **Set Status**. The demo has the five standard statuses plus **Waiting on Customer**, which an administrator added. More can be added under [Ticketing setup](37-ticketing-setup-and-templates.md).*
 
 Changes made here send no email. Choosing **Resolved** closes the ticket at once (see [Statuses](#statuses)).
 
@@ -76,7 +76,7 @@ Changes made here send no email. Choosing **Resolved** closes the ticket at once
 
 *Figure 6 — The **Bulk Action** menu. **Delete** cannot be undone and shows only at **Full**.*
 
-**Update/Reply** posts one reply or note, and can set a status, on every ticket you ticked. **Email Notifications** turns the per-ticket email switch on or off for the selection (see [The two switches](#the-two-switches-count-toward-sla-and-email-notifications)).
+**Assign Agent** skips (and counts as skipped) any ticket whose client the chosen technician may not work, because that technician is restricted to other clients; **Assign to** on a single ticket refuses it with a message. An administrator may be assigned any client's tickets. **Update/Reply** posts one reply or note, and can set a status, on every ticket you ticked. **Email Notifications** turns the per-ticket email switch on or off for the selection (see [The two switches](#the-two-switches-count-toward-sla-and-email-notifications)).
 
 ### See tickets as a board
 
@@ -103,10 +103,12 @@ Your own views get a kebab menu with **Move Up**, **Move Down**, **Edit** and **
 
 ### Create a ticket
 
-1. Click **New Ticket**. The form is titled **New Ticket (v2)**.
+1. Click **New Ticket**. The form is titled **New Ticket**.
 2. On **Details**, optionally choose a **Template** (it copies the template's tasks). Enter the **Subject**, the details, the **Priority** and a **Category**. Leave **Assign to** as **Unassigned** to let the team pick it up. **Mark Billable** appears when invoicing is on.
 3. On **Contact**, choose the **Client**, then the **Contact**.
 4. On **Assignment**, optionally choose an **Asset**, **Location**, **Vendor** and **Vendor Ticket Number**.
+
+The **Client** list holds active clients only (leads and archived clients are left out, and a technician limited to some clients sees only those). The **Contact**, **Asset**, **Location** and **Vendor** lists are empty until a client is chosen and then fill with that client's records; contacts are tagged **(Primary)** or **(Technical)** and an asset shows its contact after a dash. Change the client and all four lists reload. **Assign to** lists active technicians, but a technician who is restricted to other clients is refused when the ticket is saved ("That technician is restricted to other clients; nothing was changed").
 5. Click **Create**. The ticket opens.
 
 ![The Details tab of the New Ticket form](images/service-desk/09-new-ticket-details.png)
@@ -124,7 +126,11 @@ Your own views get a kebab menu with **Move Up**, **Move Down**, **Edit** and **
 The number comes from the **Ticket Prefix** and **Next Number** in Ticket Settings. A ticket created without a technician starts as **New**. When you pick a technician it starts as **Open** (the app looks for a status named **Assigned** first and falls back to **Open**), unless an administrator set a **Default Status**. The category you choose sets the **delivery method**: the categories named **Remote** and **Maintenance** mean Remote work, **On-Site** and **Project** mean On-site work. If you leave the category empty, a category called **Remote** is used when it exists. The contact and any watchers get a "Ticket created" email only when a mail server is set up and the company's general notifications are on. A ticket that came from a category flagged **Non-billable** ignores the **Mark Billable** switch, and one in an **SLA exempt** category gets no SLA due dates.
 
 > **Note**
-> Opening the form from a contact's or an asset's own page gives the same form with the client already filled in.
+> Opening the form from a client's own page (**New Ticket** in the client's ⋮ menu or ticket list) fills in the client. **New Ticket** on a contact's, asset's or project's own page opens a longer form of the same three tabs with the client already chosen: **Details** adds **Delivery Method**, **Due** and **Contract / SLA**; **Contact** adds **Watchers**; **Assignment** adds **Primary Asset**, **Additional Assets**, **Parent Ticket** and **Project**.
+
+![The longer New Ticket form that opens from a contact's page, with Details tab showing Delivery Method, Due and Contract / SLA](images/service-desk/47-new-ticket-from-contact.png)
+
+*Figure 12 — The form opened from a contact's page: client and contact are already chosen, and **Details** has **Delivery Method**, **Due** and **Contract / SLA**.*
 
 ### Work in one client
 
@@ -132,7 +138,7 @@ Open a client from **Organization → Clients**, then **Tickets** in the client'
 
 ![The Tickets list inside the Northshore Dental Group client](images/service-desk/21-client-ticket-list.png)
 
-*Figure 12 — The same list inside one client.*
+*Figure 13 — The same list inside one client.*
 
 ### Open a ticket
 
@@ -140,7 +146,7 @@ Click the number or subject.
 
 ![A ticket page with numbered call-outs](images/service-desk/12-ticket-page-tour.png)
 
-*Figure 13 — A ticket.*
+*Figure 14 — A ticket.*
 
 | # | What it is | What it does |
 |---|---|---|
@@ -156,13 +162,13 @@ The top-right buttons are **Quote**, **Invoice**, **Resolve** (shown while every
 
 ![A whole ticket page, from the header to the first message](images/service-desk/13-ticket-full-page.png)
 
-*Figure 14 — The thread, newest first, with the side cards on the right. Tabs above it filter by **All Comments**, **Client**, **Internal** or **System**.*
+*Figure 15 — The thread, newest first, with the side cards on the right. Tabs above it filter by **All Comments**, **Client**, **Internal** or **System**.*
 
 Another technician viewing the same ticket shows as "is viewing this ticket".
 
 ### The two switches: Count toward SLA and Email notifications
 
-Both sit beside the status. They are new to the ticket page in this release and apply to this ticket only.
+Both sit beside the status and apply to this ticket only.
 
 - **Count toward SLA** on (the default): the ticket gets response and resolution due dates from the SLA policy and counts in the SLA reports. Off: no due dates, never at risk or breached, and it drops out of the SLA numbers. Tickets raised by monitoring, and tickets in an **SLA exempt** category, start with it off.
 - **Email notifications** on (the default): replies marked **Public + Email** are emailed. Off: nothing is sent for this ticket, the list shows **No email**, and a **Public + Email** reply is only saved unless you tick **Email this one reply anyway**. A ticket that arrived by email always sends email, so the switch is locked on for it.
@@ -176,11 +182,11 @@ Both sit beside the status. They are new to the ticket page in this release and 
 
 ![The reply box with the Internal, Public + Email and Public Note tabs, the editor, Charge now and Submit](images/service-desk/14-reply-composer.png)
 
-*Figure 15 — The reply form.*
+*Figure 16 — The reply form.*
 
-![The Submit arrow open, listing Open, On Hold and Resolved](images/service-desk/15-reply-status-menu.png)
+![The Submit arrow open, listing Open, On Hold, Resolved and Waiting on Customer](images/service-desk/15-reply-status-menu.png)
 
-*Figure 16 — **Submit & set status to...** lists the active statuses except **New** and **Closed**; **Resolved** is hidden while tasks are unfinished. Choosing **Resolved** closes the ticket.*
+*Figure 17 — **Submit & set status to...** lists the active statuses except **New** and **Closed**; **Resolved** is hidden while tasks are unfinished. Choosing **Resolved** closes the ticket.*
 
 Time in the **Time Entry** boxes is saved with the reply; with no text it becomes a **Labor Note** reading "Time logged". **Charge now** turns a reply's time into a charge when you also picked a **Labor Type** (see [Ticket Billing and Worksheets](06-ticket-billing-and-worksheets.md)). A **Public + Email** reply adds your signature, if you have one, and emails the contact and every watcher; their answers by email come back into the ticket when email-to-ticket is set up.
 
@@ -190,11 +196,15 @@ Click the kebab menu at the top right.
 
 ![The ticket menu listing Summarize, Merge Ticket, Add Contact, Add Asset, Add Vendor, Add Watcher, Change Client and Delete](images/service-desk/16-ticket-action-menu.png)
 
-*Figure 17 — The ticket menu.*
+*Figure 18 — The ticket menu.*
 
 - **Add Contact**, **Add Asset**, **Add Vendor** and **Add Watcher** attach more to the ticket. Watchers are email addresses that follow the ticket.
-- **Change Client** moves the ticket to another client and marks every existing reply **Internal**, so the new client's contacts cannot read the old conversation.
+- **Change Client** moves the ticket to another client and marks every existing reply **Internal**, so the new client's contacts cannot read the old conversation. Pick the **New Client**, then a **New Contact** (the contact must belong to the new client). The contact list loads when the pop-up opens and again each time you change the client; if the server does not answer within 15 seconds the list shows **Timed out loading contacts - select this to retry** (or **Could not load contacts - select this to retry**), and choosing that line asks again. A move to a different client also removes everything that belonged to the old one: watchers, the guest link (it stops working), the contract, the asset, location, vendor and project, and any technician or assignee who is restricted to other clients and may not work the new one.
 - **Delete** (Full only) removes the ticket permanently. Close or merge it instead when in doubt.
+
+![The Change client pop-up with New Client and New Contact lists](images/service-desk/46-change-client-modal.png)
+
+*Figure 19 — **Change Client**. Pick the **New Client** (1), then the **New Contact** (2), which loads for that client.*
 
 ### Merge duplicate tickets
 
@@ -205,7 +215,7 @@ Click the kebab menu at the top right.
 
 ![The Merge and Close pop-up](images/service-desk/17-ticket-merge-modal.png)
 
-*Figure 18 — The duplicate is closed when you merge.*
+*Figure 20 — The duplicate is closed when you merge.*
 
 The duplicate is closed and shows **Merged** in the list. Both tickets get a system note. To merge from the list, tick the tickets and use **Merge** in **Bulk Action**.
 
@@ -215,20 +225,26 @@ The side cards hold the working details. **Time Entry**, **Tasks**, **Contact** 
 
 ![A ticket with four tasks, two done, and the folded side cards](images/service-desk/19-ticket-tasks-cards.png)
 
-*Figure 19 — Tasks copied from the **New hire setup** template. The list shows 2/4 done.*
+*Figure 21 — Tasks copied from the **New hire setup** template. The list shows 2/4 done.*
 
 | Card | Use it to |
 |---|---|
 | **Time Entry** | Time the work. On a closed ticket it reads "Ticket closed". |
 | **Tasks** | Keep a checklist. A template fills it in. **Resolve** appears only when every task is done. |
 | **Contact** | See who asked. The pencil changes the contact. |
-| **Attachments** | **Upload File** or **Add Outtake Form** (a form the contact signs). |
+| **Attachments** | **Upload File** or **Add Outtake Form** (a form the contact signs), and the list of files already on the ticket (see below). |
 | **Appointments**, **Technicians** | Book a visit and add helper technicians. A visit has a Remote or Onsite type and appears in the calendar (see [Dispatch, Scheduling and Calendar](08-dispatch-scheduling-calendar.md)). |
 | **Time Entry Log** | Who spent what, and the total. |
 | **Worksheets**, **Charges** | Checklists the technician fills in, and billable items. See [Ticket Billing and Worksheets](06-ticket-billing-and-worksheets.md). |
 | **Live Chat** | Chat with the contact while they have the ticket open in the portal. Needs **Show Live Chat on Tickets** in Administration → Settings → Modules. |
 | **Activity Summary** | Dates, source, first response, total time, who closed it and the rating. |
 | **Problem** | Link the ticket to a problem record (see [Problems and Changes](10-problems-and-changes.md)). |
+
+#### Open or download an attachment
+
+Each file in **Attachments** has its name as a link and a **⋮** menu with **View**, **Download** and **Delete**. **View** opens the file in a new browser tab when it is a photo (JPEG, PNG, GIF, WebP, BMP or AVIF), a PDF or a video (MP4, WebM, Ogg or QuickTime); video can be skipped through. The type is decided from the file's real contents, not its name. Any other file, and anything that could run script in the browser (HTML, XHTML, SVG, XML), is not shown: **View** downloads it instead. **Download** always saves the file. Attachments added to a reply show the same **Download** and **View** links under the reply text. The links go through a page that checks your sign-in and the ticket's client, so a link copied to someone who is not signed in or may not open the ticket answers "Not found". **Delete** appears for people with **Modify** while the ticket is not closed. The department portal offers the same **Download** and **View** links, but only for files on replies the contact can see (see [Client portal](32-client-portal.md)).
+
+Under the thread, an **Assets** card appears when the ticket has an asset. It lists the primary and any additional assets (the pencil changes them while the ticket is open). For a computer that is linked to the endpoint module it also shows the device name (its custom name when one is set), **Online** or **Offline**, the operating system, when it was last seen and a **View Asset** button.
 
 Below the cards, **Relationships** links the ticket to other records. Each automatic note, such as a status change or "Ticket closed.", logs one minute of time.
 
@@ -238,7 +254,7 @@ A large job can be split into child tickets. Open the child, click the pencil be
 
 ![A parent ticket with its Parent / Child Tickets card listing two children](images/service-desk/20-ticket-parent-child.png)
 
-*Figure 20 — **Quarterly firewall rule review** with its two child tickets.*
+*Figure 22 — **Quarterly firewall rule review** with its two child tickets.*
 
 ### Resolve, close and reopen a ticket
 
@@ -248,7 +264,7 @@ A large job can be split into child tickets. Open the child, click the pencil be
 
 ![A closed ticket with the Reopen button and SLA meters both Met](images/service-desk/18-closed-ticket.png)
 
-*Figure 21 — A closed ticket. **Reopen** is at the top right.*
+*Figure 23 — A closed ticket. **Reopen** is at the top right.*
 
 The contact can rate the ticket from the email or the portal. A rating at or below the low-rating threshold (2 by default) reopens the ticket with an internal note. Ratings are reviewed in [CSAT Ratings](07-recurring-tickets-catalog-csat-requests.md#csat-ratings). Closed tickets also close by themselves: **Number of hours to auto close resolved tickets** in Ticket Settings (72 in the demo) applies to resolved ones.
 

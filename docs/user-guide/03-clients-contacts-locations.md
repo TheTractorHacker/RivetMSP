@@ -5,7 +5,7 @@ A **client** is a company you look after. Every ticket, asset, credential, invoi
 | | |
 |---|---|
 | **Where to find it** | Sidebar → **Organization** → **Clients**. Click a client's name to open its own workspace, where **Overview**, **Contacts** and **Locations** are the first entries. **Client Overview** (further down the sidebar) lists contacts and locations for all clients together. |
-| **Who can use it** | The **Client** permission module (Administration → Roles). **Read** to view clients and contacts. **Modify** to add, edit, import, tag, archive and restore. **Full** to delete a client, to use **Export Data** on a client, and to anonymize or delete a contact. The **Locations** list also needs **Support** at Read or above. The **Billing** column on the Clients list needs **Financial** at Read or above and the invoicing module switched on. Administrators always have full access. |
+| **Who can use it** | The **Client** permission module (Administration → Roles). **Read** to view clients and contacts. **Modify** to add, edit, import, tag, archive and restore. **Full** to delete a client, to use **Export Data** on a client, and to anonymize or delete a contact. The **Locations** list also needs **Support** at Read or above. The **Billing** column on the Clients list needs **Financial** at Read or above and the invoicing module switched on. Administrators always have full access. The **Contacts** pages answer "403" to a role without the **Client** module, and a technician who is limited to certain clients sees and changes only those clients. |
 | **Turn it on** | Nothing to turn on. Portal logins for contacts need **Settings → Modules → Client portal** (see [Client portal](32-client-portal.md)). |
 
 ## What it's for
@@ -50,7 +50,7 @@ Under each name you see the client's **industry** and its tags. By default the m
 
 *Figure 3 — The info icon's pop-up. A line appears only when the count is above zero, and each line links to that list for the client.*
 
-The **Search everywhere** box in the top bar also finds clients, contacts, assets, tickets and locations (at least two characters).
+The **Search everywhere** box in the top bar also finds clients, contacts, assets, tickets and locations (at least two characters). Clients and contacts are returned only to roles that hold the **Client** module.
 
 ## Common tasks
 
@@ -104,7 +104,7 @@ Tick the box on one or more rows. An **Action** button appears next to **Archive
 
 *Figure 8 — Select clients (1) and open the **Action** menu (2).*
 
-- **Open Tickets** creates one ticket for each selected client (see [Service desk](05-service-desk-tickets.md)).
+- **Open Tickets** creates one ticket for each selected client (see [Service desk](05-service-desk-tickets.md)). Every selected client (and the project, if you pick one) is checked first and nothing is created unless all pass; a technician who may not work a client is left off that client's ticket.
 - **Set Hourly Rate**, **Set Net Terms**, **Set Industry** and **Set Referral** give every selected client the same value.
 - **Assign Tags** adds the tags you pick. Tick **Remove Existing Tags** to replace what is there.
 - **Send Email** queues a message to the contacts of the selected clients. Tick **Primary**, **Important**, **Billing** or **Technical** contacts. If you tick none, every contact of those clients receives it, archived ones included. Messages go to the outgoing mail queue; sending needs mail to be set up (see [Mail intake and sending](30-mail-intake-and-sending.md), [Webhooks, event rules and jobs](30b-webhooks-event-rules-and-jobs.md) and [AI and the MCP server](30c-ai-and-remote-mcp.md)).
@@ -146,7 +146,7 @@ Click a client's name to open its workspace. The sidebar changes to the client's
 4. **Summary tiles (4)** count open tickets, contacts, assets, credentials, patches needing a decision (only with the built-in endpoint module) and items expiring within 45 days, and show the last change. Each tile links to its list.
 5. **Quick Notes (5)**: type and click elsewhere to save. Notes are saved to the client record and a log entry is written.
 
-Below the tiles you find **Open Tickets**, **Recent Activity**, **Key Contacts** (the primary contact and everyone marked billing, technical or important, up to five), **Locations**, **Favorite Assets** and **Favorite Credentials**, and, when relevant, **Stale Tickets** (no activity in 7 or more days), **Expiring (45 days)**, **Expired**, **Shared Items** and open sales opportunities. Cards with nothing to show are hidden.
+Below the tiles you find **Open Tickets**, **Recent Activity**, **Key Contacts** (the primary contact and everyone marked billing, technical or important, up to five), **Locations**, **Favorite Assets** and **Favorite Credentials**, and, when relevant, **Stale Tickets** (no activity in 7 or more days), **Expiring (45 days)**, **Expired**, **Shared Items** and open sales opportunities. Cards with nothing to show are hidden. Two more pieces depend on other modules: an **RMM** strip above the tiles (online and offline device counts, new alerts and a **View RMM Assets** button; only when the endpoint module is on, your role can read it and the client has linked devices), and a **Comet Backup** card at the bottom (only when the Comet integration is on and the client is mapped to a Comet user; its status loads a moment after the page).
 
 ![The client actions menu showing New Ticket, Edit Client, Export Data and Archive Client](images/clients/12-client-actions-menu.png)
 
@@ -167,7 +167,7 @@ A contact is a person at the client. **Contacts** in the client's sidebar lists 
 5. **Primary Contact (6)** marks the one primary contact. Names of contacts marked **Important** are shown in bold, and important contacts sort to the top.
 6. **Action (7)**: **Details**, **Make Note**, **Edit** and, for administrators, **Archive** and **Anonymize & Archive**.
 
-The coloured pills at the right count linked assets, credentials, licenses and tickets; click one to jump to that part of the contact's page.
+The coloured pills at the right count linked assets, credentials, licenses and tickets; click one to jump to that part of the contact's page. A pill is counted only for a role that holds the module behind it (assets, licenses and tickets need **Support**, credentials need **Credentials**), so a role without it sees no pill.
 
 ### Add a contact
 
@@ -215,10 +215,16 @@ Click a contact's name.
 
 *Figure 16 — Details for Hannah Brooks (example data).*
 
-1. **Edit (1)** reopens the contact form.
+1. **Edit (1)** reopens the contact form. Its footer has a **Relationships** button (Figure 17) that opens the links of this person (see [Link records with Relationships](12b-files-structured-docs-and-sharing.md)). The contact page itself no longer ends with a Relationships card.
 2. **Notes (2)** is a free text box that saves when you click away.
 3. **New (3)** creates a ticket, recurring ticket, asset, credential, document, file upload or note already linked to this person.
 4. **Link (4)** links existing assets, licenses, credentials, services, documents and files.
+
+Each entry of **New** and **Link** appears only for a role that may really use it: tickets, assets, documents and files need **Support** at Modify, credentials need **Credentials** at Modify. A read-only role sees **New Note** only, and no **Link** button.
+
+![A contact's Edit pop-up with the Relationships button at the left of the footer](images/clients/47-contact-edit-relationships.png)
+
+*Figure 17 — The contact's Edit pop-up. **Relationships (1)** sits at the left of the footer, beside **Save** and **Cancel**.*
 
 Below are the linked items, the contact's tickets and a **Notes** log. Make a log entry with **Make Note** (or **New Note**); the type is **Call**, **Email**, **Meeting**, **In Person** or **Note**, and the entry records who wrote it and when. The **Activity Timeline** belongs to the CRM (see [CRM: leads and pipeline](21-crm-leads-and-pipeline.md)).
 
@@ -230,13 +236,13 @@ Tick contacts and open **Bulk Action**.
 
 ![The contact Bulk Action menu](images/clients/17-contacts-bulk-menu.png)
 
-*Figure 17 — Assign Location, Set Phone Number, Set Department, Set Roles, Assign Tags, Send Email and Archive.*
+*Figure 18 — Assign Location, Set Phone Number, Set Department, Set Roles, Assign Tags, Send Email and Archive.*
 
 **Set Roles** sets **Important**, **Billing** and **Technical** exactly as ticked for every selected contact, so unticked roles are cleared. **Send Email** queues messages to the selected contacts' e-mail addresses.
 
 ![A contact row menu with Details, Make Note, Edit, Archive and Anonymize & Archive](images/clients/18-contact-row-menu.png)
 
-*Figure 18 — The row menu. **Archive** and **Anonymize & Archive** appear for the built-in Administrator role and never for the primary contact.*
+*Figure 19 — The row menu. **Archive** and **Anonymize & Archive** appear for the built-in Administrator role and never for the primary contact.*
 
 - **Archive** hides the person, switches off their portal login, and clears their billing, technical and important ticks. Use the **Archived** button to see archived contacts and **Restore** them.
 - **Anonymize & Archive** (needs **Client** at **Full**) replaces the name with asterisks, empties title, department, e-mail, phones, photo, PIN and notes, removes the location, archives the portal login, and redacts the person's name and e-mail from this client's audit log and from tickets they raised, then archives the contact. It cannot be undone.
@@ -244,11 +250,11 @@ Tick contacts and open **Bulk Action**.
 
 ![The Archived view of a client's contacts showing a former office administrator](images/clients/19-contacts-archived.png)
 
-*Figure 19 — Click **Archived** (1) to see archived contacts.*
+*Figure 20 — Click **Archived** (1) to see archived contacts.*
 
 ![The all-clients contact list with a Client filter and a Client column](images/clients/20-contacts-all-clients.png)
 
-*Figure 20 — Client Overview → Contacts: filter by client (1); the **Client** column (2) links to that client's own list.*
+*Figure 21 — Client Overview → Contacts: filter by client (1); the **Client** column (2) links to that client's own list.*
 
 ## Locations
 
@@ -256,21 +262,30 @@ A location is a site: an office, branch, plant or clinic.
 
 ![The Locations list for a client with call-outs on search, New Location, Primary, address map link and row menu](images/clients/21-locations-list.png)
 
-*Figure 21 — Locations for Granite Peak Manufacturing (example data).*
+*Figure 22 — Locations for Granite Peak Manufacturing (example data).*
 
 1. **Search Locations (1)**, plus a **Tags** filter and an **Archived** button.
 2. **New Location (2)**, with **Import** and **Export** in the arrow menu.
 3. **Primary (3)** marks the client's main site, shown in the client list and header.
 4. **Address (4)** links to a map; the provider (Google or Bing) comes from your account settings.
 5. **Action (5)**: **Edit**, **Relationships** (what is linked to the site) and, for administrators, **Archive**. A primary location cannot be archived.
+6. **WAN IP (6)** lists the public address or addresses entered for the site (see below), and a flag **Seen: x (7)** when the computers at the site report an address that is not in that list.
 
 ![The New Location pop-up](images/clients/22-new-location.png)
 
-*Figure 22 — Name (1), Primary (2) and the Address tab (3).*
+*Figure 23 — Name (1), Primary (2) and the Address tab (3).*
 
 To add a site: **New Location**, enter the **Location Name**, optionally a description and photo; **Address** tab for the street, city, state, postal code and country; **Contact** tab for the person on site, phone, fax and **Hours** (free text, for example *Mon-Fri 7:30-17:00*); **Notes** for parking or building access; **Tags**. Ticking **Primary** moves the primary mark to this site.
 
-**Import** takes a CSV with eight columns: Name, Description, Address, City, State, Postal Code, Phone, Hours. Existing names for the same client are skipped. **Delete** appears on archived locations only when destructive deletes are enabled (as for contacts).
+![The Contact tab of the New Location pop-up with two WAN IP addresses typed in](images/clients/48-new-location-wan-ip.png)
+
+*Figure 24 — The **WAN IP address** field (1) on the **Contact** tab, in the New Location and Edit Location pop-ups.*
+
+**WAN IP address** is the public address of the site's internet line. Type one address, or several separated by commas when the site has a backup line (for example `203.0.113.20, 203.0.113.21`). Both IPv4 and IPv6 are accepted; anything that is not an IP address stops the save with an error. The asset page of a computer at the site compares its own public address with this list (see [Assets](11-assets.md)).
+
+**Seen: x.** The RMM sync stores the public IP that each managed computer reports, and a computer running the RivetMSP agent counts by the address its last check-in came from (not older than 30 days). Private and reserved addresses are ignored. The Locations list compares the addresses seen at a site (its non-archived assets) with the ones you entered. An address nobody entered gets a **Seen** flag: blue when the WAN IP field is empty, amber when it holds other addresses; hover over the flag to see how many computers report it. The **Use** link next to the flag (needs **Client** at Modify) adds that address to the site's list. It checks again that a computer at the site still reports it, and writes an entry in the activity log.
+
+**Import** takes a CSV with eight columns: Name, Description, Address, City, State, Postal Code, Phone, Hours (there is no WAN IP column; set it on the location afterwards). Existing names for the same client are skipped. **Delete** appears on archived locations only when destructive deletes are enabled (as for contacts).
 
 ## Reference
 

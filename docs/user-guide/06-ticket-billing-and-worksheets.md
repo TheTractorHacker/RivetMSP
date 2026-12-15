@@ -24,7 +24,7 @@ Field work turns into money on the ticket. This page covers the billing side of 
 
 1. **Quote** starts a draft quote from this ticket.
 2. **Invoice** starts a draft invoice, or adds the ticket to a draft invoice that already exists.
-3. **Billable: Yes** (or **No**). Click it to change. Once an invoice exists, this line turns into a link to the invoice (**Invoiced: INV-14**), and when a quote exists a **Quoted:** link appears above it.
+3. **Billable: Yes** (or **No**). Click it to change. Once an invoice exists, this line turns into a link to the invoice (**Invoiced: INV-1**), and when a quote exists a **Quoted:** link appears above it.
 
 The cards on the right-hand side of the ticket are folded until you click their header. The ones this page uses are:
 
@@ -34,7 +34,7 @@ The cards on the right-hand side of the ticket are folded until you click their 
 | **Time Entry Log** | Every time entry with who logged it, **Remote** or **Onsite**, its labor type and the total. |
 | **Worksheets** | Checklists filled in on the ticket. The **+** adds one. |
 | **Charges** | The priced lines for the ticket and their subtotal. The **+** adds one. |
-| **Attachments** | Files, plus **Upload File** and **Add Outtake Form** for hand-over forms the customer signs. |
+| **Attachments** | Files, plus **Upload File** and **Add Outtake Form** for hand-over forms the customer signs. A file's **⋮** menu has **View** (photos, PDFs and videos open in a new tab), **Download** and **Delete**; see [Open or download an attachment](05-service-desk-tickets.md#open-or-download-an-attachment). |
 
 ## Common tasks
 
@@ -161,7 +161,7 @@ A ticket is **Ready to bill** when it is closed, marked billable and has no invo
 
 ![The Ticket Charges report with totals and uninvoiced amounts](images/field-work/06-14-ticket-charges-report.png)
 
-*Figure 14 — **Ticket Charges**. The invoiced ticket (#55) still shows its charges as uninvoiced, for the reason in the note above.*
+*Figure 14 — **Ticket Charges**. The invoiced ticket (#57) still shows its charges as uninvoiced, for the reason in the note above.*
 
 For the report details see [Reports](23-reports.md).
 
@@ -181,7 +181,7 @@ A worksheet is a template of questions the technician answers on the ticket: tex
 
 *Figure 16 — **Add Worksheet to Ticket**. (1) **Is Required**.*
 
-Fill in the card directly, then click **Save** to keep your answers or **Finalize** to lock them. A finalized, ordinary worksheet shows **Finalized** and becomes read-only; **Unfinalize** unlocks it again. The bin button deletes a worksheet while the ticket is open.
+Fill in the card directly, then click **Save** to keep your answers or **Finalize** to lock them. A finalized, ordinary worksheet shows **Finalized** and becomes read-only; **Unfinalize** unlocks it again. The bin button deletes a worksheet while the ticket is open, but never one that the customer has signed.
 
 The **Fill it out now** link opens the worksheet on a page of its own, with **Save Worksheet** and **Save & Mark Complete**. Fields marked with a red star in the template are required in text and note boxes on that page.
 
@@ -199,7 +199,7 @@ A worksheet added with **Is Required** works as a sign-off:
 
 - **Resolve** is refused with "there is an unfinalized outtake worksheet" until it is finalized.
 - Its full page shows **Customer Sign Link**, a private web address you can send to the customer. They fill in or check the answers, type their name, draw a signature and press **Submit & Sign Outtake Form**. That finalizes the worksheet and records who signed and when.
-- A required worksheet stays editable after it is finalized, and a signed one shows **Signed by** with the customer's name.
+- A required worksheet stays editable after the technician finalizes it, until the customer signs. Once signed it shows **Signed by** with the customer's name, **Unfinalize** is no longer offered, and it can no longer be edited or deleted: **Save**, **Finalize** and the bin are refused with "This worksheet was signed by the customer and can no longer be edited" (or "...cannot be deleted"). The buttons can still be visible; the refusal happens when you press them.
 
 ![A signed, required worksheet showing a Signed by badge](images/field-work/06-18-worksheet-signed.png)
 
@@ -231,7 +231,7 @@ When the form is signed the app creates a PDF, saves it in the client's files in
 
 ![The Attachments card with the signed PDF of an outtake form](images/field-work/06-22-outtake-signed-pdf.png)
 
-*Figure 22 — The signed PDF in **Attachments**.*
+*Figure 22 — The signed PDF in **Attachments**. (1) The file name opens it in a new tab. (2) **View** does the same; (3) **Download** saves it.*
 
 What the customer sees from the emailed or copied link needs no login. The signing section reads:
 

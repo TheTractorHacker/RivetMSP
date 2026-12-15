@@ -155,17 +155,37 @@ In Administration → Settings → Ticketing: **Enable CSAT ratings**, **Reminde
 
 ## Requests (emailed)
 
-When **Email-to-ticket parsing** is on, mail from a known contact or domain becomes a ticket or a reply. Mail from senders that match nothing waits in **Requests**. The mailbox poller itself needs a live mail server, so in the demo the rows are examples of what it would write.
+When **Email-to-ticket parsing** is on, mail from a known contact or domain becomes a ticket or a reply. Mail from senders that match nothing waits in **Requests**. So does mail the mailbox could not trust: a sender that sent too many messages in an hour, a reply from someone who is not the ticket's contact, and, when the mailbox is set to hold unverified mail, a message whose sender the mail provider could not verify (see "Sender verification" below). The mailbox poller itself needs a live mail server, so in the demo the rows are examples of what it would write.
 
-![The Requests list with five emails and View, Convert to Ticket and Dismiss buttons](images/service-desk/42-requests-list.png)
+![The Requests list with seven emails, two of them with sender-verification badges, and View, Convert to Ticket and Dismiss buttons](images/service-desk/42-requests-list.png)
 
-*Figure 14 — **Requests**. (1) The actions for a row.*
+*Figure 14 — **Requests**. (1) The actions for a row. (2) A message held because its sender was not verified: **Unverified sender**. (3) A message whose sender could not be checked: **Not checked**.*
 
-Columns: **From**, **Subject**, **Mailbox**, **Received**, **Attachments** and **Action**. Technicians who are limited to certain clients see only requests whose mailbox's default client is one of theirs, plus requests from mailboxes with no default client.
+Columns: **From**, **Subject**, **Mailbox**, **Received**, **Attachments** and **Action**. Badges beside the subject say why a message waits or how far the sender can be trusted:
+
+| Badge | Meaning |
+|---|---|
+| **Unverified sender** (red) | Held because the mail provider did not verify (SPF, DKIM or DMARC) that the message came from the address it claims. Only the **Hold unverified mail for review** mode puts mail here for that reason. The **View** and **Convert to Ticket** pop-ups show the same result as **Not verified**. |
+| **Not verified** (red) | The message waits here for another reason, but the provider's check failed. Confirm by another channel before acting on it. |
+| **Not checked** (amber) | The provider gave no usable verdict (for example Standard IMAP with no trusted server name set), so the sender could not be checked. Treat requests about accounts, payments or access with care. |
+| **Rate limited** (red) | The sender went over the hourly message cap. |
+| **Not the ticket contact** (amber) | A reply to a ticket by someone who is not its contact. |
+
+A grey **Verification not recorded** shows only in the **View** and **Convert to Ticket** pop-ups, when the result of the check was not kept for that message; the list stays quiet about it. A message with no badge was either verified or was received while verification was off. Hover over a badge for the short explanation. The same list also holds the mail that waits for a person without any warning, such as an unknown sender. Technicians who are limited to certain clients see only requests whose mailbox's default client is one of theirs, plus requests from mailboxes with no default client.
 
 ![The View Request pop-up showing sender, received time, mailbox, subject and message](images/service-desk/43-request-view.png)
 
-*Figure 15 — **View**. The message is shown sanitised; attachments and the original email are linked.*
+*Figure 15 — **View**. The message is shown sanitised; attachments and the original email are linked. The verification result (1) sits under the sender's address: here **Not verified**, which is how the pop-up words the **Unverified sender** badge of the list.*
+
+### Sender verification
+
+An e-mail's From address is written by the sender and can be forged. RivetMSP therefore reads the SPF, DKIM and DMARC result that the mail provider records in the message's Authentication-Results header (Microsoft 365 and Google do; a Standard IMAP mailbox needs its provider's server name listed as a trusted authserv-id). Administrators choose what happens in Administration → **Ticketing** → **Mailboxes**, in the **Mail intake settings** card, **Sender verification (default)**, and a mailbox can override it in its **Edit** pop-up:
+
+- **Off**: no check.
+- **Warn only** (the default): mail is filed as before, but mail that is not verified is marked **Unverified sender** and adds no Cc watchers. A reply to a ticket from an unverified sender is still filed, with a softer internal note, **Sender not verified**, added at most once per ticket and sender per day.
+- **Hold unverified mail for review**: mail that is not verified goes to **Requests** instead of being filed under a client or ticket.
+
+The setting and the trusted server names are described in [Mail intake and sending](30-mail-intake-and-sending.md#check-who-really-sent-a-message). The sandbox that this guide was written on has no mail server, so the badges in the pictures come from example rows and no live message was verified.
 
 ### Turn a request into a ticket
 
@@ -176,6 +196,8 @@ Columns: **From**, **Subject**, **Mailbox**, **Received**, **Attachments** and *
 ![The Convert to Ticket pop-up with a Client selector](images/service-desk/44-request-convert.png)
 
 *Figure 16 — **Convert to Ticket**. If the sender is not yet a contact of that client, a contact is created automatically.*
+
+When you convert a request that was held as unverified, the new ticket gets an internal note, **Unverified sender**, saying the provider did not confirm the address and that account, payment or access requests in it must be confirmed another way. A request marked **Not checked** or whose check was not recorded gets the matching softer note, **Sender not verified** or **Sender verification was not recorded**. Whatever the verdict, a converted request never adds the message's Cc recipients as watchers (the ticket says so in a note when there were any); add watchers by hand if they belong.
 
 **Dismiss** removes a request you do not want after you confirm. Both actions need **Modify**; a request that was already converted or dismissed reports "Request not found".
 
