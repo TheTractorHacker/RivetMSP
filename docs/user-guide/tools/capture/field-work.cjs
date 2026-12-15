@@ -3,6 +3,8 @@
 //
 //   NODE_PATH=$(npm root -g) DEMO_URL=http://127.0.0.1:8090 node docs/user-guide/tools/capture/field-work.cjs [06|08|09|10 ...]
 //   GUIDE_CLEAN=1 ...   writes call-out-free copies under images-clean/field-work/
+//   Page 08 also signs in as tech1 and presses "Generate my link" on the calendar (a personal feed link is shown only once); that
+//   rotates tech1's own feed token in the demo and changes nothing else.
 //
 // Needs seeds 00, 01 and 40-44 (and the service-desk seeds, whose tickets appear around ours). Read-only: nothing is saved
 // to the demo (modals are opened and photographed, never submitted).
@@ -256,10 +258,16 @@ async function shotClip(page, rel, clip) {
 
     // signed outtake form (PDF attached)
     await go(page, `/agent/ticket.php?ticket_id=${t.display}`);
-    await mark(page, page.locator('a[href*="/uploads/tickets/"]').first(), 'pdf');
-    await callout(page, [{ selector: S('pdf'), n: 1 }]);
+    // 26.10.53: the file name is a link through ticket_attachment.php (login-checked), and the card's kebab menu offers View / Download / Delete
     await page.evaluate(() => { const h = [...document.querySelectorAll('h5.card-title')].find((x) => x.textContent.includes('Attachments')); if (h) h.closest('.card').setAttribute('data-ug', 'attcard'); });
+    await mark(page, page.locator('[data-ug="attcard"] a[href*="ticket_attachment.php"]').first(), 'pdf');
+    await page.locator('[data-ug="attcard"] button[data-bs-toggle="dropdown"]').first().click();
+    await page.waitForTimeout(500);
+    await mark(page, page.locator('[data-ug="attcard"] .dropdown-menu.show a:has-text("View")'), 'attview');
+    await mark(page, page.locator('[data-ug="attcard"] .dropdown-menu.show a:has-text("Download")'), 'attdl');
+    await callout(page, [{ selector: S('pdf'), n: 1 }, { selector: S('attview'), n: 2, side: 'tl' }, { selector: S('attdl'), n: 3, side: 'bl' }]);
     await shot(page, `${G}/06-22-outtake-signed-pdf`, { selector: S('attcard') });
+    await page.keyboard.press('Escape');
 
     // customer-facing signing page (token link)
     const tok = sql(`SELECT outtake_sign_token FROM ticket_outtake_forms WHERE outtake_ticket_id = ${t.printer} LIMIT 1`);
@@ -313,11 +321,22 @@ async function shotClip(page, rel, clip) {
     await page.click('.fc-listMonth-button'); await page.waitForTimeout(800);
     await shot(page, `${G}/08-03-calendar-list`);
 
-    // calendar sync card (wide so URLs are readable)
+    // calendar sync card. Since the personal-link change the address is created by "Generate my link" and shown once, so a
+    // second account (tech1) generates one; Morgan's own link is left alone.
     await go(page, '/agent/calendar.php');
     await cardOf('Calendar Sync', 'sync');
-    await callout(page, [{ selector: '[data-ug="sync"] #cal_webcal_url', n: 1 }, { selector: '[data-ug="sync"] a.btn-block', n: 2 }, { selector: '[data-ug="sync"] #cal_https_url', n: 3 }]);
-    await shot(page, `${G}/08-04-calendar-sync`, { selector: S('sync') });
+    await shot(page, `${G}/08-19-calendar-sync-no-link`, { selector: S('sync') });
+    {
+      const { page: tp } = await newPage(browser, { height: 1000, who: 'tech1' });
+      await go(tp, '/agent/calendar.php');
+      await tp.click('button[name="regenerate_calendar_feed_token"]');
+      await tp.waitForSelector('#cal_webcal_url', { timeout: 15000 });
+      await settle(tp, 500);
+      await tp.evaluate(([t]) => { const h = [...document.querySelectorAll('.card-title')].find((x) => x.textContent.trim().startsWith('Calendar Sync')); if (h) h.closest('.card').setAttribute('data-ug', t); }, ['sync']);
+      await callout(tp, [{ selector: '[data-ug="sync"] .alert-warning', n: 1 }, { selector: '[data-ug="sync"] #cal_webcal_url', n: 2 }, { selector: '[data-ug="sync"] a.btn-block', n: 3 }, { selector: '[data-ug="sync"] #cal_https_url', n: 4 }]);
+      await shot(tp, `${G}/08-04-calendar-sync`, { selector: S('sync') });
+      await tp.context().close();
+    }
 
     // new event, edit event, new calendar
     await clearCallouts(page);
@@ -363,7 +382,7 @@ async function shotClip(page, rel, clip) {
     await closeModal(page); await clearCallouts(page);
     const sched = sql(`SELECT schedule_id FROM ticket_schedules WHERE schedule_ticket_id = ${wifi} ORDER BY schedule_id LIMIT 1`);
     await openModal(page, `modals/ticket/ticket_schedule_edit.php?schedule_id=${sched}`);
-    await mark(page, page.locator('a:has-text("Delete"), a.text-danger').last(), 'del');
+    await mark(page, page.locator('.modal.show a.btn-outline-danger:has-text("Remove")'), 'del');
     await callout(page, [{ selector: S('del'), n: 1 }]);
     await tall(page, 1100, async () => { await shot(page, `${G}/08-09-edit-appointment`, { selector: MODAL }); });
     await closeModal(page); await clearCallouts(page);
@@ -441,7 +460,7 @@ async function shotClip(page, rel, clip) {
     await mark(page, page.locator('h5:has-text("Budget & Effort")').locator('xpath=ancestor::div[contains(@class,"card")][1]'), 'budget');
     await mark(page, page.locator('h5:has-text("Milestones")').locator('xpath=ancestor::div[contains(@class,"card")][1]'), 'ms');
     await mark(page, page.locator('h5:has-text("Other Tasks")').locator('xpath=ancestor::div[contains(@class,"card")][1]'), 'other');
-    await mark(page, page.locator('.card-group').first(), 'summary');
+    await mark(page, page.locator('.project-summary-group').first(), 'summary');
     await callout(page, [{ selector: S('tabs'), n: 1 }, { selector: S('new'), n: 2 }, { selector: S('link'), n: 3 }, { selector: S('summary'), n: 4 }, { selector: S('budget'), n: 5 }, { selector: S('ms'), n: 6 }, { selector: S('other'), n: 7 }]);
     await tall(page, 1500, async () => { await shot(page, `${G}/09-05-project-page`); });
     await clearCallouts(page);
@@ -460,6 +479,18 @@ async function shotClip(page, rel, clip) {
     await mark(page, g2('milestone_id'), 'tms'); await mark(page, g2('assigned_to'), 'twho'); await mark(page, g2('start'), 'tstart'); await mark(page, g2('completion_estimate'), 'test'); await mark(page, g2('progress'), 'tprog');
     await callout(page, [{ selector: S('tms'), n: 1 }, { selector: S('twho'), n: 2 }, { selector: S('tstart'), n: 3 }, { selector: S('test'), n: 4 }, { selector: S('tprog'), n: 5 }]);
     await tall(page, 1100, async () => { await shot(page, `${G}/09-08-new-task`, { selector: MODAL }); });
+    await closeModal(page); await clearCallouts(page);
+    // existing task: the pop-up opens read-only; Edit swaps to the form (never saved)
+    const t1 = sql(`SELECT task_id FROM tasks WHERE task_name = 'Mount access points, main office' LIMIT 1`);
+    await openModal(page, `modals/project/task_edit.php?id=${t1}`, { wait: 700 });
+    await mark(page, page.locator('#taskEditBtn'), 'tedit');
+    await callout(page, [{ selector: S('tedit'), n: 1 }]);
+    await shot(page, `${G}/09-18-task-view`, { selector: MODAL });
+    await clearCallouts(page);
+    await page.click('#taskEditBtn'); await page.waitForTimeout(600);
+    await mark(page, page.locator('button[name="edit_project_task"]'), 'tsave'); await mark(page, page.locator('#taskEditCancel'), 'tcancel');
+    await callout(page, [{ selector: S('tsave'), n: 1 }, { selector: S('tcancel'), n: 2 }]);
+    await tall(page, 1100, async () => { await shot(page, `${G}/09-19-task-edit`, { selector: MODAL }); });
     await closeModal(page); await clearCallouts(page);
     await openModal(page, `modals/project/project_link_ticket.php?project_id=${p1}`, { wait: 900 });
     await tall(page, 1000, async () => { await shot(page, `${G}/09-09-link-open-ticket`, { selector: MODAL }); });

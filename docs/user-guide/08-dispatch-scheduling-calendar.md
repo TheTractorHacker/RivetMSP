@@ -27,7 +27,7 @@ This page is about getting the right technician to the right place at the right 
 4. **month**, **week**, **day** and **list** views.
 5. **New Event**.
 
-Below the two cards on the left sit **Calendar Sync** and its feed addresses (see [Subscribe in another calendar app](#subscribe-in-another-calendar-app)).
+Below the two cards on the left sits **Calendar Sync**, where you create your personal feed link (see [Subscribe in another calendar app](#subscribe-in-another-calendar-app)).
 
 Click any ticket entry to open the ticket, and any event to edit it. Click a day number or a weekday name to jump to that day or week.
 
@@ -53,7 +53,7 @@ An appointment is one visit or call for one technician. A ticket can have as man
 
 ![The Add Schedule pop-up with type, start, duration, technicians and notes](images/field-work/08-08-add-appointment.png)
 
-*Figure 4 — **Add Schedule**. (1) **Appointment Type**. (2) **Start** and **Duration**. (3) **Technicians**. (4) **Notes**. A blue line at the bottom previews the booking, for example "Sat, Nov 7, 2:00 PM – 3:00 PM (1 hr) · Remote".*
+*Figure 4 — **Add Schedule**. (1) **Appointment Type**. (2) **Start** and **Duration**. (3) **Technicians**. (4) **Notes**. A blue line at the bottom previews the booking, for example "Thu, Dec 17, 2:00 PM – 3:00 PM (1 hr) · Remote".*
 
 If you tick two technicians the app saves **one appointment for each**, with the same time and notes, so each of them sees it on their own calendar. With no technician ticked the appointment is saved unassigned and shows no technician name.
 
@@ -67,13 +67,13 @@ The booking does not notify the customer and does not change the ticket's status
 
 1. In the **Appointments** card click the pencil beside the entry.
 2. Change the type, start, duration, **Technician** (one person for this entry) or **Notes**, and click **Save**.
-3. To remove it, click the red **Delete** link at the bottom left.
+3. To remove it, click the red **Remove** button at the bottom left and confirm.
 
 ![The edit appointment pop-up with a Delete link](images/field-work/08-09-edit-appointment.png)
 
-*Figure 6 — Editing one appointment. (1) **Delete**.*
+*Figure 6 — Editing one appointment. (1) **Remove**.*
 
-The pencil disappears once the ticket is closed. Deleting an appointment keeps nothing on the calendar, but the booking is archived rather than erased.
+The pencil disappears once the ticket is closed. Removing an appointment takes it off the calendar (and out of the technician's Outlook calendar, if they have connected one), but the booking is archived rather than erased.
 
 > **Note.** An older style of single appointment, stored on the ticket itself, still shows on the calendar and the list for tickets that have one. The ticket's **Appointments** card is the one to use: it is what the calendar feed and the mobile app read.
 
@@ -132,17 +132,25 @@ Each technician has a personal colour that tints their appointments on the calen
 
 ### Subscribe in another calendar app
 
-Every signed-in user has a private feed address in the **Calendar Sync** card. It lists your own scheduled tickets and appointments from the last 30 days onward and refreshes when your calendar app asks again.
+Every signed-in user can have a private feed address. It lists your own scheduled tickets and appointments from the last 30 days onward and refreshes when your calendar app asks again. For safety the address is **created by you and shown only once**: the app keeps only a fingerprint of it, so it cannot show the address again later.
 
-1. In **Calendar Sync** use **Copy** under **Outlook (Classic)** and paste it into Outlook: **Calendar → Open Calendar → From Internet**.
-2. For Apple Calendar or the new Outlook click **Subscribe Now**.
-3. For Google Calendar copy the second address and use **Settings → Add calendar → From URL**.
+1. In the **Calendar Sync** card click **Generate my link**. (If you already have a link the button says **Generate a new link**.)
+2. The page reloads with a yellow note, **Copy your link now. For security it is shown only once.**, and the addresses. Copy what you need before you leave the page.
+3. For Outlook (Classic) use **Copy** under **Outlook (Classic)** and paste it into Outlook: **Calendar → Open Calendar → From Internet**.
+4. For Apple Calendar or the new Outlook click **Subscribe Now**.
+5. For Google Calendar copy the second address and use **Settings → Add calendar → From URL**.
 
-![The Calendar Sync card with the Outlook, Apple and Google options](images/field-work/08-04-calendar-sync.png)
+![The Calendar Sync card before a link exists](images/field-work/08-19-calendar-sync-no-link.png)
 
-*Figure 11 — **Calendar Sync**. (1) The `webcal://` address. (2) **Subscribe Now**. (3) The `https://` address.*
+*Figure 11 — **Calendar Sync** before you have a link: **You do not have a feed link yet.** and **Generate my link**. Once a link exists the card says **You have a personal feed link. It cannot be shown again; generate a new one to replace it.***
 
-The feed contains only appointments where **you** are the technician, so an unassigned appointment is in nobody's feed. Treat the address as a password: anyone who has it can read your visits. The feed is read-only and was not tried with real calendar apps in this guide.
+![The Calendar Sync card right after a link was generated](images/field-work/08-04-calendar-sync.png)
+
+*Figure 12 — Right after **Generate my link**. (1) The one-time warning. (2) The `webcal://` address. (3) **Subscribe Now**. (4) The `https://` address.*
+
+**Generate a new link** replaces the old one at once: a calendar app still using the previous address stops receiving visits, so you must paste the new address into it. Do it if you think someone else has seen the address. A link made by an older release keeps working until the date the card shows ("Your existing link keeps working until ..."); generate a new personal link before then. An administrator can end those older links early with **End legacy links now** in the **Legacy calendar feed links** card of Administration → Settings → **Security**. The link stops working if your account is archived or switched off.
+
+The feed contains only appointments where **you** are the technician, so an unassigned appointment is in nobody's feed. Treat the address as a password: anyone who has it can read your visits. The feed is read-only. Generating a link was tried in the demo; the feed was not tried with real calendar apps in this guide.
 
 ### Sync with Outlook
 
@@ -150,17 +158,17 @@ Instead of the feed, the app can push appointments to a technician's Outlook cal
 
 ![The administrator's Outlook Calendar Sync page](images/field-work/08-11-outlook-sync-admin.png)
 
-*Figure 12 — Azure app credentials, filled in with placeholder values. Example data, not a live connection; not verified against Microsoft services.*
+*Figure 13 — Azure app credentials, filled in with placeholder values. Example data, not a live connection; not verified against Microsoft services.*
 
 ### Send new tickets to the right technician
 
 Automatic dispatch picks a technician for a ticket with this rule:
 
-1. If the ticket's category has a **Required Skill**, look at the active technicians who hold that skill.
-2. If the category has none, or nobody holds it, look at every active technician.
-3. From that group choose the one with the **fewest open tickets**. A tie goes to the person with the lowest user number.
+1. Only people who can work the ticket are considered: active users whose role is an administrator role or has **Modify** (or more) on the ticketing module, and who are not restricted to other clients (a user limited to a list of clients counts only for tickets of those clients).
+2. If the ticket's category has a **Required Skill**, look at those people who hold that skill. If the category has none, or nobody holds it, look at all of them.
+3. From that group choose the one with the **fewest open tickets** (not resolved, not archived). A tie goes to the person with the lowest user number.
 
-The chosen technician becomes the ticket's assignee and gets a notification in the app. Nothing is booked on the calendar.
+The chosen technician becomes the ticket's assignee and gets a notification in the app. Nothing is booked on the calendar. If nobody qualifies the ticket is left as it was.
 
 Set it up in four steps:
 
@@ -171,21 +179,21 @@ Set it up in four steps:
 
 ![The Users page with the Skills button highlighted](images/field-work/08-12-users-skills-button.png)
 
-*Figure 13 — (1) **Skills** on a user's row.*
+*Figure 14 — (1) **Skills** on a user's row.*
 
 ![The Skills pop-up for a technician with two skill tags chosen](images/field-work/08-13-technician-skills.png)
 
-*Figure 14 — **Skills**.*
+*Figure 15 — **Skills**.*
 
 ![Technician tags listed in Administration](images/field-work/08-14-skill-tags.png)
 
-*Figure 15 — Skill tags are ordinary tags of the **Technician** type.*
+*Figure 16 — Skill tags are ordinary tags of the **Technician** type.*
 
 ![The ticket category edit pop-up with a Required Skill list](images/field-work/08-15-category-required-skill.png)
 
-*Figure 16 — **Required Skill** on a ticket category; the first choice is **None (workload balance only)**. The same pop-up has the **SLA exempt** and **Non-billable** switches.*
+*Figure 17 — **Required Skill** on a ticket category; the first choice is **None (workload balance only)**. The same pop-up has the **SLA exempt** and **Non-billable** switches.*
 
-Every active user counts as a technician for dispatch, including administrators and billing staff, so give each person only the skills they really hold and leave the rest to the rule's fallback.
+Administrators count as technicians for dispatch, and so does anyone whose role can change tickets; billing-only roles and read-only roles do not. Give each person only the skills they really hold and leave the rest to the rule's fallback.
 
 ### Automate with ticket rules
 
@@ -198,11 +206,11 @@ Administration → **Ticketing** → **Tickets** → **Ticket automation** lists
 
 ![The ticket automation rules list with two field-work rules](images/field-work/08-16-automation-rules.png)
 
-*Figure 17 — Two rules: one auto-dispatches **On-Site** tickets and one adds the visit sign-off worksheet to them.*
+*Figure 18 — Two rules: one auto-dispatches **On-Site** tickets and one adds the visit sign-off worksheet to them.*
 
 ![The new automation rule pop-up](images/field-work/08-17-new-automation-rule.png)
 
-*Figure 18 — **New Automation Rule**. Pick a trigger, add conditions (for example **Ticket category** equals **On-Site**) and choose the actions.*
+*Figure 19 — **New Automation Rule**. Pick a trigger, add conditions (for example **Ticket category** equals **On-Site**) and choose the actions.*
 
 The full list of triggers, conditions and actions is in [Ticketing Setup and Templates](37-ticketing-setup-and-templates.md).
 

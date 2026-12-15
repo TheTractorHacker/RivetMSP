@@ -36,17 +36,17 @@ Type in the search box to find a project by number, name, description or manager
 
 ![A project page with its header, budget, milestones and tasks](images/field-work/09-05-project-page.png)
 
-*Figure 2 — A project page with its header, budget card, milestones and tasks.*
+*Figure 2 — A project page with its header, summary panel, budget card, milestones and tasks.*
 
 1. Tabs: **Details**, **Gantt** and **Kanban** show the same tasks three ways.
 2. **New** adds a **Ticket**, **Milestone** or **Task**.
 3. **Link** attaches an existing **Open Ticket** or **Closed Ticket**.
-4. The summary row: name and description, client, manager, due date and time worked, then the ticket and task progress bars.
+4. The summary panel. Its top row has the project name and description and the labelled facts **Client**, **Manager**, **Due** and **Time worked** (a closed project also shows **Closed**, the completion date). Under it, full-width bars show **Tickets** (closed of all, with a percentage) and **Tasks** (done of all, with a percentage), and **Collaborators** lists the people who have replied on the project's tickets. A bar appears only when there is something to count.
 5. **Budget & Effort**: hours and money against the plan.
 6. **Milestones** with their tasks.
-7. **Other Tasks**: tasks that belong to no milestone, including tasks that belong to a project ticket. The card is called **Tasks** when the project has no milestones.
+7. **Other Tasks**: tasks that belong to no milestone, including tasks that belong to a project ticket. The card is called **Tasks** when the project has no milestones. A milestone's name has its due date beside it and a count such as **2 / 2** (tasks done of tasks) at the end of its progress bar.
 
-Below these, **Project Tickets** lists every ticket linked to the project with its priority, status, assignee, last response and client.
+Below these, **Project Tickets** lists every ticket linked to the project with its priority, status, assignee, last response and client. With **Modify**, tick the box before one or more open tickets and a **Bulk Action** button appears with **Assign Agent**, **Set Category**, **Set Priority**, **Update/Reply**, **Merge** and **Resolve**.
 
 The ⋮ menu at the top right holds **Edit** while the project is open, **Archive** once it is closed and **Delete** once it is archived (needs **Full**).
 
@@ -118,9 +118,18 @@ Use a milestone to group tasks into a phase.
 
 *Figure 8 — **New Task**. (1) **Milestone**. (2) **Assigned To**. (3) **Start Date**, with **Due Date** beside it. (4) **Time Estimate**, in minutes. (5) **Progress**, 0 to 100.*
 
+![An existing task opened read-only, with an Edit button](images/field-work/09-18-task-view.png)
+
+*Figure 9 — **Edit** on an existing task opens this read-only view. (1) **Edit** switches to the form.*
+
+![The same pop-up after Edit, with Save and Cancel](images/field-work/09-19-task-edit.png)
+
+*Figure 10 — After **Edit**: the form. (1) **Save**. (2) **Cancel**, which returns to the read-only view.*
+
 On the project page:
 
 - Tick the box before a task to mark it done, untick to reopen it. The ⋮ beside it has **Edit** and **Delete**.
+- **Edit** opens the task **read-only** first: the milestone, who it is **Assigned To**, **Start Date**, **Due Date**, **Time Estimate** and **Progress** are listed as plain text. Click **Edit** at the bottom of the pop-up to turn the text into the form, then **Save**; **Cancel** throws the changes away and goes back to the read-only view (it does not close the pop-up). The **Edit** button is shown only to people with **Modify** on the ticketing module; with **Read** you can look at a task but not change it.
 - A milestone's ⋮ menu has **Add Task**, **Mark Complete** (or **Reopen**), **Edit** and **Delete**. A milestone with tasks shows a progress bar of finished tasks; one without tasks shows 100% once it is marked complete.
 - A task that belongs to a ticket shows the ticket number. Tasks you add directly to the project do not have one.
 - Deleting a milestone leaves its tasks in place under **Other Tasks**.
@@ -129,7 +138,7 @@ On the project page:
 
 ![The New menu with Ticket, Milestone and Task](images/field-work/09-06-project-new-menu.png)
 
-*Figure 9 — **New** adds a **Ticket**, **Milestone** or **Task** to this project. **Link** next to it attaches existing tickets.*
+*Figure 11 — **New** adds a **Ticket**, **Milestone** or **Task** to this project. **Link** next to it attaches existing tickets.*
 
 - **New → Ticket** creates a ticket that is already in the project.
 - **Link → Open Ticket** picks one or more open tickets that are in no project (only that client's tickets when you are in a client's sidebar).
@@ -137,7 +146,7 @@ On the project page:
 
 ![The Link open ticket(s) to project pop-up](images/field-work/09-09-link-open-ticket.png)
 
-*Figure 10 — **Link open ticket(s) to project**. A ticket can be in one project at a time.*
+*Figure 12 — **Link open ticket(s) to project**. A ticket can be in one project at a time.*
 
 You can also use the bulk **Project** action in the ticket list, or **Project** on a ticket, to move tickets in and out (see [Service Desk: Tickets](05-service-desk-tickets.md)).
 
@@ -151,7 +160,7 @@ The **Budget & Effort** card appears when the project has an estimate, a budget,
 
 ![A closed project over its budget](images/field-work/09-13-closed-project-menu.png)
 
-*Figure 11 — A closed project: 98 percent of its hours used and 108 percent of its budget, so the budget bar is red. The ⋮ menu shows **Archive**.*
+*Figure 13 — A closed project: 98 percent of its hours used and 108 percent of its budget, so the budget bar is red. The ⋮ menu shows **Archive**.*
 
 > **Note.** The money figure uses **Rate / hr**, not each technician's labor type or the client's hourly rate. Leave **Rate / hr** empty if you want to track hours only; invoices are made from tickets as described in [Ticket Billing and Worksheets](06-ticket-billing-and-worksheets.md).
 
@@ -159,13 +168,13 @@ The **Budget & Effort** card appears when the project has an estimate, a budget,
 
 ![The Gantt tab with task bars and milestones](images/field-work/09-11-gantt.png)
 
-*Figure 12 — **Gantt**. (1) **Day**, **Week** and **Month** zoom.*
+*Figure 14 — **Gantt**. (1) **Day**, **Week** and **Month** zoom.*
 
 The **Gantt** tab draws one bar per task that has a start and a due date, with milestones as diamonds. Drag a bar to move it or drag its end to change the dates; drag inside a bar to change progress. The change is saved and a small message confirms it. Tasks without dates are left out, and a project with none shows a hint to add dates.
 
 ![The Kanban tab with four lanes](images/field-work/09-12-kanban.png)
 
-*Figure 13 — **Kanban**. (1) **To Do**. (2) A task card with its ticket number, due date, progress and assignee. (3) **Blocked**.*
+*Figure 15 — **Kanban**. (1) **To Do**. (2) A task card with its ticket number, due date, progress and assignee. (3) **Blocked**.*
 
 The **Kanban** tab has four fixed lanes: **To Do**, **In Progress**, **Blocked** and **Done**. Drag a card to another lane to change its state. Dropping in **Done** completes the task and sets progress to 100; dragging it out reopens it. A task that has never been moved sits in **Done** if it is complete, **In Progress** when its progress is above 0, otherwise **To Do**. **New Task** at the top adds a task.
 
@@ -177,11 +186,11 @@ The **Kanban** tab has four fixed lanes: **To Do**, **In Progress**, **Blocked**
 
 ![The Closed project list](images/field-work/09-02-projects-closed.png)
 
-*Figure 14 — The **Closed** list adds a **Completed** column.*
+*Figure 16 — The **Closed** list adds a **Completed** column.*
 
 ![The Archived project list](images/field-work/09-03-projects-archived.png)
 
-*Figure 15 — **Archived** projects.*
+*Figure 17 — **Archived** projects.*
 
 ### Work on a client's projects
 
@@ -189,7 +198,7 @@ Open the client, then **Projects** in its sidebar. The list shows only that clie
 
 ![A client's own project list](images/field-work/09-17-client-projects.png)
 
-*Figure 16 — Projects of one client.*
+*Figure 18 — Projects of one client.*
 
 ## Reference
 
@@ -207,7 +216,7 @@ The prefix and the next number are set in Administration → Settings → **Proj
 
 ![Project Settings with the prefix and next number](images/field-work/09-16-project-settings.png)
 
-*Figure 17 — **Project Settings**.*
+*Figure 19 — **Project Settings**.*
 
 ## Tips and good practice
 

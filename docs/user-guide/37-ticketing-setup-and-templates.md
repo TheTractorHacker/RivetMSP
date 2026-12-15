@@ -20,7 +20,7 @@ The service desk works the way you configure it. This guide covers the administr
 
 ![The Ticketing setup directory with numbered call-outs](images/operations/37-01-ticketing-setup.png)
 
-*Figure 1 — The **Ticketing** directory. (1) **Ticketing** in the Administration sidebar. (2) **Ticket statuses**. (3) **Ticket automation**. (4) **SLA policies**. The tiles are **Ticket statuses**, **Labor types**, **Ticket automation** (group **Tickets**), **Mailboxes** and **Mail requests** (**Email intake**), and **SLA policies**, **Business hours** and **Holidays** (**Service levels**).*
+*Figure 1 — The **Ticketing** directory. (1) **Ticketing** in the Administration sidebar. (2) **Ticket statuses**. (3) **Ticket automation**. (4) **SLA policies**. A row of jump links (**Tickets**, **Email intake**, **Service levels**) sits above the groups. The tiles are **Ticket statuses**, **Labor types**, **Ticket automation** (group **Tickets**), **Mailboxes** and **Mail requests** (**Email intake**), and **SLA policies**, **Business hours** and **Holidays** (**Service levels**).*
 
 Mailboxes and mail requests are covered with mail intake in [Mail intake and sending](30-mail-intake-and-sending.md), [Webhooks, event rules and jobs](30b-webhooks-event-rules-and-jobs.md) and [AI and the MCP server](30c-ai-and-remote-mcp.md) and [Recurring tickets, catalog, CSAT and requests](07-recurring-tickets-catalog-csat-requests.md). Labor types (the named rates used when logging time) are in [Ticket billing and worksheets](06-ticket-billing-and-worksheets.md#set-up-labor-types).
 
@@ -122,7 +122,7 @@ When rules run depends on the trigger. **Ticket created** and **Ticket updated**
 
 ### Boards, categories and tags
 
-Go to **Tags & Categories**. It has **Tags**, **Categories**, **Custom links** and **AI providers**.
+Go to **Tags & Categories**. It has two groups: **Labels** (**Tags** and **Categories**) and **Links & AI** (**Custom links** and **AI providers**).
 
 ![The Tags and Categories directory](images/operations/37-12-tags-and-categories.png)
 
@@ -138,7 +138,7 @@ Go to **Tags & Categories**. It has **Tags**, **Categories**, **Custom links** a
 
 *Figure 14 — New Category. **Required Skill** is used by auto-dispatch to match a technician. **SLA exempt** gives tickets in the category no SLA policy, due dates or breaches. **Non-billable** makes them default to not billable.*
 
-Fields: **Type**, **Group** (optional), **Required Skill** (optional), **SLA exempt**, **Non-billable**, **Name**, **Color** and **Description**.
+Fields: **Type**, **Group** (optional), **Required Skill** (optional), **SLA exempt**, **Non-billable**, **Name**, **Color** and **Description**. The two switches only affect new tickets and tickets later moved into or out of the category. To retrofit tickets that are already open, save the category, edit it again and use **Apply to N existing open tickets** (it appears once a switch is saved on and the category has open tickets; it asks for confirmation and cannot be undone automatically).
 
 **Ticket tags.** Open **Tags**, choose the **Ticket Tag** type and click **New Ticket Tag**: give it a **Name**, **Color** and **Icon**. Tags exist for clients, locations, contacts, credentials, assets and tickets.
 
@@ -195,7 +195,7 @@ The service catalog is explained in [Recurring tickets, catalog, CSAT and reques
 | **Default to Billable** | Ticks the billable box on every new ticket. |
 | **Autostart Ticket Timer** | Starts the timer automatically. |
 | **Number of hours to auto close resolved tickets** | Closes resolved tickets after this many hours of no activity (72 in the demo). Needs cron. |
-| **Default Ticket Assignee** | Assigns otherwise unassigned new tickets to this technician. |
+| **Default Ticket Assignee** | Assigns otherwise unassigned new tickets to this technician, but only when that person may work the ticket: an administrator or a role with **Modify** on ticketing, and not restricted to other clients. Otherwise the ticket stays unassigned. |
 | **Default Category** | Used when a new ticket has no category. |
 | **Default Status** | Overrides the usual New/Assigned logic for every new ticket. |
 | **Show Avg Resolution Time on the dashboard**, **Exclude project-linked tickets** | Reporting options. |
@@ -223,9 +223,9 @@ Operators are **equals**, **not equals**, **greater than**, **less than** and **
 | Action | Value |
 |---|---|
 | **Set ticket priority** | low, medium, high or critical |
-| **Assign ticket to user ID** | A user ID |
-| **Auto-dispatch** | None; matches technician skill and workload |
-| **Escalate ticket** | `userID:priority` |
+| **Assign ticket to user ID** | A user ID. Skipped (and logged) when that user is inactive, cannot change tickets, or is restricted away from the ticket's client |
+| **Auto-dispatch** | None; matches technician skill and workload among people who may work the ticket (see [Dispatch, scheduling and calendar](08-dispatch-scheduling-calendar.md#send-new-tickets-to-the-right-technician)) |
+| **Escalate ticket** | `userID:priority`. The priority is always applied; the reassignment is skipped (and logged) when that user cannot work the ticket, as for assign |
 | **Set ticket status ID** | A status ID |
 | **Set ticket category** | A category |
 | **Add tag to ticket** | A ticket tag |
@@ -234,7 +234,7 @@ Operators are **equals**, **not equals**, **greater than**, **less than** and **
 | **Notify assigned technician** | None |
 | **Close ticket** | None |
 | **Add worksheet from template** | A worksheet template |
-| **Run RMM script on asset** | An enabled script |
+| **Run RMM script on asset** | An enabled script that is linked to Tactical RMM, run on the asset's Tactical agent. It passes the same execution gate as other script runs: it is not run while an execution suspension is active or the approval chain is enforced (an automation acts as no user, so it can never be approved); the refusal is logged. Not verified on a live Tactical RMM here |
 | **Create ticket from RMM alert**, **Acknowledge RMM alert** | None |
 
 ### Ticket status columns
