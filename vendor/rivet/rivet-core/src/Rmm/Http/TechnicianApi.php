@@ -25,6 +25,8 @@ use RivetCore\Rmm\Technician\TechnicianActions;
  *   GET  endpoint_devices/{id}/jobs            job history (output only with the run-saved grant)
  *   POST endpoint_devices/{id}/jobs            {type: powershell|reboot|collect, script|script_id, params, timeout_s, destructive, confirm, execution_context?, user_session?}
  *   POST endpoint_devices/{id}/jobs/{job}/cancel
+ *   POST endpoint_devices/{id}/agent_update_push  {version} (manage): offer one active hosted agent release to this device whatever its ring and rollout; clears its failure mark for it
+ *   GET  endpoint_devices/{id}/agent_update    why this device is or is not offered an agent update (reason, message, rollout bucket, a verdict per release)
  *   POST endpoint_devices/{id}/remote          {force?} -> {url, session_id}
  *   POST endpoint_devices/{id}/remote          {console: true, console_kind?, view?, force?} -> {url, session_id, console: {url, fallback_url}} (only with the remote_console switch on and console_public_url set; otherwise the plain result or 409 not_configured)
  *
@@ -115,6 +117,7 @@ final class TechnicianApi
         [['#', 'mesh', 'install'], ['POST'], [RmmAbility::REMOTE_MANAGE]],
         [['#', 'mesh', 'uninstall'], ['POST'], [RmmAbility::REMOTE_MANAGE]],
         [['#', 'tags'], ['POST'], [RmmAbility::DEVICE_MANAGE]],
+        [['#', 'agent_update_push'], ['POST'], [RmmAbility::DEVICE_MANAGE]],
         [['#', 'hypervisor'], ['PUT', 'PATCH'], [RmmAbility::HYPERVISOR_MANAGE]],
         [['exec_policy'], ['PUT', 'PATCH', 'POST'], [RmmAbility::ADMIN]],
     ];
@@ -138,6 +141,7 @@ final class TechnicianApi
         private readonly ?\RivetCore\Rmm\Exec\ExecPolicySettingsService $execPolicy = null,
         private readonly ?SuspensionApi $suspensionApi = null,
         private readonly ?ExecAuditApi $execAuditApi = null,
+        private readonly ?VulnApi $vulnApi = null,
     ) {
     }
 
@@ -175,7 +179,7 @@ final class TechnicianApi
             if ($seg !== [] && $this->alerting !== null && in_array($seg[0], AlertingApi::FLEET, true)) {
                 return $this->alerting->fleet($req, $who, $seg);
             }
-            if ($seg !== [] && $this->remoteApi !== null && (in_array($seg[0], RemoteApi::FLEET, true) || in_array($seg[0], RemoteApi::MESH, true))) {
+            if ($seg !== [] && $this->remoteApi !== null && (in_array($seg[0], RemoteApi::FLEET, true) || in_array($seg[0], RemoteApi::MESH, true) || in_array($seg[0], RemoteApi::STORAGE, true))) {
                 return $this->remoteApi->fleet($req, $who, $seg);
             }
             if ($seg !== [] && $this->patchApi !== null && in_array($seg[0], PatchApi::FLEET, true)) {
@@ -192,6 +196,9 @@ final class TechnicianApi
             }
             if ($seg !== [] && $this->hypervisorApi !== null && in_array($seg[0], HypervisorApi::FLEET, true)) {
                 return $this->hypervisorApi->fleet($req, $who, $seg);
+            }
+            if ($seg !== [] && $this->vulnApi !== null && in_array($seg[0], VulnApi::FLEET, true)) {
+                return $this->vulnApi->fleet($req, $who, $seg);
             }
             if ($seg !== [] && $this->suspensionApi !== null && in_array($seg[0], SuspensionApi::FLEET, true)) {
                 return $this->suspensionApi->fleet($req, $who, $seg);
@@ -228,7 +235,9 @@ final class TechnicianApi
                     return self::json(422, ['error' => 'client_id is a number, allow_admin_self_approval and exec_approval_enforcement true or false.', 'code' => 'invalid']);
                 }
 
-                return self::action($this->execPolicy->set($who, $client, $mode($in['restricted_approval'] ?? null), $mode($in['current_user_approval'] ?? null), $self, $enforce),
+                $keep = array_keys(array_filter(['restricted' => !array_key_exists('restricted_approval', $in), 'current_user' => !array_key_exists('current_user_approval', $in)]));
+
+                return self::action($this->execPolicy->set($who, $client, $mode($in['restricted_approval'] ?? null), $mode($in['current_user_approval'] ?? null), $self, $enforce, $keep),
                     static fn (ActionResult $r): array => ['client_id' => $r->data['client_id'] ?? null, 'old' => $r->data['old'] ?? null, 'new' => $r->data['new'] ?? null]);
             }
             if ($seg !== [] && $this->inventory !== null && in_array($seg[0], ['tags', 'groups', 'software'], true)) {
@@ -300,7 +309,27 @@ final class TechnicianApi
             return self::notFound();
         }
 
-        if ($this->remoteApi !== null && ($what !== 'remote' || $method !== 'POST' || $job !== null) && in_array($what, ['services', 'processes', 'files', 'logs', 'remote', 'mesh'], true)
+        if ($what === 'agent_update' && $job === null && $method === 'GET') {
+            $r = $this->actions->explainAgentUpdate($who, $id);
+
+            return $r->ok ? self::json(200, ['data' => $r->data]) : self::failure($r);
+        }
+        if ($what === 'agent_update_push' && $job === null) {
+            if ($method !== 'POST') {
+                return self::json(405, ['error' => 'Method not allowed', 'code' => 'method_not_allowed']);
+            }
+            [$in, $bad] = $this->jsonBody($req);
+            if ($bad !== null) {
+                return $bad;
+            }
+            if (!is_string($in['version'] ?? null)) {
+                return self::json(422, ['error' => 'version is required (for example 0.9.7).', 'code' => 'invalid']);
+            }
+            $r = $this->actions->pushAgentUpdate($who, $id, $in['version']);
+
+            return $r->ok ? self::json(200, ['ok' => true, 'version' => $r->data['version'] ?? null]) : self::failure($r);
+        }
+        if ($this->remoteApi !== null && ($what !== 'remote' || $method !== 'POST' || $job !== null) && in_array($what, ['services', 'processes', 'files', 'logs', 'remote', 'mesh', 'storage'], true)
             && ($routed = $this->remoteApi->device($req, $who, $id, $seg)) !== null) {
             return $routed;
         }
@@ -334,6 +363,9 @@ final class TechnicianApi
         if ($what === 'hypervisor' && $this->hypervisorApi !== null && ($routed = $this->hypervisorApi->device($req, $who, $id, $seg)) !== null) {
             return $routed;
         }
+        if ($what === 'vulnerabilities' && $this->vulnApi !== null) {
+            return $this->vulnApi->device($req, $who, $id, $seg);
+        }
         if ($what === 'suspension' && $this->suspensionApi !== null && ($routed = $this->suspensionApi->device($req, $who, $id, $seg)) !== null) {
             return $routed;
         }
@@ -350,6 +382,7 @@ final class TechnicianApi
             $eff = $this->read->automation()->effectivePolicy($dev);
             if (!$this->mayReadScripts($who->userId)) {
                 $eff['checks'] = \RivetCore\Rmm\Policy\PolicyStore::withoutScriptBodies($eff['checks']);   // CR17 (CORE-DS-37): the merged checks of the device carry the script text too
+                $eff['layers'] = \RivetCore\Rmm\Policy\PolicyStore::withoutScriptBodies($eff['layers']);   // and so do the layers' settings and overrides
             }
 
             return self::json(200, $eff);
@@ -443,7 +476,17 @@ final class TechnicianApi
             $store = $read->policyStore();
             if (!isset($seg[1])) {
                 if ($method === 'GET') {
-                    return self::json(200, ['data' => $this->mayReadScripts($uid) ? $store->all() : \RivetCore\Rmm\Policy\PolicyStore::withoutScriptBodies($store->all())]);   // CORE-DS-37
+                    $list = $store->all();
+                    if (($req->query['assignments'] ?? '') === '1') {
+                        // additive: each policy's assignments (what GET policies/{id} shows) in one read, under the same visibility; `assignments` stays the count
+                        $by = $store->assignmentsByPolicy();
+                        $seen = [];
+                        foreach ($list as $i => $p) {
+                            $list[$i]['assignment_list'] = $this->visibleAssignments($uid, $by[(int) $p['policy_id']] ?? [], $seen);
+                        }
+                    }
+
+                    return self::json(200, ['data' => $this->mayReadScripts($uid) ? $list : \RivetCore\Rmm\Policy\PolicyStore::withoutScriptBodies($list)]);   // CORE-DS-37
                 }
                 if ($method === 'POST' && $this->policies !== null) {
                     [$in, $bad] = $this->jsonBody($req);
@@ -458,7 +501,7 @@ final class TechnicianApi
             }
             if ($sub === null) {
                 if ($method === 'GET') {
-                    $d = $read->policyDetail($rid);
+                    $d = $read->policyDetail($rid, ($req->query['versions'] ?? '') !== '0');
                     $d['assignments'] = $this->visibleAssignments($uid, $d['assignments']);
                     if (!$this->mayReadScripts($uid)) {
                         $d['policy'] = \RivetCore\Rmm\Policy\PolicyStore::withoutScriptBodies($d['policy']);   // CORE-DS-37
@@ -627,10 +670,11 @@ final class TechnicianApi
                 return self::json(404, ['error' => 'Approval not found.', 'code' => 'not_found']);
             }
             if ($sub === null && $method === 'GET') {
-                // 1.0.0: a free-form or edition-saved run froze its TEXT: whoever may approve (or run saved scripts) on its client reads exactly what would run.
-                if ($a['kind'] === 'adhoc' && ($frozen = $svc->requestOf($rid)) !== null) {
+                // 1.0.0: a free-form or edition-saved run froze its TEXT: whoever may approve it, may run free-form scripts on its client, or asked for it reads exactly
+                // what would run. rmm.job.run_saved alone does not (it can neither run nor approve free-form text, and the text may hold pasted credentials).
+                if ($a['kind'] === 'adhoc' && ($a['state'] ?? '') === 'pending_approval' && ($frozen = $svc->requestOf($rid)) !== null) {
                     $c = (int) (($frozen['client_ids'] ?? [0])[0] ?? 0);
-                    if ($this->authz->allowed($uid, RmmAbility::JOB_APPROVE, $c) || $this->authz->allowed($uid, RmmAbility::JOB_RUN_SAVED, $c)) {
+                    if ((int) ($a['requested_by'] ?? 0) === $uid || $this->authz->allowed($uid, RmmAbility::JOB_APPROVE, $c) || $this->authz->allowed($uid, RmmAbility::JOB_RUN_SCRIPT, $c)) {
                         $a['request'] = ['source' => $frozen['source'] ?? null, 'job_type' => $frozen['job_type'] ?? null, 'script' => $frozen['script'] ?? null, 'body_sha256' => $frozen['body_sha256'] ?? null,
                             'params' => $frozen['params'] ?? null, 'timeout_s' => $frozen['timeout_s'] ?? null, 'target' => $frozen['target'] ?? null, 'user_session' => $frozen['user_session'] ?? null];
                     }
@@ -757,19 +801,20 @@ final class TechnicianApi
      * no device and stay visible).
      *
      * @param list<array<string,mixed>> $rows
+     * @param array<int,bool> $deviceSeen device id => visible, shared across calls of one request so a device is checked once
      * @return list<array<string,mixed>>
      */
-    private function visibleAssignments(int $uid, array $rows): array
+    private function visibleAssignments(int $uid, array $rows, array &$deviceSeen = []): array
     {
         $visible = $this->authz->visibleClientIds($uid);
         if ($visible === null) {
             return $rows;
         }
 
-        return array_values(array_filter($rows, function (array $a) use ($uid, $visible): bool {
+        return array_values(array_filter($rows, function (array $a) use ($uid, $visible, &$deviceSeen): bool {
             return match ($a['scope_type']) {
                 'client' => in_array((int) $a['scope_id'], $visible, true),
-                'device' => $this->actions->visibleDevice($uid, (int) $a['scope_id']) !== null,
+                'device' => $deviceSeen[(int) $a['scope_id']] ??= $this->actions->visibleDevice($uid, (int) $a['scope_id']) !== null,   // one check per device however many policies name it
                 default => true,
             };
         }));
