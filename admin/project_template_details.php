@@ -105,7 +105,7 @@ if (isset($_GET['project_template_id'])) {
             </div>
         </div>
 
-        <div class="col-sm-2">
+        <div class="col-sm-auto ms-auto">
             <div class="btn-group float-end">
                 <button type="button" class="btn btn-primary btn-sm ajax-modal" href="#" data-modal-url="modals/project_template/project_template_ticket_template_add.php?project_template_id=<?= $project_template_id ?>">
                     <i class="fas fa-fw fa-plus me-2"></i>Add Ticket Template
