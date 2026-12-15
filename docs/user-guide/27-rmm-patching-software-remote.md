@@ -4,7 +4,7 @@ This page covers the features you switch on after the basics of the endpoint age
 
 | | |
 |---|---|
-| **Where to find it** | Sidebar → **Endpoints** → **Patch compliance**, **Patch approvals**, **Patch policies**, **Software catalog**, **Software assignments**, **Software report**, **Logs**, **Log rules**, **Hypervisors**. Per device: the **Patches**, **Software**, **Deployment**, **Remote** and **Logs** tabs on the asset page. The switches: **Administration** → **Settings** → **Endpoint agent**, on the **Patching**, **Software deployment**, **Inventory and logs**, **Hypervisors** and **Remote and Mesh** tabs. |
+| **Where to find it** | Sidebar → **Endpoints**, in the **Patching & software** sub-group (**Patch compliance**, **Patch approvals**, **Patch policies**, **Software catalog**, **Software assignments**, **Software report**), **Settings & logs** (**Logs**), **Automation** (**Log rules**) and **Devices** (**Hypervisors**). Per device: the **Patches**, **Software**, **Deployment**, **Remote** and **Logs** tabs on the asset page. The switches: **Administration** → **Settings** → **Endpoint agent**, on the **Patching**, **Software deployment**, **Inventory and logs**, **Hypervisors** and **Remote and Mesh** tabs. |
 | **Who can use it** | **RMM** (module `module_rmm`) at **Read** to see every page. Approving or declining updates, running **Install now** and managing packages need more than that (a technician with the install or deploy right, or an administrator); every switch and the MeshCentral setup are **administrator** only. Remote sessions need **RMM remote connect** at **Read**, and the terminal and file views need an administrator (or **RMM scripts** at **Full** if an administrator has allowed that). |
 | **Turn it on** | Each feature has its own switch and adds its pages only while it is on. Every switch states its "Cost" in plain words. |
 
@@ -147,12 +147,14 @@ Remote access uses your own **MeshCentral** server. RivetMSP signs the technicia
 
 *Figure 15 — Remote access (MeshCentral) setup, opened from the link at the top of the Endpoint agent page. Example data, not a live connection.*
 
-The wizard has five steps, each with a green tick when finished:
+At the top, a collapsible **Don't have a MeshCentral server yet? How to get one** helper opens by itself until a MeshCentral address is saved. It explains that MeshCentral is free, open-source software that you run yourself (RivetMSP does not host it), what to have ready (a server or container reachable by technicians and devices, a DNS name with a real HTTPS certificate, and Docker or Node.js), the first steps after it runs (create the first account, which becomes the administrator, then turn off public sign-up with `"newAccounts": false`), the reverse-proxy rules (pass WebSockets through; never put a CAPTCHA or login in front of `/agent.ashx`, `/meshrelay.ashx`, `/control.ashx` and `/meshagents`, because devices cannot solve it) and the **Linux / BSD** agent choice for Linux servers. The same rule applies to RivetMSP itself: an edge CAPTCHA must not challenge `/api/v1/agent_*`.
+
+The wizard has five steps, each with a green tick when finished. Steps 2 and 5 cover Linux servers as well as Windows PCs:
 
 1. **Connect your MeshCentral server**: turn on remote access, enter the **MeshCentral address** (https, no extra path) and the **Login token key** (stored encrypted, write-only), then **Save and test connection**.
 2. **Create the device group and paste its address**: in MeshCentral add a device group that is managed using a software agent, then paste the download address or the 64-character group id.
 3. **Set how installers trust your server**: leave the pin empty for a public certificate, or use **Read it from the server** and compare the fingerprint for a private authority.
-4. **Tick "Also install the MeshCentral agent"** in the installer.
+4. **Tick "Also install the MeshCentral agent"** in the installer (on **Add device**, see [page 25](25-endpoints-rmm-overview.md#enroll-a-windows-pc)).
 5. **Test Remote on an enrolled device**: the device's **Remote access** card shows **MeshCentral node mapped** once approved and mapped.
 
 The wizard also has a **Troubleshooting** list (the home page opens instead of the device, the node id is not mapped, and so on).

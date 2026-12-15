@@ -267,7 +267,7 @@ Three optional parts of the endpoint agent, each off until you switch it on. Rol
 | Setting | Default | What it does, and when to change it |
 |---|---|---|
 | **Policies** <!--f:settings_endpoint_agent.php#feature_policies--> | Off | Settings and check templates assigned to everything, a client, a site, a group, a tag or one device; the most specific wins. Cost: one extra database query per check-in plus re-signing the device's check list. |
-| **Scripts: library, schedules and approvals** <!--f:settings_endpoint_agent.php#feature_scripts--> | Off | Signed, versioned scripts with parameters, runs on a device, tag, group or client, schedules, a second person's approval and custom fields. Scripts run as SYSTEM or root on the device. [Details](#scripts-library-schedules-and-approvals). |
+| **Scripts: library, schedules and approvals** <!--f:settings_endpoint_agent.php#feature_scripts--> | Off | Signed, versioned scripts with parameters, runs on a device, tag, group or client, schedules, a second person's approval and custom fields. Scripts run as SYSTEM or root on the device unless a **Run as** context says otherwise ([Execution control and audit](#execution-control-and-audit)). [Details](#scripts-library-schedules-and-approvals). |
 | **Alerting** <!--f:settings_endpoint_agent.php#feature_alerting--> | Off | Warning and critical thresholds, flap detection, maintenance windows, device dependencies, alert storm control and escalation. A healthy check-in costs nothing extra; escalation is worked by the minute cron. |
 | **Technicians with RMM scripts level 3 may approve runs** <!--f:settings_endpoint_agent.php#approve_scripts_lvl3--> | Off | Lets level 3 technicians approve a script run besides administrators. A request is never approved by the person who made it, so a second person is always needed. Saved in the RivetMSP settings, not in RivetCore. |
 | **Approval needed above (devices)** <!--f:settings_endpoint_agent.php#approval_bulk_threshold--> | 0 | A run or schedule on more devices than this needs a second person. 0 means never (a script marked "requires approval" always does). 0 to 100,000. |
@@ -283,8 +283,25 @@ Three optional parts of the endpoint agent, each off until you switch it on. Rol
 - **What it affects:** whether technicians can run code on managed devices.
 - **Default:** off. When on, the scheduler works from the minute cron: about 4 database statements per device per scheduled run (a daily schedule on 5,000 devices adds about 5,000 job rows a day), and nothing runs between schedules.
 - **Example:** a library script "Clear temp files" is scheduled weekly for one client; a second person approves it because it targets more devices than the approval threshold.
-- **If set badly:** scripts run as SYSTEM or root, so a wrong script is a fleet-wide change. Leave the approval threshold at a number that makes a bulk run need a second person, and keep **Technicians with RMM scripts level 3 may approve runs** off unless you trust them.
+- **If set badly:** scripts run as SYSTEM or root by default, so a wrong script is a fleet-wide change. Leave the approval threshold at a number that makes a bulk run need a second person, and keep **Technicians with RMM scripts level 3 may approve runs** off unless you trust them.
 - **See also:** [RMM devices, jobs and policies](../26-rmm-devices-jobs-policies.md).
+
+#### Execution control and audit
+Not part of the Endpoint agent page: two pages under **Endpoints** → **Automation** that go with the **Scripts** switch (RivetCore 1.0.0-rc.80, database 2.6.144). The context choice itself is a **Run as** list on the script dialogs, the schedule form and the script editor.
+
+| Setting | Default | What it does, and when to change it |
+|---|---|---|
+| **Run as** / **Default context of this version** <!--x:rmm_exec_ui.php#execution_context--> | The version's default (System) | **System** (root or Local SYSTEM), **Restricted** (a fixed non-administrative account the agent creates) or **Current User** (the signed-in person's session, with an optional **Session** box <!--x:rmm_exec_ui.php#user_session-->). Shown only when a device announced the context and you hold RMM scripts level 2 (Restricted) or 3 (Current User). Windows contexts are off in this edition. |
+| **Suspend script execution for** <!--x:rmm_exec_control.php#sus_type--> | One device | **All devices** (needs an administrator), **A client**, **A site**, **A group** (needs access to every client) or **One device**. Queued script jobs on the scope are cancelled. |
+| **Reason** (suspend and resume) <!--x:rmm_exec_control.php#reason--> | empty, required | Up to 500 characters, kept in the audit trail. |
+| **Enforce the approval chain for System scripts** <!--x:rmm_exec_control.php#exec_approval_enforcement--> | Off | While on, a technician's System run needs a second technician and a final approval (administrators); an administrator's run needs one other final approver. Tactical RMM runs and automations are refused. Turn it on only after the approval queue is empty. Off is immediate and audited. |
+| **Restricted context** / **Current User context** <!--x:rmm_exec_control.php#restricted_approval--><!--x:rmm_exec_control.php#current_user_approval--> | One person | **One person: the requester needs the run permission**, **A second person must approve**, or **The full chain**. |
+| **An administrator may approve his own request** <!--x:rmm_exec_control.php#allow_admin_self_approval--> | Off | Needed only for automation that runs as an administrator identity. |
+| Execution audit filters <!--x:rmm_exec_audit.php#event--> | Any | Event, **Context requested**, **Context it ran as**, **Result**, device id, client id, requester, approver, job id and a date range. Read-only; administrators only. |
+
+- **What it affects:** who may run scripts in which identity, and whether all script execution can be stopped at once.
+- **If set badly:** switching the chain on while requests are queued leaves them on their old chain; a suspension of **All devices** stops every script run until someone resumes it.
+- **See also:** [RMM devices, jobs and policies](../26-rmm-devices-jobs-policies.md#execution-control-and-execution-audit).
 
 #### Escalation contact and storm control
 - **What it affects:** who hears about alerts nobody owns, and how many alerts one burst may create.

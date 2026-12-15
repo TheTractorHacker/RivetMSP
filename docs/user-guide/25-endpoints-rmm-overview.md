@@ -4,8 +4,8 @@ The **Endpoints** group of the sidebar is where RivetMSP watches and manages the
 
 | | |
 |---|---|
-| **Where to find it** | Sidebar → **Endpoints** → **RMM Dashboard**, **Agent Fleet** and **Add device**. The two switches live on their own settings pages: **Administration** → **Settings** → **Endpoint agent** (built-in agent) and **Administration** → **Settings** → **Integrations** → **RMM** (vendor RMM). |
-| **Who can use it** | Looking: the role permission **RMM** (module `module_rmm`) at **Read**. Alerts also need **RMM alerts** (the **Alerts** item and the **RMM Alerts** page). Running scripts and rebooting need **RMM scripts**, and remote sessions need **RMM remote connect** (see page 26 and page 27). Turning the module on, minting enrollment tokens, **Add device**, approving unknown devices and every setting on the **Endpoint agent** page are for **administrators** only. A technician limited to some clients sees only those clients' devices. |
+| **Where to find it** | Sidebar → **Endpoints**, which has five sub-groups: **Overview** (**RMM Dashboard**, **Agent Fleet**, **RMM Alerts**), **Devices** (**Add device**, **Device groups**, **Device approvals**, **Approvals**, **Hypervisors**, **Assets**, **Asset Trash**, **Network**), **Automation**, **Patching & software** and **Settings & logs**. The two switches live on their own settings pages: **Administration** → **Settings** → **Endpoint agent** (built-in agent) and **Administration** → **Settings** → **Integrations** → **RMM** (vendor RMM). |
+| **Who can use it** | Looking: the role permission **RMM** (module `module_rmm`) at **Read**. Alerts also need **RMM alerts** (the **Alerts** item and the **RMM Alerts** page). Running scripts and rebooting need **RMM scripts**, and remote sessions need **RMM remote connect** (see page 26 and page 27). Turning the module on, minting enrollment tokens, **Add device**, approving unknown devices, changing **Device groups** and every setting on the **Endpoint agent** page are for **administrators** only (other roles can look at groups and at what is waiting for approval). Since 26.10.52, rebooting a device needs **RMM scripts** at **Modify** and a free-form command needs it at **Full**; linking, unlinking, syncing and assigning vendor-RMM assets need **RMM** at **Write**. A technician limited to some clients sees only those clients' devices. |
 | **Turn it on** | Both layers are **off by default**. Built-in agent: **Administration** → **Settings** → **Endpoint agent** → **Overview** tab → **Switch the RMM module on**. Vendor RMM: **Administration** → **Settings** → **Integrations** → **RMM** → **Enable RMM module**, then **Add Integration**. |
 
 All screens in this guide show example data for a fictional company, Lakeshore Managed IT. Nothing on them is a live connection to a real agent or service: the devices, alerts and backup jobs were created for this guide. In particular, the install, patching and remote-access paths have not been verified on a live service.
@@ -33,15 +33,16 @@ You can run both at once. A device that both RMMs track can be given a preferenc
 
 ## A quick tour
 
-![The Endpoints sidebar group expanded, with call-outs on the group heading, Agent Fleet and the Alerts entry](images/endpoints/25-01-sidebar.png)
+![The Endpoints sidebar group expanded, with call-outs on the group heading, the Devices sub-group, Device approvals and the Alerts entry](images/endpoints/25-01-sidebar.png)
 
-*Figure 1 — The Endpoints group of the sidebar. Example data, not a live connection.*
+*Figure 1 — The Endpoints group of the sidebar with every sub-group open. Example data, not a live connection.*
 
-1. **Endpoints** holds every RMM page. Many entries appear only after the matching feature is switched on in the **Endpoint agent** settings (for example the patch, software and **Hypervisors** pages).
-2. **Agent Fleet** lists devices that run the built-in agent.
-3. **Alerts** (outside the group, red badge) merges new RMM and backup alerts in one list. See [page 28](28-alerts-backups-network-panel.md).
+1. **Endpoints** holds every RMM page. Its entries are folded into five sub-groups, and each sub-group opens and closes on its own (the browser remembers which). The group that holds the page you are on is always open. Many entries appear only after the matching feature is switched on in the **Endpoint agent** settings (for example the patch, software and **Hypervisors** pages).
+2. **Devices** is the sub-group for working with individual computers: **Add device**, **Device groups**, **Device approvals**, **Approvals** (script and schedule runs that wait for a second person, see [page 26](26-rmm-devices-jobs-policies.md)), **Hypervisors**, **Assets**, **Asset Trash** and **Network**. **Overview** holds the dashboard, **Agent Fleet** and **RMM Alerts**; **Automation** holds policies, scripts, schedules, **Execution control**, **Execution audit** and the alert settings; **Patching & software** holds the patch and software pages; **Settings & logs** holds **Custom fields** and **Logs**.
+3. **Device approvals** is the entry to open when a new computer is waiting for a decision (see below).
+4. **Alerts** (outside the group, red badge) merges new RMM and backup alerts in one list. See [page 28](28-alerts-backups-network-panel.md).
 
-The **Backups** and **Client Overview** items below the group belong to other tools.
+**Asset Trash** shows only when the vendor RMM module is on and you may delete assets (**Support** at **Full**). It lists assets that were deleted and are waiting out their 30 days before they are removed for good; see [Assets](11-assets.md). **Add device** is shown to administrators only, and **Device groups**, **Device approvals** and **Agent Fleet** need the built-in agent switched on. The **Backups** and **Client Overview** items below the group belong to other tools.
 
 ### Switching the built-in agent on
 
@@ -114,7 +115,7 @@ Tiles at the top count **Online**, **Offline**, **Stale**, **Never seen**, **Nee
 
 *Figure 8 — The device list at the bottom of Agent Fleet. Example data, not a live connection.*
 
-1. Filters: **Hostname or serial**, status, update ring, tag, group, and **Has software (name)**.
+1. Filters: **Hostname or serial**, status, update ring, tag, group (see **Device groups**), and **Has software (name)**.
 2. **Approval** marks a device that checked in but is not linked to an asset yet.
 3. **Never seen** means the device enrolled but has not yet reported.
 
@@ -124,44 +125,70 @@ Click a device name to open its asset page ([page 26](26-rmm-devices-jobs-polici
 
 ### Enroll a Windows PC
 
-1. Go to **Endpoints** → **Add device** (or **Agent Fleet** → **Add device**).
-2. Choose the **Client**, and optionally a **Location**. Pick the **Update ring**: **Stable (recommended)** or **Pilot (early builds)**. Pick the **Windows architecture** (x64 or ARM64) and the **Token lifetime, hours**.
-3. Optionally give a **Label**. Tick **I will install this on multiple machines** if one installer should work for up to 25 machines before it expires. Tick **Also install the MeshCentral agent** if remote desktop should be set up after approval.
-4. Under **2. Windows**, press **Download .exe**. The installer already holds the server address, the token, the client and your certificate authority. Run it on the PC and accept the administrator prompt. For deployment tools run it with `setup --silent`.
+1. Go to **Endpoints** → **Devices** → **Add device** (or **Agent Fleet** → **Add device**). The page is one card: pick the client, then the kind of machine, then press a button. Every button creates its own audited enrollment token, so nothing is typed on the PC.
+2. Choose the **Client** (required) and optionally a **Location**. Pick the **Update ring**: **Stable** or **Pilot**. **Device type** can stay on **Detect automatically**, or you can force **Laptop**, **Desktop**, **Server**, **Virtual machine** or **Hypervisor**.
+3. Under **Platform** press **Windows x64** or **Windows ARM64** (the buttons also offer **Linux x64** and **Linux ARM64**). Tick **Also install the MeshCentral agent (after the device is approved)** if remote desktop should be set up once the device is linked to an asset.
+4. Open **Advanced: how long the token works, how many machines** to change **Token lifetime (hours)**, give a **Label (optional)**, or tick **Works for up to 25 machines** so one installer can enroll a whole group of PCs before it expires.
+5. Under **Windows**, press **Download .exe installer**. The installer already holds the server address, the token, the client and your certificate authority. Run it on the PC and accept the administrator prompt. For deployment tools run it with `setup --silent`.
 
-![The Add device page: client, ring and token options, then the Windows installer](images/endpoints/25-09-add-device.png)
+![The Add device page: client, ring and platform choices, then the Windows installer](images/endpoints/25-09-add-device.png)
 
-*Figure 9 — Add device. 1 is the client, 2 the update ring and 3 the .exe download. Example data, not a live connection.*
+*Figure 9 — Add device. 1 is the client, 2 the update ring, 3 the platform buttons and 4 the .exe download. Example data, not a live connection.*
 
-The page also offers an **.msi package** (disabled until an administrator uploads an MSI template under **Administration** → **Settings** → **Endpoint agent** → **Agent updates**) and **Create PowerShell commands** for an RMM, Intune platform script or group policy startup script. **Apps to install with the agent** lists catalog packages (see [page 27](27-rmm-patching-software-remote.md)). Every button creates its own audited enrollment token, so nothing is typed or run on the server.
+Next to the installer the page offers an **MSI (.msi)** card (disabled until an administrator uploads an MSI template under **Administration** → **Settings** → **Endpoint agent** → **Agent updates**) and **Silent install commands (Intune, GPO, your RMM)**: **Show silent-install commands** prints ready-to-paste PowerShell for an RMM, Intune platform script or group policy startup script. **Apps to install with the agent** lists catalog packages (a package that needs approval is marked **needs a second person**; see [page 27](27-rmm-patching-software-remote.md)). At the bottom, **What this server can build right now** lists the Windows installers, the MSI template and the Linux files with their version or **not published**. **Quick download** (top right) is the short way for one PC.
 
 ### Enroll a Linux machine
 
-1. On **Add device**, choose the client.
-2. Under **3. Linux**, press **Create install commands**. Linux picks its own CPU, so the commands work on x64 and ARM64.
-3. Run the commands on the server.
+1. On **Add device**, choose the client and press **Linux x64** or **Linux ARM64** under **Platform**.
+2. In the **Linux (systemd)** section, press **Create install command** under **One command, run as root**.
+3. Run the printed command as root on the server.
 
-![The Linux section of Add device with the Create install commands button](images/endpoints/25-10-add-device-linux.png)
+![The Linux section of Add device with the Advanced settings open and the Create install command button](images/endpoints/25-10-add-device-linux.png)
 
-*Figure 10 — The Linux section. Example data, not a live connection.*
+*Figure 10 — The Linux section, with Advanced open (1) and the command button (2). Example data, not a live connection.*
 
-If no Linux release is published on the server, the page says so and the commands expect the agent file to sit next to them. Publish a release under **Agent updates** to get commands that download and verify the agent themselves.
+The command downloads `install-linux.sh` and the agent from this server, checks both against the SHA-256 values printed in the command and installs them, so the machine only needs to reach this server. If no Linux release is published on the server, the page says so and the command expects the agent file to sit next to it; publish a release under **Agent updates** to get commands that download and verify the agent themselves. **Allow Linux devices to enroll** on the **Endpoint agent** page must be on, or Linux machines are refused (it is on by default). A Linux server enrolled this way appears in **Agent Fleet** like any other device and can run the Linux scripts of the starter pack.
 
 ### Approve a device that matched no asset
 
-A device that checks in without a matching asset waits for a decision (with the recommended setting).
+A device that checks in without a matching asset waits for a decision (with the recommended setting). There are two places to decide, and both give the same result.
 
-1. Open **Administration** → **Settings** → **Endpoint agent** and find **Waiting for approval** (also reachable from **Review in administration** on Agent Fleet).
-2. Read the reason, such as "No asset has this serial number or MAC address".
-3. Either choose an asset and press **Link to the chosen asset**, or press **Create a new asset** (it uses the device type shown), or press **Reject**.
+1. Open **Endpoints** → **Devices** → **Device approvals** (or **Review in administration** on Agent Fleet, which opens the same list on the **Endpoint agent** page under **Waiting for approval**).
+2. Read **Why it waits**, such as "No asset has this serial number or MAC address", and how many possible assets there are.
+3. For one device, choose an asset and press **Link to asset**, or press **New asset** (it uses the device type shown), or press **Reject** (this also revokes its credential, so it would have to enroll again).
+4. For many devices, tick them (or **Select all**) and press **Approve selected**. A device with exactly one matching asset is linked to it, a device with none gets a new asset, and a device with several matches is left for you to choose. At most 100 are handled at a time.
 
-![The Waiting for approval card with call-outs on the asset list and the three action buttons](images/endpoints/25-11-waiting-approval.png)
+![The Device approvals page with Select all, Approve selected and the per-device decision buttons](images/endpoints/25-17-device-approvals.png)
 
-*Figure 11 — Waiting for approval. 1 is the asset list, 2 links, 3 creates a new asset and 4 rejects. Example data, not a live connection.*
+*Figure 11 — Device approvals. 1 selects every row, 2 approves the selected rows, 3 is the asset list and 4 links the device. Example data, not a live connection.*
+
+Only an administrator can decide; other roles see what is waiting. The page has no count badge in the menu. Decisions are made by RivetCore as the signed-in user and are audited.
+
+![The Waiting for approval card on the Endpoint agent page with call-outs on the asset list and the three action buttons](images/endpoints/25-11-waiting-approval.png)
+
+*Figure 12 — The same decisions on Administration → Settings → Endpoint agent → Waiting for approval. 1 is the asset list, 2 links, 3 creates a new asset and 4 rejects. Example data, not a live connection.*
+
+### Group devices
+
+A **device group** collects devices so a policy, a script run, a patch policy or a report can target them together. Open **Endpoints** → **Devices** → **Device groups**.
+
+![The Device groups list with the new-group form, the device count and the Open button](images/endpoints/25-15-device-groups.png)
+
+*Figure 13 — Device groups. 1 is the new group name, 2 the device count and 3 opens a group. Example data, not a live connection.*
+
+1. Type a **New group name** (and an optional description) and press **Create group**.
+2. The list shows each group's description, how many devices it has and any tags it follows. The bin button deletes a group after a confirmation; the devices stay as they are, and policies or scripts aimed at the group lose that target.
+3. **Open** shows the members. Rename the group with **Save**. Under **Add devices**, search by name or serial, tick the results and press **Add selected** (up to 200). A member added by hand shows **Added by hand** and has a **Remove** button; a member that joins because it carries one of the group's tags shows **By tag** and can only leave by changing the tag.
+
+![A group's page with its members, the Added by hand and By tag marks, and the search that adds devices](images/endpoints/25-16-device-group-members.png)
+
+*Figure 14 — One group. 1 is the member list, 2 the search and 3 adds the ticked devices. Example data, not a live connection.*
+
+You can also tick devices on the **Assets** page and use **Bulk Action** → **Add to group** (see [page 28](28-alerts-backups-network-panel.md#rmm-alerts-and-rmm-assets-vendor-rmm)). Everything runs through RivetCore as the signed-in user, so only an administrator can create, change or fill groups, and RivetCore's own refusal text is shown if it says no. Editing the tags a group follows is not on this page yet. The "None exist yet" line of the policy and script pickers links here.
 
 ### Rotate, revoke or retire a device
 
-On the **Overview** tab, the **Devices** table at the bottom lists every enrolled device with its status, last check-in, agent version, linked asset and ring. **Rotate** invalidates the device's credential (the agent must re-enroll), **Revoke** makes it stop checking in and fetching jobs immediately, and **Retire** cancels queued jobs and stops monitoring while keeping the asset. Each asks you to confirm first.
+On the **Overview** tab, the **Devices** table at the bottom lists every enrolled device with its status, last check-in, agent version, linked asset and ring. **Rotate** invalidates the device's credential (the agent must re-enroll), **Revoke** makes it stop checking in and fetching jobs immediately, and **Retire** cancels queued jobs and stops monitoring while keeping the asset. Each asks you to confirm first. The same **Retire device** and **Revoke device** actions are in the **Manage** menu of the device's asset page (shown to people who may manage devices for that client). Archiving an asset no longer retires its agent at once: a daily job retires it 30 days after the archive if the asset is still archived, and deleting an asset moves it to **Asset Trash** and revokes the agent before it is removed for good. See [Assets](11-assets.md).
 
 ### Review enrollment tokens
 
@@ -169,7 +196,7 @@ Open the **Security and policy** tab. **Enrollment tokens** shows each token's l
 
 ![The Enrollment tokens card on the Security and policy tab](images/endpoints/25-12-enrollment-tokens.png)
 
-*Figure 12 — Enrollment tokens. The call-out marks the token list. Example data, not a live connection.*
+*Figure 15 — Enrollment tokens. The call-out marks the token list. Example data, not a live connection.*
 
 ### Publish agent versions
 
@@ -177,7 +204,7 @@ Agents update themselves from release **rings**. The **Agent updates** tab holds
 
 ![The Agent updates tab](images/endpoints/25-13-agent-updates-tab.png)
 
-*Figure 13 — Agent updates. Example data, not a live connection.*
+*Figure 16 — Agent updates. Example data, not a live connection.*
 
 ### Choose what the agent checks
 
@@ -185,7 +212,7 @@ The **Checks** tab sets the default check list in plain options: low disk space 
 
 ![The Checks tab with disk space, restart and service options](images/endpoints/25-14-checks-tab.png)
 
-*Figure 14 — The Checks tab. Example data, not a live connection.*
+*Figure 17 — The Checks tab. Example data, not a live connection.*
 
 ## Reference
 
@@ -197,11 +224,11 @@ The **Checks** tab sets the default check list in plain options: low disk space 
 | **Offline** | Quiet for longer than that, but not yet stale |
 | **Stale** | Not seen for the **Stale after** limit (7 days by default in the demo) |
 | **Never seen** | Enrolled, but has not checked in |
-| **Approval** | Waiting for you to link it to an asset |
+| **Approval** | Waiting for you to link it to an asset (see **Device approvals**) |
 
 ### Switches that add menu entries
 
-Several features are switched on separately on the **Endpoint agent** tabs, and each adds pages to the **Endpoints** menu: **Policies** and scripts (**Security and policy** / **Checks**), **Patching** (**Patch compliance**, **Patch approvals**, **Patch policies**), **Software deployment**, **Inventory and logs** (**Logs**, **Log rules**), **Hypervisors** and **Remote and Mesh**. Each switch shows a plain "Cost" line explaining what it adds to your server. Patch and software installs are further gated by a separate **live installs** switch (see page 27).
+Several features are switched on separately on the **Endpoint agent** tabs, and each adds pages to the **Endpoints** menu (the **Scripts** switch also adds **Schedules**, **Approvals**, **Execution control** and, for administrators, **Execution audit**): **Policies** and scripts (**Security and policy** / **Checks**), **Patching** (**Patch compliance**, **Patch approvals**, **Patch policies**), **Software deployment**, **Inventory and logs** (**Logs**, **Log rules**), **Hypervisors** and **Remote and Mesh**. Each switch shows a plain "Cost" line explaining what it adds to your server. Patch and software installs are further gated by a separate **live installs** switch (see page 27).
 
 ## Tips and good practice
 
@@ -216,5 +243,5 @@ Several features are switched on separately on the **Endpoint agent** tabs, and 
 - [Devices, jobs, scripts, policies and alerting](26-rmm-devices-jobs-policies.md)
 - [Patching, software, logs, hypervisors and remote access](27-rmm-patching-software-remote.md)
 - [Alerts, backups, network and RivetPanel](28-alerts-backups-network-panel.md)
-- [Assets](11-assets.md)
+- [Assets](11-assets.md) (Trash, and the Manage menu on the asset page)
 - [Users, roles and security](34-users-roles-security.md)

@@ -162,13 +162,15 @@ async function eaTab(page, key) {
 async function p25(page) {
   await step('25-01 sidebar', async () => {
     await open(page, '/agent/rmm_dashboard.php', 'RMM Dashboard');
-    await page.setViewportSize({ width: 1440, height: 1500 });
+    await page.setViewportSize({ width: 1440, height: 1700 });
+    await page.evaluate(() => document.querySelectorAll('details.nav-subgroup').forEach((d) => { d.open = true; }));
     await settle(page, 300);
     const side = page.locator('a', { hasText: /^\s*Endpoints\s*$/ }).first();
     await callout(page, [{ selector: await mark(side, 'sb-endpoints'), n: 1, side: 'tr' },
-      { selector: await mark(page.locator('a', { hasText: /^\s*Agent Fleet\s*$/ }).first(), 'sb-fleet'), n: 2, side: 'tr' },
-      { selector: await mark(page.locator('a', { hasText: /^\s*Alerts/ }).first(), 'sb-alerts'), n: 3, side: 'tr' }]);
-    await snap(page, '25-01-sidebar', { clip: { x: 0, y: 0, width: 330, height: 1500 } });
+      { selector: await mark(page.locator('details.nav-subgroup > summary', { hasText: /^\s*Devices\s*$/ }).first(), 'sb-devices'), n: 2, side: 'tr' },
+      { selector: await mark(page.locator('a', { hasText: /^\s*Device approvals\s*$/ }).first(), 'sb-approvals'), n: 3, side: 'tr' },
+      { selector: await mark(page.locator('a', { hasText: /^\s*Alerts/ }).first(), 'sb-alerts'), n: 4, side: 'tr' }]);
+    await snap(page, '25-01-sidebar', { clip: { x: 0, y: 0, width: 330, height: 1700 } });
     await clearCallouts(page);
     await page.setViewportSize({ width: 1440, height: 900 });
   });
@@ -248,18 +250,24 @@ async function p25(page) {
     await page.selectOption('select[name=client_id]', { label: 'Granite Peak Manufacturing' }).catch(() => {});
     await settle(page, 400);
     await callout(page, [
-      { selector: await mark(page.locator('select').first(), 'ad-client'), n: 1, side: 'tr' },
+      { selector: await mark(page.locator('select[name=client_id]').first(), 'ad-client'), n: 1, side: 'tr' },
       { selector: await mark(page.locator('select', { hasText: 'Stable' }).first(), 'ad-ring'), n: 2, side: 'tr' },
-      { selector: await mark(page.locator('a, button', { hasText: 'Download .exe' }).first(), 'ad-exe'), n: 3, side: 'tr' }]);
+      { selector: await mark(page.locator('label, button, a', { hasText: 'Windows x64' }).first().locator('xpath=ancestor-or-self::*[contains(@class,"btn-group") or self::label or self::button][1]'), 'ad-platform'), n: 3, side: 'tr' },
+      { selector: await mark(page.locator('a, button', { hasText: 'Download .exe installer' }).first(), 'ad-exe'), n: 4, side: 'tr' }]);
     await snap(page, '25-09-add-device', { fullPage: true });
     await clearCallouts(page);
   });
   await step('25-10 add device linux', async () => {
     await open(page, '/agent/rmm_add_device.php');
     await page.selectOption('select[name=client_id]', { label: 'Ironwood Logistics' }).catch(() => {});
-    await page.evaluate(() => { const h = [...document.querySelectorAll('h2,h3,h4,h5,.card-title')].find((e) => /^\s*3\.\s*Linux|Linux/.test(e.textContent)); if (h) window.scrollTo(0, h.getBoundingClientRect().top + window.scrollY - 80); });
-    await page.waitForTimeout(500);
-    await snap(page, '25-10-add-device-linux');
+    await page.locator('label, button', { hasText: 'Linux x64' }).first().click();
+    await page.locator('summary', { hasText: 'Advanced' }).first().click();
+    await settle(page, 500);
+    await callout(page, [
+      { selector: await mark(page.locator('summary', { hasText: 'Advanced' }).first(), 'al-adv'), n: 1, side: 'tr' },
+      { selector: await mark(page.locator('a, button', { hasText: 'Create install command' }).first(), 'al-create'), n: 2, side: 'tr' }]);
+    await snap(page, '25-10-add-device-linux', { fullPage: true });
+    await clearCallouts(page);
   });
   await step('25-11 waiting for approval', async () => {
     await open(page, '/admin/settings_endpoint_agent.php');
@@ -292,6 +300,36 @@ async function p25(page) {
     await open(page, '/admin/settings_endpoint_agent.php');
     await eaTab(page, 'checks');
     await snap(page, '25-14-checks-tab');
+  });
+  await step('25-15 device groups', async () => {
+    await open(page, '/agent/rmm_groups.php', 'Device groups');
+    await callout(page, [
+      { selector: await mark(page.locator('input[name=name]').first(), 'dg-new'), n: 1, side: 'tr' },
+      { selector: await mark(page.locator('#rmm-groups-table th', { hasText: 'Devices' }).first(), 'dg-count'), n: 2, side: 'tr' },
+      { selector: await mark(page.locator('#rmm-groups-table a', { hasText: 'Open' }).first(), 'dg-open'), n: 3, side: 'tr' }]);
+    await snap(page, '25-15-device-groups');
+    await clearCallouts(page);
+  });
+  await step('25-16 device group members', async () => {
+    await open(page, '/agent/rmm_groups.php', 'Device groups');
+    const href = await page.locator('#rmm-groups-table a', { hasText: 'Open' }).first().getAttribute('href');
+    await open(page, href + '&q=WS', 'Members');
+    await callout(page, [
+      { selector: await mark(page.locator('#rmm-group-members').first(), 'gm-members'), n: 1, side: 'tr' },
+      { selector: await mark(page.locator('input[name=q]').first(), 'gm-find'), n: 2, side: 'tr' },
+      { selector: await mark(page.locator('button', { hasText: 'Add selected' }).first(), 'gm-add'), n: 3, side: 'tr' }]);
+    await snap(page, '25-16-device-group-members');
+    await clearCallouts(page);
+  });
+  await step('25-17 device approvals', async () => {
+    await open(page, '/agent/rmm_device_approvals.php', 'Device approvals');
+    await callout(page, [
+      { selector: await mark(page.locator('#dapp-all').first(), 'da-all'), n: 1, side: 'tr' },
+      { selector: await mark(page.locator('button', { hasText: 'Approve selected' }).first(), 'da-approve'), n: 2, side: 'tr' },
+      { selector: await mark(page.locator('select[name=asset_id]').first(), 'da-asset'), n: 3, side: 'tr' },
+      { selector: await mark(page.locator('button', { hasText: 'Link to asset' }).first(), 'da-link'), n: 4, side: 'tr' }]);
+    await snap(page, '25-17-device-approvals');
+    await clearCallouts(page);
   });
 }
 
@@ -448,6 +486,48 @@ async function p26(page) {
   await step('26-19 check policies (vendor)', async () => {
     await open(page, '/agent/rmm_checks.php', 'Alert Check Policies');
     await snap(page, '26-19-check-policies');
+  });
+  await step('26-20 run as context', async () => {
+    // The Linux server announces the Restricted and Current User contexts (seed 68), so its Run as selector offers all three.
+    await open(page, await deviceUrl(page, 'SRV-IWL-LNX01'), 'SRV-IWL-LNX01');
+    await pane(page, 'jobs');
+    await page.locator('#rmm-pane-jobs summary', { hasText: 'What the contexts mean' }).first().click();
+    await scrollTop(page.locator('#rmm-pane-jobs'), 150);
+    await callout(page, [
+      { selector: await mark(page.locator('#rmm-pane-jobs select[name=execution_context]').first(), 'rc-select'), n: 1, side: 'tr' },
+      { selector: await mark(page.locator('#rmm-pane-jobs details').first(), 'rc-help'), n: 2, side: 'tr' }]);
+    await snap(page, '26-20-run-as-context');
+    await clearCallouts(page);
+  });
+  await step('26-21 execution control', async () => {
+    await open(page, '/agent/rmm_exec_control.php', 'Execution control');
+    // typed, never saved: a device and a reason in the suspend form
+    await page.fill('#sus_reason', 'Suspected tampering on this desktop: stop scripts until a technician has looked at it').catch(() => {});
+    await callout(page, [
+      { selector: await mark(page.locator('.card', { hasText: 'Suspensions' }).first(), 'ec-list'), n: 1, side: 'tr' },
+      { selector: await mark(page.locator('#sus_reason').first(), 'ec-reason'), n: 2, side: 'tr' },
+      { selector: await mark(page.locator('button', { hasText: 'Suspend execution' }).first(), 'ec-suspend'), n: 3, side: 'tr' }]);
+    await snap(page, '26-21-execution-control');
+    await clearCallouts(page);
+  });
+  await step('26-22 execution policy', async () => {
+    await open(page, '/agent/rmm_exec_control.php');
+    const card = page.locator('.card', { hasText: 'Execution policy (instance default)' }).last();
+    await scrollTop(card, 80);
+    await callout(page, [
+      { selector: await mark(page.locator('#pol_enf').first().locator('xpath=ancestor::div[contains(@class,"form-switch")][1]'), 'ep-switch'), n: 1, side: 'tr' },
+      { selector: await mark(page.locator('#pol_restricted_approval').first(), 'ep-restricted'), n: 2, side: 'tr' },
+      { selector: await mark(page.locator('#pol_self').first().locator('xpath=ancestor::div[contains(@class,"form-check")][1]'), 'ep-self'), n: 3, side: 'tr' }]);
+    await snap(page, '26-22-execution-policy');
+    await clearCallouts(page);
+  });
+  await step('26-23 execution audit', async () => {
+    await open(page, '/agent/rmm_exec_audit.php', 'Execution audit');
+    await callout(page, [
+      { selector: await mark(page.locator('#ea_event').first(), 'au-filter'), n: 1, side: 'tr' },
+      { selector: await mark(page.locator('table').first(), 'au-table'), n: 2, side: 'tr' }]);
+    await snap(page, '26-23-execution-audit');
+    await clearCallouts(page);
   });
 }
 
@@ -609,6 +689,25 @@ async function p28(page) {
     await snap(page, '28-05-rmm-assets');
     await clearCallouts(page);
   });
+  await step('28-18 rmm assets bulk', async () => {
+    // Search "Granite" finds the two devices that carry a custom name (seed 69-w); three rows are ticked and the Add to group row is opened. Nothing is sent.
+    await open(page, '/agent/rmm_assets.php?q=Granite', 'RMM Assets');
+    for (const h of ['Reception desk PC', 'Granite Peak file server', 'WS-GPM-36']) {
+      await page.locator('tr', { hasText: h }).first().locator('input.bulk-select').check().catch(() => {});
+    }
+    await page.locator('#bulkActionButton button').first().click().catch(() => {});
+    await page.locator('#bulkGroupAddOpen').click().catch(() => {});
+    await settle(page, 400);
+    // the wide table can scroll the page sideways when a control is clicked: bring everything back to the left edge
+    await page.evaluate(() => { window.scrollTo(0, 0); document.querySelectorAll('*').forEach((e) => { if (e.scrollLeft > 0) e.scrollLeft = 0; }); });
+    await page.waitForTimeout(300);
+    await callout(page, [
+      { selector: await mark(page.locator('#selectAllCheckbox').first(), 'ba-all'), n: 1, side: 'tr' },
+      { selector: await mark(page.locator('#bulkActionButton').first(), 'ba-bar'), n: 2, side: 'tr' },
+      { selector: await mark(page.locator('tr', { hasText: 'Reception desk PC' }).first().locator('td').nth(2), 'ba-name'), n: 3, side: 'tr' }]);
+    await snap(page, '28-18-rmm-assets-bulk');
+    await clearCallouts(page);
+  });
   await step('28-06 vendor rmm integrations', async () => {
     await open(page, '/admin/settings_integrations.php?tab=rmm', 'RMM Integrations');
     await scrollTop(page.locator('text=RMM Integrations').first(), 90);
@@ -632,7 +731,7 @@ async function p28(page) {
   await step('28-09 comet settings', async () => {
     await open(page, '/admin/settings_integrations.php?tab=backups', 'Comet Backup Integration');
     await callout(page, [
-      { selector: await mark(page.locator('text=Enable Comet Backup integration').first().locator('xpath=ancestor::div[contains(@class,"form-check")][1]'), 'cm-enable'), n: 1, side: 'tr' },
+      { selector: await mark(page.locator('.card', { hasText: 'Comet Backup Module' }).filter({ hasText: 'Save Module Settings' }).last(), 'cm-enable'), n: 1, side: 'tr' },
       { selector: await mark(page.locator('input[name*=url]').first(), 'cm-url'), n: 2, side: 'tr' },
       { selector: await mark(page.locator('button', { hasText: 'Save & Test Connection' }).first(), 'cm-test'), n: 3, side: 'tr' },
       { selector: await mark(page.locator('.card', { hasText: 'Client → Comet User Mapping' }).last(), 'cm-map'), n: 4, side: 'tr' }]);

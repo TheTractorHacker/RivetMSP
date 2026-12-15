@@ -6,7 +6,7 @@ This page covers the parts of the Endpoints area that look outward from single c
 |---|---|
 | **Where to find it** | Sidebar → **Alerts** (top level, red badge), **Endpoints** → **Assets**, **RMM Alerts**, **Network**, and **Backups** (top level). RivetPanel: open a client (**Organization** → **Clients**), then **SUPPORT** → **RivetPanel** in the client's sidebar. Settings: **Administration** → **Settings** → **Integrations** → **RMM**, **Backups**, **Firewalls**, **UniFi**. |
 | **Who can use it** | **RMM alerts** (module `module_rmm_alerts`) for **Alerts**; **RMM** (module `module_rmm`) for the rest of Endpoints and **Backups**. Acknowledging and resolving alerts is shown to administrators only in this build, even for roles that have **RMM alerts** at **Modify** (see the Note below). **Create ticket** is shown to everyone who can see the alert list. RivetPanel needs **Support** (**Read** to look, **Modify** to mint tokens). Integration settings are **administrator** only. |
-| **Turn it on** | Vendor RMM: **Integrations** → **RMM** → **Enable RMM module**. Comet Backup: **Integrations** → **Backups** → **Enable Comet Backup integration**. UniFi: **Integrations** → **UniFi** → **Enable UniFi module**. Sophos Central: add a connection on **Integrations** → **Firewalls**. RivetPanel: an install setting that is **off by default** and has no switch in the interface (see below). |
+| **Turn it on** | Vendor RMM: **Integrations** → **RMM** → **Enable RMM module**. Comet Backup: **Integrations** → **Backups** → **Comet Backup Module** card → **Enable Comet Backup integration** → **Save Module Settings** (its own card and Save button). UniFi: **Integrations** → **UniFi** → **Enable UniFi module**. Sophos Central: add a connection on **Integrations** → **Firewalls**. RivetPanel: an install setting that is **off by default** and has no switch in the interface (see below). |
 
 All screens in this guide show example data for a fictional company, Lakeshore Managed IT. Nothing on them is a live connection: there is no real Tactical RMM, Sophos, UniFi or Comet server behind them, and a small stand-in service supplied the backup figures when these pictures were taken. Syncing, test connections, webhooks and RivetPanel enrollment were **not verified on a live service**.
 
@@ -51,7 +51,7 @@ Backup alerts that Comet raised can open a ticket for you too (one ticket per de
 
 *Figure 4 — Endpoints → RMM Alerts. Example data, not a live connection.*
 
-**RMM Alerts** is the same list restricted to RMM sources, with the counts of new (by severity), acknowledged and resolved alerts. Acknowledging or resolving here also updates the alert at the RMM vendor where supported (Tactical RMM). Level.io is view-only for alerts.
+**RMM Alerts** is the same list restricted to RMM sources, with the counts of new (by severity), acknowledged and resolved alerts. Acknowledging or resolving here also updates the alert at the RMM vendor where supported (Tactical RMM). Level.io is view-only for alerts. Since 26.10.52, linking, unlinking, syncing and assigning a vendor RMM's assets or scripts need **RMM** at **Write** (they used to accept **Read**). Scripts run through Tactical RMM (from **Scripts** or a device's **Run command**) pass the execution gate described on [page 26](26-rmm-devices-jobs-policies.md#execution-control-and-execution-audit): a suspension stops them, and they are refused while the approval chain is enforced.
 
 ![The RMM Assets list filtered by integration with last seen and last sync columns](images/endpoints/28-05-rmm-assets.png)
 
@@ -59,18 +59,25 @@ Backup alerts that Comet raised can open a ticket for you too (one ticket per de
 
 1. Filter by **Integration** (for example Tactical RMM or Sophos Central), by status (**Online**, **Offline**, **Unknown**) or by client. The tiles count online, offline, unknown and total managed.
 2. **Last seen** is when the device last reported to its RMM; **Last sync** is when RivetMSP last pulled it. A device with no client shows an **Assign client** menu.
+3. A pencil beside a device name sets a **custom name** (up to 100 characters). The list then shows the custom name in bold with the host name in small type under it; search and sorting use the name shown. It is display only (the computer is not renamed and no sync overwrites it), needs **RMM** at **Modify**, and clearing it brings back the host name. See [page 26](26-rmm-devices-jobs-policies.md#the-device-page).
+
+![The RMM Assets list searched for Granite, three rows ticked and the Add to group row open, with two devices showing a custom name](images/endpoints/28-18-rmm-assets-bulk.png)
+
+*Figure 6 — Bulk actions on RMM Assets. 1 selects every row on the page, 2 is the Bulk Action bar and 3 marks a device with a custom name. Example data, not a live connection.*
+
+The list has a checkbox column. Tick rows (or the box in the header to tick the page) and a **Bulk Action** bar appears with **Add to group...**, **Remove from group...** and **Assign policy...**. **Add to group** takes an existing group or a new name (a new group is created); **Remove from group** removes members that were added by hand; **Assign policy** makes one device-level assignment per computer (priority 100, not enforced) and skips computers that already have it, and appears only when the policies feature is on. Each computer gets its own result line (done, skipped or failed). Computers with no RivetMSP agent are skipped, at most 200 are handled at a time, and nothing destructive is offered in bulk. Only administrators see the checkboxes. Groups are managed on [Device groups](25-endpoints-rmm-overview.md#group-devices).
 
 ### Connect a vendor RMM
 
 1. **Administration** → **Settings** → **Integrations** → **RMM**, and tick **Enable RMM module**.
-2. In **RMM Integrations**, press **Add Integration**. Choose the **Provider Type** (**Tactical RMM**, **Level.io** or **Action1**), give it a name, the **API URL**, an optional **Dashboard / Web URL** (used for the **Connect** button), and the **API Key** (and a **Client Secret** where the provider needs one). Keep **Enabled** ticked and save. Secrets are stored encrypted.
+2. In **RMM Integrations**, press **Add Integration**. Choose the **Provider Type** (**Tactical RMM**, **Level.io** or **Action1**), give it a name, the **API URL**, an optional **Dashboard / Web URL** (used for the **Connect** button), and the **API Key** (and a **Client Secret** where the provider needs one). Below the API URL, **Allow a private (LAN) address for this integration** is off by default: with it off, a new address is accepted only if it is a public host (cloud-metadata and link-local addresses are never allowed). Tick it when your Tactical RMM sits on your own network. Keep **Enabled** ticked and save. Secrets are stored encrypted.
 3. Press **Test** to check the connection and **Sync Now** to pull devices. A sync also runs on the schedule of the cron job.
 4. If the RMM names a client or group that matches none of your clients, the name waits under **Client mapping** until you map or ignore it. A name that matches a client exactly is used as before.
 5. Optionally set **Stale assets**: retire assets whose RMM agent has been silent for a number of days. This is off by default; a retired asset is archived, not deleted, and returns if the device reports again.
 
 ![The RMM Integrations table with a Tactical RMM connection, Test and Sync Now buttons](images/endpoints/28-06-rmm-integrations.png)
 
-*Figure 6 — RMM Integrations. The connection shown is example data, not a live connection.*
+*Figure 7 — RMM Integrations. The connection shown is example data, not a live connection.*
 
 In this guide the Tactical RMM address is a stand-in on the loopback address, and the key is a placeholder.
 
@@ -80,7 +87,7 @@ Comet Backup keeps device backups on its own server. RivetMSP reads the status t
 
 ![The Backup Dashboard with status tiles, a client filter, and Comet user and status columns](images/endpoints/28-07-backups.png)
 
-*Figure 7 — Backups. Example data, not a live connection.*
+*Figure 8 — Backups. Example data, not a live connection.*
 
 1. Tiles: **Total Devices**, **Healthy**, **Warnings**, **Failed** and **Unknown** (a device with no backup yet). The **Open Alerts** button at the top opens the alert list.
 2. Filter by client, or search a device, Comet user or client.
@@ -89,17 +96,17 @@ Comet Backup keeps device backups on its own server. RivetMSP reads the status t
 
 ![The device backup table with last backup, size and error columns](images/endpoints/28-08-backups-table.png)
 
-*Figure 8 — Device Backup Status. Example data, not a live connection.*
+*Figure 9 — Device Backup Status. Example data, not a live connection.*
 
 Each row shows the device, its client, the status, **Last backup**, **Size** and the **Error** text Comet reported. A small bell beside a device means it has an open alert. If a device is mapped to no client the **Client** cell is empty.
 
-![The Comet Backup settings with enable switches, server URL, webhook details and the client mapping](images/endpoints/28-09-comet-settings.png)
+![The Comet Backup settings with the module card, server URL, webhook details and the client mapping](images/endpoints/28-09-comet-settings.png)
 
-*Figure 9 — Administration → Settings → Integrations → Backups. Example data, not a live connection.*
+*Figure 10 — Administration → Settings → Integrations → Backups. 1 is the module card, 2 the server URL, 3 the test button and 4 the mapping. Example data, not a live connection.*
 
-1. **Enable Comet Backup integration**.
-2. **Server URL**, **Admin Username**, **Admin Password** (stored; leave blank to keep), an optional **TOTP Secret** for two-factor admin accounts, and a **Webhook Secret**. **Verify SSL certificate (https only)** is on by default.
-3. **Save & Test Connection** checks the server and shows **Connected** or the error. **View Backup Status** opens the dashboard.
+1. **Comet Backup Module** is a card of its own with its own **Save Module Settings** button. **Enable Comet Backup integration** is the on/off switch. Off, the **Backups** page, backup alerts, the cron poll and the webhook are all inactive and the form below is dimmed; saved credentials and mappings are kept. (In older releases this switch was the first field of the credentials form.)
+2. **Server URL**, with **Allow a private (LAN) address for this integration** under it (off by default: only public hosts are accepted when you save a new address; tick it for a Comet server on your own network), **Admin Username**, **Admin Password** (stored; leave blank to keep), an optional **TOTP Secret** for two-factor admin accounts, and a **Webhook Secret**. **Verify SSL certificate (https only)** is on by default.
+3. **Save & Test Connection** saves the credentials and shows **Connected** or the error. **View Backup Status** opens the dashboard.
 4. **Client → Comet User Mapping**: pick a Comet username for each client, then **Save Mappings**.
 
 Tick **Auto-create tickets on backup failure** if you want one ticket per failing device that resolves itself when a backup succeeds. For instant updates, add the webhook URL shown on the page in Comet under **Admin** → **Server Settings** → **Webhooks**, with the event **Job Completed (4201)** and the custom header **X-Comet-Secret**.
@@ -108,7 +115,7 @@ Tick **Auto-create tickets on backup failure** if you want one ticket per failin
 
 ![The Network page with Sync Firewalls, summary tiles and a client filter](images/endpoints/28-10-network.png)
 
-*Figure 10 — Endpoints → Network. Example data, not a live connection.*
+*Figure 11 — Endpoints → Network. Example data, not a live connection.*
 
 1. **Sync Firewalls** pulls firewalls from Sophos Central (shown when a Sophos connection exists). **Settings** opens the integration settings.
 2. Tiles: **Total Devices**, **Online**, **Offline** and **With Alerts**, plus counts of firewalls, switches and access points.
@@ -118,31 +125,31 @@ Firewalls appear as cards (with IP address, model, firmware and last seen, and w
 
 ![The switch and access point tables with source and last seen columns](images/endpoints/28-11-network-switches.png)
 
-*Figure 11 — Switches and access points. Example data, not a live connection.*
+*Figure 12 — Switches and access points. Example data, not a live connection.*
 
 The **Source** column says **UniFi** (synced from a controller) or **Manual** (added by hand as an asset). Press **Details** on a firewall to open its asset page.
 
 ![A firewall's asset page with its RMM overview from Sophos Central](images/endpoints/28-12-firewall-details.png)
 
-*Figure 12 — A firewall's asset page. Example data, not a live connection.*
+*Figure 13 — A firewall's asset page. Example data, not a live connection.*
 
 ### UniFi and Sophos Central settings
 
 ![The UniFi settings with the enable switch, controllers and recent sync log](images/endpoints/28-13-unifi-settings.png)
 
-*Figure 13 — Administration → Settings → Integrations → UniFi. Example data, not a live connection.*
+*Figure 14 — Administration → Settings → Integrations → UniFi. Example data, not a live connection.*
 
-UniFi syncs access points and switches into Assets, Wi-Fi networks into Credentials and networks into **Networks**. A UniFi site is matched to a RivetMSP client by name (not case-sensitive). Add a controller (local or cloud) with **Add Controller**, then use **Test**, **Sync Now** and **Sites**. The **Recent Sync Log** shows, for each run, devices, Wi-Fi and network counts as created, updated and skipped, and any error such as "Could not connect to 10.30.0.3:443 - Connection timed out".
+UniFi syncs access points and switches into Assets, Wi-Fi networks into Credentials and networks into **Networks**. A UniFi site is matched to a RivetMSP client by name (not case-sensitive). Add a controller (local or cloud) with **Add Controller** (a local controller has the same **Allow a private (LAN) address for this integration** switch as the RMM and Comet forms), then use **Test**, **Sync Now** and **Sites**. The **Recent Sync Log** shows, for each run, devices, Wi-Fi and network counts as created, updated and skipped, and any error such as "Could not connect to 10.30.0.3:443 - Connection timed out".
 
 ![The Site to Client Mappings table for each UniFi controller](images/endpoints/28-14-unifi-site-mappings.png)
 
-*Figure 14 — Site → Client Mappings. Example data, not a live connection.*
+*Figure 15 — Site → Client Mappings. Example data, not a live connection.*
 
 For each site you can leave **Auto (match by name)**, choose **Skip (don't sync)**, or pick a client by hand. A site that matches no client shows "no match" and waits for you.
 
 ![The Firewalls tab with the Sophos Central connection and the firewall to client mapping](images/endpoints/28-15-firewalls-settings.png)
 
-*Figure 15 — Administration → Settings → Integrations → Firewalls. Example data, not a live connection.*
+*Figure 16 — Administration → Settings → Integrations → Firewalls. Example data, not a live connection.*
 
 **Sophos Central Connections** lists each connection with **Test** and **Sync Now**. **Firewall → Client Mapping** assigns each firewall to a client.
 
@@ -152,7 +159,7 @@ RivetPanel is a desktop helper that lets someone at a client's PCs open a ticket
 
 ![The RivetPanel page for a client with the client-level switch, new token form, tokens and enrolled devices](images/endpoints/28-16-rivetpanel.png)
 
-*Figure 16 — A client's RivetPanel page. Example data, not a live connection.*
+*Figure 17 — A client's RivetPanel page. Example data, not a live connection.*
 
 1. **Client-level devices**: a device enrolled without a specific contact can see and open only tickets it created itself, and only while this switch is on. It is off here.
 2. **New enrollment token**: choose the **Contact** (or **None (client-level)**), a **Label**, **Expires in (hours)** and **Number of PCs**. One PC makes a single-use token; a larger number makes a capped multi-use "fleet" token for an RMM mass deployment, where each PC still gets its own credential. Press **Create token**.
@@ -161,7 +168,7 @@ RivetPanel is a desktop helper that lets someone at a client's PCs open a ticket
 
 ![The client's sidebar with RivetPanel under SUPPORT](images/endpoints/28-17-client-sidebar.png)
 
-*Figure 17 — RivetPanel in the client sidebar. Example data, not a live connection.*
+*Figure 18 — RivetPanel in the client sidebar. Example data, not a live connection.*
 
 1. **RivetPanel** sits under **SUPPORT**, between **Recurring Tickets** and **Projects**.
 

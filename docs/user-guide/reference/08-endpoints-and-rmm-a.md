@@ -152,7 +152,7 @@ Upload the unstamped agent program for each CPU (the Windows `.exe`, or the Linu
 
 ### Deployment: per-client installer
 
-Creates an audited enrollment token for one client and an installer that already contains the server address, the token, the client and (if set) your CA certificate. The **Security and policy** tab has a second form that creates a token only. See also [Endpoints and RMM overview](../25-endpoints-rmm-overview.md).
+Creates an audited enrollment token for one client and an installer that already contains the server address, the token, the client and (if set) your CA certificate. The **Security and policy** tab has a second form that creates a token only. See also [Endpoints and RMM overview](../25-endpoints-rmm-overview.md). The **Endpoints** → **Devices** → **Add device** page (administrators) is the day-to-day version of this form: one card with the client, an optional location, update ring and device type, **Windows x64 / Windows ARM64 / Linux x64 / Linux ARM64** buttons, an **Advanced** section (**Token lifetime (hours)**, **Label**, **Works for up to 25 machines**) and one button per kind of installer. It creates the same audited tokens.
 
 | Setting | Default | What it does, and when to change it |
 |---|---|---|
@@ -344,7 +344,7 @@ Technicians open a one-click session from the device or asset page. RivetMSP sig
 
 *Figure 5: Step 1 of the wizard (demo, nothing saved yet, "0 of 5 steps done").*
 
-Five steps with a green tick each: connect the server, create the device group, set how installers trust the server, tick **Also install the MeshCentral agent** in the installer, and test Remote on one enrolled device. The wizard saves the same settings as the Remote and Mesh tab through the same code (`RmmAdmin::saveMesh`); the names below are the wizard's own form fields.
+Above the steps a collapsible **Don't have a MeshCentral server yet? How to get one** helper (open until an address is saved) explains what MeshCentral is, what to have ready, first-account and sign-up hardening, reverse-proxy and WebSocket rules and the Linux / BSD agent choice; it is text only and has no settings. Five steps with a green tick each (steps 2 and 5 cover Linux servers too): connect the server, create the device group, set how installers trust the server, tick **Also install the MeshCentral agent** in the installer, and test Remote on one enrolled device. The wizard saves the same settings as the Remote and Mesh tab through the same code (`RmmAdmin::saveMesh`); the names below are the wizard's own form fields.
 
 | Setting | Default | What it does, and when to change it |
 |---|---|---|
