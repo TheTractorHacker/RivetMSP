@@ -2,7 +2,7 @@
 
 This chapter lists every setting behind RivetMSP's money features: invoice and quote numbering, taxes, payment methods and Stripe, contract templates, payroll, the QuickBooks/Xero connection and Pax8. Billing, accounting, contracts and payroll exist only in **RivetMSP**, not in RivetIT. The how-to pages are [Products, quotes and invoices](../15-products-quotes-invoices.md), [Contracts and recurring invoices](../16-contracts-and-recurring-invoices.md), [Payments, AutoPay and Stripe](../17-payments-autopay-stripe.md), [Expenses, revenues and accounts](../18-expenses-revenues-accounts.md), [Payroll](../19-payroll.md) and [Accounting and Pax8 sync](../20-accounting-pax8-sync.md); this chapter does not repeat them.
 
-**How to read this chapter.** Each page of settings has a table with one row per setting: what it does, its default and when to change it. Settings that touch money, numbering, outside services or stored secrets also have a short **detailed block** below the table (what it affects, default, an example, what goes wrong if set badly). Rows link to their block. The demo company behind the screenshots has no taxes, payment providers, contract templates, pay periods or accounting connection, so some pictures show empty lists. Stripe, QuickBooks Online, Xero and Pax8 cannot be reached from the demo: those settings are described from the product's code and marked **not verified live**. Any keys shown are examples, never real ones.
+**How to read this chapter.** Each page of settings has a table with one row per setting: what it does, its default and when to change it. Settings that touch money, numbering, outside services or stored secrets also have a short **detailed block** below the table (what it affects, default, an example, what goes wrong if set badly). Rows link to their block. The demo company behind the screenshots has no taxes, payment providers, contract templates or accounting connection, so some pictures show empty lists. Stripe, QuickBooks Online, Xero and Pax8 cannot be reached from the demo: those settings are described from the product's code and marked **not verified live**. Any keys shown are examples, never real ones.
 
 **Who can open these pages.** Every page here is in the Administration area and needs an administrator role. Invoice, quote, tax, payment, contract-template and accounting pages appear only when **Show Invoicing / Accounting** is on (Administration → Settings → General → Modules). Payroll pages need **Show Payroll** in the same place.
 
@@ -255,13 +255,43 @@ Open it from the row menu → **Apply to Clients**. See [Figure: apply pop-up](.
 | **Overtime threshold (hours per workweek)** <!--f:payroll_settings.php#overtime_threshold_hours--> | `40.00` | Hours in one week beyond this are paid at the overtime multiplier. Zero or less resets to 40. [Details](#overtime) |
 | **Overtime multiplier** <!--f:payroll_settings.php#overtime_multiplier--> | `1.50` | Factor applied to the rate for overtime hours. Zero or less resets to 1.50. [Details](#overtime) |
 | **Default pay frequency** <!--f:payroll_settings.php#default_pay_frequency--> | Biweekly | Weekly, Biweekly, Semimonthly or Monthly. Only pre-fills the end date when you create a pay period. |
+| **Workweek** <!--f:payroll_settings.php#workweek_start--> | Restart at every pay period start (legacy) | Which seven days make up one week for overtime: the legacy per-period restart, or a fixed company workweek starting on Sunday, Monday ... Saturday. [Details](#workweek) |
 
 #### Overtime
-- **What it affects:** the gross pay of every hourly employee in every new payroll run. Each workweek in the period is checked on its own: hours over the threshold are paid at rate x multiplier. Salaried employees are not affected.
+- **What it affects:** the gross pay of every hourly employee in every new payroll run. Overtime is judged one workweek at a time (see Workweek below): hours over the threshold in that week are paid at rate x multiplier. Salaried employees are not affected.
 - **Default:** 40 hours, 1.5 times. A finalized run keeps the values it used, so later changes do not alter past runs.
 - **Example:** rate 30.00, 46 hours in one week, threshold 40, multiplier 1.5: 40 x 30.00 + 6 x 30.00 x 1.5 = 1,470.00.
 - **If set badly:** the value is not checked against labour law (the page says to check your state's rules). Hours logged against a specific ticket at a job rate are never counted toward the threshold. No tax withholding is calculated anywhere: handle it with your accountant or payroll service.
 - **See also:** [Payroll](../19-payroll.md).
+
+#### Workweek
+- **What it affects:** how a pay period is cut into weeks, and so which hours are compared with the overtime threshold. Saved as `restart at every period start` (stored value `period`) or as a weekday (`sun` to `sat`).
+- **Default:** Restart at every pay period start (legacy): seven-day weeks that begin on the period's first day; the last week may be shorter and each piece gets a full threshold.
+- **Fixed company workweek:** whole calendar weeks starting on the chosen day. A week belongs to the one period that contains its start day, so a week that crosses two periods is paid whole in the period it starts in, with overtime counted once on the full week. The days of a period before its first week-start belong to the week begun in the previous period.
+- **Example:** semimonthly periods 1st to 15th and 16th to 30th; the real week Sunday 13th to Saturday 19th holds 50 hours. Legacy: the 13th to 15th and the 16th to 19th land in different periods, each piece is compared with its own 40-hour threshold, so 25 + 25 hours give no overtime. Fixed (Sunday start): the whole week starts on the 13th, is paid in the first period and counts 10 overtime hours.
+- **If set badly:** hours you typed are keyed by week start date, so switching the setting in the middle of a period leaves entries on dates the new weeks do not use. Change it between periods. Runs already calculated keep their figures.
+- **See also:** [Payroll](../19-payroll.md#how-the-workweek-works).
+
+### Archive a duplicate period or run
+
+**Where:** a pay period page or a payroll run page, in the yellow **Duplicate** box at the bottom (administrator only; shown only when the page really is the extra copy, which in practice means data from before database update 2.6.139: newer databases cannot hold duplicates). These are action forms, not saved settings.
+
+![A payroll run with the yellow Duplicate run box](../images/money/19-16-duplicate-run-archive.png)
+
+*The Duplicate run box on a finalized run (picture from the main guide).*
+
+| Setting | Default | What it does, and when to change it |
+|---|---|---|
+| **Reason (required)** <!--f:payroll_period.php#archive_reason--> <!--f:payroll_run.php#archive_reason--> | empty | Why you are archiving, 5 to 500 characters, required. Written to the audit log and the audit trail. |
+| **Your password** <!--f:payroll_period.php#admin_current_password--> <!--f:payroll_run.php#admin_current_password--> | empty | Your own current password. The box appears, and is required, only when the period or run being archived is finalized. A wrong password stops the archive. [Details](#archiving-duplicates) |
+
+#### Archiving duplicates
+- **What it affects:** hides one extra copy of a pay period or payroll run from the **Periods** and **Runs** lists. Nothing is deleted. Three buttons exist: **Archive this duplicate period** (empty period whose dates match another live period), **Archive this period and its run(s)** (two same-dates periods that each hold a run) and **Archive this duplicate** (a run, when another live run exists in the same period).
+- **Default:** nothing is archived; the boxes show only when archiving is allowed. The database update 2.6.139 itself refuses to run (and says why) while a finalized duplicate exists, and archives draft or empty duplicates on its own.
+- **Refusals:** the only run (or only finalized run) of a period cannot be archived, and a period with a finalized run can go only while another same-dates period still holds a finalized run. A reason under 5 characters is refused.
+- **Example:** two periods 15 to 28 December, each with a run, one of them finalized: open the unfinalized copy, type "Created twice by mistake", click **Archive this period and its run**.
+- **If set badly:** archiving the wrong copy leaves the right one hidden; the archived rows are kept in the database, but the app has no button to bring them back (none found in the code).
+- **See also:** [Payroll](../19-payroll.md#archive-a-duplicate-period-or-run).
 
 ### Employee pay rate
 
@@ -289,7 +319,7 @@ Open it from the row menu → **Apply to Clients**. See [Figure: apply pop-up](.
 
 ![Add Deduction pop-up with Category and Amount](../images/money/19-05-add-standing-deduction.png)
 
-*Figure 14: the Add Deduction pop-up on an employee (from the main guide). In the demo for this chapter no categories exist yet, so the pop-up shows "No deduction categories exist yet".*
+*Figure 14: the Add Deduction pop-up on an employee (from the main guide).*
 
 ![New Deduction Category pop-up](../images/reference/billing/15-deduction-category-new.png)
 
@@ -316,7 +346,7 @@ Open it from the row menu → **Apply to Clients**. See [Figure: apply pop-up](.
 
 ![New Pay Period pop-up](../images/reference/billing/16-pay-period-new.png)
 
-*Figure 16: New Pay Period. The dates are pre-filled from Default pay frequency (the demo is dated 15 to 28 December 2026).*
+*Figure 16: New Pay Period. The dates are pre-filled from Default pay frequency (in the demo the last period ends 8 November 2026, so it suggests 9 to 22 November).*
 
 | Setting | Default | What it does, and when to change it |
 |---|---|---|
@@ -333,7 +363,7 @@ Open it from the row menu → **Apply to Clients**. See [Figure: apply pop-up](.
 - **What it affects:** extra pay for specific tickets at a special rate, for any employee (salaried too). These hours do not count toward the weekly overtime threshold.
 - **Default:** none.
 - **Example:** 2 h 30 min on a ticket at 60.00 adds 150.00 to that employee's gross.
-- **If set badly:** once **Run payroll** has been pressed the period is **locked**: hours, job hours and entries can no longer be added or removed, so check them first. Entries are shown and edited only from the period page, which is not covered by this chapter's screenshots because the demo has no pay period yet.
+- **If set badly:** once **Run payroll** has been pressed the period is **locked**: hours, job hours and entries can no longer be added or removed, so check them first. Entries are shown and edited only from the period page; see [Figure 9 and Figure 10 of the Payroll guide](../19-payroll.md#enter-hours).
 - **See also:** [Payroll](../19-payroll.md).
 
 ---

@@ -269,11 +269,15 @@ A scheduled report emails a short headline summary of a report to staff, again a
 4. Type the **Recipients**, separated by commas.
 5. Choose **Add**. The message **Report schedule added.** appears.
 
-Recipients must be email addresses of active staff users. Anything else is rejected with the list of addresses that were not accepted, because company figures are never sent outside the team. You only see, and can only schedule, reports you could open yourself.
+Recipients must be email addresses of active staff users whose role may read that report and who are not limited to certain clients. Anything else is rejected with the list of addresses that were not accepted, because company figures are never sent outside the team. The check is repeated at every send, so a later role change takes effect at the next mailing. You only see, and can only schedule, reports you could open yourself.
 
 ### Pause, resume or delete
 
-**Pause** stops sending and turns the status badge to **Paused**; **Resume** restarts it. **Delete** asks you to confirm. A person with read-only reporting access sees the list but not the form or the buttons.
+The status badge is **Active** or **Paused**. **Pause** stops sending and turns the badge to **Paused**; **Resume** restarts it. **Delete** asks you to confirm. A person with read-only reporting access sees the list but not the form or the buttons.
+
+### A schedule that needs an owner
+
+A schedule made before the application recorded who created it shows an amber **Needs an owner** badge and a **Take ownership** button. Such a schedule is not emailed. A person who can change reports (Reporting **Modify**) and may open that report clicks **Take ownership**; the message "You now own this report schedule; it will send again at its next due time." appears. Afterwards the schedule is sent only while its owner is still an active user who may send that report: if the owner is disabled or loses the right, the scheduler skips it and writes a warning to the application log. The demo's schedules were given an owner, so Figure 25 does not show this badge.
 
 ### What is sent and when
 

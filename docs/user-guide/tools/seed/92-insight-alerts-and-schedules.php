@@ -98,10 +98,13 @@ $ROWS = [
     ['mrr', 'monthly', 'morgan.reyes@lakeshoremsp.example', 21, 1],
     ['csat', 'monthly', 'morgan.reyes@lakeshoremsp.example, devon.park@lakeshoremsp.example', 40, 0],
 ];
+// Since 26.10.5x a schedule with no recorded creator shows "Needs an owner" and is not emailed: give the demo rows an owner (Morgan Reyes).
+$schedOwner = intval(one("SELECT user_id FROM users WHERE user_email = 'morgan.reyes@lakeshoremsp.example' AND user_type = 1 LIMIT 1"));
+q("UPDATE report_schedules SET schedule_created_by = $schedOwner WHERE (schedule_created_by IS NULL OR schedule_created_by = 0) AND $schedOwner > 0");
 foreach ($ROWS as [$report, $freq, $to, $sentAgo, $active]) {
     if (intval(one("SELECT schedule_id FROM report_schedules WHERE schedule_report = '" . e($report) . "' AND schedule_frequency = '$freq'"))) { continue; }
     q("INSERT INTO report_schedules SET schedule_report = '" . e($report) . "', schedule_frequency = '$freq', schedule_recipients = '" . e($to) . "', schedule_active = $active,
-        schedule_last_sent = '" . date('Y-m-d 06:10:12', strtotime("-$sentAgo day")) . "', schedule_created_at = '" . date('Y-m-d 09:30:00', strtotime('-70 day')) . "'");
+        schedule_created_by = $schedOwner, schedule_last_sent = '" . date('Y-m-d 06:10:12', strtotime("-$sentAgo day")) . "', schedule_created_at = '" . date('Y-m-d 09:30:00', strtotime('-70 day')) . "'");
     $sched++;
 }
 echo "92-insight-alerts-and-schedules: $alerts alerts, $sched report schedules.\n";
