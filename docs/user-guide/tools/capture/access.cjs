@@ -84,16 +84,19 @@ async function card(page, titleText) {
   await clearCallouts(page);
 
   // 03 New User - details
+  await setSize(page, W, 1300);
   await openModal(page, page.locator('button.ajax-modal', { hasText: 'New User' }).first());
   await page.fill('.modal.show input[name=name]', 'Taylor Brandt');
   await page.fill('.modal.show input[name=email]', 'taylor.brandt@lakeshoremsp.example');
   await page.fill('.modal.show input[name=password]', 'correct-horse-battery-7');
+  await page.waitForTimeout(1200);
   await callout(page, [
     { selector: '.modal.show select[name=role] + .select2', n: 1 },
     { selector: '.modal.show input[name=password]', n: 2 },
     { selector: '.modal.show .js-generate-password', n: 3, side: 'tr' },
     { selector: '.modal.show #forceMFACheckBox', n: 4 },
     { selector: '.modal.show .nav-link:has-text("Access")', n: 5, side: 'tr' },
+    { selector: '.modal.show input[name=admin_current_password]', n: 6, side: 'tr' },
   ]);
   await shot(page, `${G}/03-new-user`, { selector: '.modal.show .modal-content' });
   await clearCallouts(page);
@@ -118,9 +121,10 @@ async function card(page, titleText) {
   await openModal(page, (await rowOf(page, 'Avery Stone')).locator('a:has-text("Edit")'));
   await tab(page, 'Security');
   await callout(page, [
-    { selector: '.modal.show .btn-outline-danger:has-text("Disable")', n: 1 },
-    { selector: '.modal.show .btn-outline-danger[title="Delete passkey"]', n: 2 },
-    { selector: '.modal.show .btn-outline-warning:has-text("Revoke All")', n: 3 },
+    { selector: '.modal.show input[name=admin_current_password][form]', n: 1 },
+    { selector: '.modal.show .btn-outline-danger:has-text("Disable")', n: 2 },
+    { selector: '.modal.show .btn-outline-danger[title="Delete passkey"]', n: 3 },
+    { selector: '.modal.show .btn-outline-warning:has-text("Revoke All")', n: 4 },
   ]);
   await shot(page, `${G}/05-user-security-tab`, { selector: '.modal.show .modal-content' });
   await clearCallouts(page);
@@ -262,12 +266,16 @@ async function card(page, titleText) {
   // 19 Audit trail
   await goto(page, '/admin/audit_trail.php?type=user');
   await check(page, ['Integrity and copies']);
+  await page.locator('#audit-integrity details summary').click();
+  await page.waitForTimeout(400);
   await callout(page, [
     { selector: 'a:has-text("Export CSV")', n: 1, side: 'tr' },
     { selector: 'button[name=verify_audit_chain]', n: 2 },
-    { selector: '#audit_sink_path', n: 3 },
-    { selector: 'select[name=type]', n: 4 },
-    { selector: 'select[name=actor]', n: 5 },
+    { selector: '#audit-integrity details summary', n: 3 },
+    { selector: '#audit-integrity input[name=admin_current_password]', n: 4, side: 'tr' },
+    { selector: '#audit_sink_path', n: 5 },
+    { selector: 'select[name=type]', n: 6 },
+    { selector: 'select[name=actor]', n: 7 },
   ]);
   await shot(page, `${G}/19-audit-trail`);
   await clearCallouts(page);

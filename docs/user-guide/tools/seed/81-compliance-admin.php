@@ -44,7 +44,7 @@ $rec = static function (array $batch) use ($att, $ago, $morgan, $devon): void {
 };
 $snaps = ComplianceService::snapshots($mysqli);
 $snap = static function (int $daysAgo, string $trigger) use ($mysqli, $snaps, $morgan, $tz, $today): int {
-    $id = $snaps->save(ComplianceService::assess($mysqli), $morgan, $trigger, defined('APP_VERSION') ? APP_VERSION : '26.10.49');
+    $id = $snaps->save(ComplianceService::assess($mysqli), $morgan, $trigger, defined('APP_VERSION') ? APP_VERSION : '26.10.53');
     $at = $today->modify("-$daysAgo days")->setTime(2, 15)->format('Y-m-d H:i:s');
     q81("UPDATE compliance_snapshots SET taken_at = '$at' WHERE snapshot_id = $id");
     return $id;

@@ -30,6 +30,9 @@ This chapter lists every setting on the pages where administrators manage people
 | **Reassign Open Tickets and Recurring Tickets To** <!--f:modals/user/user_archive.php#ticket_assign--> | No one | Who takes over the leaver's open and recurring tickets. [Details](#archiving-a-user). |
 | **Set a New Password** (Restore) <!--f:modals/user/user_restore.php#new_password--> | empty | Optional new password for an archived person you bring back. Leave it blank and they cannot sign in until you set one. [Details](#archiving-a-user). |
 | **Role** (Restore) <!--f:modals/user/user_restore.php#role--> | the role the person had | The role the restored person gets (required). |
+| **Your password** (New User) <!--f:modals/user/user_add.php#admin_current_password--> | empty | Your own password, in the footer beside **Create**. Required only when the chosen role is an administrator role; otherwise leave it empty. Wrong or missing, the user is not created. |
+| **Your password** (Edit) <!--f:modals/user/user_edit.php#admin_current_password--> | empty | Your own password, in the footer beside **Save**. Required to change someone's role, sign-in email or password, to turn off anyone's two-factor sign-in or **Force MFA**, and to change your own two-factor or **Force MFA**. The same box at the top of the **Security** tab is required for **Disable** (two-factor) and the passkey trash button. Not needed for a name-only change. [Details](#administrator-password-re-entry). |
+| **Your password** (Restore) <!--f:modals/user/user_restore.php#admin_current_password--> | empty | Required when the restored person gets an administrator role or a new password. |
 | **Enter your account password to continue** <!--f:modals/user/user_all_reset_password.php#admin_password--> | empty | Confirms it is you before the incident-response reset. [Details](#reset-all-agent-passwords). |
 
 The Edit pop-up also has the **Access** tab (the clients this person may see; no tick means every client) and **Security** actions (disable two-factor, revoke remember-me tokens, delete passkeys). They are described in [the user guide](../34-users-roles-security.md#limit-a-person-to-some-clients).
@@ -40,7 +43,7 @@ The Edit pop-up also has the **Access** tab (the clients this person may see; no
 
 ![The Restore user pop-up](../images/reference/security/05-restore-user.png)
 
-*Figure 4: Restoring an archived user: optional new password and the role. Example data.*
+*Figure 4: Restoring an archived user: optional new password, the role, and Your password (needed for an administrator role or a new password). Example data.*
 
 #### Archiving a user
 
@@ -49,6 +52,14 @@ The Edit pop-up also has the **Access** tab (the clients this person may see; no
 - **Example:** Archive Casey on the last day and pick the team lead: 7 open tickets and 2 recurring tickets now show the lead as assignee.
 - **If set badly:** Choosing **No one** leaves tickets unowned, which looks like a dispatch gap. On **Restore**, leaving the password blank brings the account back with the random password, so the person cannot sign in. Reading the code (`admin/post/users.php`): the role and status are saved before the new password is checked, so a password that fails the policy still restores the account (with an error message and no usable password). Not exercised in the demo.
 - **See also:** [Disable or archive a user](../34-users-roles-security.md#disable-or-archive-a-user), [Restore an archived user](../34-users-roles-security.md#restore-an-archived-user).
+
+#### Administrator password re-entry
+
+- **What it affects:** A signed-in administrator session is not enough for changes that could hand someone else control. The form asks for the password of the administrator who is signed in (not the person being edited). The check is counted: 5 wrong tries in 5 minutes pause further password re-checks, including the vault step-up, for that account, and the owner is notified once an hour (Audit log: **Re-authentication Locked**).
+- **Default:** Asked only in the cases listed in the table rows above. Roles are covered under [Roles](#roles).
+- **Example:** Changing a technician to the Billing clerk role: type your password beside **Save**, or the save is refused with "Your current password is required".
+- **If set badly:** Entering the person's own password (instead of yours) fails. A refused save changes nothing; type the password again.
+- **See also:** [Change a role, password or name](../34-users-roles-security.md#change-a-role-password-or-name).
 
 #### Reset all agent passwords
 
@@ -80,6 +91,8 @@ The Edit pop-up also has the **Access** tab (the clients this person may see; no
 | **Name** <!--f:modals/role/role_add.php#role_name--> <!--f:modals/role/role_edit.php#role_name--> | empty (required) | Role name, up to 200 characters; shown in the user list and the user pop-up. |
 | **Description** <!--f:modals/role/role_add.php#role_description--> <!--f:modals/role/role_edit.php#role_description--> | empty (required) | One line saying who the role is for, up to 200 characters. |
 | **Admin Access** <!--f:modals/role/role_add.php#role_is_admin--> <!--f:modals/role/role_edit.php#role_is_admin--> | No | Yes gives full access including Administration. [Details](#admin-access-on-a-role). |
+| **Your password** (New Role) <!--f:modals/role/role_add.php#admin_current_password--> | empty | Your own password, beside **Create**. Required when **Admin Access** is Yes. |
+| **Your password** (Edit role) <!--f:modals/role/role_edit.php#admin_current_password--> | empty | Your own password, beside **Save**. Required when the role goes from not administrator to administrator, because everyone in it is promoted. Not asked for other edits. |
 
 The **Permissions** tab (shown only when Admin Access is No) sets, for each module: **None** (menu hidden), **Read** (view only), **Modify** (read, edit, archive) or **Delete** (read, edit, archive, delete). A new role starts with **None** everywhere. Each module is listed in [What each module unlocks](../34-users-roles-security.md#what-each-module-unlocks).
 
@@ -246,12 +259,25 @@ The **Vault Encryption** and **Encryption keys** cards have buttons rather than 
 |---|---|---|
 | **MS Entra OAuth App (Client) ID** <!--f:identity_provider.php#azure_client_id--> | empty | Application (client) ID from your Entra app registration. The dropdown above it only shows Disabled or Microsoft Entra; it cannot be changed. |
 | **MS Entra OAuth Secret** <!--f:identity_provider.php#azure_client_secret--> | empty | The client secret. Stored encrypted and never shown again; leave blank to keep the saved one. |
+| **Entra tenant (ID or domain) for the client portal sign-in** <!--f:identity_provider.php#portal_entra_tenant--> | empty (any work or school tenant) | Pins the portal's Microsoft sign-in to one tenant: a domain such as `contoso.onmicrosoft.com` or a tenant GUID. Strongly recommended; a single-tenant app registration needs it. [Details](#portal-entra-tenant-and-approved-directories). |
+| **Approved Entra directories (tenant GUIDs, one per line)** <!--f:identity_provider.php#portal_entra_allowed_tids--> | empty | Used when no single tenant is set. A contact binds to its first Microsoft identity only if that identity's directory is the pinned tenant or is listed here. Up to 1000 GUIDs; anything else stops the whole save. Already bound contacts are not affected. [Details](#portal-entra-tenant-and-approved-directories). |
 | **Enable Client Portal SSO** <!--f:identity_provider.php#oidc_enabled--> | off | Turns on OpenID Connect sign-in for portal contacts whose login is set to OpenID Connect. |
 | **Link logins on first sign-in by email** <!--f:identity_provider.php#oidc_link_by_email--> | off | Lets the first sign-in claim a contact by matching email. [Details](#portal-sso-email-linking). |
 | **Require the provider to confirm the email is verified** <!--f:identity_provider.php#oidc_require_verified_email--> | on | Refuses a sign-in unless the provider says the email is verified. [Details](#portal-sso-email-linking). |
 | **Issuer URL** <!--f:identity_provider.php#oidc_issuer--> | empty | The exact `issuer` from the provider's `.well-known/openid-configuration`. HTTPS is required. |
 | **Client ID** <!--f:identity_provider.php#oidc_client_id--> | empty | The client ID your provider gave to RivetMSP. Register `https://<your host>/client/login_oidc.php` as the exact redirect URI. |
 | **Client secret** <!--f:identity_provider.php#oidc_client_secret--> | empty | The provider's client secret. Stored encrypted; leave blank to keep the saved one. |
+| **Allow a private (LAN) address for this provider** <!--f:identity_provider.php#outbound_allow_private--> | off | Off: the issuer must be a public host. Turn on only for an identity provider on your own network. Link-local, cloud metadata and this server's own (loopback) addresses are never allowed. |
+
+The **Bound directories** line under the Entra fields lists each directory with its number of contacts and a **Reset** button (an unbind, with a confirm box). It is not a setting. <!--x:identity_provider.php#reset_entra_directory-->
+
+#### Portal Entra tenant and approved directories
+
+- **What it affects:** Which Microsoft directories can sign a portal contact in. With a tenant pinned, only that tenant is used. With it blank, any work or school tenant reaches the sign-in and a contact is matched on the sign-in name; the **Approved Entra directories** list then decides which directories may bind a contact (the first sign-in binds the contact to that Microsoft identity and directory). A yellow warning shows while contacts are unbound and no tenant is set.
+- **Default:** Both empty. Contacts whose directory is not approved (and not yet bound) cannot sign in.
+- **Example (example GUID):** Tenant blank; list `11111111-2222-3333-4444-555555555555` for one client's directory. Only that directory can bind. After a client moves tenants, press **Reset** on the old directory and approve the new one.
+- **If set badly:** A typo in a GUID refuses the whole save ("Nothing was saved"). An unapproved directory is refused without a hint to the person signing in. Approvals are global, not per client. Sandbox note: not tested against a live Entra tenant.
+- **See also:** [Single sign-on](../32-client-portal.md#single-sign-on).
 
 #### Portal SSO: email linking
 
@@ -351,6 +377,8 @@ The date range is under the filter button and defaults to the page's standard ra
 
 | Setting | Default | What it does, and when to change it |
 |---|---|---|
+| **Your current password** (Set up the anchor / Re-anchor) <!--f:audit_trail.php#admin_current_password--> | empty (required) | Your own password, required by both forms. Details: [Anchor and re-anchor](#anchor-and-re-anchor). |
+| **Start a new chain from here.** <!--f:audit_trail.php#confirm_new_chain--> | unticked | Shown only when entries exist but none is sealed. Accepts them as they are and starts the chain from now on. [Details](#anchor-and-re-anchor). |
 | **JSON-lines file (empty = off)** <!--f:audit_trail.php#audit_sink_path--> | empty (off) | Writes each new entry to this file as one JSON line. [Details](#audit-trail-copy-to-a-file). |
 | **Also send each entry to syslog (facility auth, tag rivetmsp-audit)** <!--f:audit_trail.php#audit_sink_syslog--> | off | Also sends each entry to the server's syslog. Saved together with the file path. |
 | **Search** <!--f:audit_trail.php#q--> | empty | Matches the summary, id or IP address. |
@@ -358,6 +386,14 @@ The date range is under the filter button and defaults to the page's standard ra
 | **Who** <!--f:audit_trail.php#actor--> | Anyone | One person who made entries. |
 | **From** <!--f:audit_trail.php#from--> | empty | First day to show. |
 | **To** <!--f:audit_trail.php#to--> | empty | Last day to show. **Export CSV** keeps these filters and exports up to 50,000 rows. |
+
+#### Anchor and re-anchor
+
+- **What it affects:** Next to its hashes the chain keeps a signed anchor file (newest sealed entry), so removing the newest rows is detectable. The badge reads **Intact**, **BROKEN**, **Nothing sealed yet**, **Key changed**, **Key missing** or **Entries not covered** (sealed entries verify, but unsealed ones sit below the head; the nightly check alerts and the cleanup still runs). **Set up the anchor (one time)** appears only when the last check found the anchor file missing (after an upgrade, restore or move): it checks every entry with the settings key, then writes the anchor, and refuses if an entry was changed back to unsealed. **Re-anchor** (in the folded **Re-anchor after a restore or an upgrade** section) accepts the rows as they are now as the new signed baseline: use it after restoring a backup, when the anchor file was lost, or to move an older chain onto the keyed one. Edited or reordered entries are refused; deleted ones are accepted.
+- **Default:** Nothing happens until you type your password and press the button.
+- **Example:** After restoring last night's backup on a new server the badge reads BROKEN with "anchor file is missing". Check which entries disappeared are expected, then Re-anchor.
+- **If set badly:** Re-anchor can hide a cut if used without looking; do not use it to silence an alert you have not explained. **Start a new chain from here** is for an install whose entries were never sealed: the entries before today are then not protected against earlier edits. Both actions are written to the Audit log with your name, the previous head and (for a new chain) "NEW CHAIN STARTED". See `docs/AUDIT_CHAIN.md`.
+- **See also:** [Audit log and Audit trail](../34-users-roles-security.md#audit-log-and-audit-trail).
 
 #### Audit trail copy to a file
 

@@ -69,7 +69,7 @@ Open a quote and use **⋮** → **Copy Guest URL** (or **Send Email**).
 
 - **Accept** and **Decline** ask for confirmation, then change the quote to **Accepted** or **Declined**, add a history line, notify your team and, if outgoing mail and a quote notification address (Administration → **Settings** → **Quotes**) are set, e-mail that address.
 - A quote can be answered only while it is **Sent** or **Viewed** and not past its **Expires** date. Otherwise the page says "This quote can no longer be changed".
-- After acceptance the page offers **Upload File** (PDF only), for a signed copy. The PDF is filed under the client's **Client Uploads** folder and your team is notified.
+- After acceptance the page offers **Upload File** (PDF only), for a signed copy. The file is checked and must really be a PDF. The PDF is filed under the client's **Client Uploads** folder and your team is notified.
 
 ![An accepted quote with the Upload File button](images/portal/guest-05-quote-accepted.png)
 
@@ -79,7 +79,7 @@ Open a quote and use **⋮** → **Copy Guest URL** (or **Send Email**).
 
 ### Tickets
 
-Ticket e-mails (new, updated, resolved, closed, rating requests and collaborator invitations) contain a **portal link** that is a guest ticket link. It shows the ticket's status, priority, technician, details and the public replies, never internal notes.
+Ticket e-mails (new, updated, resolved, closed, rating requests and collaborator invitations) contain a **portal link** that is a guest ticket link. It shows the ticket's status, priority, technician, details and the replies that are **Public** or from the client, never internal notes or other reply types.
 
 ![A guest ticket that is still open, with a note to sign in or reply by e-mail](images/portal/guest-06-ticket-open.png)
 

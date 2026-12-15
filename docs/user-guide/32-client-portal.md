@@ -38,7 +38,9 @@ A **Forgot password?** link appears under the form only when outgoing mail is se
 *Figure 2 — Password reset request. The page always answers "If your account exists, a reset link is on it's way" so it never reveals which addresses exist.*
 
 1. **Registered Client Email (1).** Type the address of the login.
-2. **Reset my password (2).** Queues an e-mail built from the **Client portal password reset** template (Administration → **Settings** → **Email templates**). The link in it asks for a new password of at least 8 characters, and works once.
+2. **Reset my password (2).** Queues an e-mail built from the **Client portal password reset** template (Administration → **Settings** → **Email templates**). The link in it asks for a new password that meets the minimum length of the sign-in policy (12 by default; Administration → **Settings** → **Security**), and works once.
+
+**Wrong password and short lockouts.** A wrong password, an unknown address, a login with the portal switched off and a sign-in that is being slowed down all show the same page: "Incorrect username or password. If you are sure your password is right, wait a few minutes and try again." After many failed attempts from one address (15 in 10 minutes) it refuses further tries from that address for a while. Many failed or refused attempts from one network (over 100 in 5 minutes, counted per IPv4 address or per IPv6 /48) pause sign-in from devices the account has not used before, and the same can happen when one account collects many failures from many addresses. During that pause a **correct** password can also be refused, for up to about five minutes, on a new device; a browser with a valid "Stay signed in" cookie, or an address that signed in to this account before, usually still works. The pause is written to the Audit log as **Network Throttled** or **Account Throttled**, and the account owner gets one e-mail an hour about it when mail is set up. A password change ends "trusted address" status.
 
 If the same e-mail address belongs to both a technician and a contact, sign-in asks **Log in as Agent** or **Log in as Client**. In this guide, "agent" in that button means technician.
 
@@ -129,13 +131,11 @@ If no **Category** is chosen the ticket gets the default client ticket category.
 3. **New Ticket (3).**
 4. **All Company Tickets (4).** Primary and technical contacts only.
 
-Open a ticket to see its state, priority, category, task progress (**Tasks: 0 / 2**), the technician and the **public** conversation. Internal notes never show. Reply with the editor and **Reply**; up to the app's allowed file types can be attached. A **Live Chat** box appears when **Show Live Chat on Tickets** is on in Administration → **Settings** → **Modules**.
+Open a ticket to see its state, priority, category, task progress (**Tasks: 0 / 2**), the technician and the **public** conversation. Only **Public** replies and the contact's own (**Client**) replies are shown; internal notes and other reply types never are, and neither are the files attached to them. Reply with the editor and **Reply**; up to the app's allowed file types can be attached. Each attachment has two links: **View** opens a photo, PDF or video in a new browser tab (the page checks the sign-in first, so a copied address does not work for someone else), and **Download** saves the file. A **Live Chat** box appears when **Show Live Chat on Tickets** is on in Administration → **Settings** → **Modules**.
 
 ![A ticket page showing the Approvals box, Live Chat, the reply editor and the conversation](images/portal/07-portal-ticket.png)
 
 *Figure 11 — A ticket. Header (1), state and tasks (2), Approvals (3), reply editor (4) and Reply (5). Example data.*
-
-> **Note:** In this release the ticket header bar shows the ticket number in dark text on a dark bar, so it is hard to read. The number is repeated in the breadcrumb above it.
 
 **Approvals (3).** When a technician adds a task with a **client** approver, the ticket lists the task with **Approve task**. A primary contact can always approve; others can when the approver type is **any**, or matches their **technical** or **billing** tick. Otherwise the page says to ask your technical or billing contact. The same approval can be done without signing in from the e-mail link (see [Guest links](33-guest-links.md#approve-a-task)).
 
@@ -260,11 +260,11 @@ Only a **primary** contact can tick **Billing** or **Technical** for someone els
 
 *Figure 29 — Knowledge Base: search (1) and an article (2).*
 
-The **Account** page shows the contact's name, e-mail, PIN, client and roles, and how they signed in. Contacts who use a set password can change it here (at least 8 characters).
+The **Profile** page (**Account** in the menu) shows the contact's name, e-mail, PIN, client, whether they are the primary, technical and billing contact, and **Login via** (how they signed in). Contacts whose login is **local** (a set password) also get a **Change password** card: they type the **Current password** and a **New password** that meets the sign-in policy minimum length (12 characters by default), then **Save password**.
 
-![The Account page with the roles and a New Password box](images/portal/24-portal-profile.png)
+![The Profile page with the contact details and the Change password card](images/portal/24-portal-profile.png)
 
-*Figure 30 — Account: roles (1), New Password (2), **Save password** (3).*
+*Figure 30 — Profile: the contact's details (1), **Current password** (2), **New password** (3), **Save password** (4).*
 
 > **Note:** The **PIN** printed on this page is the contact's phone-verification PIN from the contact record; it is not a sign-in secret but is visible to the signed-in contact.
 
@@ -284,10 +284,10 @@ Administration → **Settings** → **General** → **Client Portal Branding** a
 
 ![The Identity Providers page with Microsoft Entra and OpenID Connect sections](images/portal/33-admin-identity-provider.png)
 
-*Figure 33 — Identity providers: Microsoft Entra (1), OpenID Connect (2), **Link logins on first sign-in by email** (3), **Require the provider to confirm the email is verified** (4).*
+*Figure 33 — Identity providers: Microsoft Entra (1), OpenID Connect (2), **Link logins on first sign-in by email** (3), **Require the provider to confirm the email is verified** (4), the Entra tenant box (5), **Approved Entra directories** (6) and **Allow a private (LAN) address for this provider** (7).*
 
-- **Microsoft Entra.** Enter the **MS Entra OAuth App (Client) ID** and secret. The sign-in page then shows **Login with Microsoft Entra** for contacts set to **Using Azure Credentials**.
-- **OpenID Connect.** Tick **Enable Client Portal SSO**, enter **Issuer URL**, **Client ID** and **Client secret**, and register `https://<your address>/client/login_oidc.php` as the redirect address. The sign-in page then shows **Single Sign-On**. Set the contact's login to **Using Single Sign-On**. **Link logins on first sign-in by email** ties the first sign-in to the contact with the same address; keep **Require the provider to confirm the email is verified** on unless your provider cannot send that flag.
+- **Microsoft Entra.** Enter the **MS Entra OAuth App (Client) ID** and secret, then pin the sign-in to your tenant. **Entra tenant (ID or domain) for the client portal sign-in** takes a domain such as `contoso.onmicrosoft.com` or a tenant GUID. Leaving it blank lets any work or school Microsoft tenant reach the portal sign-in and matches a contact on the sign-in name alone, which is strongly discouraged; a single-tenant app registration needs its tenant here. If you serve clients from several directories, leave the tenant blank and list the tenant GUIDs under **Approved Entra directories (tenant GUIDs, one per line)** (up to 1000; anything that is not a GUID stops the save). A contact is bound to the Microsoft identity it first signs in with, and only when that identity's directory is the pinned tenant or is on the approved list; any other directory is refused. Approvals are global, not per client, and contacts that are already bound are not affected. Under the fields, **Bound directories** lists each directory with the number of contacts bound to it and a **Reset** button that unbinds them (each binds again at the next sign-in, if the directory is still approved). While contacts are not yet bound and no tenant is set, a yellow box says so. The sign-in page then shows **Login with Microsoft Entra** for contacts set to **Using Azure Credentials**.
+- **OpenID Connect.** Tick **Enable Client Portal SSO**, enter **Issuer URL**, **Client ID** and **Client secret**, and register `https://<your address>/client/login_oidc.php` as the redirect address. The sign-in page then shows **Single Sign-On**. Set the contact's login to **Using Single Sign-On**. **Link logins on first sign-in by email** ties the first sign-in to the contact with the same address; keep **Require the provider to confirm the email is verified** on unless your provider cannot send that flag. **Allow a private (LAN) address for this provider** is off by default, so the issuer must be a public host; turn it on only for a provider on your own network (loopback, link-local and cloud-metadata addresses are never allowed).
 
 Neither flow was tested against a live provider for this guide.
 

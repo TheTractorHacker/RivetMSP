@@ -343,11 +343,12 @@ async function openMenu(page, label) {
     await clearCallouts(page);
 
     await goto(page, '/client/profile.php');
-    await check(page, { text: ['Profile', 'Login via: local'] });
+    await check(page, { text: ['Profile', 'Login via', 'Change password'] });
     await callout(page, [
-      { selector: await mark(page.locator('p', { hasText: 'Client Primary Contact' }), 'pr1'), n: 1 },
-      { selector: 'input[name=new_password]', n: 2 },
-      { selector: 'button[name=edit_profile]', n: 3, side: 'tr' },
+      { selector: await mark(page.locator('dl.portal-dl'), 'pr1'), n: 1 },
+      { selector: 'input[name=current_password]', n: 2 },
+      { selector: 'input[name=new_password]', n: 3 },
+      { selector: 'button[name=edit_profile]', n: 4, side: 'tr' },
     ]);
     await shot(page, `${G}/24-portal-profile`);
     await clearCallouts(page);
@@ -442,7 +443,7 @@ async function openMenu(page, label) {
     await shot(page, `${G}/32-admin-portal-branding`);
     await clearCallouts(page);
 
-    await page.setViewportSize({ width: 1440, height: 1300 });
+    await page.setViewportSize({ width: 1440, height: 1900 });
     await goto(page, '/admin/identity_provider.php');
     await check(page, { text: ['Identity Providers', 'OpenID Connect for Client Portal'] });
     await callout(page, [
@@ -450,6 +451,9 @@ async function openMenu(page, label) {
       { selector: await mark(page.locator('h4', { hasText: 'OpenID Connect for Client Portal' }), 'idp2'), n: 2 },
       { selector: '#oidc_link_by_email', n: 3, side: 'tr' },
       { selector: '#oidc_require_verified_email', n: 4, side: 'tr' },
+      { selector: 'input[name=portal_entra_tenant]', n: 5, side: 'tr' },
+      { selector: 'textarea[name=portal_entra_allowed_tids]', n: 6, side: 'tr' },
+      { selector: '#oap_oidc', n: 7, side: 'tr' },
     ]);
     await shot(page, `${G}/33-admin-identity-provider`);
     await clearCallouts(page);

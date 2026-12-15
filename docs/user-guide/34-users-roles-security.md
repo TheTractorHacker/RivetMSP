@@ -48,11 +48,12 @@ The list shows **Name**, **Email**, **Role**, **Status**, **MFA**, **Last Login*
 4. Tick **Force MFA on next login** if the person must set up an authenticator app straight away.
 5. Optionally choose an **Avatar** (jpg, jpeg, gif, png or webp).
 6. Open the **Access** tab to limit the person to some clients (next task). Leave every box empty for all clients.
-7. Select **Create**. The person can sign in at once.
+7. If the role you chose is an administrator role, type **Your password** (the box beside the **Create** button). RivetMSP will not create an administrator without the password of the administrator who is signed in, so a stolen session alone cannot add one. Leave it empty for other roles.
+8. Select **Create**. The person can sign in at once.
 
 ![The New User pop-up filled in with example values and five items marked](images/access/03-new-user.png)
 
-*Figure 3 — The New User pop-up. (1) Role. (2) Password. (3) The dice button makes a random password. (4) Force MFA on next login. (5) The Access tab.*
+*Figure 3 — The New User pop-up. (1) Role. (2) Password. (3) The dice button makes a random password. (4) Force MFA on next login. (5) The Access tab. (6) **Your password**: your own password, needed when the new person is an administrator.*
 
 When outgoing mail is set up, a tick box offers to email the person a welcome message with the sign-in link. The password is never included, so hand it over separately. When mail is not set up, the pop-up says so and nothing is sent. A second user with the same email address is refused.
 
@@ -72,7 +73,7 @@ By default every technician can open every client. To limit someone, open **Edit
 | One or more | Only the ticked clients, in lists, search, the client sidebar and reports built on the client list. Opening another client's page sends the person back to the Clients list with "Access Denied - You do not have permission to access that client!". |
 | Administrator | Everything; ticks are ignored. |
 
-The allow-list only applies once at least one box is ticked, so ticking every client is not the same as ticking none: a client you add later is not in the list. Archived clients are not shown on the tab. The change takes effect on the person's next click and is written to the Audit trail.
+The allow-list only applies once at least one box is ticked, so ticking every client is not the same as ticking none: a client you add later is not in the list. Archived clients are not shown on the tab. The change takes effect on the person's next click and is written to the Audit trail. Notifications about a client (the bell) go only to administrators, people with no ticks and people whose ticks include that client. Contacts pages need the **Client** module, and global search shows clients and contacts only to roles with it.
 
 ![The Clients list for a signed-in read-only viewer who is limited to two clients](images/access/20-scoped-clients.png)
 
@@ -82,7 +83,8 @@ The allow-list only applies once at least one box is ticked, so ticking every cl
 
 1. Select **Edit** on the person's row.
 2. Change **Name**, **Email**, **Role** or **New Password**. Leave **New Password** empty to keep the current one.
-3. Select **Save**.
+3. Type **Your password** (your own, in the box beside **Save**) when the change needs it. It is required to change someone's role, sign-in email or password, to turn off anyone's two-factor sign-in or **Force MFA**, and to change your own two-factor or **Force MFA**. A wrong or missing password refuses the whole save with a message. Changing only the name needs no password.
+4. Select **Save**.
 
 A new role applies on the person's next click; they do not need to sign in again. Changing a role or a password signs out the person's mobile and API tokens. A new password also ends their other sessions and remember-me cookies.
 
@@ -90,8 +92,8 @@ A new role applies on the person's next click; they do not need to sign in again
 
 ### Reset a password
 
-- **You set it:** **Edit**, type a **New Password**, **Save**, then give it to the person by phone or in person and ask them to change it.
-- **The person changes it:** your name → **Account** → **Security** → **Password**. This needs their current password.
+- **You set it:** **Edit**, type a **New Password** and **Your password**, **Save**, then give it to the person by phone or in person and ask them to change it.
+- **The person changes it:** your name → **Account** → **Security** → **Password**. This needs their current password. Changing the sign-in email, switching two-factor on or off and adding or removing a passkey on that page also ask for the current password.
 - **Everyone at once:** use **IR**, described below.
 
 There is no "forgot password" email for technicians. The **Forgot password** feature belongs to the client portal.
@@ -100,11 +102,11 @@ There is no "forgot password" email for technicians. The **Forgot password** fea
 
 **Force MFA on next login** (on the **Details** tab) sends a person who has no authenticator app to a "MFA Enforcement" page straight after they sign in, and they cannot go further until they scan the QR code and enter a code. It has no grace period. For a company-wide rule with a grace period, see [Sign-in policy](#sign-in-policy).
 
-To reset two-factor for someone who lost their phone, open **Edit** → **Security**.
+To reset two-factor for someone who lost their phone, open **Edit** → **Security**. Type **Your password** in the box at the top of that tab first; **Disable** and the passkey trash button are refused without it.
 
 ![The Security tab of the Edit user pop-up showing two-factor enabled, a passkey and two trusted devices](images/access/05-user-security-tab.png)
 
-*Figure 6 — The Security tab. (1) Two-Factor Authentication: **Disable** turns it off and removes the person's recovery codes. (2) Passkeys: the trash button deletes one. (3) Trusted Devices: **Revoke All** removes the remember-me cookies so the person must enter a code again. Example data; the passkey is not a real device.*
+*Figure 6 — The Security tab. (1) **Your password**, needed for the **Disable** and passkey buttons. (2) Two-Factor Authentication: **Disable** turns it off and removes the person's recovery codes. (3) Passkeys: the trash button deletes one. (4) Trusted Devices: **Revoke All** removes the remember-me cookies so the person must enter a code again. Example data; the passkey is not a real device.*
 
 The **Trusted Devices** block only appears when two-factor is on. The row menu on the Users page offers the same revoke action as **Revoke N Remember Tokens**, when the person has any. Resetting two-factor also signs out the person's mobile and API tokens.
 
@@ -140,7 +142,7 @@ Nothing deletes a user. Archive people who have left: their tickets, notes and h
 
 1. Select **Archived** above the list.
 2. Open the row menu and choose **Restore**.
-3. Enter a new password, check the **Role** and select **Restore**.
+3. Enter a new password, check the **Role**, and type **Your password** when you restore the person as an administrator or with a new password. Then select **Restore**.
 
 ![The Archived list with the Archived button and the Restore command marked](images/access/08-users-archived.png)
 
@@ -174,7 +176,8 @@ Three roles exist from the start: **Administrator**, **Accountant** and **Techni
 1. Select **New Role** (or **Edit** on an existing one).
 2. On **Details**, enter a **Name** and **Description** and choose **Admin Access**. **No** uses the permissions tab. **Yes** gives full access, including the Administration area, and the permissions tab is hidden or disabled.
 3. On **Permissions**, choose a level for each module: **None**, **Read**, **Modify** or **Full**. The line under each row describes the module.
-4. Select **Create** (or **Save**). Nothing is saved until you do.
+4. When the role is an administrator role (**Admin Access: Yes**), type **Your password** beside the **Create** button. The same applies when you edit a role and switch **Admin Access** from No to Yes, because that promotes everyone already in it. Other changes need no password.
+5. Select **Create** (or **Save**). Nothing is saved until you do.
 
 Then give the role to people with **Users → Edit → Role**.
 
@@ -234,10 +237,11 @@ Every technician has **Account → Security** (your name → **Account**, then *
 *Figure 14 — Account → Security. (1) Update Password (needs the current password). (2) Enable MFA scans a QR code with an authenticator app. (3) Sign out everywhere. The Passkeys card is further down. Each browser that signed in appears under Active sessions; this demo has many because every guide capture signs in.*
 
 - **Password:** needs the current password; the minimum length comes from the sign-in policy.
-- **Two-Factor Authentication:** **Enable MFA** starts the authenticator-app set-up. Once on, a **Recovery codes** area offers single-use codes (shown once; making new codes cancels the old ones and needs the password). **Disable** is hidden when two-factor is required for the person.
+- **Email:** changing your sign-in email on **Account → Details** needs your current password.
+- **Two-Factor Authentication:** **Enable MFA** starts the authenticator-app set-up and asks for your current password in the set-up pop-up. Once on, **Disable** is a small form with a **Current password** box (it is hidden when two-factor is required for the person), and a **Recovery codes** area offers single-use codes (shown once; making new codes cancels the old ones and needs the password).
 - **Remember-Me Tokens:** devices that skip the code; **Revoke All Tokens** removes them.
 - **Active sessions:** each signed-in browser with address and times; **Sign out** ends one and **Sign out everywhere** ends all.
-- **Passkeys:** **Add Passkey** registers Touch ID, Face ID or a security key (it needs a browser and device that support passkeys; not exercised in this guide). The trash button removes one. Passkeys can then be used from the sign-in page.
+- **Passkeys:** **Add Passkey** registers Touch ID, Face ID or a security key (it needs a browser and device that support passkeys; not exercised in this guide). Adding and removing a passkey both ask for your current password. The trash button removes one. Passkeys can then be used from the sign-in page.
 
 ### Security settings
 
@@ -298,9 +302,12 @@ Columns: **Timestamp**, **User**, **Client**, **Type**, **Action**, **Descriptio
 
 ![The Audit trail page with export, the hash chain check, the file copy settings and filters marked](images/access/19-audit-trail.png)
 
-*Figure 20 — The Audit trail, filtered to the **user** group. (1) Export CSV. (2) Verify now runs the hash-chain check. (3) Copy each entry to a JSON-lines file. (4) Event group. (5) Who. Dates and a search box are beside them. **details** shows the stored facts of an entry.*
+*Figure 20 — The Audit trail, filtered to the **user** group. (1) Export CSV. (2) Verify now runs the hash-chain check. (3) **Re-anchor after a restore or an upgrade** (opened here). (4) Your password, needed to re-anchor. (5) Copy each entry to a JSON-lines file. (6) Event group. (7) Who. Dates and a search box are beside them. **details** shows the stored facts of an entry.*
 
-- **Hash chain:** every entry carries a hash of itself and of the entry before it. The check runs every night and raises an alert when an entry was edited, removed or reordered. The badge shows **Intact**, **BROKEN**, **Nothing sealed yet**, **Key changed** or **Key missing**.
+- **Hash chain:** every entry carries a hash of itself and of the entry before it. The check runs every night and raises an alert when an entry was edited, removed or reordered. The badge shows **Intact**, **BROKEN**, **Nothing sealed yet**, **Key changed**, **Key missing** or **Entries not covered** (the sealed entries check out, but some entries below the newest sealed one are not sealed; the nightly check raises an alert, and **Verify now** only records the result).
+- **Anchor:** besides the hashes, the chain keeps a signed anchor file with the newest sealed entry, so cutting off the newest rows can be seen. After an upgrade from an older release, or after a restore or a move to a new server, the file may be missing and the status reads **BROKEN** with the reason "anchor file is missing". Do not ignore it: after an upgrade, use the **One-time setup after upgrading** box under **Verify now** (type **your current password**, then **Set up the anchor (one time)**). It checks every entry and writes the anchor.
+- **Re-anchor:** the folded **Re-anchor after a restore or an upgrade** section does the same for a restored backup, a lost anchor file, or a chain sealed before the install had a settings key. Every entry is checked first and an edited or reordered one is refused, but deleted entries are accepted as the new baseline, so check what disappeared before you confirm. It needs your current password and is logged with your name and the previous head. Do not use it to silence an alert you have not explained. Technical detail is in `docs/AUDIT_CHAIN.md`.
+- **Start a new chain from here:** when entries exist but none of them is sealed (nothing vouches for them), both forms show this tick box. Ticking it accepts the entries as they are and seals everything from now on; the entries before today are then not protected against earlier edits. Without the tick the forms refuse. It is logged as "NEW CHAIN STARTED".
 - **Copy to a file or syslog:** off by default. One JSON object per line. The folder must exist, be writable by the web server and sit outside the application folder. **Also send each entry to syslog** uses the tag `rivetmsp-audit`. Not tested against a real syslog server.
 - **Export CSV** downloads up to 50,000 rows (newest first) with the current filters, and the export is itself recorded. The filters are **Search**, **Event**, **Who**, **From** and **To**; 50 entries a page.
 - The event colour hints at the kind: blue for sign-ins, orange for views and reveals, red for failures and blocks.

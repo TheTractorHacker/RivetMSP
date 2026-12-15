@@ -52,7 +52,7 @@ The preset minimums come from the code:
 | HIPAA | 2190 days (6 years) | The HIPAA documentation period. |
 | NIST 800-171 / CMMC | 365 days | A common choice; the standard requires retention but sets no number. |
 
-A positive number below the minimum is raised to it when you save, and the page says so ("raised to 365 days"). Keeping records forever (0) is always allowed. Saving a change is recorded in the Audit trail. **In effect now** shows the effective audit and activity retention (with a **raised from** badge when a preset overrode your number), the preset minimum, and how many audit records exist with the oldest and newest times. Old records are deleted by the hourly cleanup.
+A positive number below the minimum is raised to it when you save, and the page says so ("raised to 365 days"). Keeping records forever (0) is always allowed. Saving a change is recorded in the Audit trail. **In effect now** shows the effective audit and activity retention (with a **raised from** badge when a preset overrode your number), the preset minimum, and how many audit records exist with the oldest and newest times. Old records are deleted by the hourly cleanup. The tamper check on those records (the hash chain, its anchor and **Re-anchor**) is on the Audit trail page; see [Users, roles and sign-in security](34-users-roles-security.md#audit-log-and-audit-trail). A chain status of **Entries not covered** does not stop the cleanup.
 
 ### Compliance status
 
