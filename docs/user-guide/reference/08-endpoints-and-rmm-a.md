@@ -180,18 +180,18 @@ Releases the devices are offered, with their ring, minimum version and rollout p
 
 #### Agent updates and rings: ring, eligibility and rollout
 - **What it affects:** which enrolled agents are offered which release, and so which devices change version. This is how every agent update happens; there is no "push update now" button.
-- **Default:** a device's ring is `stable` unless the enrollment token or installer set `pilot`; the device list on the Overview tab can change one device's ring. A new release created by uploading a file starts at the percentage in the form (10).
+- **Default:** a device's ring is `stable` unless the enrollment token or installer set `pilot`; no screen changes a device's stored ring after enrollment, but a policy with **Update ring** changes which builds the device is offered at check-in (see [Agent updates: how they work](../28b-agent-updates-how-they-work.md#find-out-why-a-device-is-not-offered-an-update)). A new release created by uploading a file starts at the percentage in the form (10).
 - **How a device decides, step by step** (verified in `vendor/rivet/rivet-core/src/Rmm/Update/UpdateService.php`, `offeredRelease()`). For each active release the device is checked in this order, and the first failing rule ends the check for that release:
   1. **Ring:** a device in the `pilot` ring may take `pilot` and `stable` releases; a device in the `stable` ring takes `stable` releases only.
   2. **Platform and architecture:** a release is for one operating system, and a hosted release is for one CPU. A Linux device is never offered a Windows file or the other way round; an ARM64 device is never offered an x64 file.
   3. **Never the same or an older version:** a release must be newer than the version the agent reports. There is no downgrade.
   4. **Minimum version:** the agent's current version must be at least the release's **Min version**. If a release needs 1.3.0 and a device runs 1.2.0, the device is not offered it until an intermediate release that it can take (for example 1.3.0 itself) is installed first.
-  5. **Failed versions are skipped:** when the agent reports `failed` or `rolled_back` for a version, that version is not offered to that device again until an administrator clears it (publishing the release again clears the record for that version, and the device list on the Overview tab has a clear-update-failures action per device).
+  5. **Failed versions are skipped:** when the agent reports `failed` or `rolled_back` for a version, that version is not offered to that device again until an administrator clears it (publishing the release again, with **Offer as update**, **Publish** or **Publish release**, clears the record for that version for every device of that operating system; no screen clears a single device).
   6. **Rollout %:** see the next block.
   Of the releases that pass, the highest version is offered.
 - **Example:** device 7 runs 1.3.4 in the `stable` ring. Releases 1.4.0 (stable, min 0.0.0) and 1.4.1 (pilot, min 1.4.0) exist. Device 7 is not offered 1.4.1 because it is a pilot release and the device is in the stable ring; it takes 1.4.0 only if it is inside that release's rollout percentage.
 - **If set badly:** a release set only to the `pilot` ring never reaches stable devices. A `min_version` higher than most of the fleet's current version leaves most devices without an update. An https service URL that is empty means hosted releases are not offered at all.
-- **See also:** [Endpoints and RMM overview](../25-endpoints-rmm-overview.md), [RMM devices, jobs and policies](../26-rmm-devices-jobs-policies.md).
+- **See also:** [Endpoints and RMM overview](../25-endpoints-rmm-overview.md), [RMM devices, jobs and policies](../26-rmm-devices-jobs-policies.md), [Agent updates: how they work and how to roll them out](../28b-agent-updates-how-they-work.md).
 
 #### Rollout %
 - **What it affects:** how many of the devices that are already eligible (ring, platform, CPU, version rules above) are offered one release. It is a per-release setting, 0 to 100, changed with the percent box next to the release or the box in the upload form.

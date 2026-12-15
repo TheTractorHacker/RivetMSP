@@ -122,7 +122,7 @@ Starter policies ship switched off. Read each one, switch it on and assign it. N
 
 A policy page has **Settings** (name, description, **Policy is on**, check-in and collection intervals, **Software inventory**, **Script checks**, **Checks**, **Update ring**, and extra checks), **Assignments**, **Versions** and **Explain a device**. Each setting is either **Not set** (the policy has no opinion) or **Set** to a value. Saving a change to the settings makes a new version and keeps the old one.
 
-How conflicts are settled: the more specific scope wins (global, then client, site, group, tag, device). A setting marked **Enforce** wins over everything more specific, and inside one scope a higher priority number wins. **Explain a device** lets you pick a device and see which policies reach it and what it ends up with.
+How conflicts are settled: the more specific scope wins (global, then client, site, group, tag, device). A setting marked **Enforce** wins over everything more specific, and inside one scope a higher priority number wins. **Explain a device** lets you pick a device and see which policies reach it and what it ends up with. See also [Agent updates: how they work and how to roll them out](28b-agent-updates-how-they-work.md#rings-and-how-a-device-gets-one) for what the **Update ring** setting does.
 
 ## Scripts
 

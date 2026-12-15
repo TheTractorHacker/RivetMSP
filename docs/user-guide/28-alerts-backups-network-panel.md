@@ -223,6 +223,7 @@ RivetPanel is a desktop helper that lets someone at a client's PCs open a ticket
 - [Endpoints and RMM: overview](25-endpoints-rmm-overview.md)
 - [Devices, jobs, scripts, policies and alerting](26-rmm-devices-jobs-policies.md)
 - [Patching, software, logs, hypervisors and remote access](27-rmm-patching-software-remote.md)
+- [Agent updates: how they work and how to roll them out](28b-agent-updates-how-they-work.md)
 - [Assets](11-assets.md)
 - [Service desk tickets](05-service-desk-tickets.md)
 - [Client portal](32-client-portal.md)

@@ -484,6 +484,22 @@ Start with [Getting started](01-getting-started.md) if you want words as well. T
 
 *RivetPanel in the client sidebar.*
 
+### Agent updates: how they work and how to roll them out
+
+[Read the page: Agent updates: how they work and how to roll them out](28b-agent-updates-how-they-work.md)
+
+![The Agent updates tab with the Build a new version box and the choice between GitHub and your own build host](images/endpoints/25-13-agent-updates-tab.png)
+
+*The Agent updates tab with the Build a new version box and the choice between GitHub and your own build host*
+
+![The Policy and fields tab with the effective policy, the Update ring row and the Settings in force table](images/endpoints/26-06-device-policy-fields.png)
+
+*The Policy and fields tab with the effective policy, the Update ring row and the Settings in force table*
+
+![An asset page with the agent line under the host name reading Agent 1.4.0 stable ring](images/endpoints/26-01-device-overview.png)
+
+*An asset page with the agent line under the host name reading Agent 1.4.0 stable ring*
+
 ## Integrations, API and mobile
 
 ### Integrations: connecting RivetMSP to the tools you already use
@@ -668,4 +684,4 @@ Start with [Getting started](01-getting-started.md) if you want words as well. T
 
 ---
 
-This page is generated from the guide by `tools/build-visual-tour.py` (120 pictures). Do not edit it by hand.
+This page is generated from the guide by `tools/build-visual-tour.py` (123 pictures). Do not edit it by hand.

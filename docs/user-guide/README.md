@@ -101,6 +101,8 @@ Every page has the same shape: what the area is for, where to find it, who can u
 | [Devices, jobs and policies](26-rmm-devices-jobs-policies.md) | The device page, scripts, checks, policies, schedules and approvals. |
 | [Patching, software and remote access](27-rmm-patching-software-remote.md) | Patches, software, logs and remote connections. |
 | [Alerts, backups, network and RivetPanel](28-alerts-backups-network-panel.md) | The central alerts page, Comet backups, firewalls and the RivetPanel. |
+| [Agent updates: how they work](28b-agent-updates-how-they-work.md) | Where agent builds come from, rings and rollout percent, failed updates, why a device is not offered a build, and a safe rollout routine. |
+| [Agent updates: how they work](28b-agent-updates-how-they-work.md) | Where agent builds come from, rings, rollout percent, failed updates and a safe rollout routine. |
 
 ### Connections
 

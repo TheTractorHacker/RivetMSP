@@ -200,7 +200,7 @@ Open the **Security and policy** tab. **Enrollment tokens** shows each token's l
 
 ### Publish agent versions
 
-Agents update themselves from release **rings**. The **Agent updates** tab holds the agent binaries, the MSI templates, the hosted Linux files and a build installer option. In the demo no live agent is involved, so the updates tab shows stub files.
+Agents update themselves from release **rings**. The **Agent updates** tab holds the agent binaries, the MSI templates, the hosted Linux files and a build installer option. In the demo no live agent is involved, so the updates tab shows stub files. See also [Agent updates: how they work and how to roll them out](28b-agent-updates-how-they-work.md) for where builds come from, how rings and **Rollout %** decide who gets one, and a safe rollout routine.
 
 ![The Agent updates tab](images/endpoints/25-13-agent-updates-tab.png)
 

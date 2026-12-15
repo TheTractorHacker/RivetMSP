@@ -220,5 +220,6 @@ The device's **Remote** tab offers **Desktop**, **Terminal** and **Files**, and 
 - [Endpoints and RMM: overview](25-endpoints-rmm-overview.md)
 - [Devices, jobs, scripts, policies and alerting](26-rmm-devices-jobs-policies.md)
 - [Alerts, backups, network and RivetPanel](28-alerts-backups-network-panel.md)
+- [Agent updates: how they work and how to roll them out](28b-agent-updates-how-they-work.md)
 - [Assets](11-assets.md)
 - [Users, roles and security](34-users-roles-security.md)
