@@ -117,7 +117,7 @@ ob_start();
                 while ($row_modules = mysqli_fetch_assoc($sql_modules)) {
                     $module_id = intval($row_modules['module_id']);
                     $module_name = nullable_htmlentities($row_modules['module_name']);
-                    $module_name_display = ucfirst(str_replace("module_","",$module_name));
+                    $module_name_display = moduleDisplayName($module_name);
                     $module_description = nullable_htmlentities($row_modules['module_description']);
 
                     // Get permission level for module

@@ -813,8 +813,8 @@ if (isset($_POST['add_telemetry'])) {
     <aside class="main-sidebar sidebar-dark-primary elevation-4">
 
         <!-- Brand Logo -->
-        <a href="https://itflow.org" class="brand-link">
-            <h3 class="brand-text font-weight-light"><i class="fas fa-paper-plane text-primary mr-2"></i><span class="text-primary text-bold">IT</span>Flow</h3>
+        <a href="#" class="brand-link">
+            <h3 class="brand-text font-weight-light"><i class="fas fa-paper-plane text-primary mr-2"></i><span class="text-primary text-bold"><?= nullable_htmlentities(APP_NAME) ?></span></h3>
         </a>
 
         <!-- Sidebar -->

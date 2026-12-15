@@ -242,7 +242,7 @@ foreach (($kp_inventory['totals'] ?? []) as $kp_label => $kp_n) {
             </div>
 
             <div class="form-group">
-                <label>Log retention <small class="text-secondary">(The amount of days before app/audit/auth logs are deleted during nightly cron)</small></label>
+                <label>Log retention <small class="text-secondary">(The amount of days before app/audit/auth logs are deleted by the hourly cleanup)</small></label>
                 <div class="input-group">
                     <div class="input-group-prepend">
                         <span class="input-group-text"><i class="fa fa-fw fa-clock"></i></span>

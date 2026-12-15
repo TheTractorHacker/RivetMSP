@@ -111,7 +111,7 @@ final class WidgetRegistry
 
             'tickets_opened_today'   => ['title' => 'Tickets opened today',       'icon' => 'fa-plus-circle',        'modules' => ['module_support'], 'size' => 'sm'],
             'tickets_resolved_week'  => ['title' => 'Tickets resolved this week', 'icon' => 'fa-check-circle',       'modules' => ['module_support'], 'size' => 'sm'],
-            'tickets_waiting_on_customer' => ['title' => 'Waiting on employee',   'icon' => 'fa-clock',              'modules' => ['module_support'], 'size' => 'sm'],
+            'tickets_waiting_on_customer' => ['title' => 'Waiting on customer',   'icon' => 'fa-clock',              'modules' => ['module_support'], 'size' => 'sm'],
             'tickets_flow_year'   => ['title' => 'Tickets opened vs resolved (this year)', 'icon' => 'fa-chart-line', 'modules' => ['module_support'], 'size' => 'lg'],
             'tickets_by_category' => ['title' => 'Open tickets by category',      'icon' => 'fa-chart-pie',          'modules' => ['module_support'], 'size' => 'md'],
             'tickets_by_technician_open' => ['title' => 'Open tickets by technician', 'icon' => 'fa-users',          'modules' => ['module_support'], 'size' => 'md'],
@@ -497,12 +497,12 @@ final class WidgetRegistry
 
     private static function ticketsWaitingOnCustomer(\mysqli $db, WidgetContext $ctx): array
     {
-        // "Waiting on Employee" is this install's name for upstream's "Waiting on Customer" status; matched by
-        // name (either counts) since setup does not seed this status at all.
+        // A fresh install seeds no status called "Waiting on ...": its waiting status is "On Hold", which pauses the SLA clock. So a status counts when it
+        // pauses the SLA or is named Waiting on Customer / Waiting on Employee (installs that added one).
         $row = mysqli_fetch_assoc(mysqli_query($db, "SELECT COUNT(*) AS n FROM tickets LEFT JOIN ticket_statuses ON ticket_status = ticket_status_id
-            WHERE 1 = 1" . $ctx->scope('ticket_client_id') . " AND ticket_closed_at IS NULL AND ticket_status_name IN ('Waiting on Employee', 'Waiting on Customer')"));
+            WHERE 1 = 1" . $ctx->scope('ticket_client_id') . " AND ticket_closed_at IS NULL AND (ticket_status_pauses_sla = 1 OR ticket_status_name IN ('Waiting on Employee', 'Waiting on Customer'))"));
         $n = (int) ($row['n'] ?? 0);
-        return ['type' => 'stat', 'value' => (string) $n, 'caption' => 'open tickets waiting on the employee'];
+        return ['type' => 'stat', 'value' => (string) $n, 'caption' => 'open tickets waiting on the customer'];
     }
 
     private static function ticketsFlowYear(\mysqli $db, WidgetContext $ctx): array
