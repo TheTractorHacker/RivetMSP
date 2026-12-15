@@ -17,6 +17,7 @@ backups/*
 # from 2023, all already absent from HEAD - these patterns stop that class of mistake going forward).
 *.sql
 !/db.sql
+!/docs/user-guide/tools/seed/*.sql
 *.sql.bak
 *.sql.gz
 *.sql.zip
