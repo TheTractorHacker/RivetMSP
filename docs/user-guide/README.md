@@ -142,3 +142,8 @@ Every screenshot also exists without the red call-outs, for reuse in your own ma
 ## Keeping the guide accurate
 
 `tools/` holds what rebuilds the guide's demonstration server and screenshots: `build-demo.sh` (the server and its sample data, from `tools/seed/`), `capture/*.cjs` (the screenshot scripts), `run-all.cjs`, `optimize-images.sh` and `check-guide.py`, which checks links, anchors, images and wording.
+
+## Settings reference
+
+Looking for what a single setting does? The [settings reference](reference/README.md) lists every administration setting in one line each, with a longer entry for the settings that matter or can cause trouble: general and appearance, mail, tickets, users and security, the client portal and templates, endpoints and RMM, integrations and automation, maintenance, and billing, contracts and payments.
+

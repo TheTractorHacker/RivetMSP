@@ -31,7 +31,7 @@ The **Accounting** and **Pax8** tabs are links to their own pages and are covere
 - **Default:** Off (schema `config_module_enable_rmm` = 0).
 - **Example:** you add a Tactical RMM server, tick the switch and Save. Assets that the sync matches then show a Connect button.
 - **If set badly:** on with no integration added, the pages show RMM features with nothing behind them.
-- **See also:** [Integrations](../29-integrations.md), [Endpoint agent chapter](08-endpoints-and-rmm.md).
+- **See also:** [Integrations](../29-integrations.md), [Endpoint agent chapter](08-endpoints-and-rmm-a.md).
 
 #### Automatic ticket creation severities
 - **What it affects:** how many tickets your technicians get from RMM alerts. Each ticked severity (Critical, Error, Warning, Info) turns a newly arrived alert of that severity into a ticket.
@@ -90,7 +90,7 @@ The first integration you add also becomes the default RMM integration.
 - **What it affects:** the asset list, client asset counts and reports. A retired asset is archived, not deleted, and appears in a review queue on this card with **Restore** and **Confirm**.
 - **Default:** Off, 90 days. A device that reports in again is restored automatically.
 - **Example:** 60 days. A laptop that left the company two months ago is archived; you press **Confirm**. A laptop on holiday reports in on return and is restored.
-- **If set badly:** a very short period (7 days) retires machines that are simply switched off over a holiday. The queue then needs cleaning. It runs from the scheduled jobs, so it does nothing while cron is off.
+- **If set badly:** a very short period (7 days) retires machines that are switched off over a holiday. The queue then needs cleaning. It runs from the scheduled jobs, so it does nothing while cron is off.
 - **See also:** [Integrations](../29-integrations.md).
 
 ### Client mapping and sync log (no settings)

@@ -2,7 +2,7 @@
 
 This chapter lists every setting that controls how RivetMSP **sends** mail (SMTP and the From addresses), **reads** mail (mailboxes and the mail-intake limits), what the **ticket e-mails say** (templates), and which **alerts** go out (the Notifications page, including mobile push). It also covers the two pages you use to see what happened: the **Mail Queue** (outgoing) and the **Email Log** (incoming). For the task-by-task walkthrough, read [Mail: turning e-mail into tickets, and sending it out](../30-mail-intake-and-sending.md) and [System settings and maintenance](../36-system-settings-maintenance.md).
 
-**How to read this chapter.** Each page has a table with one row per setting: the label as shown on screen, the real default, and one line on what it does. Settings that can stop mail, lose mail, cost money or are easy to set wrongly also have a **detailed block** below the table (follow the *Details* link in the row).
+**How to read this chapter.** Each page has a table with one row per setting: the label as shown on screen, the real default, and one line on what it does. Settings that can stop mail, lose mail, cost money or are risky to get wrong also have a **detailed block** below the table (follow the *Details* link in the row).
 
 **Permission for every page here:** these are administration pages, open to users whose role is an **administrator role** only. There is no module level to grant. Technicians never see them. **Example data:** all values in the pictures belong to the fictional Lakeshore Managed IT demo. No mail server exists in the demo, so sending, polling and the connection tests were **not verified live**; the behaviour below is taken from the code (`admin/post/*.php`, `cron/mail_queue.php`, `cron/ticket_email_parser.php`, `cron/cron.php`).
 
@@ -97,7 +97,7 @@ Each address must be allowed to send through the SMTP account above, or your pro
 - **Default:** all blank. In the demo only the System Default pair is filled (`support@lakeshoremsp.example`, "Lakeshore Managed IT"), as Figure 1 shows.
 - **Example:** invoices from `billing@lakeshoremsp.example`, tickets from `support@lakeshoremsp.example`. Publish SPF and DKIM for that domain ([Mail guide](../30-mail-intake-and-sending.md)).
 - **If set badly:** an address the SMTP account may not use makes the provider reject the mail (it shows as Failed in the Mail Queue). An address that is not a valid e-mail is **silently saved as blank** with the message "Mail From Settings updated". Names lose punctuation: "Lakeshore IT, Inc." becomes "Lakeshore IT Inc".
-- **See also:** [Mailboxes](#mailboxes), [Mail guide](../30-mail-intake-and-sending.md).
+- **See also:** [Mailboxes](#mailboxes-incoming-mail), [Mail guide](../30-mail-intake-and-sending.md).
 
 ### Test tools (appear only when ready)
 
@@ -159,7 +159,7 @@ Add and Edit share the same fields, so each row carries two markers (add, then e
 
 ### Mail intake settings (below the mailbox table)
 
-One form, one **Save**. Values outside the allowed range are **clamped** to the nearest limit, not rejected; a non-number is rejected. Stored in a separate key/value table, so a missing value simply means the default. These are shared by all mailboxes and by the outgoing queue. Only the two fields marked below are in the field scan; the others are listed for completeness.
+One form, one **Save**. Values outside the allowed range are **clamped** to the nearest limit, not rejected; a non-number is rejected. Stored in a separate key/value table, so a missing value means the default. These are shared by all mailboxes and by the outgoing queue. Only the two fields marked below are in the field scan; the others are listed for completeness.
 
 ![The Mail intake settings card](../images/reference/mail/03-mail-intake-settings.png)
 

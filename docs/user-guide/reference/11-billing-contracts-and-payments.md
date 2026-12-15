@@ -143,7 +143,7 @@ Only Stripe is offered, and only one provider of each name can be added ("alread
 - **What it affects:** whether the card payment option appears on the invoice page and in the client portal.
 - **Default:** 0 or blank means no limit.
 - **Example:** `1000.00` hides the Pay button on a 4,500.00 invoice (a client must use bank transfer) but shows it on a 900.00 one.
-- **If set badly:** a threshold below your typical invoice quietly removes online payment from most invoices, and clients just see no Pay button.
+- **If set badly:** a threshold below your typical invoice quietly removes online payment from most invoices, and clients see no Pay button.
 
 #### Processing fee expense
 - **What it affects:** your expenses ledger. After each online payment RivetMSP books one expense of `payment x percent + flat fee`, rounded to cents, against the chosen vendor, category and account.

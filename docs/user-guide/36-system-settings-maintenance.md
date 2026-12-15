@@ -8,6 +8,9 @@ Administration is where an administrator decides which parts of RivetMSP are swi
 | **Who can use it** | Administrators only. This is not a permission module with Read/Modify/Full levels: a role is either flagged as Administrator or it is not. |
 | **Turn it on** | Nothing to enable. A few settings tiles appear only when a module is on (see [Turn modules on or off](#turn-modules-on-or-off)). |
 
+
+> **Every setting, one by one.** This page is a tour of the settings hubs. For each individual setting, with defaults and what goes wrong when it is set badly, see the [settings reference](reference/README.md).
+
 ## What it's for
 
 - Switch modules on or off and set the company details, language, currency, time zone and look.

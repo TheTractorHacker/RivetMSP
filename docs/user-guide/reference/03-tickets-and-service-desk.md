@@ -289,7 +289,7 @@ An icon picker also exists in the pop-up; it is stored as a Font Awesome class a
 - **What it affects:** whether a catalog request starts work on its own. With approval, the ticket sits On Hold until a technician moves its status.
 - **Default:** Off (the add pop-up leaves the box unticked; **Active** is ticked).
 - **Example:** "New Laptop Request" with approval: the manager's request waits for sign-off. "Reset password" without: work starts at once.
-- **If set badly:** An approval ticket that nobody releases just waits on hold and can sit unseen; check how your SLA policy treats On Hold. Off sends costly requests straight to work. Deleting an item unlinks it from past tickets; it does not delete them.
+- **If set badly:** An approval ticket that nobody releases waits on hold and can sit unseen; check how your SLA policy treats On Hold. Off sends costly requests straight to work. Deleting an item unlinks it from past tickets; it does not delete them.
 - **See also:** [Recurring tickets, catalog, CSAT and requests](../07-recurring-tickets-catalog-csat-requests.md#manage-the-catalog).
 
 ## Canned responses

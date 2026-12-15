@@ -330,7 +330,7 @@ The **Redirect URI** box (read-only, with a Copy button) shows `https://<your ad
 
 ## Access Modules (permission list)
 
-**Where:** `/admin/modules.php`. The sidebar entry is hidden in the code (a comment dated 2025-12-05 says the page "just shows modules"), so the page is reachable only by address. **Permission:** administrator role.
+**Where:** `/admin/modules.php`. The sidebar entry is hidden in the code (a comment dated 2025-12-05 says the page only shows modules), so the page is reachable only by address. **Permission:** administrator role.
 
 This is the list of permission modules (such as `module_support`, `module_sales`, `module_kb`) that roles grant levels on. It is not the same thing as the feature switches on the Modules page above. Predefined modules show "N/A Predefined"; others have an actions menu.
 
