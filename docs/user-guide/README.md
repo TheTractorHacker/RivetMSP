@@ -1,6 +1,6 @@
 # RivetMSP user guide
 
-How each part of RivetMSP works, one page per area, with screenshots. RivetMSP is the managed-service-provider edition: a service desk, billing, a CRM and endpoint management in one application. This guide covers release 26.10.49 (database 2.6.136), which is a beta.
+How each part of RivetMSP works, one page per area, with screenshots. RivetMSP is the managed-service-provider edition: a service desk, billing, a CRM and endpoint management in one application. This guide covers release 26.10.53 (database 2.6.149), which is a beta.
 
 Every page has the same shape: what the area is for, where to find it, who can use it, a screenshot tour with numbered call-outs, step-by-step tasks, a reference section and tips. A figure with a number is a screenshot you can match to the explanation beside it.
 

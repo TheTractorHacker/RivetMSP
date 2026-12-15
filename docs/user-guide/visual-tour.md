@@ -64,13 +64,13 @@ Start with [Getting started](01-getting-started.md) if you want words as well. T
 
 *Sidebar → Organization → Clients.*
 
-![The client overview page with call-outs on All Clients, the actions menu, the header strip, the summary tiles and Quick Notes](images/clients/11-client-overview.png)
+![The Contacts list with call-outs on search, tags, locations, New Contact, portal-login icon, Primary Contact label and row menu](images/clients/13-contacts-list.png)
 
-*The Overview of Northshore Dental Group (example data).*
+*Contacts for one client.*
 
-![The New Location pop-up](images/clients/22-new-location.png)
+![The Contact tab of the New Location pop-up with two WAN IP addresses typed in](images/clients/48-new-location-wan-ip.png)
 
-*Name (1), Primary (2) and the Address tab (3).*
+*The **WAN IP address** field (1) on the **Contact** tab, in the New Location and Edit Location pop-ups.*
 
 ### Client workflows and client compliance
 
@@ -196,9 +196,9 @@ Start with [Getting started](01-getting-started.md) if you want words as well. T
 
 *The Assets list for Northshore Dental Group.*
 
-![The Bulk Action menu](images/documentation/11-10-assets-bulk.png)
+![An archived asset](images/documentation/11-11-assets-archived.png)
 
-*Bulk actions with two assets ticked.*
+*The Archived view for Birchwood Law Partners shows a retired laptop kept for the audit trail.*
 
 ![The History tab](images/documentation/11-17-asset-edit-history.png)
 
@@ -218,7 +218,7 @@ Start with [Getting started](01-getting-started.md) if you want words as well. T
 
 ![A domain page](images/documentation/12-04-domain-page.png)
 
-*A domain page: details, **Who's Who** (registrar, DNS, email provider and spam filter), **WHOIS & DNS Records**, **Notes**, **History** and **Relationships**.*
+*A domain page: details, **Who's Who** (registrar, DNS, email provider and spam filter), **WHOIS & DNS Records**, **Notes** and **History**.*
 
 ### Files, structured documentation, relationships and sharing
 
@@ -230,11 +230,11 @@ Start with [Getting started](01-getting-started.md) if you want words as well. T
 
 ![A document page](images/documentation/12-13-document-page.png)
 
-*A document page with action buttons, **Related Items**, **Portal Collaboration**, **Revisions** and the Relationships card.*
+*A document page with action buttons, **Related Items**, **Portal Collaboration**, and **Revisions**.*
 
 ![Link item window](images/documentation/12-18-link-item.png)
 
-***Link item** to an asset: choose a **Relationship**, the **Type** of record, search, add a note, click **Link**.*
+*The Relationships window of an asset, with its **Link item** form below the lists: choose a **Relationship**, the **Type** of record, search, add a note, click **Link**.*
 
 ### Knowledge Base
 
@@ -342,13 +342,13 @@ Start with [Getting started](01-getting-started.md) if you want words as well. T
 
 *Administration → **Settings** → **Modules**.*
 
-![The New Pay Period pop-up with start and end dates](images/money/19-08-new-pay-period.png)
+![A pay period page with the week columns, hours boxes, salaried row, Save Hours and View Payroll Run marked 1 to 5, and the job-specific hours table below](images/money/19-09-period-hours.png)
 
-*The start date is the day after the previous period ended and the end date follows your default pay frequency.*
+*Hours for the period.*
 
-![A finalized payroll run with the green notice and the Totals row marked 1 and 2](images/money/19-15-payroll-run-finalized.png)
+![A payroll run with the yellow Duplicate run box: Reason, Your password and the Archive this duplicate button marked 1 to 3](images/money/19-16-duplicate-run-archive.png)
 
-*A finalized run.*
+*A payroll run with the yellow Duplicate run box: Reason, Your password and the Archive this duplicate button marked 1 to 3*
 
 ### Accounting sync and Pax8
 
@@ -510,9 +510,9 @@ Start with [Getting started](01-getting-started.md) if you want words as well. T
 
 *Settings → Mail.*
 
-![The Email Log with the outcome filter and the table marked](images/integrations/14-email-log.png)
+![The Edit Mailbox dialog scrolled to the Sender verification list and the trusted authserv-id box](images/integrations/69-mailbox-edit-sender-verification.png)
 
-*Maintenance → Email Log.*
+*Edit Mailbox.*
 
 ![An open template with the Send this email switch, the subject and its placeholder buttons, the block editor and the live preview](images/integrations/17-email-template-open.png)
 
@@ -582,7 +582,7 @@ Start with [Getting started](01-getting-started.md) if you want words as well. T
 
 ![The Identity Providers page with Microsoft Entra and OpenID Connect sections](images/portal/33-admin-identity-provider.png)
 
-*Identity providers: Microsoft Entra (1), OpenID Connect (2), **Link logins on first sign-in by email** (3), **Require the provider to confirm the email is verified** (4).*
+*Identity providers: Microsoft Entra (1) with its tenant and **Approved Entra directories** fields, OpenID Connect (2), **Link logins on first sign-in by email** (3), **Require the provider to confirm the email is verified** (4).*
 
 ### Guest links
 

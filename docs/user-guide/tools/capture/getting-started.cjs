@@ -8,6 +8,27 @@
 const { launch, login, shot, goto, settle, callout, clearCallouts, BASE } = require('../lib.cjs');
 const g = 'getting-started';
 
+// Sign-in is throttled on the shared demo when many writers log in, so sessions are kept between runs (GUIDE_SESSION_DIR, default
+// <tmp>/guide-sessions-w1) and a real sign-in happens only when the saved cookies no longer work.
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const SESS = process.env.GUIDE_SESSION_DIR || path.join(os.tmpdir(), 'guide-sessions-w1');
+async function cachedLogin(page, who) {
+  const ctx = page.context();
+  const f = path.join(SESS, `${who}.json`);
+  try {
+    const st = JSON.parse(fs.readFileSync(f, 'utf8'));
+    await ctx.addCookies(st.cookies);
+    await page.goto(`${BASE}/agent/dashboard.php`, { waitUntil: 'domcontentloaded' });
+    if (!/login\.php/.test(page.url())) return;
+    await ctx.clearCookies();
+  } catch (e) { /* no saved session yet */ }
+  await login(page, who);
+  fs.mkdirSync(SESS, { recursive: true });
+  fs.writeFileSync(f, JSON.stringify(await ctx.storageState()));
+}
+
 async function clean(page, label) {
   const text = await page.locator('body').innerText();
   const bad = text.match(/(Fatal error|Parse error|Warning:|Notice:|Deprecated:|Stack trace|Uncaught \w+|undefined)/);
@@ -31,7 +52,7 @@ async function clean(page, label) {
   await clearCallouts(page);
 
   // ---- administrator ----
-  await login(page, 'admin');
+  await cachedLogin(page, 'admin');
 
   // 02 App shell with the user menu open
   await goto(page, '/agent/clients.php');
@@ -191,7 +212,7 @@ async function clean(page, label) {
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'light' });
     const p = await ctx.newPage();
     p.setDefaultTimeout(20000);
-    await login(p, who);
+    await cachedLogin(p, who);
     await goto(p, '/agent/dashboard.php');
     await clean(p, who);
     bufs.push([label, await p.locator('aside.navbar-vertical').screenshot()]);

@@ -27,6 +27,7 @@ Before you start the browser installer you need:
 
 - The RivetMSP files on a web server that can run PHP. The installer's **Setup Checks** page requires **PHP 8.5.0 or newer** (see the note under [Step 1](#step-1-check-the-server)).
 - An **empty database** and a database user that can create tables in it. The installer does not create the database for you.
+- On Apache, the `headers`, `rewrite` and `alias` modules enabled (`a2enmod headers rewrite alias` on Debian or Ubuntu). Without `mod_headers`, every request under `/uploads/` (attachments, logos, photos) answers HTTP 500. See `docs/UPDATING.md` in the repository.
 - The address you will use to open RivetMSP, ideally a proper host name with HTTPS. RivetMSP stores that host name as its base address, and links in emails are built from it.
 
 ## A quick tour
@@ -107,8 +108,6 @@ The password must be at least **12 characters** and must not be the same as your
 
 These details appear on invoices, quotes and emails. This step also creates the starting data described under [What the installer creates](#what-the-installer-creates). You can change the company details later in Administration → Settings (see the system settings guide, [System settings and maintenance](36-system-settings-maintenance.md)).
 
-> **Note (known problem in release 26.10.49).** On the test server used for this guide, submitting the **Company Details** step failed with a server error ("Uncaught TypeError: setCanonicalVaultKey(): Argument #2 ($master_key) must be of type string, null given") and the installation stopped half-finished: the company record existed but no roles, permission modules, ticket statuses or categories had been created, so the new administrator saw a nearly empty menu and "You are not permitted to do that". The cause is in `setup/index.php`: the key it needs is created during the first-user step, in a different request, and is empty by the time the company step runs. Until this is fixed, install with `scripts/setup_cli.php` (next section) or `deploy/install.sh`, which does not use the browser installer. The screens in this guide for steps 5 and 6 and for the first sign-in come from a test server where that one line was patched; everything else about the installer is as described.
-
 #### Step 5: Choose region and language
 
 ![The region form with Language, Currency and Timezone drop-downs](images/setup-wizard/06-localization.png)
@@ -162,7 +161,7 @@ Put the two passwords in the environment instead of on the command line: `ITFLOW
 *Figure 9 — The first screen after sign-in on a new install. The start page is **Clients**, and it is empty. Example screen from a throw-away server.*
 
 1. **Sign in.** Go to the sign-in page and use the email and password from step 3. The page and its options are described in [Getting started](01-getting-started.md#signing-in). You land on **Clients**, which is the default start page.
-2. **Check for updates.** Open the user menu → **Administration** → **Maintenance** → **Update**. A new install already holds the newest database version, so there is normally nothing to do. If an **Update Database** button appears, take a backup and click it.
+2. **Check for updates.** Open the user menu → **Administration** → **Maintenance** → **Update**. A new install already holds the newest database version, so there is normally nothing to do. If an **Update Database** button appears, take a backup and click it. The page's **Back up first** switch is on by default and makes the update take a full backup before it changes anything (see [System settings and maintenance](36-system-settings-maintenance.md)).
 
 ![The Update page reporting that it could not check for updates because the folder is not a git checkout](images/setup-wizard/12-update.png)
 
@@ -174,7 +173,7 @@ Put the two passwords in the environment instead of on the command line: `ITFLOW
 
 *Figure 11 — Settings → Notifications. (1) **Enable Cron Job**, off on a new install.*
 
-4. **Set up backups.** Open Administration → **Maintenance** → **Backup**. Backups are turned off until you enter a **Backup encryption passphrase** of at least 16 characters, or tick **Allow unencrypted in-app backups**. Keep the passphrase somewhere other than this server: without it a backup cannot be restored onto a new server.
+4. **Set up backups.** Open Administration → **Maintenance** → **Backup**. Backups are turned off until you enter a **Backup encryption passphrase** of at least 16 characters; the whole backup file is encrypted with it. Keep the passphrase somewhere other than this server: without it a backup cannot be restored onto a new server.
 
 ![The Backup page with a red banner saying backups are turned off until a backup passphrase is set](images/setup-wizard/14-backups.png)
 

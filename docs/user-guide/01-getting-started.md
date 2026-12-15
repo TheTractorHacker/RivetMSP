@@ -55,6 +55,8 @@ If you use a shared computer, leave **Stay signed in** unticked and use user men
 
 > If you type a wrong password several times, sign-in is blocked for your network address: 15 failed attempts in 10 minutes lock that address out until the window passes. Every failed attempt is logged.
 
+**A wrong-password message that may not mean a wrong password.** Every refusal reads the same: **Incorrect username or password. If you are sure your password is right, wait a few minutes and try again.** RivetMSP says it that way on purpose, so the page never tells an outsider which accounts exist. Besides a real typing mistake, the cause can be a pause: when many failed attempts come from your network (more than 100 in five minutes) or from many addresses against your account, sign-in from a device or address your account has not used before is refused for a few minutes, even with the right password. Devices you already signed in from, and browsers holding a valid **Stay signed in** cookie, are not affected. Waiting a few minutes is the fix. Administrators see these pauses as **Throttled**, **Network Throttled** and **Account Throttled** rows in the activity log, and the account's owner gets an email (at most once an hour) when the account itself was paused. Changing your password makes RivetMSP forget which devices it recognised, so the first sign-in from each one afterwards counts as new.
+
 ## A first look at the app
 
 ![The Clients page with call-outs on the Organization sidebar group, the fold button, Search everywhere, the bell and the open user menu](images/getting-started/02-app-shell.png)
@@ -86,7 +88,7 @@ Entries appear only when the feature is switched on (Administration → **Settin
 | **Knowledge Base** | Knowledge Base (one entry, not a group) | **Show Knowledge Base** is on and the knowledge-base permission is Read or higher. |
 | **Billing** | Quotes, Invoices, Recurring Invoices, Revenues, Products | **Show Invoicing / Accounting** is on and Sales: Read or higher. If only **Show Ticket Charges (Billing)** is on, only **Products** appears. |
 | **Finance** | Payments, Vendors, Expenses, Recurring Expenses, Accounts, Transfers, Trips; **Payroll** for administrators when payroll is on | **Show Invoicing / Accounting** is on. All but **Trips** need Financial: Read or higher. |
-| **Endpoints** | RMM Dashboard, Agent Fleet, Add device and more | The endpoint (RMM) module is on and your role has the endpoints permission. See the [endpoints guide](25-endpoints-rmm-overview.md). |
+| **Endpoints** | Sub-groups for Overview, Devices, Automation, Patching & software, and Settings & logs | The endpoint (RMM) module is on and your role has the endpoints permission. See the [endpoints guide](25-endpoints-rmm-overview.md). |
 | **Backups** | Backup status from Comet | Comet backup is on and your role has the endpoints permission. |
 | **Client Overview** | Opens the company-wide lists (contacts, locations, assets and so on) | Client: Read or higher. |
 | **Reports** | Opens the reports | Reporting: Read or higher. |
@@ -147,7 +149,7 @@ Open user menu → **Account**. A small sidebar replaces the main one and offers
 *Figure 7 — Account → Details. (1) **Name**. (2) **Upload** a photo. (3) **Role** is read-only.*
 
 1. Open **Account → Details**.
-2. Change your **Name**, **Email**, **Job Title** or **Direct Phone**. **Role** is read-only; an administrator changes it. Your email address is also your sign-in name.
+2. Change your **Name**, **Email**, **Job Title** or **Direct Phone**. **Role** is read-only; an administrator changes it. Your email address is also your sign-in name, so changing it needs your **Current password** (the box under **Email**; leave it empty if you do not change the address).
 3. To add a photo, click **Upload (2)**.
 4. In **Email Signature**, write your own or click **Use Template**. **Shrink** and **Grow** resize the whole signature at once.
 5. Save your changes.
@@ -179,12 +181,12 @@ You are signed out straight away, on every browser, and must sign in with the ne
 3. Type the six-digit code from the app into the box.
 4. Click **Enable**.
 
-The card then shows **Enabled**, and every sign-in asks for a code. You also receive **ten single-use recovery codes**, shown once on the Security page: save them away from this device. Each works once in place of an authenticator code, and **Make new recovery codes** (it asks for your password) cancels the old set. **Disable** removes MFA, unless an administrator requires it; then the card shows **Required** instead. If your account must have MFA and you have not enrolled, you are taken to a **Multi-Factor Authentication Enforced** page after sign-in until you do.
+The pop-up also asks for **Your current password**. The card then shows **Enabled**, and every sign-in asks for a code. You also receive **ten single-use recovery codes**, shown once on the Security page: save them away from this device. Each works once in place of an authenticator code, and **Make new recovery codes** (it asks for your password) cancels the old set. **Disable** removes MFA (type your current password in the box beside the button first), unless an administrator requires it; then the card shows **Required** instead. If your account must have MFA and you have not enrolled, you are taken to a **Multi-Factor Authentication Enforced** page after sign-in until you do.
 
 **Active sessions and passkeys**
 
 - **Active sessions** lists every browser signed in as you: browser, IP address, when it signed in and when it was last active. **This browser** marks the one you are using. **Sign out** ends another session; **Sign out everywhere** ends all of them, this one included.
-- **Passkeys**: click **Add Passkey**, name it after the device (for example "Laptop fingerprint"), and confirm on the device. The list shows when each was added and last used, with a button to remove it. Passkeys need a device that supports them and a secure (HTTPS) connection. Registering a passkey was not tried for this guide because the demo server has no authenticator, so the flow is described from the screen and the code.
+- **Passkeys**: click **Add Passkey**, name it after the device (for example "Laptop fingerprint"), type **Your current password**, and confirm on the device. The list shows when each was added and last used, with a button to remove it; to remove one, type your current password in the box above the list first. Passkeys need a device that supports them and a secure (HTTPS) connection. Registering a passkey was not tried for this guide because the demo server has no authenticator, so the flow is described from the screen and the code.
 - **Remember-Me Tokens** appears once you have used **Stay signed in** or **Remember Me**, with **Revoke All Tokens** to end them.
 
 ### Preferences
@@ -201,7 +203,7 @@ The card then shows **Enabled**, and every sign-in asks for a code. You also rec
 
 Click **Save Preferences (4)** for changes to take effect.
 
-**In-app Notifications** below decides what shows up under the bell. Each category has a switch: **Tickets**, **CRM follow-ups**, **Invoices & expenses**, **Quotes**, **Expirations & reviews**, **Backups**, **Backup & sync health**, **Mail problems**, **RMM housekeeping**, **Integrations**, **Shared links viewed**, **Update available** and **Scheduled tasks ran**. A category you switch off is not recorded for you at all, so it does not appear later, in the mobile app or as a push notification. **Security** notices and **RMM alert escalations** are always on. **Push Notifications** lists your phones (**My Devices**) once you sign in to the mobile app, which this guide did not test.
+**In-app Notifications** below decides what shows up under the bell. Each category has a switch: **Tickets**, **CRM follow-ups**, **Invoices & expenses**, **Quotes**, **Expirations & reviews**, **Backups**, **Backup & sync health**, **Mail problems**, **RMM housekeeping**, **Integrations**, **Shared links viewed**, **Update available** and **Scheduled tasks ran** (a leftover: the scheduler no longer posts a "Cron successfully executed" notice, so this switch has nothing to hide; runs are shown in the Cron Manager instead). A category you switch off is not recorded for you at all, so it does not appear later, in the mobile app or as a push notification. **Security** notices and **RMM alert escalations** are always on. **Push Notifications** lists your phones (**My Devices**) once you sign in to the mobile app, which this guide did not test.
 
 **Activity** shows your last 10 successful sign-ins (**Recent Sign-ins**: when, device, browser, address) and your last 15 actions (**Recent Activity**). Check it if you suspect someone else used your account. **Integrations** holds **My Calendar Color**, which colours your tickets on the calendar so dispatchers can tell technicians apart, and **Outlook Calendar Sync**, which needs an administrator to finish the Microsoft setup first (not verified on a live service).
 
@@ -211,9 +213,7 @@ Click **Save Preferences (4)** for changes to take effect.
 
 *Figure 11 — The bell. The pop-up lists notifications you have not dismissed.*
 
-Click the bell. Each entry shows its type, time and text; click it to go to the related page. **Dismiss all** clears the list, and the grey button beside it, **See all Notifications**, opens the full page, where you can search, filter, dismiss one at a time and open **Dismissed**. The pop-up shows eight at a time, with arrows to page through them. Notifications are yours alone: dismissing one does not remove it for anyone else.
-
-> **Note.** In this release the **See all Notifications** button is grey with white text on a pale background, so its label is hard to read. It is the button between **Dismiss all** and **Close**.
+Click the bell. Each entry shows its type, time and text; click it to go to the related page. **Dismiss all** clears the list, and the grey button beside it, **See all Notifications**, opens the full page, where you can search, filter, dismiss one at a time and open **Dismissed**. The pop-up shows eight at a time, with arrows to page through them. Notifications are yours alone: dismissing one does not remove it for anyone else. A notification about a client reaches only administrators, users who have no client restriction, and users whose client list includes that client, so a restricted technician does not see alerts about clients they cannot open.
 
 ### Search everywhere
 
@@ -221,7 +221,7 @@ Click the bell. Each entry shows its type, time and text; click it to go to the 
 
 *Figure 12 — Search everywhere. (1) Type two or more characters. (2) Results are grouped by type.*
 
-Results are grouped by type (**Clients**, **Contacts**, **Tickets**, **Quotes**, **Invoices**, **Assets**, **Software**, **Networks**, **Services**, **Linked records** and, for administrators, **Settings**) and show only what your role may see. Archived records are not included. Click a result to open it, or choose **See all results** at the bottom of the list.
+Results are grouped by type (**Clients**, **Contacts**, **Tickets**, **Quotes**, **Invoices**, **Assets**, **Software**, **Networks**, **Services**, **Linked records** and, for administrators, **Settings**) and show only what your role may see. **Clients** and **Contacts** come only to roles that have the **Client** module, and clients outside a restricted user's client list are left out. Archived records are not included. Click a result to open it, or choose **See all results** at the bottom of the list.
 
 ![The full Global Search page with Clients, Contacts, Domains and Linked records cards](images/getting-started/12-search-results.png)
 

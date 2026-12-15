@@ -14,11 +14,6 @@
 //        WIZ_PORT=8191 WIZ_CONFIG=$W/app/config.php NODE_PATH=$(npm root -g) node docs/user-guide/tools/capture/setup-wizard.cjs
 //      Add GUIDE_CLEAN=1 for the call-out-free set (needs a second fresh copy: the installer only installs once).
 //
-// KNOWN APP DEFECT (release 26.10.49): the Company step of the browser wizard dies with a 500 (setCanonicalVaultKey() is called with
-// $site_encryption_master_key, which is only set during the User step's request), so no roles, permission modules, categories or
-// ticket statuses are created. To get the post-install pictures, the SCRATCH copy's setup/index.php is patched (never the repository)
-// with:  sed -i 's/^    setCanonicalVaultKey(\$mysqli, \$site_encryption_master_key);/    setCanonicalVaultKey($mysqli, $site_encryption_master_key ?? randomString());/' $W/app/setup/index.php
-//
 // WIZ_CONFIG (optional): path of the copy's config.php. After the HTTPS-only picture the script sets $config_https_only = FALSE
 // there (what the guide describes for a private test server) so it can sign in and take the post-install pictures.
 
@@ -79,7 +74,7 @@ async function assertClean(page, label) {
   await go(page, '/setup/?checks');
   await assertClean(page, 'checks');
   // show a neutral web-root path instead of this sandbox's scratch directory
-  await page.evaluate(() => { document.querySelectorAll('td').forEach((td) => { if (/\/g1-wizard\/app$/.test(td.textContent.trim())) td.textContent = '/var/www/rivetmsp'; }); });
+  await page.evaluate(() => { document.querySelectorAll('td').forEach((td) => { if (/\/w1wiz\/app$|\/g1-wizard\/app$/.test(td.textContent.trim())) td.textContent = '/var/www/rivetmsp'; }); });
   await callout(page, [{ selector: 'a[href="?database"].btn', n: 1, side: 'tr' }]);
   await shot(page, `${g}/02-checks`, { fullPage: true });
   await clearCallouts(page);

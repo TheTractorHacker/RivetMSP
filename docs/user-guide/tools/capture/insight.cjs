@@ -3,12 +3,35 @@
 //
 //   cd /home/user/rivetmsp && NODE_PATH=$(npm root -g) node docs/user-guide/tools/capture/insight.cjs
 //   GUIDE_CLEAN=1 ...   writes call-out-free copies under images-clean/
+//   ONLY=dashboard ...  takes only 01-12 (dashboard), not the reports 20-44
+//   ONLY=reports ...    takes only the reports 20-44 (skips the dashboard)
 //
 // The administrator's dashboard is only read. The customise shots use the technician Sam Ortiz (tech2): the script changes
 // Sam's layout and puts it back with Reset to default at the end.
 
-const { launch, login, goto, shot, callout, clearCallouts, settle } = require('../lib.cjs');
+const { launch, login, goto, shot, callout, clearCallouts, settle, BASE } = require('../lib.cjs');
 const G = 'insight';
+
+// Sign-in is throttled on the shared demo when many writers log in, so sessions are kept between runs (GUIDE_SESSION_DIR, default
+// <tmp>/guide-sessions-w1) and a real sign-in happens only when the saved cookies no longer work.
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const SESS = process.env.GUIDE_SESSION_DIR || path.join(os.tmpdir(), 'guide-sessions-w1');
+async function cachedLogin(page, who) {
+  const ctx = page.context();
+  const f = path.join(SESS, `${who}.json`);
+  try {
+    const st = JSON.parse(fs.readFileSync(f, 'utf8'));
+    await ctx.addCookies(st.cookies);
+    await page.goto(`${BASE}/agent/dashboard.php`, { waitUntil: 'domcontentloaded' });
+    if (!/login\.php/.test(page.url())) return;
+    await ctx.clearCookies();
+  } catch (e) { /* no saved session yet */ }
+  await login(page, who);
+  fs.mkdirSync(SESS, { recursive: true });
+  fs.writeFileSync(f, JSON.stringify(await ctx.storageState()));
+}
 
 function fail(msg) { throw new Error('CAPTURE FAILED: ' + msg); }
 async function check(page, text = []) {
@@ -21,9 +44,10 @@ const W = 1680;
 
 (async () => {
   const { browser, page } = await launch({ width: W, height: 1000 });
+  if (process.env.ONLY !== 'reports') {
 
   // ============================================================ ADMIN: dashboard (read only) =====
-  await login(page, 'admin');
+  await cachedLogin(page, 'admin');
   await goto(page, '/agent/my_dashboard.php');
   await check(page, ['My dashboard', 'Waiting on you', 'Open tickets by status']);
   await page.waitForTimeout(800);
@@ -98,7 +122,7 @@ const W = 1680;
   await browser.close();
   const b2 = await launch({ width: W, height: 1000 });
   const p2 = b2.page;
-  await login(p2, 'tech2');
+  await cachedLogin(p2, 'tech2');
   await goto(p2, '/agent/my_dashboard.php?customise=1');
   await check(p2, ['My dashboard']);
   // start from the default
@@ -165,10 +189,13 @@ const W = 1680;
   await settle(p2);
   await b2.browser.close();
 
+  if (process.env.ONLY === 'dashboard') return; // ONLY=dashboard stops here: 01-12 only, no reports (20-44)
+  }
+
   // ============================================================ ADMIN: reports ====================
   const b3 = await launch({ width: W, height: 1000 });
   const pg = b3.page;
-  await login(pg, 'admin');
+  await cachedLogin(pg, 'admin');
   const R = '/agent/reports';
   async function report(url, name, text, items, opts = {}) {
     await goto(pg, url);

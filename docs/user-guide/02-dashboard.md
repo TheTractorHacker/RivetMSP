@@ -16,7 +16,7 @@ The dashboard is the page you open at the start of the day. It is a set of small
 
 Counts are worked out when the page loads. They do not update on their own, so reload the page to refresh them.
 
-> **What is new in this release.** The old fixed dashboard (separate Financial and Technical views) is gone. The same figures are now widgets you can add, remove, resize and reorder, and a **Waiting on you** band at the top ranks the work and money that need a person today. The old address `dashboard.php` redirects to the new page.
+> **New in release 26.10.49.** The old fixed dashboard (separate Financial and Technical views) is gone. The same figures are now widgets you can add, remove, resize and reorder, and a **Waiting on you** band at the top ranks the work and money that need a person today. The old address `dashboard.php` redirects to the new page.
 
 ## A quick tour
 
