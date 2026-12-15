@@ -507,4 +507,5 @@ pre.bg-body-tertiary, pre.bg-body-secondary, pre.bg-light, pre.bg-body { color: 
 .dropdown-item.active .tk-swatch, .dropdown-item:active .tk-swatch { box-shadow: 0 0 0 2px rgba(255,255,255,.55); }
 
 /* ---- Audit: short status pills ("Queued", "Enabled") wrapped onto two lines in table cells at 1440-1500px ---- */
-.table td .badge, .table th .badge { white-space: nowrap; }
+.badge { white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; }
+.badge.text-wrap { white-space: normal; }
