@@ -325,10 +325,12 @@ foreach ($section_pages as $key => $pages) {
                         </a>
                         <?php } ?>
                         <?php } ?>
+<?php if (lookupUserPermission("module_financial") >= 1) { // the Trips page needs the Financial module ?>
                         <a href="/agent/trips.php" class="dropdown-item<?php if ($current_page == "trips.php") { echo " active"; } ?>">
                             <span class="dropdown-item-icon"><i class="fas fa-route"></i></span>
                             <span class="text-truncate">Trips</span>
                         </a>
+<?php } ?>
                     </div>
                 </li>
                 <?php } ?>
