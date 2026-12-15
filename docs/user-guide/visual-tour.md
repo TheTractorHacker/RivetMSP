@@ -94,13 +94,13 @@ Start with [Getting started](01-getting-started.md) if you want words as well. T
 
 [Read the page: Service Desk: Tickets](05-service-desk-tickets.md)
 
-![The Service Desk group open in the sidebar listing Tickets, Recurring Tickets, Request service, CSAT Ratings, Requests, Problems and Changes](images/service-desk/01-sidebar-service-desk.png)
+![The Service Desk group open in the sidebar listing Tickets, Recurring Tickets, Request service, CSAT Ratings, Requests, AI actions, Problems and Changes](images/service-desk/01-sidebar-service-desk.png)
 
 *The Service Desk group.*
 
-![The Assignment tab with Asset, Location, Vendor and Vendor Ticket Number](images/service-desk/11-new-ticket-assignment.png)
+![The longer New Ticket form that opens from a contact's page, with Details tab showing Delivery Method, Due and Contract / SLA](images/service-desk/47-new-ticket-from-contact.png)
 
-***Assignment**.*
+*The form opened from a contact's page: client and contact are already chosen, and **Details** has **Delivery Method**, **Due** and **Contract / SLA**.*
 
 ![A closed ticket with the Reopen button and SLA meters both Met](images/service-desk/18-closed-ticket.png)
 
@@ -146,9 +146,9 @@ Start with [Getting started](01-getting-started.md) if you want words as well. T
 
 *The calendar in month view.*
 
-![The New Calendar pop-up with name and colour](images/field-work/08-06-new-calendar.png)
+![The Integrations page with My Calendar Color and Outlook Calendar Sync](images/field-work/08-10-my-calendar-color.png)
 
-***New Calendar**.*
+***Integrations** on your account page.*
 
 ![The new automation rule pop-up](images/field-work/08-17-new-automation-rule.png)
 
@@ -162,9 +162,9 @@ Start with [Getting started](01-getting-started.md) if you want words as well. T
 
 *The project list.*
 
-![The New menu with Ticket, Milestone and Task](images/field-work/09-06-project-new-menu.png)
+![The same pop-up after Edit, with Save and Cancel](images/field-work/09-19-task-edit.png)
 
-***New** adds a **Ticket**, **Milestone** or **Task** to this project.*
+*After **Edit**: the form.*
 
 ![Project Settings with the prefix and next number](images/field-work/09-16-project-settings.png)
 
@@ -424,13 +424,13 @@ Start with [Getting started](01-getting-started.md) if you want words as well. T
 
 [Read the page: Endpoints and RMM: overview, fleet and adding devices](25-endpoints-rmm-overview.md)
 
-![The Endpoints sidebar group expanded, with call-outs on the group heading, Agent Fleet and the Alerts entry](images/endpoints/25-01-sidebar.png)
+![The Endpoints sidebar group expanded, with call-outs on the group heading, the Devices sub-group, Device approvals and the Alerts entry](images/endpoints/25-01-sidebar.png)
 
-*The Endpoints group of the sidebar.*
+*The Endpoints group of the sidebar with every sub-group open.*
 
-![The Agent fleet page with call-outs on Add device, Quick download, the approval card and the offline list](images/endpoints/25-07-fleet.png)
+![The Add device page: client, ring and platform choices, then the Windows installer](images/endpoints/25-09-add-device.png)
 
-*Endpoints → Agent Fleet.*
+*Add device.*
 
 ![The Checks tab with disk space, restart and service options](images/endpoints/25-14-checks-tab.png)
 
@@ -444,9 +444,9 @@ Start with [Getting started](01-getting-started.md) if you want words as well. T
 
 *A device's asset page, RMM Overview tab.*
 
-![The script library with call-outs on New script, Starter pack, Filter and the Flags column](images/endpoints/26-10-script-library.png)
+![The Starter pack page with the installed counts and the script list](images/endpoints/26-11-starter-pack.png)
 
-*Endpoints → Scripts.*
+*Starter pack.*
 
 ![Check Policies, grouped by operating system, with a deploy count for each](images/endpoints/26-19-check-policies.png)
 
@@ -476,9 +476,9 @@ Start with [Getting started](01-getting-started.md) if you want words as well. T
 
 *Alerts.*
 
-![The Comet Backup settings with enable switches, server URL, webhook details and the client mapping](images/endpoints/28-09-comet-settings.png)
+![The device backup table with last backup, size and error columns](images/endpoints/28-08-backups-table.png)
 
-*Administration → Settings → Integrations → Backups.*
+*Device Backup Status.*
 
 ![The client's sidebar with RivetPanel under SUPPORT](images/endpoints/28-17-client-sidebar.png)
 
@@ -582,7 +582,7 @@ Start with [Getting started](01-getting-started.md) if you want words as well. T
 
 ![The Identity Providers page with Microsoft Entra and OpenID Connect sections](images/portal/33-admin-identity-provider.png)
 
-*Identity providers: Microsoft Entra (1) with its tenant and **Approved Entra directories** fields, OpenID Connect (2), **Link logins on first sign-in by email** (3), **Require the provider to confirm the email is verified** (4).*
+*Identity providers: Microsoft Entra (1), OpenID Connect (2), **Link logins on first sign-in by email** (3), **Require the provider to confirm the email is verified** (4), the Entra tenant box (5), **Approved Entra directories** (6) and **Allow a private (LAN) address for this provider** (7).*
 
 ### Guest links
 
