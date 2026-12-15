@@ -1,0 +1,12 @@
+canned_responses.php#q|list search box (filter, not a setting)
+category.php#q|list search box (filter, not a setting)
+holidays.php#q|list search box (filter, not a setting)
+service_catalog.php#q|list search box (filter, not a setting)
+sla_calendars.php#q|list search box (filter, not a setting)
+sla_policies.php#q|list search box (filter, not a setting)
+tag.php#q|list search box (filter, not a setting)
+ticket_status.php#q|list search box (filter, not a setting)
+ticket_template.php#q|list search box (filter, not a setting)
+worksheet_template.php#q|list search box (filter, not a setting)
+modals/user/user_invite.php#email|Invite User pop-up is commented out of the Users menu and no invite_user handler exists in the repo (see the note in the file)
+modals/user/user_invite.php#role|Same dead Invite User pop-up; no handler
