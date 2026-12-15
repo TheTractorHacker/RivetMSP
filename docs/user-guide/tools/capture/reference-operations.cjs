@@ -31,8 +31,7 @@ async function mark(page, id, selector, text) {
     { selector: '#backup_auto', n: 1, side: 'tr' },
     { selector: 'select[name=config_backup_frequency]', n: 2, side: 'tr' },
     { selector: 'input[name=config_backup_passphrase]', n: 3, side: 'tr' },
-    { selector: '#backup_allow_unencrypted', n: 4, side: 'tr' },
-    { selector: 'button[name=backup_master_key]', n: 5, side: 'tr' },
+    { selector: 'button[name=backup_master_key]', n: 4, side: 'tr' },
   ]);
   await shot(page, `${g}/01-backup-schedule`);
   await clearCallouts(page);

@@ -11,7 +11,7 @@
  *      holidays added to the default business-hours calendar (Thanksgiving Day and Christmas Day).
  *   3. Three canned responses.
  *   4. Notification addresses (all .example) on Settings > Notifications.
- *   5. Backups: "Allow unencrypted in-app backups" on (a backup passphrase is already saved by seed 01) and the daily
+ *   5. Backups: the daily
  *      schedule ticked. No backup file is created here; the capture script presses "Save to Server" once.
  * Depends only on seeds 00 and 01 (and the stock rows the installer creates).
  */
@@ -84,7 +84,6 @@ q("UPDATE settings SET
       config_ticket_new_ticket_notification_email = 'dispatch@lakeshoremsp.example',
       config_invoice_paid_notification_email = 'billing@lakeshoremsp.example',
       config_quote_notification_email = 'sales@lakeshoremsp.example',
-      config_backup_allow_unencrypted_override = 1,
       config_backup_auto_enabled = 1, config_backup_frequency = 'daily', config_backup_retain_count = 7
    WHERE company_id = 1");
 

@@ -197,23 +197,22 @@ Enter **Host**, **Port**, **Database**, an optional **Password** or **ACL userna
 
 Go to **Maintenance → Backups** (the page is titled **System Backup**).
 
-**Backups stay switched off until two things are set:** a **Backup encryption passphrase** of at least 16 characters, **and** a tick on **Allow unencrypted in-app backups**. The reason: the in-app zip holds the database dump and uploaded files as plain zip content; only the small manifest that carries the key for your stored secrets is encrypted with the passphrase. Until both are set, a red banner says so and **Download Backup** and **Save to Server** are greyed out. For a fully encrypted archive use `deploy/backup.sh` (see [Disaster recovery](#disaster-recovery-and-moving-to-a-new-server)).
+**Backups stay switched off until a passphrase is set:** a **Backup encryption passphrase** of at least 16 characters. The whole backup zip (database dump, uploaded files and the small manifest that carries the key for your stored secrets) is encrypted with it (zip AES-256), so no plain backup is ever written to disk. Until it is set, a red banner says so and **Download Backup** and **Save to Server** are greyed out. `deploy/backup.sh` is an alternative that also encrypts the whole archive (see [Disaster recovery](#disaster-recovery-and-moving-to-a-new-server)).
 
 ![The Backup page](images/operations/36-14-backup.png)
 
-*Figure 14 — Backups. (1) **Download Backup** builds a fresh zip for your browser and keeps no copy. (2) **Save to Server** stores one in the server's `backups` folder. (3) **Enable automatic backups via cron**. (4) **Backup encryption passphrase**. (5) **Allow unencrypted in-app backups**. (6) **Reveal** shows the master key after you type your own password.*
+*Figure 14 — Backups. (1) **Download Backup** builds a fresh zip for your browser and keeps no copy. (2) **Save to Server** stores one in the server's `backups` folder. (3) **Enable automatic backups via cron**. (4) **Backup encryption passphrase**. (5) **Reveal** shows the master key after you type your own password.*
 
-1. Type a passphrase of 16 or more characters under **Backup encryption passphrase** and keep a copy somewhere other than this server. Without it a backup cannot be restored onto a new server. A blank box keeps the saved one.
-2. Tick **Allow unencrypted in-app backups** if you accept the plain zip. The change is written to the audit log.
-3. For automatic backups tick **Enable automatic backups via cron**, choose **Daily** or **Weekly (Sunday)**, set **Keep last N backups** (1 to 90; older ones are deleted) and click **Save Schedule**. This needs the scheduler. Automatic files are marked **Auto**.
-4. Click **Save to Server**, or **Download Backup**. The tiles at the top show **Last Manual**, **Last Auto** and **Auto-Schedule**.
-5. Under **Encryption Key Backup** type your account password and click **Reveal** to see the master key that decrypts stored credentials after a restore. Keep an offline copy.
+1. Type a passphrase of 16 or more characters under **Backup encryption passphrase** and keep a copy somewhere other than this server. Without it a backup cannot be restored onto a new server. A blank box keeps the saved one. Open a downloaded zip with the same passphrase.
+2. For automatic backups tick **Enable automatic backups via cron**, choose **Daily** or **Weekly (Sunday)**, set **Keep last N backups** (1 to 90; older ones are deleted) and click **Save Schedule**. This needs the scheduler. Automatic files are marked **Auto**.
+3. Click **Save to Server**, or **Download Backup**. The tiles at the top show **Last Manual**, **Last Auto** and **Auto-Schedule**.
+4. Under **Encryption Key Backup** type your account password and click **Reveal** to see the master key that decrypts stored credentials after a restore. Keep an offline copy.
 
 ![Backup history and file actions](images/operations/36-18-backup-history.png)
 
 *Figure 15 — **Backup History**. (1) The type badge (**Manual** or **Auto**). (2) Download a stored file again. (3) Delete it.*
 
-To send every backup to an S3-compatible bucket as well, use **Remote Storage (S3-compatible)**: fill in **Endpoint URL** (blank for AWS S3), **Region**, **Bucket**, **Access Key**, **Secret Key**, an optional **Key Prefix**, leave **Path-style addressing** on for self-hosted services, tick **Upload backups to S3-compatible storage**, then **Save Remote Storage** and **Test Connection**.
+To send every backup to an S3-compatible bucket as well, use **Remote Storage (S3-compatible)**: fill in **Endpoint URL** (blank for AWS S3), **Region**, **Bucket**, **Access Key**, **Secret Key**, an optional **Key Prefix**, leave **Path-style addressing** on for self-hosted services (a new endpoint on a private LAN address is refused unless you tick **Allow a private (LAN) address for this integration** under the **Endpoint URL**; the default accepts public hosts only), tick **Upload backups to S3-compatible storage**, then **Save Remote Storage** and **Test Connection**.
 
 ![The Remote Storage card](images/operations/36-15-backup-remote-storage.png)
 
@@ -255,20 +254,20 @@ Go to **Maintenance → Update**.
 
 ![The Update page](images/operations/36-20-update.png)
 
-*Figure 20 — Update, on the demo, which is not a git checkout. The headline reads **Could not check for updates**; the tiles show **Running**, **Latest on Production**, **Database** and **RivetCore**; **Checks** lists what the updater needs.*
+*Figure 20 — Update (version 26.10.53, database 2.6.149, RivetCore 1.0.0-rc.80), on the demo, which is not a git checkout. The headline reads **Could not check for updates**; the tiles show **Running**, **Latest on Production**, **Database** and **RivetCore**; **Checks** lists what the updater needs. The **Back up first** switch and the update buttons appear only when an update is waiting, so they are not visible here.*
 
 The headline is one of **Up to date**, **Update available**, **Database update needed**, **Could not check for updates** or a mismatch warning. Buttons appear only when needed:
 
-- **Update App** runs `git pull` for the release channel's branch. **FORCE Update App** hard-resets to the channel and discards files changed by hand on the server.
+- **Update App** first checks that the channel's branch can be fast-forwarded and then pulls it. A checkout that has diverged from the channel is refused with nothing changed (use **FORCE Update App** only if you accept losing local changes). It is rate limited: after a few clicks within a minute the page asks you to wait a minute. **FORCE Update App** hard-resets to the channel and discards files changed by hand on the server.
 - **Update Database** applies the database steps from the installed version to the latest, in order, once the new code is in place.
 
-Take a backup first; the page warns that updates should not be run without one. The **Checks** panel tests, without contacting the update source, that git is installed, the folder is a git checkout, the web user can write to it, the update source is set, and the database matches the code. Each failed check shows a **Fix**.
+The **Back up first** switch above the buttons is on by default (badge **Recommended**). With it on, **Update App** and **Update Database** first save a full backup to the server's `backups` folder (and to remote storage if that is set up); if the backup fails, the update does not run. The line under it shows how old the last backup on this server is, with a link to **Manage backups**. The confirmation pop-up says whether a backup will be taken. Turn the switch off only if you have your own snapshot. The **Checks** panel tests, without contacting the update source, that git is installed, the folder is a git checkout, the web user can write to it, the update source is set, and the database matches the code. Each failed check shows a **Fix**.
 
 ![The release channel and update history](images/operations/36-21-update-channel.png)
 
 *Figure 21 — **Release channel**: **Production** (tested, stable releases, recommended for a live system) or **Beta** (early access, for a test server). Switching never installs older code. **Update history** lists app, database and channel changes recorded in the activity log.*
 
-On the command line the same steps are `scripts/update_cli.php --update`, `--force_update`, `--update_db` and `--rewrap_secrets`, and `deploy/update.sh` wraps them with a mandatory backup. Updating by git could not be exercised in the demo and is not verified on a live server.
+On the command line the same steps are `scripts/update_cli.php --update`, `--force_update`, `--update_db` and `--rewrap_secrets`, and `deploy/update.sh` wraps them with a mandatory backup. If your server has the root update helper installed (`deploy/install-web-update.sh`, one sudo rule), **Update App** runs through it: it takes its own backup, updates as the owner of the files, runs composer and the database steps and reloads PHP-FPM; **FORCE Update App** is then not offered in the page. Without the helper, the page only updates a checkout owned by the web server user and otherwise tells you how to install the helper. Not verified in the demo. Updating by git could not be exercised in the demo and is not verified on a live server.
 
 **Note.** When the update source cannot be reached, the red box reads "Could not find execute 'git fetch'." That wording is the application's own.
 
@@ -299,7 +298,6 @@ The Backups page restores nothing by itself. A restore replaces the whole databa
 | **Frequency** | **Daily**, **Weekly (Sunday)** |
 | **Keep last N backups** | 1 to 90 (7 by default) |
 | **Backup encryption passphrase** | 16 or more characters, required |
-| **Allow unencrypted in-app backups** | Off by default; required for the in-app builder |
 
 ## Tips and good practice
 

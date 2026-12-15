@@ -212,8 +212,7 @@ const MODAL = '.modal.show .modal-dialog';
       { selector: 'a.btn', text: 'Save to Server', n: 2, side: 'tr' },
       { selector: '#backup_auto', n: 3, side: 'tr' },
       { selector: 'input[name=config_backup_passphrase]', n: 4, side: 'tr' },
-      { selector: '#backup_allow_unencrypted', n: 5, side: 'tr' },
-      { selector: 'button[name=backup_master_key]', n: 6, side: 'tr' },
+      { selector: 'button[name=backup_master_key]', n: 5, side: 'tr' },
     ]);
     await shot(page, `${g}/36-14-backup`);
     await clearCallouts(page);

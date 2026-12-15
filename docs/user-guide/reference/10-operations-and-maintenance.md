@@ -6,7 +6,7 @@ This chapter lists every setting on the Maintenance pages that keep RivetMSP saf
 
 **Who can use these pages.** Administrators only. These pages are not a permission module with Read, Modify and Full levels: a role is either flagged as Administrator or it is not, and anyone else gets "Your role does not have admin access". None of them needs a module switched on, except that automatic backups and the main job need the **Enable Cron Job** switch (Settings → Notifications).
 
-> **Careful.** Backups, restore drills, updates and the cron "Run now" buttons act on the live server. Take a backup before an update. The restore drill never touches live data; nothing on the Backups page restores over the live database.
+> **Careful.** Backups, restore drills, updates and the cron "Run now" buttons act on the live server. Leave **Back up first** on when you update. The restore drill never touches live data; nothing on the Backups page restores over the live database.
 
 ---
 
@@ -16,39 +16,31 @@ This chapter lists every setting on the Maintenance pages that keep RivetMSP saf
 
 ![The Backups page: schedule, passphrase and master key](../images/reference/operations/01-backup-schedule.png)
 
-*Figure 1: Backups. (1) Automatic backup switch. (2) Frequency. (3) Backup encryption passphrase. (4) Allow unencrypted in-app backups. (5) Reveal the master key.*
+*Figure 1: Backups. (1) Automatic backup switch. (2) Frequency. (3) Backup encryption passphrase. (4) Reveal the master key.*
 
-**In-app backups need two settings, both required.** A backup of any kind (Download Backup, Save to Server and the automatic one) is refused unless (a) a **Backup encryption passphrase** of 16 or more characters is saved **and** (b) **Allow unencrypted in-app backups** is ticked. This was checked in the code: the red banner at the top of the page, the greyed buttons and the cron job all test both conditions (`admin/backup.php`, `build_backup()` in `admin/post/backup.php`, `cron/cron.php`). The passphrase alone is not enough. Both are saved with **Save Schedule**.
+**In-app backups need one setting.** A backup of any kind (Download Backup, Save to Server and the automatic one) is refused unless a **Backup encryption passphrase** of 16 or more characters is saved. Every file in the zip (database dump, uploads and manifest) is then encrypted with it (zip AES-256), so no plain backup is ever written. Checked in the code (`admin/backup.php`, `build_backup()` in `admin/post/backup.php`). Earlier betas also demanded an **Allow unencrypted in-app backups** tick; that setting no longer exists. The passphrase is saved with **Save Schedule**.
 
 | Setting | Default | What it does, and when to change it |
 |---|---|---|
 | **Enable automatic backups via cron** <!--f:backup.php#config_backup_auto_enabled--> | Off (a new install; the demo is seeded on) | Lets the main cron job take a backup on the chosen frequency. Turn on for any live system. Needs cron enabled. [Details](#enable-automatic-backups-via-cron) |
 | **Frequency** <!--f:backup.php#config_backup_frequency--> | Daily | **Daily** or **Weekly (Sunday)**. Daily is safer; weekly only suits a system that changes rarely. [Details](#enable-automatic-backups-via-cron) |
 | **Keep last N backups** <!--f:backup.php#config_backup_retain_count--> | 7 | How many backup files stay in the server's `backups` folder, 1 to 90. Older automatic backups are deleted after each automatic run. Raise it if you want a longer history and have disk space. |
-| **Backup encryption passphrase (required, 16+ characters)** <!--f:backup.php#config_backup_passphrase--> | None | Encrypts the small manifest that carries the key to your stored secrets. Leave blank to keep the saved one. [Details](#backup-encryption-passphrase) |
-| **Allow unencrypted in-app backups** <!--f:backup.php#config_backup_allow_unencrypted_override--> | Off (the box is only ticked in the demo, where it was seeded) | Permits the in-app builder to write a zip whose database dump and files are not encrypted. Required for any in-app backup. [Details](#allow-unencrypted-in-app-backups) |
+| **Backup encryption passphrase (required, 16+ characters)** <!--f:backup.php#config_backup_passphrase--> | None | Encrypts the whole backup zip (zip AES-256), including the manifest that carries the key to your stored secrets. Leave blank to keep the saved one. [Details](#backup-encryption-passphrase) |
 
 ### Enable automatic backups via cron
 - **What it affects:** the main cron job (`cron/cron.php`). When on, each run checks whether an automatic backup already exists for today (Daily) or for this week (Weekly) and takes one if not. After a successful run it deletes backups beyond **Keep last N**, writes an app-log entry and sends the file to remote storage if that is on.
 - **Default:** off. The column is added by a database update as 0 and the form default is the same.
 - **Example:** Daily, keep 14. The cron job runs every hour; the first run after midnight server time makes `itflow_<date>_auto.zip`, and the other 23 runs that day do nothing.
-- **If set badly:** with the switch on but cron disabled (Settings → Notifications → **Enable Cron Job**) nothing is ever taken; the **Last Auto** tile shows "Never" and the page raises a stale alert after 26 hours (see [Backup stale after](#backup-stale-after-hours)). With the passphrase or unencrypted setting missing, each run is refused, an app-log error is written and a notification is sent.
+- **If set badly:** with the switch on but cron disabled (Settings → Notifications → **Enable Cron Job**) nothing is ever taken; the **Last Auto** tile shows "Never" and the page raises a stale alert after 26 hours (see [Backup stale after](#backup-stale-after-hours)). With the passphrase missing, each run is refused, an app-log error is written and a notification is sent.
 - **Note on Weekly.** The label says "Sunday", but the code only checks whether an automatic backup exists in the current ISO week (Monday to Sunday). In practice the first cron run after Monday 00:00 takes the weekly backup. Not verified on a live server.
 - **See also:** [Back up RivetMSP](../36-system-settings-maintenance.md#back-up-rivetmsp), [Scheduled jobs](#scheduled-jobs-cron-manager).
 
 ### Backup encryption passphrase
-- **What it affects:** every backup. Each backup holds `backup-manifest.json.enc`, which contains the settings key that unlocks stored secrets (mail and API passwords, TOTP seeds, the credentials vault). The manifest is encrypted with this passphrase (AES-256, 600,000 PBKDF2 rounds), so the key never sits in a backup in plain text. The passphrase is stored encrypted in the settings table.
+- **What it affects:** every backup. The zip is encrypted entry by entry with zip AES-256, and it holds `backup-manifest.json.enc`, which contains the settings key that unlocks stored secrets (mail and API passwords, TOTP seeds, the credentials vault). The manifest is additionally encrypted with this passphrase (AES-256, 600,000 PBKDF2 rounds), the same scheme `deploy/backup.sh` uses, so the key never sits in a backup in plain text. The passphrase is stored encrypted in the settings table.
 - **Default:** none. Backups are off until one is set. Minimum 16 characters; a shorter one is rejected and nothing on the form is saved.
 - **Example:** a random 24-character passphrase kept in your password manager and in a sealed envelope, not on the server.
-- **If set badly:** if you lose it, a backup cannot be restored onto a new server because the settings key cannot be read. If you leave the box blank on save, the old passphrase is kept (it is not cleared).
+- **If set badly:** if you lose it, the zip cannot be opened and a backup cannot be restored onto a new server. If you leave the box blank on save, the old passphrase is kept (it is not cleared).
 - **See also:** [Disaster recovery](../36-system-settings-maintenance.md#disaster-recovery-and-moving-to-a-new-server), [Restore from Backup](../00-first-time-setup.md#restore-a-backup-instead).
-
-### Allow unencrypted in-app backups
-- **What it affects:** whether **Download Backup**, **Save to Server** and the automatic backup run at all. The in-app zip holds `db.sql` and `uploads.zip` as plain zip content; only the manifest is encrypted. `deploy/backup.sh` encrypts the whole archive and does not need this switch.
-- **Default:** off. Turning it on or off is written to the audit log with your name.
-- **Example:** a small MSP that keeps `backups/` on an encrypted disk and copies files to a private bucket ticks it knowingly.
-- **If set badly:** left on without disk encryption, anyone who can read the backup file or the S3 bucket can read every ticket, client record and file in clear. Left off, all in-app backups are refused (red banner on the page).
-- **See also:** [Back up RivetMSP](../36-system-settings-maintenance.md#back-up-rivetmsp).
 
 ### Encryption Key Backup (Reveal)
 
@@ -74,12 +66,13 @@ These have no stored setting. **Download Backup** builds a fresh zip for your br
 
 ![Remote Storage card](../images/reference/operations/02-backup-remote-storage.png)
 
-*Figure 2: Remote Storage. Nothing is saved until you click **Save Remote Storage**.*
+*Figure 2: Remote Storage. The tick under **Endpoint URL** allows a private (LAN) address. Nothing is saved until you click **Save Remote Storage**.*
 
 | Setting | Default | What it does, and when to change it |
 |---|---|---|
 | **Upload backups to S3-compatible storage** <!--f:backup.php#config_backup_s3_enabled--> | Off | After every manual save and every automatic backup, also uploads the file to the bucket. Keep on for an off-server copy. [Details](#upload-backups-to-s3-compatible-storage) |
-| **Endpoint URL** <!--f:backup.php#config_backup_s3_endpoint--> | Blank (real AWS S3) | S3 API address of RustFS, MinIO or another provider, for example `https://s3.example.com:9000`. Leave blank for AWS. |
+| **Endpoint URL** <!--f:backup.php#config_backup_s3_endpoint--> | Blank (real AWS S3) | S3 API address of RustFS, MinIO or another provider, for example `https://s3.example.com:9000`. Leave blank for AWS. Public hosts only unless the LAN switch below is ticked. |
+| **Allow a private (LAN) address for this integration** <!--f:backup.php#outbound_allow_private--> | Off | Under the Endpoint URL. Off: a newly typed endpoint must be a public host, so a LAN address such as `http://10.0.0.5:9000` is refused on save (cloud-metadata and link-local addresses are never allowed). Tick it for a self-hosted RustFS or MinIO on your own network; an endpoint already saved is kept as is. |
 | **Region** <!--f:backup.php#config_backup_s3_region--> | us-east-1 | Region name the provider expects. A blank save is stored as us-east-1. Self-hosted services usually accept the default. |
 | **Bucket** <!--f:backup.php#config_backup_s3_bucket--> | Empty | Name of an existing bucket. Required on the form. |
 | **Access Key** <!--f:backup.php#config_backup_s3_access_key--> | Empty | The key ID of an account that may write to the bucket. |
@@ -91,7 +84,7 @@ These have no stored setting. **Download Backup** builds a fresh zip for your br
 - **What it affects:** an off-server copy of every backup. The upload result (ok or failed, with the reason) is shown in the **Last backup run** tile under Recovery status and in the app log. A failed upload does not delete the local file.
 - **Default:** off. Path-style addressing is on and the region is us-east-1.
 - **Example:** `https://s3.example.com:9000`, bucket `msp-backups`, prefix `rivetmsp/`, path-style on.
-- **If set badly:** a wrong secret or bucket gives "S3 upload failed" in the app log while the page still says the local backup was saved. Use **Test Connection** (it uses what is typed in the form, including unsaved changes, and falls back to the saved secret when the box is blank) before relying on it. The bucket holds the same plain-zip contents described under [Allow unencrypted in-app backups](#allow-unencrypted-in-app-backups), so restrict it.
+- **If set badly:** a wrong secret or bucket gives "S3 upload failed" in the app log while the page still says the local backup was saved. Use **Test Connection** (it uses what is typed in the form, including unsaved changes, and falls back to the saved secret when the box is blank) before relying on it. The files in the bucket are the same passphrase-encrypted zips, but still restrict the bucket.
 - **See also:** [Back up RivetMSP](../36-system-settings-maintenance.md#back-up-rivetmsp).
 
 ---
@@ -256,7 +249,7 @@ A field filled from a server environment variable (`RIVETMSP_REDIS_*`) is read-o
 |---|---|---|
 | **Release channel** (Production / Beta) <!--f:update.php#release_channel--> | Production | Which branch **Update App** follows. Keep Production on a live system. [Details](#release-channel) |
 
-The page's buttons are actions, not settings: **Update App** pulls the channel's branch, **FORCE Update App** hard-resets to it and discards files edited by hand on the server, and **Update Database** applies the database steps in order. They appear only when needed. Take a backup first. See [Update RivetMSP](../36-system-settings-maintenance.md#update-rivetmsp).
+The page's buttons are actions, not settings: **Update App** checks that the channel's branch can be fast-forwarded (a diverged checkout is refused with nothing changed) and pulls it, at most a few times a minute per administrator; **FORCE Update App** hard-resets to it and discards files edited by hand on the server; **Update Database** applies the database steps in order. They appear only when needed. Above them the **Back up first** switch (on by default, not stored: it is ticked again every time the page opens) saves a full backup to the server, and to remote storage if set up, before either action, and stops the update if that backup fails. With the root update helper installed (`deploy/install-web-update.sh`) the helper does the update as the file owner and takes its own backup; **FORCE Update App** is then not offered in the page. Not verified in the demo. See [Update RivetMSP](../36-system-settings-maintenance.md#update-rivetmsp).
 
 #### Release channel
 - **What it affects:** the code your server receives on the next **Update App**. Production follows the tested, stable branch; Beta follows the early-access branch with newer features and unfinished work.
