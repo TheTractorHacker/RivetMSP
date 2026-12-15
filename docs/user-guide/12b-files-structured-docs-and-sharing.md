@@ -1,6 +1,6 @@
 # Files, structured documentation, relationships and sharing
 
-The second half of the documentation chapter covers physical and written records: racks, printers, network drives, files and documents, structured documentation (fixed-field records such as a firewall sheet), the Relationships card that ties records together, and expiring share links. Licenses, domains, certificates, networks, vendors and services are in [Documentation records](12-documentation-records.md).
+The second half of the documentation chapter covers physical and written records: racks, printers, network drives, files and documents, structured documentation (fixed-field records such as a firewall sheet), the Relationships window that ties records together, and expiring share links. Licenses, domains, certificates, networks, vendors and services are in [Documentation records](12-documentation-records.md).
 
 | | |
 |---|---|
@@ -42,7 +42,7 @@ Each rack card lists **Description**, **Type**, **Model**, **Depth**, **Location
 
 ![A document page](images/documentation/12-13-document-page.png)
 
-*Figure 5 — A document page with action buttons, **Related Items**, **Portal Collaboration**, **Revisions** and the Relationships card.*
+*Figure 5 — A document page with action buttons, **Related Items**, **Portal Collaboration**, and **Revisions**.*
 
 The buttons are **Edit**, **Share**, **PDF Export**, **Print**, **Archive** and **Delete**. **Related Items** lists linked assets, contacts, licenses, files and vendors with a **+** to add more and an unlink button on each. **Portal Collaboration** says whether the document is visible to the client in the portal. **Revisions** lists earlier versions.
 
@@ -96,13 +96,13 @@ A password field is **lighter weight than the credential vault**: there is no pa
 
 ### Link records with Relationships
 
-Asset, domain, certificate, document, contact, KB article and ticket pages end with a **Relationships** card.
+Relationships tie one record to others: an asset *runs on* a hypervisor, a certificate *depends on* a domain, a runbook *documents* a server. On the **ticket** page they are a **Relationships** card at the bottom of the page. On the pages of **assets, contacts, domains, certificates, documents, vendors and KB articles** the card is gone: open **Edit** and click the **Relationships** button at the bottom left of the pop-up (the figure shows the window it opens). The list row menus of credentials, licenses, services, networks, locations, domains and certificates also keep a **Relationships** item.
 
 ![Link item window](images/documentation/12-18-link-item.png)
 
-*Figure 10 — **Link item** to an asset: choose a **Relationship**, the **Type** of record, search, add a note, click **Link**.*
+*Figure 10 — The Relationships window of an asset, with its **Link item** form below the lists: choose a **Relationship**, the **Type** of record, search, add a note, click **Link**.*
 
-Relationship types are **depends on**, **runs on**, **supported by**, **documented by** and **related**. The card shows links you made (with an unlink button), read-only rows derived from the older link tables (marked "from ..."), what refers to this record, and an **Impact: what depends on this** list that follows depends-on, runs-on and supported-by links up to three levels.
+Relationship types are **depends on**, **runs on**, **supported by**, **documented by** and **related**. The window shows links you made (with an unlink button), read-only rows derived from the older link tables (marked "from ..."), what refers to this record, and an **Impact: what depends on this** list that follows depends-on, runs-on and supported-by links up to three levels.
 
 ### Share a document, file or credential
 

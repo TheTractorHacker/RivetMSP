@@ -34,6 +34,7 @@ async function assets(page) {
     { selector: sel2('show_column[]'), n: 5 },
     { selector: 'button[data-modal-url*="asset_add"]', n: 6, side: 'tr' },
     { selector: 'a[href*="archived="]', n: 7, side: 'tr' },
+    { selector: 'a[href*="asset_trash.php"]', n: 8, side: 'tr' },
   ]);
   await shot(page, 'documentation/11-01-assets-list');
 
@@ -98,6 +99,18 @@ async function assets(page) {
   // 11 archived view
   await goto(page, `/agent/assets.php?client_id=${id.blp}&archived=1`);
   await shot(page, 'documentation/11-11-assets-archived');
+
+  // 18 the Trash (assets deleted in the last 30 days; seed 24 puts three there)
+  await page.setViewportSize({ width: 1680, height: 700 });
+  await goto(page, '/agent/asset_trash.php');
+  await co(page, [
+    { selector: '#trashBulkBar', n: 1 },
+    { selector: 'thead th:has-text("Days left")', n: 2 },
+    { selector: 'td[data-trash-status] .badge', n: 3 },
+    { selector: 'tbody tr:first-child td:last-child', n: 4, side: 'tr' },
+  ]);
+  await shot(page, 'documentation/11-18-asset-trash');
+  await page.setViewportSize({ width: 1440, height: 900 });
 }
 
 async function assetPage(page) {
@@ -112,6 +125,8 @@ async function assetPage(page) {
     { selector: '.breadcrumb ~ div .btn-outline-primary', n: 4 },
     { selector: 'h3:has-text("Interfaces")', n: 5 },
     { selector: '#asset-details-content .col-md-3 .card-dark:has-text("Assignment")', n: 6 },
+    { selector: '.asset-lifecycle-menu button', n: 7 },
+    { selector: '.card-dark:has(h5.card-title:text-is("Network"))', n: 8 },
   ]);
   await shot(page, 'documentation/11-12-asset-page');
   await shot(page, 'documentation/11-13-asset-page-full', { fullPage: true });
@@ -127,9 +142,11 @@ async function assetPage(page) {
   await co(page, [{ selector: '.dropdown-menu.show', n: 1 }]);
   await shot(page, 'documentation/11-15-asset-link-menu');
   await page.locator('body').click({ position: { x: 700, y: 500 } });
-  // interface add
-  await tall(page, 1100);
+  // interface add (subnet mask, default gateway and DNS servers are below the addresses)
+  await tall(page, 1250);
   await openModal(page, 'asset_interface_add.php');
+  await modalTab(page, 'Network');
+  await co(page, [{ selector: fg('Subnet Mask'), n: 1 }, { selector: fg('Default Gateway'), n: 2 }, { selector: fg('DNS Servers'), n: 3 }]);
   await shot(page, 'documentation/11-16-interface-add');
   await closeModal(page);
   // edit: history tab
@@ -137,6 +154,26 @@ async function assetPage(page) {
   await openModal(page, 'asset_edit.php');
   await modalTab(page, 'History');
   await shot(page, 'documentation/11-17-asset-edit-history');
+  await closeModal(page);
+  // edit pop-up: the Relationships button sits at the left of the footer
+  await tall(page, 1100);
+  await openModal(page, 'asset_edit.php');
+  await co(page, [{ selector: '.modal.show .modal-footer button:has-text("Relationships")', n: 1 }]);
+  await shot(page, 'documentation/11-21-asset-edit-relationships');
+  await closeModal(page);
+  // Manage menu and the Move to Trash window, on an asset that has a computer agent (so the agent notice shows)
+  const D = asset('DT-NSD-33');
+  await page.setViewportSize({ width: 1680, height: 1000 });
+  await goto(page, `/agent/asset_details.php?client_id=${C}&asset_id=${D}`);
+  await page.locator('.asset-lifecycle-menu button').first().click();
+  await page.waitForTimeout(400);
+  await co(page, [{ selector: '.asset-lifecycle-menu .dropdown-menu.show', n: 1 }]);
+  await shot(page, 'documentation/11-19-asset-manage-menu');
+  await page.locator('.asset-lifecycle-menu a[data-lc-do=delete]').first().click();
+  await page.waitForSelector('.modal.show .modal-content', { timeout: 10000 });
+  await page.waitForTimeout(900);
+  await co(page, [{ selector: '.modal.show .alert-warning', n: 1 }, { selector: '.modal.show #lcConfirmName', n: 2 }]);
+  await shot(page, 'documentation/11-20-asset-move-to-trash');
   await closeModal(page);
   await page.setViewportSize({ width: 1440, height: 900 });
 }
@@ -189,7 +226,14 @@ async function records(page) {
   const a = asset('NSD-SRV-01');
   await goto(page, `/agent/asset_details.php?client_id=${C}&asset_id=${a}`);
   await tall(page, 1100);
-  await openModal(page, 'link_add.php');
+  // the window the Relationships button in the Edit pop-up opens (the Link item form is inside it)
+  await page.evaluate((aid) => {
+    const el = document.createElement('a'); el.className = 'ajax-modal'; el.href = '#';
+    el.setAttribute('data-modal-url', `modals/relationships/relationships.php?type=asset&id=${aid}`);
+    document.body.appendChild(el); el.click();
+  }, a);
+  await page.waitForSelector('.modal.show .modal-content', { timeout: 10000 });
+  await page.waitForTimeout(1500);
   await shot(page, 'documentation/12-18-link-item');
   await closeModal(page);
 }

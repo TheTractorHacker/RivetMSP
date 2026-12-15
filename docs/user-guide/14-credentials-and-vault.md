@@ -62,6 +62,8 @@ A credential made from the asset's **New** menu or **Login** tab is created alre
 
 Every reveal and copy is written to the activity log. A user who reveals more than **30** values in 10 minutes (the default) is blocked and the administrators are notified. Users who sign in with single sign-on, with no local password, are not asked for the step-up password.
 
+The limit covers every place that shows credential values, not only the eye button. Each credential listed on an **asset page**, **contact page**, the client overview, the credential edit form, a share link and the global search counts as one reveal and writes an activity-log line. When you are over the limit those rows show **Hidden: you reached the credential reveal limit** instead of the values; wait a few minutes and reload.
+
 ### View a credential
 
 Click a name or use the view window to see all the fields, notes and **Rotation Due** in one place.
@@ -86,7 +88,7 @@ Use **New Folder** from the arrow menu, **Move** from the row menu or **Bulk Act
 
 ### Import and export
 
-**Import** (inside a client) takes a CSV. The heading line is: Name, Description, Username, Password, TOTP, URI. **Export** downloads the list with decrypted values, so handle the file as sensitive.
+**Import** (inside a client) takes a CSV. The heading line is: Name, Description, Username, Password, TOTP, URI. **Export** downloads the list with decrypted values, so handle the file as sensitive. An export, and the client PDF that prints credentials, counts every credential in it against the reveal limit and **needs your password again**: if it was not entered recently, the page tells you to reveal any credential first (that asks for your password) and then repeat the export. Single-sign-on users with no local password are not asked.
 
 ![Import credentials](images/documentation/14-09-credential-import.png)
 
@@ -152,7 +154,7 @@ Credentials of a user are unlocked by that user's own password. A user without a
 | See the list, reveal, copy | Credentials: **Read** |
 | Add, edit, move, share, import, archive | **Modify** |
 | Delete (also bulk delete) | **Full** |
-| Export | **Read** (the CSV holds decrypted values) |
+| Export (and the client PDF) | **Read**, plus a recent password entry (the CSV holds decrypted values) |
 | Rotation report | **Read** |
 
 ## Tips and good practice

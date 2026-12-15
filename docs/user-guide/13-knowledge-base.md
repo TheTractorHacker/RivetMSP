@@ -48,7 +48,7 @@ Each card shows the title, a preview, the scope badge (**Central** or the client
 4. **Review Schedule.**
 5. **Upload Attachment.** Attachments are listed above it with **View**, **Download** and **Delete**.
 
-The sidebar also has **Edit**, **Delete** and an **Embeds** card. The page ends with the Relationships card ([Relationships](12b-files-structured-docs-and-sharing.md#link-records-with-relationships)).
+The sidebar also has **Edit**, **Delete** and an **Embeds** card. Links to assets and other records are in the **Relationships** button of the article's **Edit** pop-up ([Relationships](12b-files-structured-docs-and-sharing.md#link-records-with-relationships)).
 
 ## Common tasks
 

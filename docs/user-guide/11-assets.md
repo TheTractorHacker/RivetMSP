@@ -5,7 +5,7 @@ Assets are the devices you look after for a client: PCs, laptops, servers, switc
 | | |
 |---|---|
 | **Where to find it** | Inside one client: **Clients** → pick the client → **Documentation** → **Assets**. Across every client: **Client Overview** → **Documentation** → **Assets**. |
-| **Who can use it** | Permission module **Support** (`module_support`): **Read** to view, **Modify** to add, edit, copy and use the bulk actions, and an **Administrator** role to archive, restore or delete (the row menu shows **Archive** only to administrators). |
+| **Who can use it** | Permission module **Support** (`module_support`): **Read** to view, **Modify** to add, edit, copy, link and use the bulk actions, and to **Archive** or **Unarchive**; **Full** to move an asset to the Trash, restore it from the Trash or delete it for good (see [Permissions](#permissions)). |
 | **Turn it on** | **Administration** → **Settings** → **Modules** → **Show IT Documentation**. It is on in a standard install. |
 
 ## What it's for
@@ -29,6 +29,7 @@ Assets always belong to one client. The per-client list shows only that client; 
 5. **Show Additional Columns.** Adds **MAC Address**, **Purchase Date**, **Install Date** and **Warranty Expire** columns.
 6. **New Asset.** Opens the New Asset window. The arrow beside it holds **Import** (per-client list only) and **Export**.
 7. **Archived.** Switches between live and archived assets.
+8. **Trash.** Opens the [Asset Trash](#the-trash). Shown only to people with **Full** on Support.
 
 **Firewall/Router assets do not appear in any tab.** The list code leaves them out of every tab and count; see [Tips](#tips-and-good-practice).
 
@@ -38,7 +39,7 @@ Each row shows the name with a yellow star for a favorite, the description and a
 
 *Figure 2 — The row menu (1) and the Type cell with its web-address link (2).*
 
-1. **Row menu (the three dots).** **Edit**, **Copy** (duplicates the asset into a new one) and, for administrators, **Archive**. On the **Archived** view the menu offers **Restore** and **Delete** instead.
+1. **Row menu (the three dots).** **Edit**, **Copy** (duplicates the asset into a new one) and, for administrators, **Archive**. On the **Archived** view the menu offers **Restore** and **Move to Trash** instead. Everyone else uses the **Manage** menu on the asset page, which follows the permission levels (see [Manage an asset](#manage-an-asset-archive-trash-retire-revoke)).
 2. **Type cell.** The small arrow icon opens the asset's **URI**, **URI 2** or **Client URI**.
 
 ![The company-wide Assets list](images/documentation/11-03-assets-all-clients.png)
@@ -62,7 +63,7 @@ Each row shows the name with a yellow star for a favorite, the description and a
 
 *Figure 5 — Assignment tab.*
 
-4. On **Network**, pick the **Network**, enter an **IPv4 Address** (or tick the box beside it for DHCP), **MAC Address**, **IPv6 Address** and **NAT Address**, plus **URI**, **URI 2**, **Client URI** (shown to the client in the portal) and an **AnyDesk ID**.
+4. On **Network**, pick the **Network**, enter an **IPv4 Address** (or tick the box beside it for DHCP), **MAC Address**, **IPv6 Address** and **NAT Address**, plus **URI**, **URI 2**, **Client URI** (shown to the client in the portal) and an **AnyDesk ID**. The subnet mask, default gateway and DNS servers are entered per interface, see [Add or change a network interface](#add-or-change-a-network-interface).
 
 ![New Asset, Network tab](images/documentation/11-07-new-asset-network.png)
 
@@ -102,7 +103,7 @@ Creating an asset also creates its first network interface (named `01`, marked p
 | **Set Status** | Changes the status. |
 | **Create Tickets** | Creates one ticket per selected asset. |
 | **Transfer to Client** | Moves the assets to another client. |
-| **Archive** | Archives the selection (administrators). On the archived view: **Restore** and **Delete**. |
+| **Archive** | Archives the selection (Support **Modify**). On the archived view: **Restore** (Modify) and **Move to Trash** (Support **Full**). |
 
 ### Show extra columns
 
@@ -120,13 +121,40 @@ Choose columns in **Show Additional Columns**. Warranty dates are the quickest w
 
 **Export** in the same menu downloads the current list.
 
-### Archive and restore
+### Archive, restore and the Trash
 
-Administrators use the row menu **Archive**. Archived assets disappear from the tabs and from the counts. Click **Archived** to see them; **Restore** brings one back and **Delete** removes it for good.
+Three different things happen to an asset you no longer use, from mildest to final:
+
+| | What it does | Who | Undo |
+|---|---|---|---|
+| **Archive** | Hides the asset from the tabs and counts and keeps it, with its history, under **Archived**. | Support **Modify** | **Restore** (list) or **Unarchive asset** (asset page) |
+| **Move to Trash** | Hides the asset everywhere (it also disappears from the **Archived** view) and starts a 30-day countdown. | Support **Full** | **Restore** in the Trash |
+| **Delete permanently** | Deletes the asset now, with its interfaces, links, notes and history. Tickets that mention it stay. | Support **Full** | None |
+
+On the list, administrators use the row menu (**Archive**, and on the **Archived** view **Restore** and **Move to Trash**). The same actions are in the **Manage** menu on the asset page, which follows the permission levels instead, and in the bulk menu (see above). Click **Archived** to see archived assets.
 
 ![An archived asset](images/documentation/11-11-assets-archived.png)
 
 *Figure 11 — The Archived view for Birchwood Law Partners shows a retired laptop kept for the audit trail.*
+
+**The computer agent.** If the asset has a RivetMSP computer agent (the Endpoints area), archiving does **not** stop it: the agent keeps working. If the asset is **still archived 30 days later**, a daily job retires the agent through RivetCore. Unarchiving before then cancels that. To cut an agent at once, use **Retire device** or **Revoke device** (below). Restoring an asset never brings a retired or revoked agent back: the computer has to be enrolled again.
+
+### The Trash
+
+**Trash** (on the Assets list, for people with **Full** on Support) lists every client's deleted assets. It is a safety net, not a second archive.
+
+![The Asset Trash](images/documentation/11-18-asset-trash.png)
+
+*Figure 12 — The Asset Trash. The bulk bar (1), **Days left** (2), a **waiting** status (3) and the row buttons (4).*
+
+1. **Bulk bar.** Tick rows (or the box in the header), then **Restore selected**, or type `DELETE` in the box to enable **Delete selected permanently**.
+2. **Days left.** An asset stays **30 days** after you moved it to the Trash. The 30 days is built in, not a setting.
+3. **Agent** and **Status.** **Agent** shows whether a computer agent is live, retired or revoked. A yellow **waiting: reason** means the daily job could not finish this asset (RivetCore refused, or remote management is off); nothing is deleted, and it is tried again the next day. A blank status means nothing is wrong.
+4. **Restore** puts the asset back as an ordinary active asset. **Delete** asks you to type the asset name and deletes it now. If the asset has a live agent, the agent is **revoked first**; if it cannot be revoked, the asset is not deleted.
+
+After 30 days the daily job revokes the agent (reason "asset in trash for 30 days") and then deletes the asset for good. An asset with no agent is deleted without that step. Restore never brings a revoked agent back. With the Remote management module off, assets that still have a live agent cannot be deleted until it is turned on, because the agent has to be revoked first (the page says so). Everything that deletes an asset goes through the Trash: the list, the bulk menu, the contact page and the REST API.
+
+The same Trash is also listed under **Endpoints** → **Devices** → **Asset Trash** when remote management is on (see the [Endpoints](25-endpoints-rmm-overview.md) chapter).
 
 ### Read an asset page
 
@@ -134,42 +162,83 @@ Click an asset name to open its page.
 
 ![An asset page with numbered call-outs](images/documentation/11-12-asset-page.png)
 
-*Figure 12 — The page for the imaging server NSD-SRV-01.*
+*Figure 13 — The page for the imaging server NSD-SRV-01.*
 
-1. **Edit** (pencil). Opens the same tabs as New Asset (without **Login**) plus **History**.
+1. **Edit** (pencil). Opens the same tabs as New Asset (without **Login**) plus **History**. The **Relationships** button at the left of its footer opens the asset's links (see [Link records](#link-records-with-relationships)).
 2. **+ Tag.** Opens the **Notes** tab where tags are managed.
 3. **New.** Creates a ticket, recurring ticket, credential, document or uploaded file already linked to this asset.
 4. **Link.** Links an existing license, credential, service, document or file.
 5. **Interfaces.** One row per port with type, network, IP, MAC and **Connected To** (the port on the other end of the cable).
 6. **Assignment.** Location, assigned contact and their phone and email.
+7. **Manage.** Archive, Unarchive, Move to Trash, Retire device and Revoke device. See [Manage an asset](#manage-an-asset-archive-trash-retire-revoke).
+8. **Network.** The address the device reaches the internet from, and its LAN address (below).
+
+The **Network** card shows two things when it has them. **Public (WAN) IP** is the address the device reports to the internet, with a copy button, who reported it (**the RMM** for devices synced from Tactical RMM, **the RivetMSP agent** for agent devices, which counts by the address its last check-in came from) and, when the asset's location has a **WAN IP** entered, whether it **Matches the location's WAN IP** or is **Not the location's WAN IP**. Private and reserved addresses are ignored. **LAN IP** is the asset's own IP address. The card does not appear for an asset with neither. The WAN IP of a location is entered on the location (see [Clients, contacts and locations](03-clients-contacts-locations.md)).
 
 The left column also shows a **Links** card for the asset's web addresses, a **Remote Access** card (**Connect via AnyDesk** when an AnyDesk ID is set) and **Additional Notes**, a text box that saves what you type.
 
 ![The New and Link menus](images/documentation/11-14-asset-new-menu.png)
 
-*Figure 13 — The **New** menu: New Ticket, New Recurring Ticket, New Credential, New Document, Upload file(s).*
+*Figure 14 — The **New** menu: New Ticket, New Recurring Ticket, New Credential, New Document, Upload file(s).*
 
 ![The Link menu](images/documentation/11-15-asset-link-menu.png)
 
-*Figure 14 — The **Link** menu: License, Credential, Service, Document, File.*
+*Figure 15 — The **Link** menu: License, Credential, Service, Document, File.*
 
-Below the interfaces, cards appear when they have content: **Credentials**, **Licenses**, **Documents**, **Files** (list or grid view), **Recurring Tickets**, **Tickets**, **Linked Services** and a **Relationships** card. Each has its own link button and an unlink button on every row.
+Below the interfaces, cards appear when they have content: **Credentials**, **Licenses**, **Documents**, **Files** (list or grid view), **Recurring Tickets**, **Tickets** and **Linked Services**. Each has its own link button and an unlink button on every row. There is no Relationships card on the asset page any more: the links of an asset are in the **Relationships** button of its Edit pop-up (below).
 
 ![The whole asset page](images/documentation/11-13-asset-page-full.png)
 
-*Figure 15 — The complete page: interfaces, credentials, licenses, documents, files, services and relationships.*
+*Figure 16 — The complete page: interfaces, credentials, licenses, documents, files and services.*
+
+### Manage an asset (Archive, Trash, Retire, Revoke)
+
+The **Manage** button in the asset page header (beside **New** and **Link**) holds the lifecycle actions. It shows to people with Support **Modify** or better, and each item appears only when your level allows it.
+
+![The Manage menu](images/documentation/11-19-asset-manage-menu.png)
+
+*Figure 17 — The Manage menu of an asset that has a computer agent. The danger items (Revoke device, Move to Trash) are in red below the line.*
+
+| Item | What it does | Needs |
+|---|---|---|
+| **Archive asset** / **Unarchive asset** | Hides or restores the asset (see above). The computer agent is not touched. | Support **Modify** |
+| **Retire device** | For a decommissioned computer whose record you keep. Its credential is revoked, queued jobs are cancelled and monitoring stops; the asset stays. | The right to manage devices for that client |
+| **Revoke device** | For a lost or compromised computer: it can no longer check in or fetch jobs. Asks for a **Reason**. | The right to manage devices for that client |
+| **Move to Trash** | Moves the asset to the [Trash](#the-trash). Asks you to type the asset name. | Support **Full** |
+| **Restore from Trash**, **Delete permanently** | Shown instead when the asset is in the Trash. Delete permanently asks for the name and revokes a live agent first. | Support **Full** |
+
+![Move asset to the Trash](images/documentation/11-20-asset-move-to-trash.png)
+
+*Figure 18 — Moving an asset to the Trash: what will happen (1) and the asset name you type to confirm (2).*
+
+**Retire device** and **Revoke device** appear only for an asset with a RivetMSP computer agent. Assets managed by a vendor RMM only (or by none) get only the ordinary asset actions. A header badge shows **Archived** or **In the Trash**. If RivetCore refuses an action (no device right, remote management turned off), the asset is left as it was and the reason is shown. Unarchiving or restoring never brings a retired or revoked agent back: the computer has to be enrolled again.
+
+> The row menu on the Assets list is different: it still shows **Archive**, **Restore** and **Move to Trash** to administrators only, whatever their Support level. The **Manage** menu and the bulk menu follow the levels in the table.
 
 ### Add or change a network interface
 
 1. On the asset page click **New Interface** in the Interfaces card.
-2. Enter the **Interface Name or Port**, **Interface Type**, **Description**, **Network**, **IPv4 Address / DHCP**, **MAC Address**, **IPv6 Address**, **NAT Address**, and **Connected to** (another asset's interface).
-3. Click **Create**. Connecting two interfaces shows the link on both assets.
+2. On **Details**, enter the **Interface Name or Port** (the box beside it marks the primary interface), **Interface Type** and **Description**.
+3. On **Network**, choose the **Network** and enter the **IPv4 Address** (or DHCP), **MAC Address**, **IPv6 Address**, **Subnet Mask**, **Default Gateway**, **DNS Servers** and **NAT Address**, and **Connected to** (another asset's interface).
+4. Click **Create**. Connecting two interfaces shows the link on both assets.
+
+The **Subnet Mask** takes a dotted mask or a prefix such as `/24`, the **Default Gateway** an address, and **DNS Servers** one or more addresses separated by commas. They are for your records (nothing is pushed to the device). On the asset page the interface row shows them under the IP as `Mask ... · GW ... · DNS ...`.
 
 ![The New Interface window](images/documentation/11-16-interface-add.png)
 
-*Figure 16 — New Interface.*
+*Figure 19 — New Interface, Network tab: **Subnet Mask** (1), **Default Gateway** (2) and **DNS Servers** (3).*
 
 The Interfaces card also has bulk actions to change the network or type of several interfaces, and import and export.
+
+### Link records with Relationships
+
+Open **Edit** and click **Relationships** (bottom left of the pop-up) to see and change what the asset depends on, runs on, is supported by, is documented by or is related to, and to see what refers to it and what depends on it.
+
+![The Edit pop-up with its Relationships button](images/documentation/11-21-asset-edit-relationships.png)
+
+*Figure 20 — The Relationships button in the Edit pop-up.*
+
+The window, its **Link item** form and the relationship types are described in [Files, structured documentation, relationships and sharing](12b-files-structured-docs-and-sharing.md#link-records-with-relationships).
 
 ### See an asset's history
 
@@ -177,11 +246,11 @@ Open **Edit** and choose **History**. Every creation, status change and archive 
 
 ![The History tab](images/documentation/11-17-asset-edit-history.png)
 
-*Figure 17 — History.*
+*Figure 21 — History.*
 
 ### Remote management panel
 
-When the RMM module is on and a device is linked to the asset, a banner above the cards shows online state, operating system, last-seen time and health, with remote-connect and run-command actions where your role allows. That panel comes from the Endpoints area. It is not shown on this demo's example assets, which have no linked device, and it was not verified against a live agent here.
+When the RMM module is on and a device is linked to the asset, a banner above the cards shows online state, operating system, last-seen time and health, with remote-connect and run-command actions where your role allows. A pencil (for people who may change RMM devices) gives the device a friendlier **custom name**; it is a display name only, the computer is not renamed, and clearing it falls back to the hostname. That panel comes from the Endpoints area. For a RivetMSP computer agent the pencil sits beside the device name at the top of the panel; for a device synced from a vendor RMM it is the **Custom name** row. The panel appears on the demo's agent devices (for example DT-NSD-33); the live actions behind it were not verified against a real agent here.
 
 ## Reference
 
@@ -195,7 +264,10 @@ Asset statuses are a category list (**Administration** → **Tags & Categories**
 |---|---|
 | View assets and asset pages | Support: **Read** |
 | Add, edit, copy, link, bulk actions | Support: **Modify** |
-| Archive, restore, delete | Administrator role |
+| Archive and Unarchive (asset page, bulk); **Restore** from the Archived view (bulk) | Support: **Modify** |
+| Move to Trash, Restore from Trash, Delete permanently, open the Trash page | Support: **Full** |
+| Retire device, Revoke device | The right to manage devices for the client (Endpoints area) |
+| Archive, Restore and Move to Trash in the Assets **row** menu | Administrator role (the menu hides them from everyone else) |
 | See remote panel | RMM module and its permission |
 
 ## Tips and good practice

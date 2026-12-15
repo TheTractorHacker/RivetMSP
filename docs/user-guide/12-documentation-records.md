@@ -84,7 +84,7 @@ A background job (`cron/domain_refresher.php`) can fill DNS and registration det
 
 ![A domain page](images/documentation/12-04-domain-page.png)
 
-*Figure 8 — A domain page: details, **Who's Who** (registrar, DNS, email provider and spam filter), **WHOIS & DNS Records**, **Notes**, **History** and **Relationships**.*
+*Figure 8 — A domain page: details, **Who's Who** (registrar, DNS, email provider and spam filter), **WHOIS & DNS Records**, **Notes** and **History**. Its links are in the **Relationships** button of the Edit pop-up.*
 
 ### Add a certificate
 
