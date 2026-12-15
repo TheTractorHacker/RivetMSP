@@ -47,7 +47,8 @@ async function pageHrefId(page, url, rowSel, param) {
 async function clientId(page, name) {
   return pageHrefId(page, `/agent/clients.php?q=${encodeURIComponent(name)}`, 'table tbody tr a[href^="client_overview.php"]', 'client_id');
 }
-// Invoice id by client name and a status word shown in the client's invoice list
+// Invoice id by client name, a scope text and a status word shown in the client's invoice list. Seed 56 scopes read
+// "Support and project services, <Month> <Year>" with months relative to today, so match the fixed part only (never a month name).
 async function invoiceOf(page, clientName, scopeText, status) {
   const cid = await clientId(page, clientName);
   await goto(page, `/agent/invoices.php?client_id=${cid}&q=${encodeURIComponent(scopeText)}`);
@@ -110,7 +111,7 @@ async function payments(browser) {
   await shot(page, `${G}/17-03-payments-stripe-filter`);
 
   // 04 Invoice with Add Payment button (open invoice of an AutoPay client: Lakeview, Sent)
-  const inv = await invoiceOf(page, 'Lakeview Family Credit Union', 'October 2026', 'Sent');
+  const inv = await invoiceOf(page, 'Lakeview Family Credit Union', 'Support and project services', 'Sent');
   await goto(page, `/agent/invoice.php?invoice_id=${inv.id}`);
   await check(page, { text: ['Add Payment'] });
   const split = page.locator('.btn-group', { has: page.locator('button', { hasText: 'Add Payment' }) }).first();
@@ -125,7 +126,7 @@ async function payments(browser) {
   await page.mouse.click(10, 400);
 
   // 05 Add Payment pop-up (partly paid Cedar & Pine invoice)
-  const inv2 = await invoiceOf(page, 'Cedar & Pine Architects', 'October 2026', 'Partial');
+  const inv2 = await invoiceOf(page, 'Cedar & Pine Architects', 'Support and project services', 'Partial');
   await goto(page, `/agent/invoice.php?invoice_id=${inv2.id}`);
   await openModal(page, page.locator('button', { hasText: 'Add Payment' }).first());
   await callout(page, [
@@ -139,7 +140,7 @@ async function payments(browser) {
   await closeModal(page);
 
   // 06 Invoice payments table / history of a paid Stripe invoice
-  const inv3 = await invoiceOf(page, 'Birchwood Law Partners', 'October 2026', 'Paid');
+  const inv3 = await invoiceOf(page, 'Birchwood Law Partners', 'Support and project services', 'Paid');
   await goto(page, `/agent/invoice.php?invoice_id=${inv3.id}`);
   await check(page, { text: ['Stripe'] });
   await shot(page, `${G}/17-06-paid-invoice-stripe`, { fullPage: true });
@@ -493,6 +494,7 @@ async function payroll(browser) {
     { selector: await mark(fg(page, 'input[name=overtime_threshold_hours]'), 'p1'), n: 2 },
     { selector: await mark(fg(page, 'input[name=overtime_multiplier]'), 'p2'), n: 3 },
     { selector: await mark(fg(page, 'select[name=default_pay_frequency]'), 'p3'), n: 4 },
+    { selector: await mark(fg(page, 'select[name=workweek_start]'), 'p4'), n: 5 },
   ]);
   await shot(page, `${G}/19-02-payroll-settings`, { fullPage: true });
 
@@ -750,6 +752,25 @@ async function accounting(browser) {
   await ctx.close();
 }
 
+// Duplicate run archive box (19-16). Duplicates cannot exist in a current database (unique keys), so this part is NOT in the
+// default run: point DEMO_URL at a scratch copy of the demo whose payroll_runs / payroll_periods unique keys were dropped and
+// that holds a second finalized run for the first period, then:  node capture/money.cjs payrollDup
+async function payrollDup(browser) {
+  const { ctx, page } = await admin(browser, 'admin', 1500);
+  await goto(page, '/admin/payroll_runs.php');
+  const href = await page.locator('table tbody tr', { hasText: 'Finalized' }).last().locator('a.btn').first().getAttribute('href');
+  await goto(page, `/admin/${href}`);
+  await check(page, { text: ['Duplicate run', 'Archive this duplicate'] });
+  await page.locator('.alert-warning').first().scrollIntoViewIfNeeded();
+  await callout(page, [
+    { selector: await mark(page.locator('input[name=archive_reason]'), 'dr'), n: 1 },
+    { selector: await mark(page.locator('input[name=admin_current_password]'), 'dp'), n: 2 },
+    { selector: await mark(page.locator('button[name=archive_duplicate_payroll_run]'), 'db'), n: 3 },
+  ]);
+  await shot(page, `${G}/19-16-duplicate-run-archive`, { fullPage: true });
+  await ctx.close();
+}
+
 // ---- PARTS_PLACEHOLDER ----
 
 (async () => {
@@ -759,6 +780,7 @@ async function accounting(browser) {
   try {
     const run = { payments, finance: typeof finance === 'function' ? finance : null, payroll: typeof payroll === 'function' ? payroll : null, accounting: typeof accounting === 'function' ? accounting : null };
     for (const k of Object.keys(run)) if (run[k] && (!part || part === k)) await run[k](browser);
+    if (part === 'payrollDup') await payrollDup(browser);
   } finally {
     await browser.close();
   }

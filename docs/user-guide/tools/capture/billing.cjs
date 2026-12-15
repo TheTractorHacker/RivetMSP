@@ -121,11 +121,13 @@ async function clientId(page, name) {
     await page.locator('table tbody tr').first().locator('button.dropdown-toggle, button[data-bs-toggle=dropdown]').click();
     await page.waitForTimeout(300);
     await mark(page.locator('.dropdown-menu.show a:has-text("Add Stock")'), 'p-stock');
+    await mark(page.locator('.dropdown-menu.show a:has-text("Remove Stock")'), 'p-unstock');
     await mark(page.locator('.dropdown-menu.show'), 'p-menu');
     await callout(page, [
       { selector: '[data-ug="p-qty"]', n: 1, side: 'tl' },
       { selector: '[data-ug="p-loc"]', n: 2, side: 'tl' },
       { selector: '[data-ug="p-stock"]', n: 3, side: 'tl' },
+      { selector: '[data-ug="p-unstock"]', n: 4, side: 'tl' },
     ]);
     await shot(page, `${G}/02-products-stock`);
     await clearCallouts(page);
@@ -166,6 +168,21 @@ async function clientId(page, name) {
       { selector: '[data-ug="s-exp"]', n: 2, side: 'tl' },
     ]);
     await shot(page, `${G}/04-product-add-stock`, { selector: '.modal.show .modal-content' });
+    await clearCallouts(page);
+    await closeModal(page);
+
+    // Remove stock pop-up (needs Sales Modify; the reason is required; stock never goes below zero)
+    await page.locator('table tbody tr').first().locator('button[data-bs-toggle=dropdown]').click();
+    await openModal(page, page.locator('.dropdown-menu.show a:has-text("Remove Stock")'));
+    await page.fill('.modal.show input[name=qty]', '1');
+    await page.fill('.modal.show textarea[name=note]', 'Damaged in transit, written off');
+    await mark(page.locator('.modal.show input[name=qty]'), 'r-qty');
+    await mark(page.locator('.modal.show textarea[name=note]'), 'r-note');
+    await callout(page, [
+      { selector: '[data-ug="r-qty"]', n: 1, side: 'tr' },
+      { selector: '[data-ug="r-note"]', n: 2, side: 'tr' },
+    ]);
+    await shot(page, `${G}/47-product-remove-stock`, { selector: '.modal.show .modal-content' });
     await clearCallouts(page);
     await closeModal(page);
   }

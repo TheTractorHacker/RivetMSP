@@ -127,6 +127,8 @@ After the first sync, every Pax8 company appears on **Client Mapping**.
 
 Subscription costs are only pulled for mapped companies. A company that is **Unmapped** is listed but its costs are not stored.
 
+Changing a mapping takes effect for billing at once. If you point a company at a different client, or set it to **Unmapped**, or switch its **Automated Billing** off, the old client is no longer billed for that company's licences. Only companies whose own switch is on count. When several companies are mapped to one client, billing uses the oldest of those with the switch on, and the client still gets one recurring invoice, not one per company.
+
 ### Compare cost and billing (Reconciliation)
 
 ![The Reconciliation tab with Pax8 cost, billed and margin percent columns marked 1 to 3](images/money/20-11-pax8-reconciliation.png)
@@ -158,6 +160,7 @@ When the sync runs (daily, or **Sync Billing Now** on **Connection**):
 - A subscription that is cancelled in Pax8 has its line **archived**, never deleted.
 - A subscription with no enabled rule is skipped, not guessed at.
 - Lines you added to that invoice by hand are left alone.
+- If the client ends up with more than one live Pax8 invoice (for example after a re-map), the extra one keeps its hand-added lines but its Pax8 lines are archived and the activity log says so.
 
 ## Reference
 

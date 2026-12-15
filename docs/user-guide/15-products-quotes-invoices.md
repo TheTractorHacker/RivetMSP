@@ -93,19 +93,32 @@ Sidebar → **Billing** → **Invoices**. Three tiles sit above the list.
 
 To change an item later, click its name or choose **Edit** from the **…** menu.
 
-### Add stock to a product
+### Add or remove stock
+
+**Add stock** when goods arrive:
 
 1. On the **Product** tab, open the **…** menu of the product and choose **Add Stock**.
 
-   ![The Products list with the QTY and Location columns and the row menu showing Add Stock, Edit and Archive](images/billing/02-products-stock.png)
+   ![The Products list with the QTY and Location columns and the row menu showing Add Stock, Remove Stock, Edit and Archive](images/billing/02-products-stock.png)
 
-   *Figure 5 — Stock on hand (1), location (2) and the row menu with Add Stock (3).*
+   *Figure 5 — Stock on hand (1), location (2) and the row menu with Add Stock (3) and Remove Stock (4).*
 
 2. Enter the **QTY** received, optionally link the **Expense** you paid to buy it, add a note, and click **Add Stock**.
 
    ![The Add Stock pop-up with the QTY and Expense fields](images/billing/04-product-add-stock.png)
 
    *Figure 6 — Add Stock. The units received (1) and the expense they were bought on (2).*
+
+**Remove stock** to correct a mistyped count or to record shrinkage or a write-off. It is a manual correction, so it asks for a reason:
+
+1. On the **Product** tab, open the **…** menu of the product and choose **Remove Stock**. Both stock actions need **Modify** on Sales and appear only on the **Product** tab, never on services.
+2. Enter the whole number of units in **QTY to remove** (1 to 1,000,000) and a **Reason** (required). The pop-up shows how many are in stock now.
+
+   ![The Remove Stock pop-up with the QTY to remove and Reason fields and the red Remove Stock button](images/billing/47-product-remove-stock.png)
+
+   *Figure 7 — Remove Stock. The units to take out (1) and why (2).*
+
+3. Click **Remove Stock**. Stock cannot go below zero: if you ask for more than is on hand, nothing changes and the message reads "Not enough stock of ... to remove ... units; nothing was changed." The reason is saved in the product's stock history and the action is written to the activity log.
 
 Stock goes **down** when you add a physical product to an invoice by picking it from the **Item** type-ahead, and comes back if you remove that line. A line typed by hand does not move stock. If there is not enough stock, the line is refused with a message such as "Not Enough ... in stock". Services never touch stock.
 
@@ -119,7 +132,7 @@ Administrators see **Archive** in the row menu. An archived product leaves the t
 
    ![The New Quote pop-up with the scope, client, category, date and expire fields](images/billing/06-quote-new.png)
 
-   *Figure 7 — The New Quote pop-up.*
+   *Figure 8 — The New Quote pop-up.*
 
    1. **Scope** is a short description that shows in the list.
    2. **Client** is required (hidden when you start from a client).
@@ -132,11 +145,11 @@ Administrators see **Archive** in the row menu. An archived product leaves the t
 
    ![A Draft quote with the Send menu open, status badge, expiry, item row, add button, notes and totals](images/billing/07-quote-draft.png)
 
-   *Figure 8 — A Draft quote. Send (1), the actions menu (2), status (3), expiry (4), the new-line row (5 and 6), notes (7) and totals (8).*
+   *Figure 9 — A Draft quote. Send (1), the actions menu (2), status (3), expiry (4), the new-line row (5 and 6), notes (7) and totals (8).*
 
    ![The Item box showing two matching products below it](images/billing/08-quote-item-autocomplete.png)
 
-   *Figure 9 — Typing in the **Item** box (1) lists matching price-list items (2). Picking one fills the description, quantity of 1, price and tax.*
+   *Figure 10 — Typing in the **Item** box (1) lists matching price-list items (2). Picking one fills the description, quantity of 1, price and tax.*
 
 4. Drag the handle at the left of a line to reorder lines. Use the **⋮** menu on a line to **Edit** or **Delete** it. The pencil on the **Notes** card edits a note that prints on the quote.
 
@@ -144,20 +157,20 @@ Lines can be added until the quote is **Accepted**, **Declined** or **Invoiced**
 
 ### Send a quote and record the answer
 
-1. On a **Draft** quote click **Send**. **Send Email** appears when outgoing mail is set up and the client's primary contact has an e-mail address; it queues a message with a link to the quote. **Mark Sent** changes the status to **Sent** without sending anything, for example when you hand the quote over yourself.
+1. On a **Draft** quote click **Send**. **Send Email** appears when outgoing mail is set up and the client's primary contact has an e-mail address; it queues a message with a link to the quote. **Mark Sent** changes the status to **Sent** without sending anything, for example when you hand the quote over yourself. It works only on a **Draft** quote; for any other status the page answers "Only a draft quote can be marked sent".
 2. To give a link yourself, open the **⋮** menu and choose **Copy Guest URL**. The link needs no sign-in.
 3. When the client opens the link, a **Sent** quote becomes **Viewed** and the history records it.
 
    ![A guest view of a quote with Print, Download, status, Accept and Decline](images/billing/20-guest-quote.png)
 
-   *Figure 10 — What the client sees. Print (1), Download (2), status (3), Accept (4) and Decline (5).*
+   *Figure 11 — What the client sees. Print (1), Download (2), status (3), Accept (4) and Decline (5).*
 
 4. The client chooses **Accept** or **Decline**. Staff are notified and the history records it. If **Email address to notify when quotes are accepted/declined** is filled in under Administration → **Settings** → **Quotes** and outgoing mail is set up, that address gets a message too. After acceptance the client page offers **Upload File**, which lands on the quote's **Attachments** card.
 5. If the client answers by phone, open a **Sent** or **Viewed** quote and click **Accept** or **Decline** yourself. The history shows your name.
 
 ![A Sent quote with the actions menu open showing Copy, Download PDF and Copy Guest URL](images/billing/09-quote-sent.png)
 
-*Figure 11 — A Sent quote: Accept (1) and Decline (2), then in the menu Copy (3), Download PDF (4), Copy Guest URL (5) and the Discount line (6).*
+*Figure 12 — A Sent quote: Accept (1) and Decline (2), then in the menu Copy (3), Download PDF (4), Copy Guest URL (5) and the Discount line (6).*
 
 A quote has no **Expired** status. The expiry date is checked when someone answers: a client cannot accept or decline after the **Expire** date, and the quote stays **Sent** or **Viewed** until you act on it.
 
@@ -169,13 +182,13 @@ A quote has no **Expired** status. The expiry date is checked when someone answe
 
    ![An Accepted quote with the Invoice button, its Mark Invoiced menu, the status badge and the history table](images/billing/10-quote-accepted.png)
 
-   *Figure 12 — An Accepted quote. **Invoice** (1), **Mark Invoiced** (2), status (3) and history (4).*
+   *Figure 13 — An Accepted quote. **Invoice** (1), **Mark Invoiced** (2), status (3) and history (4).*
 
 2. Click **Invoice**, pick the **Invoice Date**, and click **Create Invoice**.
 
    ![The Quote to Invoice pop-up with the Invoice Date field and the Create Invoice button](images/billing/11-quote-to-invoice.png)
 
-   *Figure 13 — Create Invoice from the quote.*
+   *Figure 14 — Create Invoice from the quote.*
 
 3. A **Draft** invoice opens with the quote's lines, discount, scope and notes. The quote becomes **Invoiced** and cannot be invoiced again. The invoice's due date counts from today using the client's net terms.
 
@@ -191,7 +204,7 @@ There are four ways to get an invoice: from an accepted quote (above), from a ti
 
    ![The New Invoice pop-up with scope, client, category, invoice date and discount fields](images/billing/14-invoice-new.png)
 
-   *Figure 14 — The New Invoice pop-up.*
+   *Figure 15 — The New Invoice pop-up.*
 
    1. **Scope** is a short description.
    2. **Client** (hidden when you start from a client).
@@ -203,7 +216,7 @@ There are four ways to get an invoice: from an accepted quote (above), from a ti
 
    ![A Draft invoice with the Send menu open, status, due date, item row and balance](images/billing/15-invoice-draft.png)
 
-   *Figure 15 — A Draft invoice. Send (1), status (2), due date (3), new-line row (4 and 5) and balance (6).*
+   *Figure 16 — A Draft invoice. Send (1), status (2), due date (3), new-line row (4 and 5) and balance (6).*
 
 3. To change the dates, scope, category or discount later, use **⋮** → **Edit**. The **Invoice Due** date can be set by hand there.
 4. To start a new invoice from an old one, use **⋮** → **Copy**. The copy is a **Draft** dated today.
@@ -212,12 +225,12 @@ An invoice that is **Paid** is a closed record: its lines, dates and status can 
 
 ### Send an invoice and give the client a link
 
-1. On a **Draft** invoice click **Send**. **Mark Sent** sets the status to **Sent**. **Send Email** (when outgoing mail is set up and the primary contact has an address) queues the invoice link to the primary contact and also to every other contact marked as a **Billing** contact on the client.
+1. On a **Draft** invoice click **Send**. **Mark Sent** sets the status to **Sent** (it works only on a **Draft** invoice, so a **Partial**, **Viewed** or **Cancelled** invoice cannot be put back to **Sent**). **Send Email** (when outgoing mail is set up and the primary contact has an address) queues the invoice link to the primary contact and also to every other contact marked as a **Billing** contact on the client.
 2. The **⋮** menu holds the other ways to hand the invoice over.
 
    ![A Sent invoice with the Add Payment button and the actions menu open: Copy, Recurring, Download PDF, Packing Slip, Copy Guest URL and Cancel](images/billing/16-invoice-sent-menu.png)
 
-   *Figure 16 — A Sent invoice and its menu. **Add Payment** (1), **Copy** (2), **Recurring** (3), **Download PDF** (4), **Packing Slip** (5), **Copy Guest URL** (6) and **Cancel** (7).*
+   *Figure 17 — A Sent invoice and its menu. **Add Payment** (1), **Copy** (2), **Recurring** (3), **Download PDF** (4), **Packing Slip** (5), **Copy Guest URL** (6) and **Cancel** (7).*
 
    - **Print** uses your browser's print dialog.
    - **Download PDF** makes a PDF with your company details, the lines, totals and the invoice footer.
@@ -227,13 +240,13 @@ An invoice that is **Paid** is a closed record: its lines, dates and status can 
 
    ![The first page of an invoice PDF](images/billing/26-invoice-pdf.png)
 
-   *Figure 17 — An invoice PDF.*
+   *Figure 18 — An invoice PDF.*
 
 3. When the client opens the link, a **Sent** invoice becomes **Viewed** and the staff get a notification.
 
    ![A guest view of an invoice with Print, Download, status and Pay Now](images/billing/21-guest-invoice.png)
 
-   *Figure 18 — The client's invoice page. **Pay Now** (4) only appears when an online payment provider is set up, and never on a **Paid**, **Cancelled** or **Draft** invoice. Example data, not a live connection.*
+   *Figure 19 — The client's invoice page. **Pay Now** (4) only appears when an online payment provider is set up, and never on a **Paid**, **Cancelled** or **Draft** invoice. Example data, not a live connection.*
 
 The e-mail text is fixed in the product. The invoice history records that it was sent.
 
@@ -243,16 +256,16 @@ The e-mail text is fixed in the product. The invoice history records that it was
 
    ![The Make Payment pop-up with date, amount, account, payment method and reference](images/billing/17-invoice-add-payment.png)
 
-   *Figure 19 — The Make Payment pop-up. **Date** (1), **Amount** (2), **Account** (3), **Payment Method** (4) and **Reference** (5).*
+   *Figure 20 — The Make Payment pop-up. **Date** (1), **Amount** (2), **Account** (3), **Payment Method** (4) and **Reference** (5).*
 
 2. The **Amount** is filled in with the balance. Lower it for a part payment. Pick the **Account** the money went to and the **Payment Method**, add a **Reference** such as a cheque number, and click **Pay**.
 3. A full payment sets the invoice to **Paid**. A smaller one sets it to **Partial**.
 
    ![A Partial invoice showing the status, the Paid and Balance totals, the Payments card and the History card](images/billing/18-invoice-partial.png)
 
-   *Figure 20 — A Partial invoice. Status (1), **Paid** (2), **Balance** (3), the **Payments** card (4) and **History** (5).*
+   *Figure 21 — A Partial invoice. Status (1), **Paid** (2), **Balance** (3), the **Payments** card (4) and **History** (5).*
 
-The **Payments** card lists each payment with a delete button. For batch payments, saved cards and AutoPay see [Payments, AutoPay and Stripe](17-payments-autopay-stripe.md).
+The **Payments** card lists each payment with a delete button (deleting needs **Full** on both modules; see [Payments, AutoPay and Stripe](17-payments-autopay-stripe.md#edit-or-delete-a-payment)). For batch payments, saved cards and AutoPay see [Payments, AutoPay and Stripe](17-payments-autopay-stripe.md).
 
 ### Follow up on overdue invoices
 
@@ -260,13 +273,13 @@ There is no **Overdue** status. An unpaid invoice counts as overdue the day afte
 
 ![The Invoices list filtered to Overdue with a row menu open](images/billing/13-invoices-overdue-menu.png)
 
-*Figure 21 — The **Overdue** tile filter. Overdue due dates (1), **Add Payment** (2), **Copy** (3) and **Delete** (4) in the row menu.*
+*Figure 22 — The **Overdue** tile filter. Overdue due dates (1), **Add Payment** (2), **Copy** (3) and **Delete** (4) in the row menu.*
 
 Two switches under Administration → **Settings** → **Notifications** control reminders.
 
 ![The Invoice Notifications section of the Notifications settings](images/billing/24-settings-invoice-notifications.png)
 
-*Figure 22 — Invoice notifications.*
+*Figure 23 — Invoice notifications.*
 
 1. **Client Overdue Reminders** e-mails the client's primary contact one day after the due date and then about every 30 days for up to two years. The same job also posts an **Invoice Overdue** notification for your staff. It only runs when the scheduled-jobs worker is running (**Enable Cron Job** on the same page), and the e-mail also needs outgoing mail.
 2. **Internal Overdue Alerts** is shown here, but the overdue job does not read this switch in this release. Staff notifications follow switch 1.
@@ -277,7 +290,7 @@ Two switches under Administration → **Settings** → **Notifications** control
 
 ![An overdue invoice with a Late Fee line and its history](images/billing/19-invoice-late-fee.png)
 
-*Figure 23 — An overdue invoice with a **Late Fee** line. Badge (1), due date (2), the fee (3) and history (4).*
+*Figure 24 — An overdue invoice with a **Late Fee** line. Badge (1), due date (2), the fee (3) and history (4).*
 
 > **Note.** The first reminder goes out on day 1 without a fee; fees start on day 30. Reminders and fees need the cron job and were not verified against a live mail server.
 
@@ -293,7 +306,7 @@ Tick the boxes on the left of the list rows and open **Bulk Action**. **Set Cate
 
 ![A client's invoice list with two rows ticked and the Bulk Action menu open](images/billing/25-invoices-client-bulk.png)
 
-*Figure 24 — Bulk actions on one client's invoices. Tiles (1), ticked row (2), **Bulk Action** (3), **Batch Payment** (4), **Set Category** (5) and the recurring link (6).*
+*Figure 25 — Bulk actions on one client's invoices. Tiles (1), ticked row (2), **Bulk Action** (3), **Batch Payment** (4), **Set Category** (5) and the recurring link (6).*
 
 The arrow beside **New Invoice** and **New Quote** opens **Export** to download a CSV file, with a date range for invoices.
 
@@ -303,7 +316,7 @@ Administration → **Settings** → **Invoices** (administrators only).
 
 ![The Invoice Settings page](images/billing/22-settings-invoices.png)
 
-*Figure 25 — Invoice Settings.*
+*Figure 26 — Invoice Settings.*
 
 1. **Invoice Prefix** is the text before the number, such as `INV-`.
 2. **Next Number** is the number the next invoice gets. Raise it to skip numbers; do not lower it below one already used.
@@ -316,7 +329,7 @@ Administration → **Settings** → **Invoices** (administrators only).
 
 ![The Quote Settings page](images/billing/23-settings-quotes.png)
 
-*Figure 26 — Quote Settings. Prefix (1), next number (2), footer (3) and the e-mail for accepted or declined quotes (4).*
+*Figure 27 — Quote Settings. Prefix (1), next number (2), footer (3) and the e-mail for accepted or declined quotes (4).*
 
 ## Reference
 
@@ -361,7 +374,7 @@ Administration → **Settings** → **Invoices** (administrators only).
 | Task | Sales | Payments |
 |---|---|---|
 | See products, quotes, invoices | Read | - |
-| Create, edit, copy, send, cancel, add lines and stock | Modify | - |
+| Create, edit, copy, send, cancel, add lines, add or remove stock | Modify | - |
 | Add or remove a payment | Modify | Modify |
 | Delete a quote or invoice | Full | - |
 | Archive, restore, delete a product | Administrator | - |

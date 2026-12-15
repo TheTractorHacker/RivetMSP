@@ -5,7 +5,7 @@ Money going out, and the accounts that hold it. This guide covers the **Finance*
 | | |
 |---|---|
 | **Where to find it** | Sidebar → **Finance** → **Vendors**, **Expenses**, **Recurring Expenses**, **Accounts**, **Transfers**, **Trips**. **Revenues** is under sidebar → **Billing** → **Revenues**. |
-| **Who can use it** | **Financial** (`module_financial`): Read to look, Modify to add and edit, Full to delete. Adding a revenue also needs **Sales** at Modify. Vendors use **Support** (`module_support`). |
+| **Who can use it** | **Financial** (`module_financial`): Read to look, Modify to add and edit, Full to delete. Revenues follow the same levels: **Modify** adds and edits them, **Full** deletes them. The **Revenues** link sits in the **Billing** group, so a role with **Sales** but no **Financial** sees it and is refused when it opens. Vendors use **Support** (`module_support`). |
 | **Turn it on** | The invoicing module must be on (Administration → **Settings** → **Modules**), otherwise the whole **Finance** group is hidden. |
 
 > The demo company in the screenshots is invented. Names, amounts and vendors are examples.
@@ -67,7 +67,7 @@ A fresh install has a single account called **Cash**. The **Balance** is calcula
    6. **Client** is optional. Set it when the cost belongs to a client, so you can see and re-bill it.
    7. **Receipt** takes an image or PDF. It is stored with the expense and can be downloaded later.
 
-   **Description** (required) and **Reference** (an invoice or order number) complete the form.
+   **Description** (required, up to 60,000 bytes; longer text is refused) and **Reference** (an invoice or order number) complete the form.
 2. Click **Create**.
 
 ### Edit, copy, refund or delete an expense
@@ -82,9 +82,11 @@ A fresh install has a single account called **Cash**. The **Balance** is calcula
 
   ![The Refund pop-up with a negative amount and a description starting Refund:](images/money/18-06-expense-refund-modal.png)
 
-  *Figure 6 — A refund is a second expense with a negative amount (1) and the description prefixed **Refund:** (2). The account, vendor and category are copied from the original.*
+  *Figure 6 — A refund is a second expense with a negative amount (1) and the description prefixed **Refund:** (2). The account, vendor, category and client are copied from the original.*
 
-- **Delete** removes it after a confirmation. It needs **Financial** at Full.
+  The server ties the refund to the expense it came from by adding a small marker, `[refund of expense #<number>]`, at the end of the description. The total refunded against one expense can never be more than the expense itself ("The refund is more than what is left of the original expense"), a refund is booked in the original's currency, and only a normal positive expense can be refunded (not a refund, and not the expense half of a transfer). You cannot turn an ordinary expense into a refund by editing it, and you cannot type that marker yourself: a description shaped like `[refund of expense ...` is refused. Ordinary text such as "[Refund] Amazon return" is fine.
+
+- **Delete** removes it after a confirmation. It needs **Financial** at Full. An expense that has refunds booked against it cannot be deleted until you delete those refunds first.
 
 ### Change many expenses at once
 
@@ -198,7 +200,7 @@ Administration → **Settings** → **Defaults** pre-fills the accounts in the p
 | **Account** | Yes | Balance falls by the amount. |
 | **Vendor**, **Category** | Yes | Categories are managed under Administration → **Tags & categories**. |
 | **Client** | No | Tie the cost to a client. |
-| **Description** | Yes | |
+| **Description** | Yes | Up to 60,000 bytes. Text shaped like `[refund of expense ...` is refused. |
 | **Reference** | No | Up to 200 characters. |
 | **Receipt** | No | Image or PDF. |
 
@@ -222,8 +224,8 @@ Administration → **Settings** → **Defaults** pre-fills the accounts in the p
 | View any list, export | **Financial** Read |
 | Add or edit an expense, recurring expense, account, transfer or trip; archive an account | **Financial** Modify |
 | Delete an expense, account, transfer or trip; bulk delete expenses | **Financial** Full |
-| Add or edit a revenue | **Sales** Modify (list needs **Financial** Read) |
-| Delete a revenue | **Sales** Full |
+| Add or edit a revenue | **Financial** Modify |
+| Delete a revenue | **Financial** Full |
 | Vendors | **Support** |
 
 The built-in **Technician** role has none of these. Give the **Accountant** or a custom role (for example **Billing clerk**) the levels it needs; see [Getting started](01-getting-started.md).

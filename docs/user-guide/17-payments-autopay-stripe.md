@@ -5,7 +5,7 @@ Money coming in. This guide covers everything that happens after an invoice has 
 | | |
 |---|---|
 | **Where to find it** | Sidebar → **Finance** → **Payments** (every payment). On an invoice: **Add Payment**. On a client: **Billing** → **Payments**. Administration → **Billing** → **Payment Providers**, **Saved Payment Methods** and **Payment Methods**. Client portal: **Finance** → **Saved Payments**. |
-| **Who can use it** | Viewing the **Payments** list needs **Financial** (`module_financial`) at Read. Adding a payment needs **Financial** and **Sales** at Modify; the row menu to edit or delete a payment shows for **Sales** at Full. Setting up Stripe is administrators only. |
+| **Who can use it** | Viewing the **Payments** list needs **Financial** (`module_financial`) at Read. Adding a payment needs **Financial** and **Sales** at Modify. Editing or deleting a payment needs **Full** on both (the row menu shows for **Sales** at Full). Setting up Stripe is administrators only. |
 | **Turn it on** | The invoicing module (Administration → **Settings** → **Modules**) must be on. Online payment also needs a Stripe **Payment Provider** (see [Connect Stripe](#connect-stripe)). AutoPay charges run from the scheduled-jobs worker, which needs **Enable Cron** (Administration → **Settings** → **Notifications**). |
 
 > **Example data, not a live connection.** Stripe cannot be reached from the demo company used for the screenshots, so every Stripe screen in this guide shows invented placeholder keys, customer ids and card numbers. The card-charging steps are described from the product's code and settings screens and have **not been verified against a live Stripe account**. Try them with Stripe's test keys before relying on them.
@@ -91,9 +91,9 @@ Administration → **Billing** → **Payment Providers** is where Stripe is conn
 
 ### Edit or delete a payment
 
-Use the **…** menu on the Payments list (Figure 2), or the red button on the invoice's **Payments** card. **Edit** changes the date, amount, account, method and reference; the amount plus the invoice's other payments may not exceed the invoice total. The invoice status is re-checked afterwards.
+Use the **…** menu on the Payments list (Figure 2), or the red button on the invoice's **Payments** card. Both **Edit** and **Delete** need **Full** on Sales and on Payments, because a change can reopen a paid invoice; a user with only Modify can add payments but not change or remove them. **Edit** changes the date, amount, account, method and reference; the amount plus the invoice's other payments may not exceed the invoice total. The invoice status is re-checked afterwards.
 
-> **Note.** **Delete** recalculates the invoice status as **Paid** (balance zero or less) or **Partial**. Deleting the only payment on an invoice therefore leaves it **Partial** with the full balance outstanding, not back at **Sent**. Deleting a card payment does not refund it: refund it in Stripe yourself.
+> **Note.** **Delete** recalculates the invoice status: **Paid** when nothing is owed, **Partial** when some payments remain, and back to **Sent** when the deleted payment was the only one. The history records "Payment deleted" and the activity log keeps the amount, date and account. Deleting a card payment does not refund it: refund it in Stripe yourself.
 
 ### Settle several invoices with one payment (Batch Payment)
 
@@ -107,15 +107,15 @@ When a client sends one cheque for several invoices:
 
    *Figure 8 — Tick a box (1), open **Bulk Action** (2) and choose **Batch Payment** (3). The option only appears when the client owes money.*
 
-4. Enter the date, amount, account, method and reference.
+4. Enter the date, amount, currency, account, method and reference.
 
    ![The Make Batch Payment pop-up with the notice and the amount field marked 1 and 2](images/money/17-08-batch-payment-modal.png)
 
-   *Figure 9 — The notice (1) says invoices are settled from oldest to newest. The **Amount** (2) starts at the client's whole outstanding balance.*
+   *Figure 9 — The notice (1) says invoices are settled from oldest to newest. The **Amount** (2) starts at the client's whole outstanding balance in the chosen **Currency**.*
 
 5. Click **Pay**. The amount is applied to the client's open invoices (**Sent**, **Viewed**, **Partial** or **Overdue**) in invoice-number order. Each invoice that is covered in full becomes **Paid**; the last one may become **Partial**. The same reference is stored on every payment, so the Payments list shows them together.
 
-The amount cannot be more than the client's total balance ("Payment exceeds Client Balance"). The tick box in step 2 only reveals the menu: the batch always covers all of the client's open invoices, not only the ticked ones.
+The **Currency** box lists the currencies the client has open invoices in, with the open balance of each (it starts on the client's own currency); the payment is applied to that currency's invoices only. A client with open invoices in several currencies must therefore pick one. The amount cannot be more than the client's balance ("Payment exceeds Client Balance"). The tick box in step 2 only reveals the menu: the batch always covers all of the client's open invoices in the chosen currency, not only the ticked ones.
 
 ### Let a client pay online (Pay Now)
 
@@ -125,11 +125,17 @@ Send the invoice by e-mail or copy its guest link (invoice **…** menu → **Co
 
 *Figure 10 — The client's view of an unpaid invoice. **Pay Now** (1) appears when a Stripe provider is set up, the invoice is not **Paid**, **Cancelled** or **Draft**, and the provider's **Threshold** is zero or higher than the invoice amount.*
 
-**Pay Now** opens a card form for the balance. When the payment succeeds the invoice is marked **Paid**, a payment with method **Stripe** and reference `Stripe - <payment id>` is added, and the processing fee is added as an expense (see [Connect Stripe](#connect-stripe)). The same payment is only ever recorded once, even if Stripe's webhook and the client's browser both report it.
+**Pay Now** opens a card form for the balance still owed. When the payment succeeds the invoice is marked **Paid**, a payment with method **Stripe** and reference `Stripe - <payment id>` is added, and the processing fee is added as an expense (see [Connect Stripe](#connect-stripe)). The same payment is only ever recorded once, even if Stripe's webhook and the client's browser both report it.
 
 ### Charge a saved card yourself
 
-If the client has saved a card (see below) and the invoice is **Sent** or **Viewed**, use **Add Payment** → the arrow → **Pay with Saved Card**, choose the card and click **Pay**. The full invoice amount is charged to that card. If Stripe declines it you will see "Payment failed" and nothing is recorded.
+If the client has saved a card (see below) and the invoice is **Sent** or **Viewed**, use **Add Payment** → the arrow → **Pay with Saved Card**, choose the card and click **Pay**. The **remaining balance** of the invoice (the total less any payments already recorded) is charged to that card, never the whole invoice total. If Stripe declines it you will see "Payment failed" and nothing is recorded. Only one card payment can be in progress on an invoice at a time: if the client, another technician or AutoPay already has one running, you are told to wait.
+
+### A card payment that gets stuck
+
+The portal, **Pay with Saved Card**, the guest **Pay Now** page and AutoPay share one rule: each invoice can have only one card payment in progress. A bank debit (ACH) can stay in progress for days. While one is open, other card payments on that invoice wait.
+
+If an attempt never settles, an administrator sees a yellow bar above the invoice: "Charge attempt #… is blocking other payments". Enter a **Reason** (required, written to the history) and click **Clear this stuck charge attempt**. RivetMSP first asks Stripe and cancels the payment there; it refuses to clear one that Stripe reports as succeeded or processing (the webhook records those). If Stripe cannot be searched you are asked to check the Stripe dashboard yourself and tick **I checked Stripe**. An attempt that is still live shows a blue note instead and cannot be cleared yet. This path was read from the code and not verified against a live Stripe account.
 
 ### Set up AutoPay on a recurring invoice
 
@@ -148,8 +154,9 @@ AutoPay charges a saved card when the invoice created from a recurring invoice f
 What happens on the due date, once the scheduled-jobs worker runs:
 
 - It looks for invoices created by that recurring invoice whose **due date is today** and whose status is **Sent** or **Viewed**.
-- It charges the saved card for the full invoice amount. On success the invoice becomes **Paid**, the history says **Online Payment added (autopay)**, a receipt is e-mailed, the Stripe fee expense is recorded and a notification "Invoice … automatically paid" is raised.
-- On failure the history shows **Payment failed** with Stripe's reason, and the invoice stays open for you to chase.
+- It charges the saved card for the invoice's remaining balance. On success the invoice becomes **Paid**, the history says **Online Payment added (autopay)**, a receipt is e-mailed, the Stripe fee expense is recorded and a notification "Invoice … automatically paid" is raised.
+- On failure the history shows **Payment failed** with Stripe's reason, and the invoice stays open for you to chase. A declined charge is not retried on the same day.
+- If the invoice is at or above the provider's **Threshold**, no charge is attempted: the history says "Autopay skipped" once for that day and an **Autopay Skipped** notification asks you to collect it another way.
 - If the saved card has been removed or the provider is switched off, nothing is charged and only the activity log notes it.
 
 > **Note.** The charge only runs on the exact due date. An invoice that is already **Partial**, or one whose due date passed while the worker was off, is not charged later. Watch for invoices that stay unpaid after their due date.
@@ -228,7 +235,7 @@ The choices in the **Payment Method** box come from Administration → **Billing
 | **Publishable key**, **Secret key** | Stripe API keys. Use test keys (`pk_test_`, `sk_test_`) to try it. |
 | **Webhook signing secret** | Stripe's `whsec_…` value for the webhook endpoint. |
 | **Income / Expense Account** | Account that receives card payments and the fee expense. |
-| **Threshold** | Invoices larger than this do not show **Pay Now**. 0 = no limit. |
+| **Threshold** | Invoices of this amount or more (compared with the invoice total) get no card payment: no **Pay Now**, no portal card payment and no AutoPay charge. 0 = no limit. |
 | **Enable Expense**, vendor, category | Whether and how the processing fee is booked. |
 | **Percentage Fee**, **Flat Fee** | Your Stripe pricing, used to calculate the fee expense. |
 
@@ -247,7 +254,8 @@ The choices in the **Payment Method** box come from Administration → **Billing
 | See Payments, export | **Financial** Read |
 | Add payment, batch payment, pay with saved card | **Financial** and **Sales**, both Modify |
 | Edit payment | **Financial** and **Sales**, both Full |
-| Delete payment | **Financial** and **Sales** Modify (the row menu itself shows at **Sales** Full) |
+| Delete payment | **Financial** and **Sales**, both Full |
+| Clear a stuck charge attempt | **Sales** Modify and an administrator |
 | Set AutoPay on a recurring invoice | **Sales** Modify |
 | Payment Providers, Saved Payment Methods, Payment Methods | Administrators |
 
@@ -256,7 +264,7 @@ The choices in the **Payment Method** box come from Administration → **Billing
 - Always record the account and reference. They are what you will match against your bank statement.
 - Use the **Stripe** account only for money that Stripe holds, and move it to your bank with a [transfer](18-expenses-revenues-accounts.md#transfers) when Stripe pays out.
 - Test the whole path with Stripe test keys and a test card before turning on AutoPay for a real client.
-- Tell clients that AutoPay charges the whole invoice on its due date, and who to contact if a card is declined.
+- Tell clients that AutoPay charges what is still owed on the invoice on its due date, and who to contact if a card is declined.
 - The Stripe **Threshold** is a handy brake: set it a little below the size of invoices you would rather be paid by bank transfer.
 
 ## Related guides
