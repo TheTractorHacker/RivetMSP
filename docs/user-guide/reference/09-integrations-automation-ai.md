@@ -65,6 +65,7 @@ Opened with **Add Integration** (and the pencil icon to edit). **Test** and **Sy
 | **Provider Type** <!--f:settings_integrations.php#integration_type--> | Tactical RMM | **Tactical RMM**, **Level.io** or **Action1**. The labels of the next fields change with the type. A type cannot be mixed with another provider's keys. |
 | **Integration Name** <!--f:settings_integrations.php#integration_name--> | Empty (required) | A label for lists and logs, for example "Primary Tactical RMM". |
 | **API URL** <!--f:settings_integrations.php#integration_api_url--> | Empty (required) | Base address of the RMM API. Must be a valid **https** URL (the save is refused otherwise). A trailing slash is removed. [Details](#api-url-https-only) |
+| **Allow a private (LAN) address for this integration** <!--f:settings_integrations.php#outbound_allow_private--> | Off | Under **API URL**. Off: a new or changed address must resolve to public hosts only. On: LAN and loopback addresses are accepted (an on-premises Tactical RMM), but never link-local or cloud-metadata ranges. One switch for the whole RMM kind, shared by all RMM integrations. The same switch appears under the Comet **Server URL** and the UniFi **Controller Host / IP** (one setting each). [Details](#allow-a-private-lan-address) |
 | **Dashboard / Web URL** <!--f:settings_integrations.php#integration_web_url--> | Empty | The browser address used by the Connect button (Level.io: an optional organization slug). |
 | **API Key** <!--f:settings_integrations.php#integration_api_key--> | Empty (required when new) | The key from the RMM (Action1: the **Client ID**). Stored encrypted; blank on edit keeps the saved key. |
 | **Client Secret** <!--f:settings_integrations.php#integration_client_secret--> | Empty | Only shown for Action1 (and Sophos). Required for a new connection of those types; blank on edit keeps the saved secret. |
@@ -78,6 +79,13 @@ The first integration you add also becomes the default RMM integration.
 - **Example:** Tactical RMM v0.18 and newer: `https://api.example.com/api/v3` (older installs: `https://api.example.com`). Level.io: `https://api.level.io` (the `/v2` part is added for you).
 - **If set badly:** a plain `http://` address is refused with "API URL must be a valid HTTPS URL". A wrong path saves fine but the **Test** button fails.
 - **Note:** the demo's RMM row points at an `http://127.0.0.1` address because it was seeded directly. Typing that address into the form would be refused.
+
+#### Allow a private (LAN) address
+- **What it affects:** which hosts an administrator can point the server at: RMM integrations, the Comet server and UniFi controllers on this page, and (each with its own switch) AI providers, the backup S3 endpoint and the identity provider issuer.
+- **Default:** Off. With it off the host of a new or changed address must resolve only to public addresses. Cloud-metadata, link-local (`169.254.0.0/16`, `fe80::/10`), this-network, multicast and reserved ranges, and IPv6 forms carrying them (NAT64, 6to4, Teredo, SIIT), are refused with the switch on or off.
+- **Example:** your Tactical RMM is at `https://rmm.lan.example` on `10.0.0.5`. Tick the switch in the Add dialog and save; the address is accepted. Without it the save is refused with a message naming the address.
+- **If set badly:** on without need widens what the server can be asked to reach; off blocks on-premises tools. The check runs when a value is **saved or tested**; a stored, unchanged address is not judged again, so existing LAN connections keep working after an update. It is stored when you save the form.
+- **See also:** [Integrations](../29-integrations.md#allow-a-private-lan-address).
 
 ### Stale assets
 
@@ -101,7 +109,7 @@ The first integration you add also becomes the default RMM integration.
 
 ## Integrations hub: Backups tab (Comet)
 
-**Where:** Administration → Settings → Connections & data → Integrations → **Backups**. **Permission:** administrator. **Turn on:** **Enable Comet Backup integration** on this page (off by default).
+**Where:** Administration → Settings → Connections & data → Integrations → **Backups**. **Permission:** administrator. **Turn on:** **Enable Comet Backup integration** in the **Comet Backup Module** card (off by default). That card has its own **Save Module Settings** button; the credentials form below it is dimmed until the integration is on.
 
 ![The Backups tab with the Comet form and the client mapping card](../images/reference/integrations/02-hub-backups.png)
 
@@ -109,8 +117,8 @@ The first integration you add also becomes the default RMM integration.
 
 | Setting | Default | What it does, and when to change it |
 |---|---|---|
-| **Enable Comet Backup integration** <!--f:settings_integrations.php#config_comet_enabled--> | Off | Turns on backup status pages and the webhook receiver. A badge shows **Connected** or **Cannot reach server** (with the error) after each page load. |
-| **Server URL** <!--f:settings_integrations.php#config_comet_server_url--> | `http://10.1.0.35:8060` (a placeholder in the schema; replace it) | Address of your Comet Server. |
+| **Enable Comet Backup integration** <!--f:settings_integrations.php#config_comet_enabled--> | Off | In its own **Comet Backup Module** card with **Save Module Settings**. Turns on the Backups page, backup alerts, the cron poll and the webhook receiver; off switches all of these off and keeps the saved credentials and mappings. A badge shows **Connected** or **Cannot reach server** (with the error) after each page load. |
+| **Server URL** <!--f:settings_integrations.php#config_comet_server_url--> | `http://10.1.0.35:8060` (a placeholder in the schema; replace it) | Address of your Comet Server. A new or changed address is judged when saved: a LAN address such as this placeholder needs **Allow a private (LAN) address for this integration** (the switch under the field, see [Details](#allow-a-private-lan-address)). |
 | **Verify SSL certificate (https only)** <!--f:settings_integrations.php#config_comet_verify_ssl--> | On | Checks the Comet server's certificate when the address is https. [Details](#verify-ssl-comet) |
 | **Admin Username** <!--f:settings_integrations.php#config_comet_admin_user--> | Empty | A Comet admin account RivetMSP signs in with. Use a dedicated account. |
 | **Admin Password** <!--f:settings_integrations.php#config_comet_admin_pass--> | Empty | Stored encrypted. Blank on save keeps the saved password. |
@@ -186,7 +194,7 @@ The first integration you add also becomes the default RMM integration.
 |---|---|---|
 | **Connection Type** (`integration_type`, hidden) | Local Controller | **Local** (a UDM, Cloud Key or other UniFi OS device) or **Cloud Site Manager** (`api.ui.com`, all sites in your account). Cloud fixes host `api.ui.com`, port 443 and certificate checking on. |
 | **Name** (shared `integration_name`) | Empty (required) | Label such as "Main Office UniFi". |
-| **Controller Host / IP** <!--f:settings_integrations.php#integration_host--> | Empty (required for Local) | Host name or IP of the UniFi OS device. |
+| **Controller Host / IP** <!--f:settings_integrations.php#integration_host--> | Empty (required for Local) | Host name or IP of the UniFi OS device. A controller on your LAN needs **Allow a private (LAN) address for this integration** (shown under the field for Local Controller; see [Details](#allow-a-private-lan-address)); a new or changed host is judged when saved. |
 | **Port** <!--f:settings_integrations.php#integration_port--> | 443 | 1 to 65535 (clamped). |
 | **Verify SSL certificate** <!--f:settings_integrations.php#integration_verify_ssl--> | Off in the form | Check the controller's certificate. [Details](#verify-ssl-unifi) |
 | **API Key** (shared `integration_api_key`) | Empty (required when new) | Created in UniFi OS → Settings → Control Plane → Integrations → API Key. Stored encrypted; blank on edit keeps it. |
@@ -342,6 +350,7 @@ Webhooks are built by a shared wizard, so most fields are not in the automatic f
 |---|---|---|
 | **Provider Name** (edit) / name (add) <!--f:modals/ai/ai_provider_add.php#provider--> <!--f:modals/ai/ai_provider_edit.php#provider--> | Empty (required) | A label, for example "OpenAI". |
 | **URL** <!--f:modals/ai/ai_provider_add.php#url--> <!--f:modals/ai/ai_provider_edit.php#url--> | Empty (required) | Base address of an OpenAI-compatible service, for example `https://api.openai.com/v1`. RivetMSP appends `/chat/completions`. Self-hosted services work. [Details](#provider-url-and-api-key) |
+| **Allow a private (LAN) address for this integration** <!--f:modals/ai/ai_provider_add.php#outbound_allow_private--> <!--f:modals/ai/ai_provider_edit.php#outbound_allow_private--> | Off | Under **URL**. Off: a new or changed URL must resolve to public hosts only. On: a model server on your LAN is accepted; link-local and cloud-metadata addresses never are. One switch for all AI providers. Checked when the URL is saved; an unchanged stored URL is not judged again. [Details](#allow-a-private-lan-address) |
 | **API Key** <!--f:modals/ai/ai_provider_add.php#api_key--> <!--f:modals/ai/ai_provider_edit.php#api_key--> | Empty | Sent as a bearer token. Stored encrypted. On edit, blank keeps the saved key; the key is never shown again. The add form shows it as plain text while you type. |
 
 Deleting a provider from the list is a one-click link with a confirmation; check its models first.
@@ -350,6 +359,7 @@ Deleting a provider from the list is a one-click link with a confirmation; check
 - **What it affects:** every AI call and where the text goes.
 - **Default:** none.
 - **Example:** `https://llm.example.com/v1` (example host). Do not include `/chat/completions`.
+- **Private servers:** a self-hosted model server on `10.x.x.x` or another LAN address is refused on a new or changed URL until **Allow a private (LAN) address for this integration** is ticked.
 - **If set badly:** a wrong address makes the technician see "AI request failed". An API key that is wrong gives the provider's own error text. Treat the key like a password and rotate it if someone leaves. Provider calls were **not verified live**.
 
 ### AI models (add and edit pop-ups)

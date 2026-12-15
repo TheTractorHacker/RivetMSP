@@ -42,9 +42,11 @@ The provider, model and prompt are on the **AI providers** screens, not here.
 
 ![The Add Provider dialog](images/integrations/43-ai-provider-add.png)
 
-*Figure 3 — Add Provider: a name, the base URL of an OpenAI-compatible service and an API key.*
+*Figure 3 — Add Provider: a name, the base URL of an OpenAI-compatible service, the private-address switch and an API key.*
 
 The URL is the base address (for example the service's `/v1` address); RivetMSP adds `/chat/completions` itself and sends the key as a bearer token. Any service that speaks that interface works, including a self-hosted one.
+
+**Self-hosted on your own network.** A new or changed URL is accepted only when its host is public. A model server on a LAN address (for example `http://10.0.0.20:11434/v1`) needs the switch **Allow a private (LAN) address for this integration** under the URL, in the Add and Edit dialogs. It is off by default and is one setting for all AI providers, not one per provider. It is judged when you save a new or changed URL; a URL already stored and unchanged is not judged again. Cloud-metadata and link-local addresses are never allowed, even with the switch on. Not verified against a live model server.
 
 ![The AI Models list with the use-case column and the add button marked](images/integrations/44-ai-models.png)
 
@@ -133,7 +135,7 @@ By default the person who queued a proposal cannot approve it; a second technici
 ### Connect an AI provider
 
 1. **Settings** → **AI**: set **AI Features** to **Enabled** and **Save**.
-2. **Tags & Categories** → **AI providers** → **Add Provider**: name, base URL, API key.
+2. **Tags & Categories** → **AI providers** → **Add Provider**: name, base URL, API key. Tick **Allow a private (LAN) address** only if the service runs on your own network.
 3. Open the provider's models and **Add Model** with the use case **General** (add **Reply Draft** if you want a different prompt for drafted replies).
 4. On any ticket, try **Draft with AI** or the three-dot menu → **Summarize**. If nothing happens, the technician sees an error such as "No AI model configured for use case".
 
@@ -153,6 +155,7 @@ Your web server must send `/mcp`, `/.well-known/oauth-authorization-server` and 
 - Keep self-approval off so a second person sees every change.
 - Keep **Let MCP apps register themselves** off.
 - Revoke the connection of anyone who leaves; consents otherwise last up to 180 days.
+- Leave **Allow a private (LAN) address** off unless the model server really is on your network.
 - Treat the API key of your AI provider like a password, and tell clients when their ticket text is processed by an outside service.
 
 ## Related guides

@@ -62,7 +62,8 @@ RivetMSP has two ways to do remote monitoring. This tab is for **vendor** tools 
 
    1. **Tactical RMM** (the default).
    2. **Level.io**. **Action1** is the third choice in the same row.
-3. Enter an **Integration Name**, the **API URL** of the tool, optionally its **Dashboard URL** (the browser address, used for the Connect button) and its **API Key**. **Action1** also asks for a **Client Secret**. Tick **Enabled** and save. Keys are stored encrypted and are never shown again.
+   3. **Allow a private (LAN) address for this integration**, explained under [Allow a private (LAN) address](#allow-a-private-lan-address).
+3. Enter an **Integration Name**, the **API URL** of the tool (it must start with `https://`), optionally its **Dashboard URL** (the browser address, used for the Connect button) and its **API Key**. **Action1** also asks for a **Client Secret**. Tick **Enabled** and save. Keys are stored encrypted and are never shown again.
 4. In the list, click **Test** to check the connection and **Sync Now** to run the first sync. The pencil edits, the red button deletes.
 
 ![The RMM Integrations card with the Add Integration button, a Tactical RMM row, Client mapping and Stale assets cards marked](images/integrations/03-hub-rmm-integrations.png)
@@ -80,12 +81,21 @@ Below these cards, **Recent Sync Log** lists the latest runs with how many devic
 
 If a device is watched by both Tactical RMM and Level.io, **Prefer Tactical RMM for Connect/Remote** decides which one the **Connect** button on the asset uses. With it off, the most recently synced one wins.
 
+### Allow a private (LAN) address
+
+An address typed into an integration form is an instruction to the RivetMSP server to connect there, so a new address is checked before it is saved or tested. By default **only public hosts** are accepted: a name or address that resolves to a private (LAN) or loopback address is refused. A tool on your own network (an on-premises Tactical RMM, a Comet server or a UniFi controller at `10.x.x.x`) needs the switch **Allow a private (LAN) address for this integration**. It sits under the address field of the RMM add dialog, under the Comet **Server URL** and under the UniFi **Controller Host / IP**.
+
+- The switch is **off by default**. It is stored once per kind of connection (RMM, Comet, UniFi; the AI provider, backup storage and identity provider forms each have their own), not once per row: turning it on while adding one RMM integration turns it on for the RMM kind.
+- It is judged when you **save or test a new or changed address**. An address that is already stored and unchanged is not judged again, so existing LAN connections keep working after an update without touching the switch.
+- Even with the switch on, cloud-metadata and link-local addresses (such as `169.254.169.254`), this-network, multicast and reserved ranges are never allowed, and neither are IPv6 forms that carry one of them.
+- The switch is part of the form: it is stored when you click the form's **Save** (or **Test**). If the refusal names the address, tick the switch and save again.
+
 ### Show Comet backup results
 
 The **Backups** tab connects a Comet Backup server. It needs a Comet server you can reach from the RivetMSP server, an admin account on it, and (for the webhook) a public address for RivetMSP. **Not verified on a live service.**
 
-1. Open the **Backups** tab and tick **Enable Comet Backup integration**.
-2. Fill **Server URL**, **Admin Username** and **Admin Password**. **Verify SSL certificate (https only)** is ticked by default; leave it ticked for any server with a real certificate. If the admin account uses two-factor authentication, paste its base32 secret in **TOTP Secret** so RivetMSP can generate the codes itself.
+1. Open the **Backups** tab. In the **Comet Backup Module** card tick **Enable Comet Backup integration** and click **Save Module Settings**. This card has its own save button. Until the integration is on, the credentials card below stays dimmed with the note "Turn the integration on to configure it". Switching it off later also switches off the Backups page, the backup alerts, the status poll and the webhook; the saved credentials and mappings are kept.
+2. Fill **Server URL**, **Admin Username** and **Admin Password**. A Comet server on your own network needs **Allow a private (LAN) address for this integration** ticked under **Server URL** (see above). **Verify SSL certificate (https only)** is ticked by default; leave it ticked for any server with a real certificate. If the admin account uses two-factor authentication, paste its base32 secret in **TOTP Secret** so RivetMSP can generate the codes itself.
 3. To receive results as soon as a job finishes, copy the **Webhook URL** shown on the page into the Comet server (Admin → Server Settings → Webhooks) for the event **Job Completed (4201)**, add the custom header `X-Comet-Secret` and put the same value in **Webhook Secret** here. Leave **Webhook Secret** blank to skip the check (not recommended).
 4. Tick **Auto-create tickets on backup failure** if you want one ticket per device that fails; it closes itself when the backup next succeeds.
 5. Click **Save & Test Connection**. The badge at the top says whether the server answered. **View Backup Status** opens the Backups dashboard.
@@ -173,16 +183,18 @@ Scheduled ticket appointments can appear in each technician's own Outlook calend
 | Setting | Where | Default |
 |---|---|---|
 | Enable RMM module | RMM tab | Off on a new install |
-| Prefer Tactical RMM for Connect/Remote | RMM tab (only while the module is on) | Off |
+| Prefer Tactical RMM for Connect/Remote | RMM tab (only while the module is on) | On |
 | Automatic ticket severities | RMM tab | None ticked |
 | RMM tickets count toward SLA / Send email for RMM tickets | RMM tab, alert tickets card | Off / Off |
 | Retire assets whose agent has been silent for N days | RMM tab, **Stale assets** | Off, 90 days |
-| Enable Comet Backup integration | Backups tab | Off |
+| Enable Comet Backup integration | Backups tab, **Comet Backup Module** card (own **Save Module Settings** button) | Off |
+| Allow a private (LAN) address for this integration | RMM add dialog, Comet **Server URL**, UniFi **Controller Host / IP** (the AI provider, backup storage and identity provider forms have their own) | Off |
 | Verify SSL certificate | Backups tab | On |
 | Enable UniFi module | UniFi tab | Off on a new install |
 
 ## Tips and good practice
 
+- Leave **Allow a private (LAN) address** off unless the tool really lives on your own network.
 - Create a dedicated, least-privilege account or API user for each tool, not a personal admin login.
 - Run **Test** after every credential change, and read **Recent Sync Log** after the first **Sync Now**: it names the problem when a sync fails.
 - Map RMM client names before the first big sync; otherwise devices wait in **Client mapping**.

@@ -42,7 +42,7 @@ After keys exist the list looks like this:
 
 *Figure 3 — Administration → API Docs: every endpoint, grouped, with a search box.*
 
-**Raw OpenAPI Spec** and **Public Reference Page** are at the top right. The public page, `/api/v1/docs`, needs no sign-in, and the machine-readable file is at `/api/v1/openapi.yaml` (also `/api/v1/openapi`) for Swagger UI, Postman or Insomnia. At version 26.10.49 it describes 93 paths and 110 operations.
+**Raw OpenAPI Spec** and **Public Reference Page** are at the top right. The public page, `/api/v1/docs`, needs no sign-in, and the machine-readable file is at `/api/v1/openapi.yaml` (also `/api/v1/openapi`) for Swagger UI, Postman or Insomnia. At version 26.10.53 it describes 93 paths and 110 operations (counted again in this release: the paths and operations did not change).
 
 **Note.** Both reference pages, and the older `API.md` file in the product's `docs` folder, still say the limit is "300 requests/60s per caller". That text is out of date. The real limit is the setting on the API Keys page (default 120 per minute); see [Rate limits](#rate-limits).
 
@@ -107,7 +107,7 @@ curl -s "https://rivet.example.com/api/v1/clients?limit=2" -H "X-Api-Key: $KEY"
 
 Your numbers and names will differ. Here `total` counts every active record in the clients table, so prospect records (leads) are included; there were ten leads in the demo.
 
-A missing, wrong or expired key gets HTTP 401 with `{"error":"Unauthorized"}`. A key can also be sent as `?api_key=` in the address or in the JSON body of a POST, but the header is better because addresses end up in server logs.
+A missing, wrong or expired key gets HTTP 401 with `{"error":"Unauthorized"}` (an expired key is answered exactly like an unknown one). A wrong key is counted per address: after 20 wrong keys in five minutes from one network address (IPv6: the /48) that address gets HTTP 429, and a valid key is never refused because of an address's earlier failures. A key can also be sent as `?api_key=` in the address or in the JSON body of a POST, but the header is better because addresses end up in server logs; the answer to such a call carries a `Deprecation: true` header.
 
 ### Filter and page through a list
 
@@ -119,10 +119,10 @@ curl -s "https://rivet.example.com/api/v1/tickets?status=open&client_id=1&search
 ```
 
 ```
-{"data":[{"id":158,"number":48,"subject":"Backup job failed overnight","priority":"Critical","status":"Open","status_color":"#007bff","client":"Northshore Dental Group","assigned_to":"Morgan Reyes","created_at":"2026-11-03 20:51:35","due_at":null,"resolved_at":null,"updated_at":"2026-11-05 02:54:17"}],"total":1,"page":1,"limit":1}
+{"data":[{"id":48,"number":48,"subject":"Backup job failed overnight","priority":"Critical","status":"Open","status_color":"#007bff","client":"Northshore Dental Group","assigned_to":"Morgan Reyes","created_at":"2026-12-14 08:17:17","due_at":null,"resolved_at":null,"updated_at":"2026-12-15 14:17:17"}],"total":1,"page":1,"limit":1}
 ```
 
-One ticket with its replies: `GET /tickets/158`. All of one client's tickets: `GET /clients/1/tickets` (a plain array). A report: `GET /reports/overview`:
+One ticket with its replies: `GET /tickets/48`. The `id` is the record number and `number` is the number people see (TCK-48); on a long-running install they differ. All of one client's tickets: `GET /clients/1/tickets` (a plain array). A report: `GET /reports/overview`:
 
 ```
 {"year":2026,"by_priority":[{"priority":"Critical","count":1},{"priority":"High","count":12}, ...],"by_status":[ ... ],"avg_resolution_hours":23.2}
@@ -142,22 +142,22 @@ curl -s -i -X POST https://rivet.example.com/api/v1/tickets \
 
 ```
 HTTP/1.1 201 Created
-{"id":461,"number":351}
+{"id":359,"number":359}
 ```
 
 `subject` is required (the API answers 400 `subject required` without it); `priority` is `low`, `medium`, `high` or `critical`; `contact_id`, `category_id`, `assigned_to`, `contract_id` and `hostname` are optional. With no `contact_id` the client's primary contact is used. Now add an internal note:
 
 ```
-curl -s -X POST https://rivet.example.com/api/v1/tickets/461/reply \
+curl -s -X POST https://rivet.example.com/api/v1/tickets/359/reply \
   -H "X-Api-Key: $KEY" -H "Content-Type: application/json" \
   -d '{"reply":"Internal note from the API","type":"note"}'
 ```
 
 ```
-{"id":1751,"type":"Internal"}
+{"id":1462,"type":"Internal"}
 ```
 
-`type` can be `note` (internal, the default is a public reply), or `client` to record a reply from the contact. `time_worked` and `status_id` can ride along on the same call. The ticket then behaves like any other: notifications go out, and it shows in the service desk. The ticket created for this page was deleted again afterwards.
+`type` can be `note` (internal, the default is a public reply), or `client` to record a reply from the contact. `time_worked` and `status_id` can ride along on the same call. The ticket then behaves like any other: notifications go out, and it shows in the service desk. The ticket created for this page was deleted again afterwards. The `id` and `number` you get will differ.
 
 ### Limit what a key can do
 
@@ -216,7 +216,9 @@ What to know about tokens:
 
 - Only technician accounts can sign in this way. A token carries that person's permissions and client access, so it can do less than an administrator's key.
 - If the account uses two-factor authentication, the first call answers `{"requires_2fa":true}`; repeat it with `"totp_code":"123456"` (or a one-time recovery code). A passkey sign-in is also possible: `GET /auth` returns a challenge and a second `POST /auth` completes it.
-- A wrong password answers 401 `Invalid credentials`. After five failures the account is locked for five minutes (429 `Too many failed attempts. Try again in 5 minutes.`).
+- If the account must use two-factor authentication (a role or company rule) but has not set it up, and its grace period is over, the call answers 403 `Two-factor authentication is required for your account. Set it up in the web app (Account > Security), then sign in again.` No token is issued until it is set up.
+- A wrong password answers 401 `Invalid credentials`. After five failures for the same account from the same address (IPv6: the /64) within five minutes the answer is 429 `Too many failed attempts. Try again in 5 minutes.` The count is reserved before the password is checked and given back when it was right. Failures also add up per account (40 in ten minutes from anywhere) and per network (the /48 of the address: more than 60 failed attempts in five minutes pause sign-ins from addresses that have not signed in before). A refusal by the account total or the network bucket looks exactly like a wrong password: 401 `Invalid credentials`, after the same minimum wait, so it tells an attacker nothing. It can therefore refuse a correct password for up to five minutes from a new device on a busy network; wait and try again. An address that has already completed a sign-in for the account (password, second factor and MFA rule) is remembered for 30 days and skips the network bucket and the account total, and the memory is cleared when the password changes.
+- Failed sign-ins are written to the activity log as **API** / **Login Failed**, at most a few rows per address and window, and a network pause as **Network Throttled**; the account owner gets the hourly e-mail about it. These rows do not count toward the web sign-in lockout.
 - A token that has not been used for 90 days is deleted. Each person can see and **Revoke** their own tokens under **Account** → **Security** → **Mobile App Tokens**.
 
 ![Mobile App Tokens with one example phone, a push-notification bell and the Revoke button marked](images/integrations/68-mobile-tokens.png)
@@ -235,19 +237,22 @@ The API counts requests per key (or per token) and per address, in Redis. Over t
 | Each key or token | The **Rate limit** setting on the API Keys page: default **120 per minute**, 0 = no limit, maximum 100000 |
 | Each IP address | Three times that setting |
 | `POST /auth` (sign-in) | 30 per minute per IP address |
+| `GET /auth` (passkey challenge) | 10 per minute per IP address (fails closed without Redis) |
+| `PUT /me` with a new device key | 10 tries in ten minutes per person, and at most 5 refused tries (wrong password or code) in ten minutes (429 with `Retry-After: 600`) |
+| `GET /credentials/{id}` | The same reveal limit as the web vault (default 30 per 10 minutes per person): 429 with `Retry-After` when reached |
 | `/docs`, `/openapi`, `/branding` | 60 per minute per IP address |
 | `POST /crash-reports` | 20 per 5 minutes per IP address |
 | `GET /csat` | 60 per 5 minutes per IP address |
 
 The streaming endpoints (a ticket's live chat and the notification stream) are not counted.
 
-**Important.** Redis is optional, and the limits fail open when it is not running: the API keeps working without a limit. The sign-in endpoint is the exception: it **fails closed**. With no Redis, `POST /auth` answers 429 `Rate limit exceeded` for everyone, so token sign-in and the mobile app cannot work. (This is exactly what the unmodified demo does, because it runs without Redis; the examples on this page were run with a throwaway Redis.) API keys are not affected.
+**Important.** Redis is optional, and the limits fail open when it is not running: the API keeps working without a limit. The sign-in endpoint is the exception: it **fails closed**. With no Redis, `POST /auth` (and the passkey challenge `GET /auth`) answers 429 `Rate limit exceeded`, with `Retry-After: 60`, for everyone, so token sign-in and the mobile app cannot work. Set up Redis (**Maintenance** → **Redis**; see [System settings and maintenance](36-system-settings-maintenance.md)) before you rely on tokens. (This is exactly what the demo does, because it runs without Redis; the key-based calls on this page were run against the demo again for this release, and the token calls could not be.) API keys are not affected.
 
 ## The mobile app
 
 RivetMSP has an Android app, kept in its own repository, that talks to the same API: dashboard counts, tickets (list, detail, reply, status, assignment, time, charges, attachments, live chat), assets with barcode and QR scanning, clients, worksheets and outtake forms with signatures, search, notifications with push messages, RMM and backup alerts, appointments, reports, expenses with receipt photos, knowledge base articles and credentials. According to the app's own documentation it needs a RivetMSP server of version 2.4.12 or newer. **Not verified here: there is no phone in the sandbox.**
 
-How it connects: the person enters the server address and signs in with `POST /auth` (so the server needs Redis, and the person needs a technician account). The app registers its push token with `PUT /me` (`fcm_token`) and a biometric public key with `PUT /me` (`device_public_key_pem`). Reading a stored password's secret needs the bearer token plus a signed biometric challenge: `GET /auth` gives the challenge, the phone signs it, and the request carries `X-Biometric-Challenge-Token` and `X-Biometric-Signature`. API keys can never read credentials.
+How it connects: the person enters the server address and signs in with `POST /auth` (so the server needs Redis, and the person needs a technician account). The app registers its push token with `PUT /me` (`fcm_token`) and a biometric public key with `PUT /me` (`device_public_key_pem`). Registering the device key needs the person's `current_password` in the same call (and `totp_code` or a recovery code when two-factor is on); without it the answer is 401, so a stolen token alone cannot enrol a new device. Devices already enrolled keep working. Changing the e-mail address through `PUT /me` also needs `current_password`. Reading a stored password's secret needs the bearer token plus a signed biometric challenge: `GET /auth` gives the challenge, the phone signs it, and the request carries `X-Biometric-Challenge-Token` and `X-Biometric-Signature`. A credential read counts toward the same reveal limit as the web vault and is written to the activity log; over the limit the answer is 429 `Credential reveal limit reached. Try again later.` with a `Retry-After` header. API keys can never read credentials.
 
 An administrator controls access with the usual tools: disable the user, or have the person revoke the phone under **Mobile App Tokens**.
 
@@ -270,7 +275,7 @@ Both require HTTPS: over plain http they answer `426` with `{"error":"TLS is req
 | Made by | An administrator, under **API Keys** | `POST /auth` with a technician's login |
 | Acts as | The first active administrator | The person who signed in |
 | Limits | Client access, **Read Only** or **Read & Write**, expiry date | The person's own permissions and clients; revoked by `DELETE /auth` or in Mobile App Tokens; idle 90 days |
-| Refused on | `/me`, `/credentials` | (nothing extra; credential secrets also need the biometric headers) |
+| Refused on | `/me`, `/credentials` | (nothing extra; credential secrets also need the biometric headers, and obey the reveal limit) |
 | Best for | Scripts and server-to-server jobs | Anything that must be attributed to a technician; the mobile app |
 
 ### Endpoints that need no sign-in
@@ -303,7 +308,7 @@ The reference page has every endpoint with its parameters. The main families:
 
 ### How these examples were checked
 
-The demo server is the PHP built-in web server, which has no rewrite rules. For the clean addresses used here (`/api/v1/clients`) the web server must send unknown paths to `api/v1/index.php`: the product's nginx template does it with `try_files $uri /api/v1/index.php?$query_string` and the folder has an `.htaccess` for Apache. On the PHP built-in server, addresses whose first word matches a folder inside `api/v1` (clients, tickets, assets, contacts, invoices, quotes and others) answer 404, while names such as `/dashboard`, `/statuses` or `/auth` work. To run the examples anyway, a tiny router script (about five lines, kept outside the product) forwarded `/api/v1/*` to `index.php` the way nginx does, on a second private instance with its own Redis. The demo's rate limit was changed to 3 for one test and put back to 120. Throwaway keys and tokens were created through the real screens and calls and deleted or revoked again; the one ticket created for the examples, and the notifications it generated, were removed afterwards.
+The demo server is the PHP built-in web server, which has no rewrite rules. For the clean addresses used here (`/api/v1/clients`) the web server must send unknown paths to `api/v1/index.php`: the product's nginx template does it with `try_files $uri /api/v1/index.php?$query_string` and the folder has an `.htaccess` for Apache. On the PHP built-in server, addresses whose first word matches a folder inside `api/v1` (clients, tickets, assets, contacts, invoices, quotes and others) answer 404, while names such as `/dashboard`, `/statuses` or `/auth` work. To run the examples anyway, a tiny router script (about five lines, kept outside the product) forwarded `/api/v1/*` to `index.php` the way nginx does, on a second port of the same demo. For this release the key-based calls were run again that way (clients, tickets, reports, creating a ticket and a note, the read-only and client-limited keys, the wrong-key and `/me`, `/credentials` refusals). The demo has no Redis, so the token calls (`POST /auth`, `/me` with a token, `DELETE /auth`) could not be re-run: they are quoted from the earlier run on a private copy with its own Redis, and their shape was checked against the code (user id 2 is Devon Park, and his colour is `#2f80ed`). Throwaway keys were inserted for the run and removed again; the one ticket created for the examples, its note and its notifications were removed afterwards.
 
 ## Tips and good practice
 

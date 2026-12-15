@@ -62,4 +62,23 @@ if (!one("SELECT intake_id FROM mail_intake_state WHERE intake_key = '$key'")) {
         intake_last_error = 'Could not parse the message body (invalid MIME boundary)', intake_state = 'quarantined',
         intake_first_seen_at = NOW() - INTERVAL 1 DAY, intake_last_attempt_at = NOW() - INTERVAL 20 HOUR, intake_quarantined_at = NOW() - INTERVAL 20 HOUR");
 }
+// Sender verification (26.10.53): two held requests that show the staff-visible badges on Service Desk > Requests. A message the provider said failed
+// (reason 'unverified_sender', the red "Unverified sender" badge) and one with no usable verdict (log detail starts 'unproven: [unknown]', the yellow
+// "Not checked" badge). The mail log rows carry the detail the poller writes. Both are made-up senders at .example addresses.
+$SV = [
+    ['Elena Park', 'elena.park@northshoredental.example', 'Please update our bank details before Friday', '<p>Hi, we have changed banks. Please send all future payments to the new account in the attached form and confirm by reply.</p>', 3, 'unverified_sender',
+        'unproven: Sender not verified (dmarc=fail for northshoredental.example) - held for review'],
+    ['Marcus Hale', 'marcus.hale@evergreenhome.example', 'Can you reset my VPN token?', '<p>My VPN token stopped working this morning. Can someone reset it today?</p>', 5, null,
+        'unproven: [unknown] no trusted authserv-id configured for this mailbox'],
+];
+foreach ($SV as [$fn, $fe, $subj, $body, $hrs, $reason, $detail]) {
+    if (intval(one("SELECT mail_request_id FROM mail_requests WHERE mail_request_from_email = '" . e($fe) . "' AND mail_request_subject = '" . e($subj) . "'"))) { continue; }
+    $at = date('Y-m-d H:i:s', time() - $hrs * 3600);
+    q("INSERT INTO mail_requests SET mail_request_mailbox_id = $mb, mail_request_from_email = '" . e($fe) . "', mail_request_from_name = '" . e($fn) . "', mail_request_subject = '" . e($subj) . "',
+        mail_request_body = '" . e($body) . "', mail_request_received_at = '$at', mail_request_created_at = '$at', mail_request_message_id = '" . e('<' . md5($fe . $subj) . '@mailhost.example>') . "',
+        mail_request_reason = " . ($reason ? "'" . e($reason) . "'" : 'NULL'));
+    $rid = intval(mysqli_insert_id($mysqli));
+    q("INSERT INTO mail_log SET mail_log_mailbox_id = $mb, mail_log_from_email = '" . e($fe) . "', mail_log_from_name = '" . e($fn) . "', mail_log_subject = '" . e($subj) . "',
+        mail_log_outcome = 'mail_request', mail_log_detail = '" . e($detail) . "', mail_log_mail_request_id = $rid, mail_log_created_at = '$at'");
+}
 echo "96-mail-intake: done\n";

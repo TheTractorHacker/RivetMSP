@@ -118,7 +118,7 @@ The **Test** button on the IMAP card logs in to the server and reports "Connecte
 
 ![The Mailboxes page with its table, Quarantined mail card and the start of Mail intake settings](../images/reference/mail/02-mailboxes.png)
 
-*Figure 2: Ticketing → Mailboxes. The table is empty in the demo because no mailbox is configured.*
+*Figure 2: Ticketing → Mailboxes. Example data: one mailbox and one quarantined message. The blue note appears until the Mail intake settings card has been saved once.*
 
 ![The Add Mailbox pop-up](../images/reference/mail/04-mailbox-add.png)
 
@@ -139,6 +139,8 @@ Add and Edit share the same fields, so each row carries two markers (add, then e
 | **IMAP Password** (edit: "Leave blank to keep current password") <!--f:modals/mailbox/mailbox_add.php#mailbox_imap_password--> <!--f:modals/mailbox/mailbox_edit.php#mailbox_imap_password--> | blank | Use an app password. Stored encrypted; saved only for Standard IMAP. |
 | **Queue unknown senders as Requests** <!--f:modals/mailbox/mailbox_add.php#mailbox_parse_unknown_senders--> <!--f:modals/mailbox/mailbox_edit.php#mailbox_parse_unknown_senders--> | Off (unchecked in Add) | On: mail from people who match no contact or domain waits on **Requests** for a technician. Off: it is left unread in the mailbox and logged as Ignored. [Details](#unknown-senders-and-default-client) |
 | **Default Client (for unmatched senders)** <!--f:modals/mailbox/mailbox_add.php#mailbox_default_client_id--> <!--f:modals/mailbox/mailbox_edit.php#mailbox_default_client_id--> | None (guest / unassigned) | Send tickets from unknown senders to one client. Archived clients cannot be chosen. [Details](#unknown-senders-and-default-client) |
+| **Sender verification** (Edit only) <!--f:modals/mailbox/mailbox_edit.php#sender_auth_mode_mb--> | Use the default (Mail intake settings) | **Use the default**, **Off**, **Warn only** or **Hold unverified mail for review**, for this mailbox alone. Stored as the choice for this mailbox; "Use the default" removes it. [Details](#sender-verification) |
+| **Trusted authserv-id(s) for this mailbox** (Edit only) <!--f:modals/mailbox/mailbox_edit.php#sender_auth_authserv_ids_mb--> | blank (up to 250 characters) | Server names from the start of the `Authentication-Results` header. Blank uses the global list; a list here **replaces** the global list for this mailbox (the built-in Google and Microsoft names still apply). `none` as the whole value ignores the global list for this mailbox. A bad name refuses the whole edit ("nothing was saved"). |
 | **Active** <!--f:modals/mailbox/mailbox_add.php#mailbox_active--> <!--f:modals/mailbox/mailbox_edit.php#mailbox_active--> | On | Only active mailboxes are polled. Untick to pause one without deleting it; the Health column then reads Inactive. |
 
 *Note on the field list:* the scanned "default 1" for the two checkboxes is only their submit value. In the code, **Queue unknown senders** starts unchecked and **Active** starts checked in Add.
@@ -159,7 +161,7 @@ Add and Edit share the same fields, so each row carries two markers (add, then e
 
 ### Mail intake settings (below the mailbox table)
 
-One form, one **Save**. Values outside the allowed range are **clamped** to the nearest limit, not rejected; a non-number is rejected. Stored in a separate key/value table, so a missing value means the default. These are shared by all mailboxes and by the outgoing queue. Only the two fields marked below are in the field scan; the others are listed for completeness.
+One form, one **Save**. Values outside the allowed range are **clamped** to the nearest limit, not rejected; a non-number is rejected. Everything is validated first and saved together: if one value is refused the answer is "Nothing was saved." and none changes. Until the form has been saved once, a blue note **New: sender verification** appears above it. Stored in a separate key/value table, so a missing value means the default. These are shared by all mailboxes and by the outgoing queue. Only the fields with a marker below are in the field scan; the others are listed for completeness.
 
 ![The Mail intake settings card](../images/reference/mail/03-mail-intake-settings.png)
 
@@ -178,6 +180,15 @@ One form, one **Save**. Values outside the allowed range are **clamped** to the 
 | **Repeat an alert at most every (hours)** | 6 (1 to 720) | Stops the same alert repeating. |
 | **Alert email address(es)** <!--f:mailbox.php#alert_email--> | blank (up to 250 characters) | Comma separated. Blank emails every active administrator. Alerts also show as in-app notifications. A bad address is rejected by name. |
 | **Virus scan attachments** (**Use ClamAV**) <!--f:mailbox.php#clamav_enabled--> | Off | Scans attachments with `clamdscan` when it is installed on the server; the label says "clamdscan not installed" in red otherwise. Turning it on without the program does not scan. |
+| **Sender verification (default)** <!--f:mailbox.php#sender_auth_mode--> | Warn only (default) | **Off**, **Warn only (default)** or **Hold unverified mail for review**. Uses the SPF/DKIM/DMARC verdict your mail provider wrote in the `Authentication-Results` header. A mailbox can override it in its Edit pop-up. [Details](#sender-verification) |
+| **Trusted authserv-id(s)** <!--f:mailbox.php#sender_auth_authserv_ids--> | blank (up to 250 characters) | Server names that begin the `Authentication-Results` header, comma or space separated, each optionally starting with `*.`. They are **added** to the built-in Google (`mx.google.com`) and Microsoft 365 names and never replace them. Needed for Standard IMAP mailboxes; without one their mail is never verified. The word `none` is refused here. |
+
+#### Sender verification
+- **What it affects:** whether mail whose From address cannot be proven is filed under a client or ticket. The From address is written by the sender; the only evidence is the verdict your own provider recorded, read from the **topmost** `Authentication-Results` header and only when its authserv-id is trusted. A message is **verified** with a DMARC pass, or an SPF or DKIM pass for the sender's own domain; look-alike (non-ASCII) sender domains never are. Results: verified, **not verified** (a trusted header with no passing check, or unreadable), **not checked** (no usable header).
+- **Default:** **Warn only**. Mail is filed as before; mail that is not verified or not checked gets no Cc watchers; a failed one gets an internal note "Unverified sender" on the ticket, a reply with no verdict gets a softer "Sender not verified" note (at most once per ticket and sender per day). **Hold** sends mail that is not verified or not checked, and that would otherwise have been filed automatically, to **Requests** with the reason "Unverified sender". **Off** does nothing. Unverified mail counts in its own hourly bucket for the per-sender limit.
+- **Example:** Microsoft 365 and Google mailboxes are trusted with no setup, so **Hold** works for them. A Standard IMAP mailbox: open a received message's headers, copy the name that starts `Authentication-Results:` (for example `mail.example.com`) into **Trusted authserv-id(s)**, then switch to **Hold**.
+- **If set badly:** **Hold** on IMAP behind a forwarder or filter that adds no header (or with the wrong id) holds all mail, because nothing can be verified. An id that is too broad lets a header written elsewhere count. In **Requests** the badges are **Unverified sender**, **Not verified**, **Not checked** and (pop-ups only) **Verification not recorded**.
+- **See also:** [Check who really sent a message](../30-mail-intake-and-sending.md#check-who-really-sent-a-message), [Recurring tickets, request catalog, CSAT and requests](../07-recurring-tickets-catalog-csat-requests.md).
 
 #### Quarantine and alerts
 - **What it affects:** messages that keep failing, and who is told about mail problems.
@@ -194,7 +205,7 @@ One form, one **Save**. Values outside the allowed range are **clamped** to the 
 
 ![The Email Log with search, outcome and mailbox filters](../images/reference/mail/05-email-log.png)
 
-*Figure 5: Maintenance → Email Log. Empty in the demo, which has never polled a mailbox.*
+*Figure 5: Maintenance → Email Log. Example rows, one per outcome; the demo has never polled a mailbox. The top two rows are held requests whose sender was not verified or not checked.*
 
 | Setting | Default | What it does, and when to change it |
 |---|---|---|
@@ -212,7 +223,7 @@ The funnel button opens a **Date range** picker (default: all time). Sorting is 
 
 ![The Mail Queue page](../images/reference/mail/06-mail-queue.png)
 
-*Figure 6: Maintenance → Mail Queue. Empty in the demo because nothing has been sent.*
+*Figure 6: Maintenance → Mail Queue. Example data: a campaign waiting for the scheduled sender; nothing is sent from the demo.*
 
 | Setting | Default | What it does, and when to change it |
 |---|---|---|
@@ -287,6 +298,7 @@ All five e-mail boxes accept one valid address; an invalid one is **saved as bla
 - **What it affects:** nearly everything that happens without someone clicking: sending queued mail, polling mailboxes, reminders, recurring invoices, expiry alerts, clean-up.
 - **Default:** off after setup (the column default is 0); the demo has it on.
 - **Example:** an MSP that switched it on but never added the cron entries sees mail stuck as Queued and the "Mail poller silent" alert after 15 minutes.
+- **Note:** the scheduler no longer posts a "Cron successfully executed" notice after each run (the bell no longer fills up). Runs are shown in the Cron Manager and the app log; the **Scheduled tasks ran** notification category is a leftover with nothing to show.
 - **If set badly:** off means no e-mail leaves, no mailbox is read, no recurring invoice is made, with no error on screen except the alerts and the queue. The jobs exit with "Cron: is not enabled".
 - **See also:** [System settings and maintenance](../36-system-settings-maintenance.md), [Webhooks, event rules and the job queue](../30b-webhooks-event-rules-and-jobs.md).
 

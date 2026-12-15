@@ -14,6 +14,7 @@ Everything on the screens below is example data for a fictional company, Lakesho
 
 - Let clients open tickets by e-mailing support, and reply to a ticket by replying to its notice.
 - Keep mail loops, auto-replies, bounces and floods from creating junk tickets.
+- Mark, or hold for review, mail whose sender your mail provider could not verify, so a forged From address does not pass as a client.
 - Send ticket notices, invoices and quotes from the right address and show what was sent.
 - Customize the wording of the ticket e-mails without editing code.
 
@@ -36,7 +37,9 @@ Below these is **Mail From Configuration**: a **From Email** and **From Name** f
 2. **Check Shared Mailbox Access** tests specific shared-mailbox addresses you believe you have Full Access to, using a connected Microsoft 365 mailbox (it is a check, not a directory: Microsoft cannot list them).
 3. **Health**: a badge (**Healthy**, **Retrying**, **Failing**, **Not polled** or **Inactive**), plus **Last polled** and **Last success**. A yellow banner at the top counts everything that needs attention: unhealthy mailboxes, quarantined messages and outbound mail that ran out of retries.
 4. **Quarantined mail**: messages the poller set aside.
-5. **Mail intake settings**: limits and alert thresholds.
+5. **Mail intake settings**: limits and alert thresholds, plus **Sender verification (default)** and **Trusted authserv-id(s)** (see [Check who really sent a message](#check-who-really-sent-a-message)).
+
+Above the Mail intake settings card, an install that has never saved those settings shows a blue note, **New: sender verification**. It goes away once the card has been saved once; it is only a reminder, and the default (**Warn only**) is already in force.
 
 Without a connected Microsoft 365 mailbox, **Check Shared Mailbox Access** only shows how to connect one:
 
@@ -60,6 +63,8 @@ Without a connected Microsoft 365 mailbox, **Check Shared Mailbox Access** only 
 
    *Figure 4 — Add Mailbox. Fill in a real mailbox in your own system.*
 
+   The sender-verification choices are not in this dialog; they appear when you edit a mailbox (see [Check who really sent a message](#check-who-really-sent-a-message)).
+
 2. Give it a **Mailbox Name**, the **Email Address** and optionally a **From Name**. Choose the **Mailbox Type**: **Standard IMAP (Username/Password)** (host, port 993, encryption **SSL** or **TLS**, username and password; use an app password where the provider needs one) or **Microsoft 365 (OAuth)**. A Microsoft mailbox is read through Microsoft Graph rather than IMAP, so tenants that block basic IMAP still work; after creating it click **Connect** and sign in as the mailbox.
 3. **Queue unknown senders as Requests** (off by default): when on, mail from people who are not a known contact or domain goes to **Requests** for a technician to convert or dismiss. When off, it stays unread in the mailbox.
 4. **Default Client (for unmatched senders)**: send tickets from unknown senders to one client instead of a "guest" ticket. **Active** controls whether the mailbox is polled.
@@ -67,13 +72,48 @@ Without a connected Microsoft 365 mailbox, **Check Shared Mailbox Access** only 
 
 **Note.** A Google Workspace mailbox type exists in the backend but is hidden from the **Mailbox Type** list, because there is no working sign-in step for it yet in this release. Use Standard IMAP with an app password or Microsoft 365 for now.
 
+### Check who really sent a message
+
+The **From** address of an e-mail is written by the sender and can be forged: someone can write "Dr. Park" and an address of one of your clients. RivetMSP therefore also reads the verdict your own mail provider recorded when the message arrived, in the `Authentication-Results` header (SPF, DKIM and DMARC checks). Only the **topmost** such header counts, and only when the name at its start (its **authserv-id**) is one you trust: Microsoft 365 and Google mailboxes are trusted automatically; a Standard IMAP mailbox needs its server's id listed. A message is **verified** when the provider reports a DMARC pass, or an SPF or DKIM pass for the sender's own domain. Look-alike (non-ASCII) sender domains are never verified.
+
+Each message then has one of three results: **verified**, **not verified** (a trusted provider header is present but shows no passing check for the sender's own domain, or it cannot be read) or **not checked** (no usable header: IMAP behind a forwarder, an id you did not list, no header at all).
+
+Set what happens with the **Sender verification (default)** list in **Mail intake settings** on the Mailboxes page:
+
+| Mode | What it does |
+|---|---|
+| **Off** | No check. Mail is filed as before and no marks are added. |
+| **Warn only (default)** | Mail is filed as before. A message that is **not verified** or **not checked** gets no Cc watchers (only verified mail adds the people in Cc), and a mark: a new ticket from a message that failed gets an internal note **Unverified sender** (a new ticket from a message with no verdict gets one only when Cc people were dropped); a reply to a ticket from a sender that failed gets the same note, and a reply with **no** usable verdict gets a softer note **Sender not verified** (at most once per ticket and sender per day). |
+| **Hold unverified mail for review** | Mail that is not verified, or not checked, and that would otherwise have been filed automatically (a ticket number in the subject, a thread, a known contact, a client domain, or a mailbox that queues unknown senders) is not filed. It goes to **Requests** with the reason **Unverified sender**. Other mail keeps its old outcome, so spam does not flood the queue. |
+
+**Trusted authserv-id(s)** (Mail intake settings) lists server names for the header, comma or space separated; look at a received message's headers for the name that starts the `Authentication-Results` line. Entries are **added** to the built-in Google and Microsoft names, never replacing them. A name may start with `*.`. The word `none` is refused here.
+
+![The Edit Mailbox dialog scrolled to the Sender verification list and the trusted authserv-id box](images/integrations/69-mailbox-edit-sender-verification.png)
+
+*Figure 5 — Edit Mailbox. Example data.*
+
+1. **Sender verification**: **Use the default (Mail intake settings)**, **Off**, **Warn only** or **Hold unverified mail for review**, for this mailbox only.
+2. **Trusted authserv-id(s) for this mailbox**: blank uses the global list. A list here **replaces** the global list for this mailbox (the Google and Microsoft built-in names still apply). Enter `none` as the whole value to ignore the global list for this mailbox.
+
+A bad mode or name refuses the whole edit ("nothing was saved") and the change is written to the audit log.
+
+**In Requests.** A held message shows a red **Unverified sender** badge next to its subject; a message that failed but was held for another reason (for example the hourly limit) shows a red **Not verified** badge; a message with no usable verdict shows a yellow **Not checked** badge. The **View** and **Convert to Ticket** pop-ups show the same badges, plus a grey **Verification not recorded** when the result of the check was not kept; the list stays quiet about that last one.
+
+![The Requests list with an Unverified sender badge on one message and a Not checked badge on another](images/integrations/70-requests-sender-badges.png)
+
+*Figure 6 — Service Desk → Requests with a held message from a failed check and one with no usable verdict. Example data.*
+
+Converting a held request never adds its Cc watchers. The new ticket gets an internal note that says why: the sender was not verified, no verdict could be read, the verdict was not recorded, or (when everything was fine) only that the Cc recipients were not added.
+
+**Choosing a mode.** Leave **Warn only** while you check that the headers arrive; **Hold** is for mailboxes whose provider adds the header. Do not choose **Hold** for IMAP behind a forwarder or filter that does not add the header: every message would be held. Verification was **not verified on a live mailbox** for this guide; the sandbox has no mail provider, and the rows in the pictures are example data.
+
 ### Find out what happened to a message
 
 Open **Maintenance** → **Email Log**. It lists every message the poller touched.
 
 ![The Email Log with the outcome filter and the table marked](images/integrations/14-email-log.png)
 
-*Figure 5 — Maintenance → Email Log. Example data.*
+*Figure 7 — Maintenance → Email Log. Example data.*
 
 1. Filters: a search box (from, subject or detail), **Outcome** and **Mailbox**.
 2. The table: **Timestamp**, **Mailbox**, **From**, **Subject**, **Outcome** and **Detail**. The detail names the reason, and a ticket or request number where there is one.
@@ -82,7 +122,7 @@ Open **Maintenance** → **Email Log**. It lists every message the poller touche
 |---|---|
 | **Ticket Created** | A new ticket from a known contact or domain. |
 | **Reply Added** | Added to an existing ticket (matched by the e-mail's thread headers, then by the `[TCK-123]` number in the subject, then by a close subject match for the same client). |
-| **Queued as Request** | Held for review: unknown sender, a sender who is not the ticket's contact, or over the hourly limit. |
+| **Queued as Request** | Held for review: unknown sender, a sender who is not the ticket's contact, a sender the provider did not verify (see above; the detail starts "unproven:" and says "Sender not verified ... held for review"), or over the hourly limit. |
 | **Bounce (NDR)** | A delivery-failure notice. An administrator is told and the original ticket gets a system note. |
 | **Ignored** | No contact or domain matched and the mailbox does not queue unknown senders. |
 | **Suppressed (auto-reply)** | Machine-generated mail: out-of-office replies, `Auto-Submitted`, bulk or list mail, a null return path, or RivetMSP's own mail coming back. Never becomes a ticket. |
@@ -109,16 +149,20 @@ A message that makes processing fail is retried; after the **Failures before qua
 | Repeat an alert at most every (hours) | 6 | Per problem. |
 | Alert email address(es) | blank | Blank means every active administrator. Alerts also appear as notifications. |
 | Virus scan attachments | Off | Uses ClamAV when `clamdscan` is installed; otherwise the box says "clamdscan not installed". |
+| Sender verification (default) | Warn only | **Off**, **Warn only (default)** or **Hold unverified mail for review**; a mailbox can override it in its Edit dialog. |
+| Trusted authserv-id(s) | blank | Added to the built-in Google and Microsoft names. Needed for Standard IMAP mailboxes to be verified at all. |
+
+All values in this form are checked first and saved together: if one is refused the answer is "Nothing was saved." and none of them changes. A sender that is not verified (or not checked) is counted in its own hourly bucket, so someone forging a client's address cannot use up that client's own allowance.
 
 Replies keep only the new text: the quoted history (`On … wrote:`, `-----Original Message-----`, quoted blocks) is removed. If that would leave nothing, the original is kept. New tickets are never trimmed.
 
 ### Watch the outbound queue
 
-**Maintenance** → **Mail Queue** lists what RivetMSP has to send: **Queued**, **From**, **To**, **Subject**, **Status** and **Attempts**. Statuses are **Queued**, **Sending**, **Failed** and **Sent**. The eye icon shows the message; the red button cancels it. The ten messages in Figure 6 are a campaign from the CRM guide waiting for the scheduled sender.
+**Maintenance** → **Mail Queue** lists what RivetMSP has to send: **Queued**, **From**, **To**, **Subject**, **Status** and **Attempts**. Statuses are **Queued**, **Sending**, **Failed** and **Sent**. The eye icon shows the message; the red button cancels it. The ten messages in Figure 8 are a campaign from the CRM guide waiting for the scheduled sender.
 
 ![The Mail Queue list showing queued messages](images/integrations/15-mail-queue.png)
 
-*Figure 6 — Maintenance → Mail Queue. Example data; nothing is sent from the demo.*
+*Figure 8 — Maintenance → Mail Queue. Example data; nothing is sent from the demo.*
 
 A failed message is retried after 5, 15, 60 and 240 minutes. After the fifth failed attempt it is not retried again; a green paper-plane button appears on that row (it gives the message a fresh set of attempts) and an "Outbound email gave up" alert is raised. Permanent errors (a bad address, no mail server for the domain) fail at once. A message stuck in **Sending** for more than ten minutes goes back to **Queued** by itself. A ticket whose **Email notifications** switch is off gets no mail at all; see [Service desk and tickets](05-service-desk-tickets.md).
 
@@ -128,7 +172,7 @@ Open **Settings** → **Email templates**. Seven e-mails can be edited: **Ticket
 
 ![The Email templates page with the first template, its Enabled badge and the shared header and footer card marked](images/integrations/16-email-templates.png)
 
-*Figure 7 — Settings → Email templates. Click a template to open it.*
+*Figure 9 — Settings → Email templates. Click a template to open it.*
 
 1. A template card; click it to expand.
 2. The **Enabled** or **Disabled** badge (and **Customized** once you have changed it).
@@ -136,7 +180,7 @@ Open **Settings** → **Email templates**. Seven e-mails can be edited: **Ticket
 
 ![An open template with the Send this email switch, the subject and its placeholder buttons, the block editor and the live preview](images/integrations/17-email-template-open.png)
 
-*Figure 8 — An open template.*
+*Figure 10 — An open template.*
 
 1. **Send this email**: switch it off to stop that e-mail entirely.
 2. **Subject**.
@@ -163,10 +207,11 @@ Every message from the queue carries a unique `Message-ID` stored with the ticke
 
 ### SPF, DKIM and DMARC
 
-Notices go out from your own domain, so that domain must authorize the sending service or customers' servers will junk or reject them. Publish one SPF record that lists every sender, enable DKIM signing at your mail provider and start DMARC at `p=none`, then tighten it once SPF and DKIM line up. Test by mailing an outside address and checking the headers show `spf=pass`, `dkim=pass` and `dmarc=pass`.
+Notices go out from your own domain, so that domain must authorize the sending service or customers' servers will junk or reject them. Publish one SPF record that lists every sender, enable DKIM signing at your mail provider and start DMARC at `p=none`, then tighten it once SPF and DKIM line up. Test by mailing an outside address and checking the headers show `spf=pass`, `dkim=pass` and `dmarc=pass`. The same three checks, made by your own mail provider on **incoming** mail, are what **Sender verification** reads (see above).
 
 ## Tips and good practice
 
+- Keep **Sender verification** on **Warn only** at first and read the notes on new tickets; move a mailbox to **Hold** only when you know its provider writes the `Authentication-Results` header.
 - Use a shared mailbox such as `support@` for intake and give it its own **Default Client** only if every unknown sender really belongs to one client.
 - Leave **Queue unknown senders as Requests** on while you build up your contact list, then review **Requests** daily.
 - Never type real mailbox passwords into screenshots or tickets; use an app password.

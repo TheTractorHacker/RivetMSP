@@ -128,6 +128,7 @@ const c = (page, items) => callout(page, items);
         await c(page, [
           { selector: await mark(page.locator(`${MODAL} label:has-text("Tactical")`).first(), 'm-tactical'), n: 1 },
           { selector: await mark(page.locator(`${MODAL} label:has-text("Level")`).first(), 'm-level'), n: 2 },
+          { selector: await mark(page.locator(`${MODAL} .form-check:has-text("Allow a private (LAN) address")`).first(), 'm-lan'), n: 3, side: 'tr' },
         ]);
         await shot(page, next('rmm-add-dialog'), { selector: MODAL });
         await clearCallouts(page);
@@ -271,6 +272,35 @@ const c = (page, items) => callout(page, items);
           await shot(page, next('email-template-open'), { selector: '.mail-template-card >> nth=0' });
           await clearCallouts(page);
         });
+      });
+    }
+
+    if (want('mail')) {
+      // Sender verification (26.10.53). File numbers continue after the last picture of the folder (68), so 69 and 70.
+      await step('mailbox edit sender verification', async () => {
+        await open(page, '/admin/mailbox.php', ['Support inbox']);
+        await tall(page, 1500, async () => {
+          await page.locator('a.ajax-modal[data-modal-url*="mailbox_edit.php"]').first().click();
+          await waitModal(page);
+          await page.locator(`${MODAL} select[name=sender_auth_mode_mb]`).scrollIntoViewIfNeeded();
+          await c(page, [
+            { selector: await mark(page.locator(`${MODAL} .form-group:has(select[name=sender_auth_mode_mb])`).first(), 'sa-mode'), n: 1, side: 'tr' },
+            { selector: await mark(page.locator(`${MODAL} .form-group:has(input[name=sender_auth_authserv_ids_mb])`).first(), 'sa-ids'), n: 2, side: 'tr' },
+          ]);
+          await shot(page, 'integrations/69-mailbox-edit-sender-verification', { selector: MODAL });
+          await clearCallouts(page);
+          await closeModal(page);
+        });
+      });
+
+      await step('requests sender badges', async () => {
+        await open(page, '/agent/mail_requests.php', ['Unverified sender', 'Not checked']);
+        await c(page, [
+          { selector: await mark(page.locator('tr:has(.badge:has-text("Unverified sender"))').first(), 'rq-unv'), n: 1, side: 'tr' },
+          { selector: await mark(page.locator('tr:has(.badge:has-text("Not checked"))').first(), 'rq-nc'), n: 2, side: 'tr' },
+        ]);
+        await shot(page, 'integrations/70-requests-sender-badges', { fullPage: true });
+        await clearCallouts(page);
       });
     }
 
