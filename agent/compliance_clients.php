@@ -43,7 +43,7 @@ $untracked = array_diff_key($clients, array_flip($tracked));
             <?php foreach ($rows as $r) { $tone = $r['score'] === null ? 'secondary' : ($r['score'] >= 80 ? 'success' : ($r['score'] >= 50 ? 'warning' : 'danger')); ?>
                 <tr>
                     <td><a href="client_compliance.php?client_id=<?= (int) $r['subject_id'] ?>"><?= nullable_htmlentities($clients[$r['subject_id']]) ?></a></td>
-                    <td class="small"><?= nullable_htmlentities(implode(', ', array_map(static fn ($f) => explode(' ', Framework::LABELS[$f])[0] . (str_starts_with(Framework::LABELS[$f], 'SOC') ? ' 2' : ''), $r['frameworks']))) ?></td>
+                    <td class="small"><?= nullable_htmlentities(implode(', ', array_map(static fn ($f) => ['iso27001' => 'ISO 27001', 'soc2' => 'SOC 2', 'pci' => 'PCI DSS', 'hipaa' => 'HIPAA', 'nist171' => 'NIST 800-171'][strtolower((string) $f)] ?? preg_replace('/[:(].*$/', '', Framework::LABELS[$f] ?? (string) $f), $r['frameworks']))) ?></td>
                     <td><span class="badge text-bg-<?= $tone ?>"><?= $r['score'] === null ? '&mdash;' : nullable_htmlentities((string) $r['score']) . '%' ?></span></td>
                     <td><?= (int) $r['current'] ?></td>
                     <td><?= (int) $r['due_soon'] ?></td>
