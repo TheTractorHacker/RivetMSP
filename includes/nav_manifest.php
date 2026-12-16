@@ -1,0 +1,73 @@
+<?php
+// RivetCore navigation manifest (rc.85), the MSP side: maps entry and tab ids to MSP pages and supplies the viewer context.
+// The manifest says what to draw and when; every page and handler still checks permissions itself.
+
+/** URL of every MSP entry/tab, or null where the page does not exist here. An entry id alone is its first tab. */
+function rivetNavManifestUrls(): array
+{
+    return [
+        'dashboard' => '/agent/dashboard.php',
+        'alerts' => ['open' => '/agent/alerts.php', 'agent_alerts' => '/agent/rmm_agent_alerts.php', 'maintenance' => '/agent/rmm_maintenance.php', 'escalations' => '/agent/rmm_escalations.php', 'log_rules' => '/agent/rmm_log_rules.php'],
+        'assets' => ['active' => '/agent/assets.php', 'trash' => '/agent/asset_trash.php'],
+        'locations' => '/agent/locations.php',
+        'vendors' => '/agent/vendors.php',
+        'licenses' => '/agent/software.php',
+        'domains' => '/agent/domains.php',
+        'certificates' => '/agent/certificates.php',
+        'networks' => '/agent/networks.php',
+        'endpoint_overview' => ['dashboard' => '/agent/rmm_dashboard.php', 'fleet' => '/agent/rmm_fleet.php'],
+        'enrolment' => ['add_device' => '/agent/rmm_add_device.php', 'device_approvals' => '/agent/rmm_device_approvals.php', 'groups' => '/agent/rmm_groups.php'],
+        'automation' => ['scripts' => '/agent/rmm_scripts.php', 'schedules' => '/agent/rmm_schedules.php', 'script_approvals' => '/agent/rmm_approvals.php', 'execution' => '/agent/rmm_exec_control.php',
+            'execution_audit' => '/agent/rmm_exec_audit.php', 'policies' => '/agent/rmm_policies.php', 'check_policies' => '/agent/rmm_checks.php', 'custom_fields' => '/agent/rmm_fields.php', 'starter_pack' => '/agent/rmm_starter_pack.php'],
+        'patching_software' => ['patch_compliance' => '/agent/rmm_patch_compliance.php', 'patch_approvals' => '/agent/rmm_patch_approvals.php', 'patch_policies' => '/agent/rmm_patch_policies.php',
+            'catalog' => '/agent/rmm_software_catalog.php', 'assignments' => '/agent/rmm_software_assignments.php', 'software_report' => '/agent/rmm_software_report.php'],
+        'logs' => '/agent/rmm_logs.php',
+        'modules' => '/admin/modules.php',
+        'price_quotes' => '/agent/quotes.php',
+    ];
+}
+
+/** The URL of an entry (its first tab) or of one tab; null when MSP has no such page (security, configuration management and Linux fleet are not built here). */
+function rivetNavManifestUrl(string $entryId, ?string $tabId = null): ?string
+{
+    $u = rivetNavManifestUrls()[$entryId] ?? null;
+    if (is_array($u)) {
+        return $tabId === null ? (reset($u) ?: null) : ($u[$tabId] ?? null);
+    }
+
+    return $tabId === null ? $u : null;
+}
+
+/** The viewer context: enabled switches, abilities (Core RMM abilities for this user) and the MSP gates. */
+function rivetNavManifestContext(?int $userId, array $extraReserved = [], array $deviceFacts = []): \RivetCore\Navigation\ManifestContext
+{
+    $switches = [];
+    foreach (['alerting', 'logs', 'scripts', 'policies', 'patching', 'software_deploy', 'inventory_software', 'hypervisor'] as $f) {
+        if (function_exists('rivetRmmFeatureOn') && rivetRmmFeatureOn($f)) {
+            $switches[] = $f;
+        }
+    }
+    $ability = static function (string $a) use ($userId): bool {
+        if ($userId === null || !function_exists('rivetRmmModule')) {
+            return false;
+        }
+        $map = ['alert.manage' => \RivetCore\Rmm\Authz\RmmAbility::ALERT_MANAGE, 'audit.read' => \RivetCore\Rmm\Authz\RmmAbility::AUDIT_READ];
+        if (!isset($map[$a])) {
+            return false;
+        }
+        $authz = rivetRmmModule()->authorizer();
+
+        return $authz->allowed($userId, \RivetCore\Rmm\Authz\RmmAbility::DEVICE_VIEW, 0) && $authz->allowed($userId, $map[$a], 0);
+    };
+    $gate = static function (string $g) use ($userId): bool {
+        return match ($g) {
+            'module.client' => function_exists('lookupUserPermission') && lookupUserPermission('module_client') >= 1,
+            'assets.level3' => function_exists('lookupUserPermission') && lookupUserPermission('module_support') >= 3,
+            'admin' => function_exists('rivetRmmModule') && $userId !== null && rivetRmmModule()->authorizer()->allowed($userId, \RivetCore\Rmm\Authz\RmmAbility::ADMIN, 0),
+            'installer.allowed' => true,
+            default => false,
+        };
+    };
+
+    return new \RivetCore\Navigation\ManifestContext('msp', $switches, $ability, $gate, array_merge(['Clients', 'Tickets', 'Reports', 'Work', 'Billing'], $extraReserved), $deviceFacts);
+}
