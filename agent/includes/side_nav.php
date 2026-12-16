@@ -15,7 +15,7 @@ $section_pages = [
     'organization'  => ['clients.php', 'compliance_clients.php', 'workflow_runs.php', 'workflow_run.php'],
     'crm'           => ['pipeline.php', 'opportunities.php', 'campaigns.php', 'segments.php'],
     'service_desk'  => ['tickets.php', 'ticket.php', 'recurring_tickets.php', 'service_catalog.php', 'csat.php', 'mail_requests.php', 'mcp_actions.php', 'problems.php', 'problem_details.php', 'changes.php', 'change_details.php'],
-    'work'          => ['projects.php', 'project_details.php', 'calendar.php'],
+    'work'          => ['projects.php', 'project_details.php', 'calendar.php', 'todo.php'],
     'billing'       => ['quotes.php', 'quote.php', 'invoices.php', 'invoice.php', 'recurring_invoices.php', 'recurring_invoice.php', 'revenues.php', 'products.php'],
     'finance'       => ['payments.php', 'vendors.php', 'expenses.php', 'recurring_expenses.php', 'accounts.php', 'transfers.php', 'trips.php'],
     'endpoint'      => ['rmm_dashboard.php', 'rmm_fleet.php', 'rmm_add_device.php', 'rmm_groups.php', 'rmm_device_approvals.php', 'rmm_assets.php', 'rmm_asset.php', 'rmm_alerts.php', 'rmm_scripts.php', 'rmm_checks.php', 'network.php', 'firewalls.php',
@@ -216,6 +216,13 @@ foreach ($section_pages as $key => $pages) {
                             <?php if ($num_active_projects) { ?>
                                 <span class="ms-auto badge text-light" data-bs-toggle="tooltip" title="Open Projects"><?php echo $num_active_projects; ?></span>
                             <?php } ?>
+                        </a>
+                        <?php } ?>
+                        <?php require_once __DIR__ . '/../../includes/todo_functions.php'; $todo_nav = rivetTodoNavBadge((int) $session_user_id); if ($todo_nav['show']) { ?>
+                        <a href="/agent/todo.php" class="dropdown-item<?php if ($current_page == "todo.php") { echo " active"; } ?>">
+                            <span class="dropdown-item-icon"><i class="fas fa-check-double"></i></span>
+                            <span class="text-truncate">My to-do</span>
+                            <?php if ($todo_nav['overdue'] > 0) { ?><span class="ms-auto badge bg-danger text-light" data-bs-toggle="tooltip" title="Overdue"><?php echo (int) $todo_nav['overdue']; ?></span><?php } ?>
                         </a>
                         <?php } ?>
                         <a href="/agent/calendar.php" class="dropdown-item<?php if ($current_page == "calendar.php") { echo " active"; } ?>">
