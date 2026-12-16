@@ -139,6 +139,8 @@ function rivetRmmAutoPage(\mysqli $mysqli, string $feature, int $userId, string 
         return null;
     }
     $GLOBALS['rmm_auto_scripts'] = true;   // includes/footer.php links js/rmm_automation.js only when this is set
+    require_once __DIR__ . '/rmm_nav_tabs.php';
+    echo rivetRmmNavTabs($userId);   // the tab strip of the page's group (Alerts, Scripts, Policies, Safety); '' for any other page
 
     return ['uid' => $userId, 'name' => $userName, 'csrf' => (string) ($_SESSION['csrf_token'] ?? ''), 'perm' => $perm, 'mysqli' => $mysqli];
 }
