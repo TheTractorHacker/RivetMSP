@@ -4,6 +4,8 @@ $page_required_module = 'module_rmm';
 
 require_once "includes/inc_all.php";
 enforceUserPermission('module_rmm');
+require_once dirname(__DIR__) . '/includes/rmm_nav_tabs.php';
+echo rivetRmmNavTabs((int) $session_user_id);
 
 $sql_policies = mysqli_query($mysqli,
     "SELECT p.*,
