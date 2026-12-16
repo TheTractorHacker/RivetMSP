@@ -64,16 +64,40 @@ final class EndpointAccessPolicy implements AccessPolicyInterface
         }
     }
 
+    /** @var array<int,?array<string,mixed>> the user row each check needs, kept for THIS REQUEST only (see userRow()). */
+    private array $userRows = [];
+
+    /**
+     * The user (and role) row an ability check reads. A web request asks about a dozen abilities (the asset page), so under a per-request SAPI (php-fpm, cgi,
+     * apache, php -S: nothing but the request lives in this object) it is read once. A long-running CLI process (cron, the MCP server, tests) never keeps it:
+     * a deactivated, demoted or client-restricted user must not keep access past the next decision, and there is no time window.
+     *
+     * @return array<string,mixed>|null
+     */
+    private function userRow(int $userId): ?array
+    {
+        $perRequest = \PHP_SAPI !== 'cli' && \PHP_SAPI !== 'phpdbg';
+        if ($perRequest && array_key_exists($userId, $this->userRows)) {
+            return $this->userRows[$userId];
+        }
+        $row = $this->database->fetchOne(
+            'SELECT u.user_status, u.user_archived_at, u.user_type, u.user_role_id, r.role_is_admin
+             FROM users u LEFT JOIN user_roles r ON r.role_id = u.user_role_id WHERE u.user_id = ?',
+            [$userId]
+        );
+        if ($perRequest) {
+            $this->userRows[$userId] = $row;
+        }
+
+        return $row;
+    }
+
     private function decide(?int $userId, string $ability): bool
     {
         if ($userId === null || $userId <= 0 || !in_array($ability, RmmAbility::all(), true)) {
             return false;
         }
-        $u = $this->database->fetchOne(
-            'SELECT u.user_status, u.user_archived_at, u.user_type, u.user_role_id, r.role_is_admin
-             FROM users u LEFT JOIN user_roles r ON r.role_id = u.user_role_id WHERE u.user_id = ?',
-            [$userId]
-        );
+        $u = $this->userRow($userId);
         if ($u === null || (int) $u['user_status'] !== 1 || $u['user_archived_at'] !== null || (int) $u['user_type'] !== 1) {
             return false;
         }

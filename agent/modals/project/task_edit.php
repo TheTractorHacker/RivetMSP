@@ -31,13 +31,26 @@ if (!$task_project_id) {
     $task_project_id = intval(getFieldById('tickets', $task_ticket_id, 'ticket_project_id'));
 }
 
+// Display values for the read-only view
+$view_milestone = $task_milestone_id ? nullable_htmlentities(getFieldById('project_milestones', $task_milestone_id, 'milestone_name')) : '';
+$view_assignee = $task_assigned_to ? nullable_htmlentities(getFieldById('users', $task_assigned_to, 'user_name')) : '';
+$view_rows = [
+    ['fa-flag-checkered', 'Milestone', $view_milestone !== '' ? $view_milestone : 'No milestone'],
+    ['fa-user', 'Assigned To', $view_assignee !== '' ? $view_assignee : 'Unassigned'],
+    ['fa-calendar', 'Start Date', $task_start !== '' ? $task_start : '-'],
+    ['fa-calendar-check', 'Due Date', $task_due !== '' ? $task_due : '-'],
+    ['fa-clock', 'Time Estimate', $task_completion_estimate ? $task_completion_estimate . ' min' : '-'],
+    ['fa-percent', 'Progress', $task_progress . '%'],
+];
+$can_edit_task = lookupUserPermission('module_support') >= 2;
+
 // Generate the HTML form content using output buffering.
 ob_start();
 ?>
 
 <div class="modal-header bg-dark">
     <h5 class="modal-title">
-        <i class="fas fa-fw fa-tasks me-2"></i>Editing Task: <strong><?php echo $task_name; ?></strong>
+        <i class="fas fa-fw fa-tasks me-2"></i>Task: <strong><?php echo $task_name; ?></strong>
     </h5>
     <button type="button" class="close text-white" data-bs-dismiss="modal">
         <span>&times;</span>
@@ -47,13 +60,23 @@ ob_start();
     <input type="hidden" name="csrf_token" value="<?= $_SESSION['csrf_token'] ?>">
     <input type="hidden" name="task_id" value="<?php echo $task_id; ?>">
     <div class="modal-body">
+        <div id="taskView">
+            <dl class="row mb-0">
+                <?php foreach ($view_rows as $vr) { ?>
+                    <dt class="col-sm-4 text-secondary"><i class="fa fa-fw <?= $vr[0] ?> me-1"></i><?= $vr[1] ?></dt>
+                    <dd class="col-sm-8"><?= $vr[2] ?></dd>
+                <?php } ?>
+            </dl>
+        </div>
+        <?php if ($can_edit_task) { ?>
+        <div id="taskEdit" hidden>
         <div class="form-group">
             <label>Task Name <strong class="text-danger">*</strong></label>
             <div class="input-group">
                 <div class="input-group-prepend">
                     <span class="input-group-text"><i class="fa fa-fw fa-tasks"></i></span>
                 </div>
-                <input type="text" class="form-control" name="name" placeholder="Task Name" maxlength="255" value="<?php echo $task_name; ?>" required autofocus>
+                <input type="text" class="form-control" name="name" placeholder="Task Name" maxlength="255" value="<?php echo $task_name; ?>" required>
             </div>
         </div>
         <div class="form-group">
@@ -132,15 +155,50 @@ ob_start();
                 </div>
             </div>
         </div>
+        </div>
+        <?php } ?>
     </div>
     <div class="modal-footer">
-        <button type="submit" name="edit_project_task" class="btn btn-primary text-bold">
-            <i class="fas fa-check me-2"></i>Save
-        </button>
-        <button type="button" class="btn btn-light" data-bs-dismiss="modal">
-            <i class="fa fa-times me-2"></i>Cancel
-        </button>
+        <?php /* wrapper divs: d-flex overrides the hidden attribute */ ?>
+        <div class="w-100" id="taskFooterView"><div class="d-flex flex-wrap gap-2 justify-content-end">
+            <?php if ($can_edit_task) { ?>
+                <button type="button" class="btn btn-primary text-bold" id="taskEditBtn"><i class="fas fa-pen me-2"></i>Edit</button>
+            <?php } ?>
+            <button type="button" class="btn btn-light" data-bs-dismiss="modal"><i class="fa fa-times me-2"></i>Close</button>
+        </div></div>
+        <?php if ($can_edit_task) { ?>
+            <div class="w-100" id="taskFooterEdit" hidden><div class="d-flex flex-wrap gap-2 justify-content-end">
+                <button type="submit" name="edit_project_task" class="btn btn-primary text-bold"><i class="fas fa-check me-2"></i>Save</button>
+                <button type="button" class="btn btn-light" id="taskEditCancel"><i class="fa fa-times me-2"></i>Cancel</button>
+            </div></div>
+        <?php } ?>
     </div>
+<?php if ($can_edit_task) { ?>
+<script nonce="<?= htmlspecialchars($csp_nonce ?? '') ?>">
+// View/Edit toggle. Cancel resets the form to what was loaded.
+(function () {
+    var root = document.getElementById('taskEdit');
+    if (!root) { return; }
+    var form = root.closest('form');
+    var view = document.getElementById('taskView');
+    var fView = document.getElementById('taskFooterView');
+    var fEdit = document.getElementById('taskFooterEdit');
+    function mode(edit) {
+        view.hidden = edit; root.hidden = !edit; fView.hidden = edit; fEdit.hidden = !edit;
+        if (edit) {
+            if (window.jQuery) { window.jQuery(root).find('select.select2-hidden-accessible').each(function () { window.jQuery(this).next('.select2-container').css('width', '100%'); }); }
+            var n = root.querySelector('input[name="name"]'); if (n) { n.focus(); }
+        }
+    }
+    document.getElementById('taskEditBtn').addEventListener('click', function () { mode(true); });
+    document.getElementById('taskEditCancel').addEventListener('click', function () {
+        form.reset();
+        if (window.jQuery) { window.jQuery(root).find('select').trigger('change.select2'); }
+        mode(false);
+    });
+})();
+</script>
+<?php } ?>
 </form>
 
 <?php
