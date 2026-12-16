@@ -3,6 +3,7 @@
 This file documents all notable changes made to ITFlow.
 
 ## [Unreleased]
+- **Personal to-do list** (RivetCore Todo, DB 2.6.150). A private list per technician under Work > My to-do: add with an optional due date and a star, edit with notes, tick done, put back, delete, clear done. Nobody else sees your items, administrators included. OFF by default: turn it on in Admin > Modules ("Show personal To-do list"); Update Database adds the switch and creates the table. Shown to technicians and administrators with Tickets access. Board columns, priority, lists and subtasks follow with the next RivetCore release.
 - **RivetCore 1.0.0-rc.80 -> rc.83.** Brings the to-do module, Documents phase 1, the vulnerability scanning engine, batched reads, agent update push with a reason when an update is not offered, and the effective update-ring fix. Update Database applies Core migrations 0058 to 0064 (additive, idempotent; the catch-up already runs on every Update Database). The new pages and buttons that use these arrive in later changes.
 
 - Project task pop-up (Edit on a task): opens as a read-only view of milestone, assignee, dates, estimate and progress, with an Edit button (only for people who may edit tickets) that swaps to the form; Save and Cancel return to the view. No database change.

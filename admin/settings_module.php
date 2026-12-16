@@ -65,6 +65,14 @@ require_once "includes/inc_all_admin.php";
 
             <div class="form-group">
                 <div class="form-check form-check form-switch">
+                    <input type="checkbox" class="form-check-input" name="config_core_todo_enabled" <?php if (\RivetMSP\Core\CoreBridge::enabled('core.todo.enabled')) { echo "checked"; } ?> value="1" id="customSwitch3f">
+                    <label class="form-check-label" for="customSwitch3f">Show personal To-do list</label>
+                </div>
+                <small class="form-text text-muted">A private to-do list for each technician under Work. Nobody else, administrators included, can see another person's items. Off by default.</small>
+            </div>
+
+            <div class="form-group">
+                <div class="form-check form-check form-switch">
                     <input type="checkbox" class="form-check-input" name="config_client_portal_enable" <?php if ($config_client_portal_enable == 1) { echo "checked"; } ?> value="1" id="customSwitch4">
                     <label class="form-check-label" for="customSwitch4">Enable Client Portal</label>
                 </div>

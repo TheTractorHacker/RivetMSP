@@ -5823,6 +5823,7 @@ CREATE TABLE `settings` (
   `config_core_workflow_enabled` tinyint(1) NOT NULL DEFAULT 1,
   `config_core_automation_enabled` tinyint(1) NOT NULL DEFAULT 1,
   `config_core_health_enabled` tinyint(1) NOT NULL DEFAULT 1,
+  `config_core_todo_enabled` tinyint(1) NOT NULL DEFAULT 0,
   `config_core_panel_enabled` tinyint(1) NOT NULL DEFAULT 0,
   `config_compliance_profile` varchar(20) NOT NULL DEFAULT 'none',
   `config_release_channel` varchar(12) NOT NULL DEFAULT 'production',
