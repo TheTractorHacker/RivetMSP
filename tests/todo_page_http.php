@@ -68,5 +68,53 @@ $ok($m->query("SELECT deleted_at FROM todo_items WHERE id=$id1")->fetch_row()[0]
 $id2 = (int) $row[1]['id']; $post('a', ['todo_delete' => 1, 'id' => $id2]);
 $ok($m->query("SELECT deleted_at FROM todo_items WHERE id=$id2")->fetch_row()[0] !== null, 'delete');
 
+// ---- rc.84: priority, lists, subtasks, board, status, move, filters
+$post('a', ['todo_add' => 1, 'title' => 'Patch the firewall', 'priority' => 'high', 'list' => 'Work', 'due_choice' => 'tomorrow']);
+$post('a', ['todo_add' => 1, 'title' => 'Buy coffee', 'priority' => 'low', 'list' => 'Home']);
+$post('a', ['todo_add' => 1, 'title' => 'Third thing']);
+$by = fn (string $t) => $m->query("SELECT * FROM todo_items WHERE owner_user_id=$a AND title='" . $m->real_escape_string($t) . "' AND deleted_at IS NULL")->fetch_assoc();
+$fw = $by('Patch the firewall'); $cf = $by('Buy coffee'); $th = $by('Third thing');
+$ok((int) $fw['priority'] === 3 && $fw['list_name'] === 'Work' && $fw['status'] === 'todo', 'add stores priority, list and status todo');
+$h = scratchHttp($app, 'GET', '/agent/todo.php', null, 'a')[2];
+$ok(str_contains($h, 'High') && str_contains($h, 'Work') && str_contains($h, 'Home'), 'list view shows priority and list chips and the list filter');
+$h = scratchHttp($app, 'GET', '/agent/todo.php?list=Work', null, 'a')[2];
+$ok(str_contains($h, 'Patch the firewall') && !str_contains($h, 'Buy coffee'), 'list filter narrows the list');
+$h = scratchHttp($app, 'GET', '/agent/todo.php?priority=low', null, 'a')[2];
+$ok(str_contains($h, 'Buy coffee') && !str_contains($h, 'Patch the firewall'), 'priority filter narrows the list');
+// subtasks
+$post('a', ['todo_add' => 1, 'title' => 'Download the update', 'parent' => $fw['id']]); $post('a', ['todo_add' => 1, 'title' => 'Schedule the window', 'parent' => $fw['id']]);
+$sub = $by('Download the update');
+$ok((int) $sub['parent_id'] === (int) $fw['id'], 'subtask stored under its parent');
+$h = scratchHttp($app, 'GET', '/agent/todo.php', null, 'a')[2];
+$ok(str_contains($h, '0/2') && str_contains($h, 'Download the update'), 'parent shows 0/2 and its subtasks');
+$post('a', ['todo_add' => 1, 'title' => 'sub of sub', 'parent' => $sub['id']]);
+$ok($by('sub of sub') === null, 'a subtask of a subtask is refused');
+$post('b', ['todo_add' => 1, 'title' => 'sneaky', 'parent' => $fw['id']]);
+$ok($m->query("SELECT COUNT(*) FROM todo_items WHERE parent_id=" . (int) $fw['id'])->fetch_row()[0] == 2, "Bob cannot add a subtask under Alice's task");
+$post('a', ['todo_complete' => 1, 'id' => $sub['id']]);
+$h = scratchHttp($app, 'GET', '/agent/todo.php', null, 'a')[2];
+$ok(str_contains($h, '1/2'), 'completing a subtask shows 1/2');
+// board and status
+$post('a', ['todo_status' => 1, 'id' => $cf['id'], 'status' => 'doing']);
+$ok($by('Buy coffee')['status'] === 'doing', 'status todo -> doing');
+$h = scratchHttp($app, 'GET', '/agent/todo.php?view=board', null, 'a')[2];
+$posDoing = strpos($h, 'Doing <span'); $posCoffee = strpos($h, 'Buy coffee'); $posDone = strpos($h, 'Done <span');
+$ok($posDoing !== false && $posCoffee > $posDoing && $posCoffee < $posDone && strpos($h, 'Patch the firewall') < $posDoing, 'board shows the item in the Doing column and the others in To do');
+$post('b', ['todo_status' => 1, 'id' => $cf['id'], 'status' => 'done']);
+$ok($by('Buy coffee')['status'] === 'doing', "Bob cannot move Alice's item");
+$post('a', ['todo_move' => 1, 'id' => $th['id'], 'status' => 'todo', 'position' => 0]);
+$order = array_column($m->query("SELECT title FROM todo_items WHERE owner_user_id=$a AND status='todo' AND parent_id IS NULL AND completed_at IS NULL AND deleted_at IS NULL ORDER BY position, id")->fetch_all(MYSQLI_ASSOC), 'title');
+$ok($order[0] === 'Third thing', 'move puts the item first in its column');
+$post('a', ['todo_status' => 1, 'id' => $fw['id'], 'status' => 'done']);
+$ok($by('Schedule the window')['completed_at'] !== null && $by('Patch the firewall')['completed_at'] !== null, 'completing a task completes its open subtasks');
+$post('a', ['todo_add' => 1, 'title' => 'late subtask', 'parent' => $fw['id']]);
+$ok($by('late subtask') === null, 'no open subtask can be added under a done task');
+$post('a', ['todo_delete' => 1, 'id' => $fw['id']]);
+$ok($m->query("SELECT COUNT(*) FROM todo_items WHERE parent_id=" . (int) $fw['id'] . " AND deleted_at IS NULL")->fetch_row()[0] == 0, 'deleting a task deletes its subtasks');
+$h = scratchHttp($app, 'GET', '/agent/todo.php?view=board', null, 'b')[2];
+$ok(!str_contains($h, 'Third thing') && !str_contains($h, 'Buy coffee'), "Bob's board shows none of Alice's items");
+$post('a', ['todo_update' => 1, 'id' => $th['id'], 'title' => 'Third thing', 'priority' => 'medium', 'list' => 'Work', 'due_date' => '', 'notes' => '']);
+$r = $by('Third thing'); $ok((int) $r['priority'] === 2 && $r['list_name'] === 'Work', 'edit saves priority and list');
+
 scratchAppStop($app);
 echo $f ? "FAILED $f\n" : "ALL PASS\n"; exit($f ? 1 : 0);
