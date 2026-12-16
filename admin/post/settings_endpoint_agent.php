@@ -533,6 +533,37 @@ if (isset($_POST['upload_agent_binary'])) {
     redirect();
 }
 
+// Whole-version action (Agent binaries card): the browser sends only the version and the action; the builds of that version are read here from the
+// database and each goes through the same binaryAction() as a single-build click (ability, platform and audit checks per build). No client-supplied ids.
+if (isset($_POST['version_action'])) {
+    validateCSRFToken($_POST['csrf_token']);
+    $va = (string) $_POST['version_action'];
+    $vv = (string) ($_POST['version'] ?? '');
+    $vRing = (string) ($_POST['release_ring'] ?? 'pilot');
+    $vPct = ea_post_int('rollout_pct', 0, 100, 10);
+    if (!in_array($va, ['make_current', 'offer_update', 'deactivate', 'activate'], true) || $vv === '') {
+        flash_alert('Nothing changed.', 'error');
+        redirect();
+    }
+    $done = 0; $failed = []; $skipped = 0;
+    foreach ($rmm->readModel()->binaries(200) as $vb) {
+        if ((string) $vb['version'] !== $vv) { continue; }
+        // activate touches only inactive builds; the others only active ones; Make current is a Windows installer concept (as on the per-build button)
+        if (($va === 'activate') === (bool) $vb['active'] || ($va === 'make_current' && ($vb['os'] ?? 'windows') !== 'windows')) { $skipped++; continue; }
+        $vr = $ea_admin->binaryAction($ea_who, (int) $vb['binary_id'], $va, $vRing, $vPct);
+        if ($vr->ok) { $done++; } else { $failed[] = ($vb['os'] === 'linux' ? 'Linux ' : 'Windows ') . $vb['arch'] . ': ' . $vr->message; }
+    }
+    $label = ['make_current' => 'made current', 'offer_update' => 'offered to the ' . $vRing . ' ring', 'deactivate' => 'deactivated', 'activate' => 'reactivated'][$va];
+    if ($failed) {
+        flash_alert(nullable_htmlentities("Version $vv: $done build(s) $label, " . count($failed) . ' failed. ' . implode(' ', $failed)), $done > 0 ? 'warning' : 'error');
+    } elseif ($done === 0) {
+        flash_alert(nullable_htmlentities("Version $vv: nothing to change."), 'warning');
+    } else {
+        flash_alert(nullable_htmlentities("Version $vv: $done build(s) $label."), 'success');
+    }
+    redirect();
+}
+
 if (isset($_POST['binary_action'])) {
     validateCSRFToken($_POST['csrf_token']);
     ea_flash_result($ea_admin->binaryAction($ea_who, intval($_POST['binary_id'] ?? 0), (string) $_POST['binary_action'], (string) ($_POST['release_ring'] ?? 'pilot'), ea_post_int('rollout_pct', 0, 100, 10)));
