@@ -15,7 +15,7 @@ function rivetNavManifestUrls(): array
         'domains' => '/agent/domains.php',
         'certificates' => '/agent/certificates.php',
         'networks' => '/agent/networks.php',
-        'endpoint_overview' => ['dashboard' => '/agent/rmm_dashboard.php', 'fleet' => '/agent/rmm_fleet.php'],
+        'endpoint_overview' => ['dashboard' => '/agent/rmm_dashboard.php', 'fleet' => '/agent/rmm_fleet.php', 'linux_fleet' => '/agent/rmm_linux_fleet.php'],
         'enrolment' => ['add_device' => '/agent/rmm_add_device.php', 'device_approvals' => '/agent/rmm_device_approvals.php', 'groups' => '/agent/rmm_groups.php'],
         'automation' => ['scripts' => '/agent/rmm_scripts.php', 'schedules' => '/agent/rmm_schedules.php', 'script_approvals' => '/agent/rmm_approvals.php', 'execution' => '/agent/rmm_exec_control.php',
             'execution_audit' => '/agent/rmm_exec_audit.php', 'policies' => '/agent/rmm_policies.php', 'check_policies' => '/agent/rmm_checks.php', 'custom_fields' => '/agent/rmm_fields.php', 'starter_pack' => '/agent/rmm_starter_pack.php'],

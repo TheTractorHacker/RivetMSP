@@ -13,8 +13,6 @@ foreach (Navigation::visible($full) as $hub) foreach ($hub['entries'] as $e) {
     if (rivetNavManifestUrl($e['id']) === null) $missing[] = $e['id'];
     foreach ($e['tabs'] as $tab) if (rivetNavManifestUrl($e['id'], $tab['id']) === null) $missing[] = $e['id'] . '/' . $tab['id'];
 }
-// known gap: the Linux fleet page is not on this branch; the MSP renderer skips a tab that has no page
-$missing = array_values(array_diff($missing, ['endpoint_overview/linux_fleet']));
 $ok($missing === [], 'every visible entry and tab maps to an MSP page' . ($missing ? ': ' . implode(', ', $missing) : ''));
 // the pages exist on disk
 $gone = [];
