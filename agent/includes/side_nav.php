@@ -349,6 +349,7 @@ foreach ($section_pages as $key => $pages) {
                         <?php
                         // Endpoints, grouped like RivetIT: every page stays reachable in two clicks (open the section, open the group). The group holding the
                         // current page is open, the others remember their state in this browser (script below). Module / permission hiding is unchanged.
+                        require_once dirname(__DIR__, 2) . '/includes/rmm_nav_tabs.php';
                         $nav_ep = ['overview' => [], 'devices' => [], 'automation' => [], 'patching' => [], 'settings' => []];
                         $nav_add = static function (string $g, string $href, string $label, string $icon, array $pages) use (&$nav_ep): void { $nav_ep[$g][] = [$href, $label, $icon, $pages]; };
                         if ($config_module_enable_rmm) {
@@ -361,6 +362,7 @@ foreach ($section_pages as $key => $pages) {
                             $nav_add('devices', '/agent/rmm_device_approvals.php', 'Device approvals', 'fa-user-clock', ['rmm_device_approvals.php']);   // no count badge: the count is not in the state file and the menu is built on every page
                             $nav_group_of = ['policies' => 'automation', 'scripts' => 'automation', 'alerting' => 'automation', 'logs' => 'automation', 'patching' => 'patching', 'software' => 'patching', 'hypervisor' => 'devices'];
                             foreach (rivetRmmAutoNav((int) $session_user_id) as $nav_auto) { // policies / scripts / alerting / patching / software / hypervisor sub-switches (state file; no query)
+                                if (rivetRmmNavGroupOf(basename($nav_auto['href'])) !== null) { continue; } // a tab of Alerts / Scripts / Policies / Safety: one entry per group, below
                                 $g = $nav_group_of[$nav_auto['group']] ?? 'automation';
                                 if ($nav_auto['href'] === '/agent/rmm_fields.php' || $nav_auto['href'] === '/agent/rmm_logs.php') { $g = 'settings'; }
                                 if ($nav_auto['href'] === '/agent/rmm_approvals.php') { $g = 'devices'; } // the queue people with approval rights work from sits with the devices, not buried under Automation
@@ -370,16 +372,13 @@ foreach ($section_pages as $key => $pages) {
                         if ($config_module_enable_rmm) {
                             $nav_add('devices', '/agent/rmm_assets.php', 'Assets', 'fa-desktop', ['rmm_assets.php', 'rmm_asset.php']);
                             if (lookupUserPermission("module_support") >= 3) { $nav_add('devices', '/agent/asset_trash.php', 'Asset Trash', 'fa-trash', ['asset_trash.php']); }
-                            $nav_add('overview', '/agent/rmm_alerts.php', 'RMM Alerts', 'fa-bell', ['rmm_alerts.php']);
                         }
-                        if ($config_module_enable_rmm || ($rmm_nav_agent && rivetRmmFeatureOn('scripts'))) { // ONE Scripts entry: the RivetCore library and what is synced from a vendor RMM are tabs of its page
-                            $nav_add('automation', '/agent/rmm_scripts.php', 'Scripts', 'fa-code', ['rmm_scripts.php', 'rmm_script_library.php', 'rmm_script_run.php']);
-                        }
-                        if ($config_module_enable_rmm) {
-                            $nav_add('automation', '/agent/rmm_checks.php', 'Check Policies', 'fa-heartbeat', ['rmm_checks.php']);
+                        // ONE entry per group (Alerts, Scripts, Policies, Safety): its pages are tabs across the top of each page (includes/rmm_nav_tabs.php). Same gates as before, per page.
+                        foreach (rivetRmmNavGroupEntries((int) $session_user_id) as $gk_entry => $ge) {
+                            $nav_add($gk_entry === 'alerts' ? 'overview' : 'automation', $ge['href'], $ge['title'], $ge['icon'], array_merge($ge['pages'], $gk_entry === 'scripts' ? ['rmm_script_library.php', 'rmm_script_run.php'] : []));
                         }
                         $nav_add('devices', '/agent/network.php', 'Network', 'fa-network-wired', ['network.php', 'firewalls.php']);
-                        $nav_titles = ['overview' => 'Overview', 'devices' => 'Devices', 'automation' => 'Automation', 'patching' => 'Patching & software', 'settings' => 'Settings & logs'];
+                        $nav_titles = ['overview' => 'Overview', 'devices' => 'Devices', 'automation' => 'Automation', 'patching' => 'Patching & software', 'settings' => 'Logs'];
                         foreach ($nav_ep as $gk => $items) {
                             if (!$items) { continue; }
                             $g_active = false;

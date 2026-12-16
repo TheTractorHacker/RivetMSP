@@ -4,6 +4,8 @@ $page_required_module = 'module_rmm_alerts';
 
 require_once "includes/inc_all.php";
 enforceUserPermission('module_rmm_alerts');
+require_once dirname(__DIR__) . '/includes/rmm_nav_tabs.php';
+echo rivetRmmNavTabs((int) $session_user_id);
 
 $filter_status   = sanitizeInput($_GET['status'] ?? 'new');
 $filter_severity = sanitizeInput($_GET['severity'] ?? '');
