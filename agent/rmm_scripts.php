@@ -29,6 +29,9 @@ if (($_GET['tab'] ?? '') === 'library' || $hub['tabs'] === []) {
     $tab = 'library';   // asked for, or nothing else to show: the Library page explains why it is not available
 }
 
+require_once dirname(__DIR__) . '/includes/rmm_nav_tabs.php';
+echo rivetRmmNavTabs((int) $session_user_id);   // the Scripts group (Scripts, Schedules, Approvals, Starter pack); the Library / Synced tabs below stay
+
 echo rivetScriptsHubStrip($hub['tabs'], $tab);
 
 if ($tab === 'synced') {

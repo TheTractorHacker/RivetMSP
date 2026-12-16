@@ -74,6 +74,8 @@ function rivetRmmLogPage(\mysqli $mysqli, string $need, int $userId, string $use
     }
     $GLOBALS['rmm_auto_scripts'] = true;   // the confirm dialog of js/rmm_automation.js
     $GLOBALS['rmm_log_scripts'] = true;    // js/rmm_logs.js
+    require_once __DIR__ . '/rmm_nav_tabs.php';
+    echo rivetRmmNavTabs($userId);   // Log rules is a tab of Alerts; the Logs search page is outside the groups and gets none
 
     return ['uid' => $userId, 'name' => $userName, 'csrf' => (string) ($_SESSION['csrf_token'] ?? ''), 'perm' => $perm, 'mysqli' => $mysqli];
 }
