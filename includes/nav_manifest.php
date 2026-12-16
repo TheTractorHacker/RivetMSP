@@ -7,7 +7,7 @@ function rivetNavManifestUrls(): array
 {
     return [
         'dashboard' => '/agent/dashboard.php',
-        'alerts' => ['open' => '/agent/alerts.php', 'agent_alerts' => '/agent/rmm_agent_alerts.php', 'maintenance' => '/agent/rmm_maintenance.php', 'escalations' => '/agent/rmm_escalations.php', 'log_rules' => '/agent/rmm_log_rules.php'],
+        'alerts' => ['open' => '/agent/rmm_alerts.php', 'agent_alerts' => '/agent/rmm_agent_alerts.php', 'maintenance' => '/agent/rmm_maintenance.php', 'escalations' => '/agent/rmm_escalations.php', 'log_rules' => '/agent/rmm_log_rules.php'],
         'assets' => ['active' => '/agent/assets.php', 'trash' => '/agent/asset_trash.php'],
         'locations' => '/agent/locations.php',
         'vendors' => '/agent/vendors.php',
@@ -39,9 +39,9 @@ function rivetNavManifestUrl(string $entryId, ?string $tabId = null): ?string
 }
 
 /** The viewer context: enabled switches, abilities (Core RMM abilities for this user) and the MSP gates. */
-function rivetNavManifestContext(?int $userId, array $extraReserved = [], array $deviceFacts = []): \RivetCore\Navigation\ManifestContext
+function rivetNavManifestContext(?int $userId, array $extraReserved = [], array $deviceFacts = [], bool $vendorRmm = false): \RivetCore\Navigation\ManifestContext
 {
-    $switches = [];
+    $switches = $vendorRmm ? ['scripts'] : [];   // the vendor RMM integration serves the scripts page without the agent's sub-switch
     foreach (['alerting', 'logs', 'scripts', 'policies', 'patching', 'software_deploy', 'inventory_software', 'hypervisor'] as $f) {
         if (function_exists('rivetRmmFeatureOn') && rivetRmmFeatureOn($f)) {
             $switches[] = $f;

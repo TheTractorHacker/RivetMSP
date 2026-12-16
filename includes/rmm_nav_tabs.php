@@ -7,23 +7,44 @@
  * switch for the vendor pages. A group with nothing available draws no entry and no strip.
  */
 
-/** @return array<string,array{title:string,icon:string,tabs:array<string,string>}> group => title, icon, [page file => tab label] in display order */
+require_once __DIR__ . '/nav_manifest.php';
+
+/**
+ * The groups, taken from RivetCore's navigation manifest (entries `alerts` and `automation`): title, tab labels and tab order come from the manifest, the page files from
+ * rivetNavManifestUrls(). A manifest tab with no MSP page is left out.
+ *
+ * @return array<string,array{title:string,icon:string,tabs:array<string,string>,tab_ids:array<string,string>}> group => title, icon, [page file => tab label], [page file => manifest tab id]
+ */
 function rivetRmmNavGroups(): array
 {
-    return [
-        'alerts'   => ['title' => 'Alerts', 'icon' => 'fa-bell', 'tabs' => [
-            'rmm_alerts.php' => 'Open alerts', 'rmm_agent_alerts.php' => 'Agent alerts', 'rmm_maintenance.php' => 'Maintenance windows',
-            'rmm_escalations.php' => 'Escalation policies', 'rmm_log_rules.php' => 'Log rules']],
-        'scripts'  => ['title' => 'Scripts', 'icon' => 'fa-code', 'tabs' => [
-            'rmm_scripts.php' => 'Scripts', 'rmm_schedules.php' => 'Schedules', 'rmm_approvals.php' => 'Approvals', 'rmm_starter_pack.php' => 'Starter pack']],
-        'policies' => ['title' => 'Policies', 'icon' => 'fa-sliders-h', 'tabs' => [
-            'rmm_policies.php' => 'Policies', 'rmm_checks.php' => 'Check policies', 'rmm_fields.php' => 'Custom fields']],
-        'safety'   => ['title' => 'Safety', 'icon' => 'fa-shield-alt', 'tabs' => [
-            'rmm_exec_control.php' => 'Suspensions and policy', 'rmm_exec_audit.php' => 'Execution audit']],
-    ];
+    static $groups = null;
+    if ($groups !== null) {
+        return $groups;
+    }
+    $icons = ['alerts' => 'fa-bell', 'automation' => 'fa-bolt'];
+    $groups = [];
+    foreach (\RivetCore\Navigation\NavigationManifest::entries() as $e) {
+        if (!isset($icons[$e->id]) || ($e->editions !== 'both' && $e->editions !== 'msp')) {
+            continue;
+        }
+        $tabs = [];
+        $ids = [];
+        $sorted = $e->tabs;
+        usort($sorted, static fn ($x, $y): int => [$x->order, $x->id] <=> [$y->order, $y->id]);
+        foreach ($sorted as $t) {
+            $url = rivetNavManifestUrl($e->id, $t->id);
+            if ($url !== null) {
+                $tabs[basename($url)] = $t->label;
+                $ids[basename($url)] = $t->id;
+            }
+        }
+        $groups[$e->id] = ['title' => $e->label, 'icon' => $icons[$e->id], 'tabs' => $tabs, 'tab_ids' => $ids];
+    }
+
+    return $groups;
 }
 
-/** The group a page file belongs to, or null. */
+/** The group a page file belongs to, or null. Detail pages of a group (script library, run) count as the group's. */
 function rivetRmmNavGroupOf(string $file): ?string
 {
     foreach (rivetRmmNavGroups() as $key => $g) {
@@ -33,6 +54,31 @@ function rivetRmmNavGroupOf(string $file): ?string
     }
 
     return null;
+}
+
+/** Pages that belong to a group's sidebar entry (highlight it) without being a tab. */
+function rivetRmmNavGroupExtraPages(string $group): array
+{
+    return $group === 'automation' ? ['rmm_script_library.php', 'rmm_script_run.php'] : [];
+}
+
+/** Manifest tabs this viewer passes: entry id => [tab id => true]. */
+function rivetRmmNavManifestVisible(int $userId): array
+{
+    static $cache = [];
+    if (isset($cache[$userId])) {
+        return $cache[$userId];
+    }
+    $ctx = rivetNavManifestContext($userId, [], [], !empty($GLOBALS['config_module_enable_rmm']));
+    $out = [];
+    foreach (\RivetCore\Navigation\Navigation::visible($ctx) as $hub) {
+        foreach ($hub['entries'] as $e) {
+            $ids = $e['tabs'] !== [] ? array_column($e['tabs'], 'id') : ($e['first_tab'] !== null ? [$e['first_tab']] : []);
+            $out[$e['id']] = array_fill_keys($ids, true);
+        }
+    }
+
+    return $cache[$userId] = $out;
 }
 
 /**
@@ -69,6 +115,14 @@ function rivetRmmNavAvailable(int $userId): array
     }
     if ($vendor && function_exists('lookupUserPermission') && lookupUserPermission('module_rmm_alerts') >= 1) {
         $out['rmm_alerts.php'] = true;
+    }
+    // The manifest decides too (switches, abilities, gates per tab); a page must pass both.
+    $vis = rivetRmmNavManifestVisible($userId);
+    foreach (array_keys($out) as $f) {
+        $g = rivetRmmNavGroupOf($f);
+        if ($g !== null && !isset($vis[$g][rivetRmmNavGroups()[$g]['tab_ids'][$f]])) {
+            unset($out[$f]);
+        }
     }
     // Starter pack, Approvals and Schedules come from rivetRmmAutoNav (the `scripts` switch); the Approvals queue also shows for patching/software on. Keep the page reachable
     // the same way the sidebar did: whatever rivetRmmAutoNav lists is available; the page itself decides again.

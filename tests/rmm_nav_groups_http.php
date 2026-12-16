@@ -23,7 +23,7 @@ $setFeatures(['policies' => true, 'scripts' => true, 'alerting' => true, 'logs' 
 foreach (['ada', 'tess'] as $who) {
     [$st, , $b] = scratchHttp($app, 'GET', '/agent/rmm_fleet.php', null, $who);
     $ok("$who: fleet page renders ($st)", $st === 200);
-    $ok("$who: ONE entry per group: Alerts, Scripts, Policies, Safety", $entry($b, 'rmm_agent_alerts.php') && $entry($b, 'rmm_scripts.php') && $entry($b, 'rmm_policies.php') && $entry($b, 'rmm_exec_control.php'));
+    $ok("$who: ONE entry per hub (RivetCore manifest): Alerts and Automation", $entry($b, 'rmm_agent_alerts.php') && $entry($b, 'rmm_scripts.php') && !$entry($b, 'rmm_policies.php') && !$entry($b, 'rmm_exec_control.php'));
     $ok("$who: the other pages of the groups have no sidebar entry of their own", !$entry($b, 'rmm_maintenance.php') && !$entry($b, 'rmm_escalations.php') && !$entry($b, 'rmm_log_rules.php') && !$entry($b, 'rmm_schedules.php') && !$entry($b, 'rmm_approvals.php') && !$entry($b, 'rmm_starter_pack.php') && !$entry($b, 'rmm_fields.php') && !$entry($b, 'rmm_exec_audit.php'));
     if ($who === 'ada') { $ok("$who: Logs keeps its entry", $entry($b, 'rmm_logs.php')); }
     $ok("$who: no strip on a page outside the groups", $tabs($b) === []);
@@ -35,7 +35,7 @@ $ok('admin: Policies strip on Custom fields', in_array('rmm_policies.php', $tabs
 [, , $b] = scratchHttp($app, 'GET', '/agent/rmm_schedules.php', null, 'ada');
 $ok('admin: Scripts strip has Schedules, Approvals and Starter pack', array_intersect(['rmm_schedules.php', 'rmm_approvals.php', 'rmm_starter_pack.php'], $tabs($b)) === ['rmm_schedules.php', 'rmm_approvals.php', 'rmm_starter_pack.php'] || count($tabs($b)) >= 3);
 [, , $b] = scratchHttp($app, 'GET', '/agent/rmm_exec_audit.php', null, 'ada');
-$ok('admin: Safety strip joins Suspensions and Execution audit', $tabs($b) === ['rmm_exec_control.php', 'rmm_exec_audit.php']);
+$ok('admin: Automation strip, in manifest order, holds Scripts, Policies and the safety pages', $tabs($b) === ['rmm_scripts.php', 'rmm_schedules.php', 'rmm_approvals.php', 'rmm_exec_control.php', 'rmm_exec_audit.php', 'rmm_policies.php', 'rmm_fields.php', 'rmm_starter_pack.php']);
 [$st, , $b] = scratchHttp($app, 'GET', '/agent/rmm_exec_control.php', null, 'tess');
 $ok('technician without the audit ability: Execution audit is not offered as a tab or entry', !in_array('rmm_exec_audit.php', $tabs($b), true) && !$entry($b, 'rmm_exec_audit.php'));
 [, , $b] = scratchHttp($app, 'GET', '/agent/rmm_schedules.php', null, 'tess');
@@ -53,7 +53,7 @@ $m->query("UPDATE settings SET config_module_enable_rmm = 1");
 [$st, , $b] = scratchHttp($app, 'GET', '/agent/rmm_alerts.php', null, 'ada');
 $ok("vendor RMM on: Open alerts page renders with the Alerts strip (got $st)", $st === 200 && in_array('rmm_alerts.php', $tabs($b), true) && in_array('rmm_agent_alerts.php', $tabs($b), true));
 [$st, , $b] = scratchHttp($app, 'GET', '/agent/rmm_checks.php', null, 'ada');
-$ok("vendor RMM on: Check policies is a Policies tab (got $st)", $st === 200 && $tabs($b) === ['rmm_policies.php', 'rmm_checks.php', 'rmm_fields.php']);
+$ok("vendor RMM on: Check policies is a Policies tab (got $st)", $st === 200 && in_array('rmm_checks.php', $tabs($b), true) && array_search('rmm_policies.php', $tabs($b)) < array_search('rmm_checks.php', $tabs($b)) && array_search('rmm_checks.php', $tabs($b)) < array_search('rmm_fields.php', $tabs($b)));
 [, , $b] = scratchHttp($app, 'GET', '/agent/rmm_fleet.php', null, 'ada');
 $ok('vendor RMM on: the Alerts entry now opens Open alerts, and there is no separate Check Policies entry', $entry($b, 'rmm_alerts.php') && !$entry($b, 'rmm_agent_alerts.php') && !$entry($b, 'rmm_checks.php') && str_contains($b, '>Alerts</span>'));
 echo $fail ? "FAILED $fail\n" : "ALL PASS\n"; exit($fail ? 1 : 0);
