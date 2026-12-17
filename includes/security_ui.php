@@ -830,13 +830,13 @@ function rivetSecCfgProfilesPage(array $ctx, array $clients, int $clientId): str
             $o .= '<tr><td>' . rmmH((string) $p['name']) . '</td><td>' . rmmH(rivetSecProvLabel((string) $p['provider'])) . '</td><td>' . rmmH(ucfirst((string) $p['layer'])) . (($p['layer_ref'] ?? '') !== '' ? ' ' . rmmH((string) $p['layer_ref']) : '') . '</td><td>' . rmmH(strtoupper((string) $p['format'])) . '</td><td>'
                 . rivetSecCfgStatusPill((string) $p['status']) . '</td><td>' . rmmxWhen($p['updated_at'] ?? null) . '</td><td class="text-nowrap"><a class="btn btn-sm btn-outline-secondary" href="/agent/config_editor.php' . $q . '">' . ($edit ? 'Edit' : 'View') . '</a> '
                 . '<a class="btn btn-sm btn-outline-secondary" href="/agent/config_revisions.php' . $q . '">Revisions</a>'
-                . ($edit ? ' ' . rivetRmmAutoActionForm('config', 'config_profile_delete', ['client_id' => $clientId, 'profile_id' => (int) $p['id']], $ctx['csrf'], $return, 'Delete', 'btn btn-sm btn-outline-danger', 'Delete the profile "' . (string) $p['name'] . '"? Published revisions stay.') : '') . '</td></tr>';
+                . ($edit ? ' ' . rivetRmmAutoActionForm('config_mgmt', 'config_profile_delete', ['client_id' => $clientId, 'profile_id' => (int) $p['id']], $ctx['csrf'], $return, 'Delete', 'btn btn-sm btn-outline-danger', 'Delete the profile "' . (string) $p['name'] . '"? Published revisions stay.') : '') . '</td></tr>';
         }
         $o .= '</tbody></table></div></div>' . rivetRmmAutoConfirmModal();
     }
     if ($edit) {
         $prov = rivetSecCfgProviders($ctx);
-        $o .= '<div class="card"><div class="card-header"><h4 class="card-title mb-0">New profile</h4></div><div class="card-body"><form method="post" action="/agent/post/config.php" autocomplete="off">' . rivetRmmAutoHidden($ctx['csrf'], $return)
+        $o .= '<div class="card"><div class="card-header"><h4 class="card-title mb-0">New profile</h4></div><div class="card-body"><form method="post" action="/agent/post/config_mgmt.php" autocomplete="off">' . rivetRmmAutoHidden($ctx['csrf'], $return)
             . '<input type="hidden" name="action" value="config_profile_create"><input type="hidden" name="client_id" value="' . $clientId . '"><div class="row g-3">'
             . '<div class="col-md-4"><label class="form-label" for="np_name">Name</label><input class="form-control" id="np_name" name="name" maxlength="120" required></div>'
             . '<div class="col-md-4"><label class="form-label" for="np_prov">Tool</label><select class="form-select" id="np_prov" name="provider">';
@@ -882,7 +882,7 @@ function rivetSecCfgEditorPage(array $ctx, array $clients, int $clientId, int $p
         error_log('Provider schema unavailable: ' . get_class($e));
     }
     $o .= '<div class="card"><div class="card-header d-flex align-items-center"><h4 class="card-title mb-0 me-auto">' . rmmH((string) $p['name']) . ' <span class="text-muted small">' . rmmH(rivetSecProvLabel((string) $p['provider'])) . ' · ' . rmmH(strtoupper((string) $p['format'])) . '</span></h4>' . rivetSecCfgStatusPill((string) $p['status']) . '</div><div class="card-body">'
-        . '<form method="post" action="/agent/post/config.php" autocomplete="off">' . rivetRmmAutoHidden($ctx['csrf'], $return) . '<input type="hidden" name="client_id" value="' . $clientId . '"><input type="hidden" name="profile_id" value="' . $profileId . '">'
+        . '<form method="post" action="/agent/post/config_mgmt.php" autocomplete="off">' . rivetRmmAutoHidden($ctx['csrf'], $return) . '<input type="hidden" name="client_id" value="' . $clientId . '"><input type="hidden" name="profile_id" value="' . $profileId . '">'
         . '<label class="form-label" for="cfg_body">Settings</label><textarea class="form-control font-monospace" id="cfg_body" name="body" rows="16"' . ($edit ? '' : ' readonly') . ' spellcheck="false">' . rmmH((string) $p['body']) . '</textarea>' . $hint;
     if ($edit) {
         $o .= '<div class="mt-3 d-flex flex-wrap" style="gap:8px"><button class="btn btn-primary" name="action" value="config_profile_save"><i class="fas fa-save me-1" aria-hidden="true"></i>Save draft</button>'
@@ -967,7 +967,7 @@ function rivetSecCfgApprovalsPage(array $ctx, array $clients, int $clientId): st
         if ($own) {
             $o .= '<span class="text-muted small">Your own change: someone else decides.</span>';
         } elseif ($decide) {
-            $o .= '<form method="post" action="/agent/post/config.php" class="d-flex align-items-center" style="gap:6px">' . rivetRmmAutoHidden($ctx['csrf'], $return) . '<input type="hidden" name="client_id" value="' . $clientId . '"><input type="hidden" name="revision_id" value="' . (int) $v['id'] . '">'
+            $o .= '<form method="post" action="/agent/post/config_mgmt.php" class="d-flex align-items-center" style="gap:6px">' . rivetRmmAutoHidden($ctx['csrf'], $return) . '<input type="hidden" name="client_id" value="' . $clientId . '"><input type="hidden" name="revision_id" value="' . (int) $v['id'] . '">'
                 . '<label class="visually-hidden" for="rs' . (int) $v['id'] . '">Reason</label><input class="form-control form-control-sm" id="rs' . (int) $v['id'] . '" name="reason" maxlength="200" placeholder="Reason (optional)">'
                 . '<button class="btn btn-sm btn-success" name="action" value="config_revision_approve">Approve</button><button class="btn btn-sm btn-outline-danger" name="action" value="config_revision_reject">Reject</button></form>';
         }
@@ -1053,7 +1053,7 @@ function rivetSecCfgDeploymentsPage(array $ctx, array $clients, int $clientId, i
     if ($revs === [] || $devs === []) {
         return $o . '<div class="card"><div class="card-body text-muted">To deploy you need an approved revision (Revisions) and at least one enrolled computer of this client.</div></div>';
     }
-    $o .= '<div class="card"><div class="card-header"><h4 class="card-title mb-0">New deployment</h4></div><div class="card-body"><form method="post" action="/agent/post/config.php" autocomplete="off">' . rivetRmmAutoHidden($ctx['csrf'], $return)
+    $o .= '<div class="card"><div class="card-header"><h4 class="card-title mb-0">New deployment</h4></div><div class="card-body"><form method="post" action="/agent/post/config_mgmt.php" autocomplete="off">' . rivetRmmAutoHidden($ctx['csrf'], $return)
         . '<input type="hidden" name="action" value="config_deployment_create"><input type="hidden" name="client_id" value="' . $clientId . '"><div class="mb-3"><label class="form-label" for="dp_rev">Revision</label><select class="form-select" id="dp_rev" name="revision_id">';
     foreach ($revs as [$p, $v]) {
         $o .= '<option value="' . (int) $v['id'] . '">' . rmmH((string) $p['name']) . ' (' . rmmH((string) $p['provider']) . ') revision ' . (int) $v['number'] . '</option>';
@@ -1080,7 +1080,7 @@ function rivetSecCfgDeploymentDetail(array $ctx, int $clientId, int $depId, bool
     $devs = is_array($d['devices'] ?? null) ? $d['devices'] : [];
     $names = rivetSecDevices($ctx['mysqli'], array_map(static fn (array $x): int => (int) $x['device_id'], $devs));
     $return = $page . '?client_id=' . $clientId . '&deployment_id=' . $depId;
-    $btn = static fn (string $act, string $label, string $cls, array $extra = [], string $confirm = ''): string => rivetRmmAutoActionForm('config', $act, ['client_id' => $clientId, 'deployment_id' => $depId] + $extra, $ctx['csrf'], $return, $label, 'btn btn-sm ' . $cls, $confirm);
+    $btn = static fn (string $act, string $label, string $cls, array $extra = [], string $confirm = ''): string => rivetRmmAutoActionForm('config_mgmt', $act, ['client_id' => $clientId, 'deployment_id' => $depId] + $extra, $ctx['csrf'], $return, $label, 'btn btn-sm ' . $cls, $confirm);
     $o = $back . '<div class="card mb-3"><div class="card-header d-flex align-items-center"><h4 class="card-title mb-0 me-auto">Deployment #' . $depId . '</h4>' . rivetSecDepStatePill($state) . '</div><div class="card-body">';
     $counts = [];
     foreach ((array) ($d['counts'] ?? []) as $k => $n) {
@@ -1150,7 +1150,7 @@ function rivetSecCfgDriftPage(array $ctx, array $clients, int $clientId, string 
         $o .= '<tr><td>' . rivetSecDeviceLink($names, (int) $x['device_id']) . '</td><td class="font-monospace small">' . rmmH(substr((string) $x['expected_hash'], 0, 12)) . '</td><td class="font-monospace small">' . rmmH(substr((string) $x['reported_hash'], 0, 12)) . '</td><td>' . rmmxWhen($x['last_seen'] ?? null) . '</td><td>' . rivetSecCfgStatusPill((string) $x['status']) . '</td><td class="text-nowrap">';
         if ($can && ($x['status'] ?? '') === 'open') {
             $f = ['client_id' => $clientId, 'drift_id' => (int) $x['id']];
-            $o .= rivetRmmAutoActionForm('config', 'config_drift_accept', $f, $ctx['csrf'], $return, 'Accept', 'btn btn-sm btn-outline-secondary') . ' ' . rivetRmmAutoActionForm('config', 'config_drift_ignore', $f, $ctx['csrf'], $return, 'Ignore', 'btn btn-sm btn-outline-secondary');
+            $o .= rivetRmmAutoActionForm('config_mgmt', 'config_drift_accept', $f, $ctx['csrf'], $return, 'Accept', 'btn btn-sm btn-outline-secondary') . ' ' . rivetRmmAutoActionForm('config_mgmt', 'config_drift_ignore', $f, $ctx['csrf'], $return, 'Ignore', 'btn btn-sm btn-outline-secondary');
         }
         $o .= '</td></tr>';
     }
