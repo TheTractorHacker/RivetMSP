@@ -22,12 +22,13 @@ function rivetNavManifestUrls(): array
         'patching_software' => ['patch_compliance' => '/agent/rmm_patch_compliance.php', 'patch_approvals' => '/agent/rmm_patch_approvals.php', 'patch_policies' => '/agent/rmm_patch_policies.php',
             'catalog' => '/agent/rmm_software_catalog.php', 'assignments' => '/agent/rmm_software_assignments.php', 'software_report' => '/agent/rmm_software_report.php'],
         'logs' => '/agent/rmm_logs.php',
+        'security' => ['wazuh' => '/agent/security_wazuh.php'],
         'modules' => '/admin/modules.php',
         'price_quotes' => '/agent/quotes.php',
     ];
 }
 
-/** The URL of an entry (its first tab) or of one tab; null when MSP has no such page (security, configuration management and Linux fleet are not built here). */
+/** The URL of an entry (its first tab) or of one tab; null when MSP has no such page (configuration management and most Security tabs are not built here yet). */
 function rivetNavManifestUrl(string $entryId, ?string $tabId = null): ?string
 {
     $u = rivetNavManifestUrls()[$entryId] ?? null;
