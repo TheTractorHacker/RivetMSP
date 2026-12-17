@@ -20,8 +20,9 @@ require_once $_SERVER['DOCUMENT_ROOT'] . '/includes/security_ui.php';
 $ctx = rivetRmmAutoPostBegin($mysqli, 'config_management', (int) $session_user_id, (string) $session_name);
 $ctx['mysqli'] = $mysqli;
 $ret = $ctx['return'];
-if (empty($session_is_admin)) {
-    rivetRmmAutoDone(['ok' => false, 'status' => 403, 'error' => 'Configuration management is for administrators (Administration > Configuration).'], '', $ret);
+require_once $_SERVER['DOCUMENT_ROOT'] . '/includes/security_roles_guard.php';
+if (empty($session_is_admin) && !rivetSecConfigAllowed($mysqli, (int) $session_user_id)) {
+    rivetRmmAutoDone(['ok' => false, 'status' => 403, 'error' => 'Configuration management is for administrators and managers (Administration > Configuration).'], '', $ret);
 }
 $action = rivetRmmAutoStr('action', 40);
 $client = rivetRmmAutoInt('client_id') ?? 0;

@@ -1,11 +1,12 @@
 <?php
 /*
- * Administration > Configuration > Profiles and templates. Administrators only. Needs the RMM module, `security_config` and `config_management`. Everything goes through RivetCore's technician API as the signed-in user (includes/security_ui.php).
+ * Administration > Configuration > Profiles and templates. Administrators and managers. Needs the RMM module, `security_config` and `config_management`. Everything goes through RivetCore's technician API as the signed-in user (includes/security_ui.php).
  */
 
+define('RIVET_ADMIN_OR_MANAGER', true);   // administrators and managers (not technicians)
 ob_start();   // buffer the page: a denial can then still answer 403 after the app shell has started
 
-require_once "includes/inc_all_admin.php";   // administrators only (denyAccess otherwise), inside the Administration shell and sidebar
+require_once "includes/inc_all_admin.php";   // administrators and managers (denyAccess otherwise), inside the Administration shell and sidebar
 require_once dirname(__DIR__) . '/includes/rmm_bootstrap.php';
 require_once dirname(__DIR__) . '/includes/security_ui.php';
 

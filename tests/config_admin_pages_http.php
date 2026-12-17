@@ -41,9 +41,9 @@ foreach ($pages as $p) {
     $ok("old agent/config_$p.php redirects to /admin with the query ($st)", in_array($st, [301, 302], true) && str_contains((string) $hd, "/admin/config_$p.php?client_id=5&profile_id=1"));
     [$st, , $b] = scratchHttp($app, 'GET', "/admin/config_$p.php?client_id=5", null, 'ada');
     $ok("administrator opens Administration > Configuration: $p ($st)", $st === 200 && str_contains($b, 'nav-link-title">Settings') && str_contains($b, 'nav-link-title">Configuration<'));
-    foreach (['tess', 'vic', 'lee'] as $who) {
+    foreach (['tess', 'vic'] as $who) {
         [$st, , $b] = scratchHttp($app, 'GET', "/admin/config_$p.php?client_id=5", null, $who);
-        $ok("$who (not an administrator) is refused on $p ($st)", $st === 403 || str_contains($b, 'admin access'));
+        $ok("$who (a technician or viewer) is refused on $p ($st)", $st === 403 || str_contains($b, 'admin access'));
     }
 }
 [, , $b] = scratchHttp($app, 'GET', '/admin/config_profiles.php', null, 'ada');
@@ -57,7 +57,7 @@ $ok('profile stored', $pid > 0);
 $ok('list shows it, name escaped, editor link under /admin', str_contains($b, 'Base &lt;b&gt;') && !str_contains($b, 'Base <b>') && str_contains($b, '/admin/config_editor.php'));
 [, , $b] = $act('ada', ['action' => 'config_profile_publish', 'client_id' => 5, 'profile_id' => $pid], 'config_editor');
 $ok('super admin publish needs no approval', str_contains($b, '"success":true'));
-foreach (['tess', 'vic', 'lee'] as $who) {
+foreach (['tess', 'vic'] as $who) {
     [, , $b] = $act($who, ['action' => 'config_profile_create', 'client_id' => 5, 'name' => 'N', 'provider' => 'clamav', 'body' => $good]);
     $ok("$who cannot post to the handler", str_contains($b, '"success":false') && (int) $m->query("SELECT COUNT(*) FROM security_config_profile WHERE name = 'N'")->fetch_row()[0] === 0);
 }
@@ -65,6 +65,8 @@ foreach (['tess', 'vic', 'lee'] as $who) {
 $ok('unknown action refused', str_contains($b, '"success":false'));
 [, , $b] = $act('ada', ['action' => 'config_profile_delete', 'client_id' => 5, 'profile_id' => $pid]);
 $ok('administrator deletes the profile', str_contains($b, '"success":true'));
+[$st, , $b] = scratchHttp($app, 'GET', '/admin/config_profiles.php?client_id=5', null, 'lee');
+$ok("a manager is let in ($st)", $st === 200 && str_contains($b, 'nav-link-title">Configuration<'));
 $feat(['security_config' => true, 'security_providers' => true]);
 [$st, , $b] = scratchHttp($app, 'GET', '/admin/config_profiles.php', null, 'ada');
 $ok("config_management off: switched-off notice ($st)", str_contains($b, 'switched off'));
