@@ -1,7 +1,7 @@
 <?php
 if (defined('FROM_POST_HANDLER')) return;
 /*
- * Form posts of the Security pages (RivetCore rc.86): save_integration, delete_integration, test_integration (the per-client connection of a provider) set_finding_status, the Wazuh actions (wazuh_sync, wazuh_group_create, wazuh_group_assign), and the ClamAV actions (clamav_status, clamav_scan, quarantine_restore, quarantine_false_positive, quarantine_delete).
+ * Form posts of the Security pages (RivetCore rc.86): save_integration, delete_integration, test_integration (the per-client connection of a provider) set_finding_status, finding_quarantine, the Wazuh actions (wazuh_sync, wazuh_group_create, wazuh_group_assign), and the ClamAV actions (clamav_status, clamav_scan, quarantine_restore, quarantine_false_positive, quarantine_delete).
  *
  * A direct endpoint like agent/post/rmm_patch.php: the prologue checks POST, CSRF, the module and the `security_config` switch; every action then calls RivetCore's technician API as
  * the signed-in user, which decides again (the provider's switch, rmm.device.view, the client scope, security.manage, the super-admin rule of allowed_networks, audit).
@@ -31,6 +31,15 @@ if ($action === 'set_finding_status') {
     }
     $r = rivetSecApi($ctx, 'POST', ['security_findings', $fid, 'status'], [], ['client_id' => $client, 'status' => $to]);
     rivetRmmAutoDone($r, !empty($r['data']['changed']) ? 'Finding marked ' . $to . '.' : 'It already had that status.', $ret);
+}
+if ($action === 'finding_quarantine') {
+    // Quarantine the file a ClamAV finding names (RivetCore rc.87). The path never comes from this form: Core takes it from the finding itself.
+    $fid = rivetRmmAutoInt('finding_id') ?? 0;
+    if ($client < 1 || $fid < 1) {
+        rivetRmmAutoDone(['ok' => false, 'status' => 422, 'error' => 'Choose a finding first.'], '', $ret);
+    }
+    $r = rivetSecApi($ctx, 'POST', ['clamav', 'findings', $fid, 'quarantine'], [], ['client_id' => $client]);
+    rivetRmmAutoDone($r, 'Quarantine requested. The computer answers at its next check-in; the finding is resolved when it confirms.', $ret);
 }
 if (in_array($action, ['clamav_status', 'clamav_scan', 'quarantine_restore', 'quarantine_false_positive', 'quarantine_delete'], true)) {
     // ClamAV (RivetCore rc.86): signed jobs queued through Core's routes, which check the clamav switch, the device's own client, the scope and security.manage.

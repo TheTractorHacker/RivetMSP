@@ -448,6 +448,7 @@ function rivetSecFindingsPage(array $vm, array $ctx, array $clients, bool $threa
     $manage = rivetSecCan($ctx, 'security.manage', $vm['client_id']);
     $return = $page . '?' . http_build_query(array_filter(['client_id' => $vm['client_id']] + $f, static fn ($v): bool => $v !== '' && $v !== null));
     $t = '<div class="card"><div class="table-responsive"><table class="table table-vcenter card-table"><thead><tr><th>Severity</th><th>Finding</th><th>Device</th><th>Tool</th><th>Status</th><th>Last seen</th>' . ($manage ? '<th></th>' : '') . '</tr></thead><tbody>';
+    $confirmUsed = false;
     foreach ($vm['items'] as $x) {
         $status = (string) $x['status'];
         $t .= '<tr><td>' . rivetSecSevPill((string) $x['severity']) . '</td><td>' . rmmH((string) $x['title']) . rivetSecRefLink((string) ($x['ref'] ?? '')) . '<div class="small text-muted">' . rmmH((string) ($x['kind'] ?? '')) . '</div></td><td>'
@@ -466,12 +467,16 @@ function rivetSecFindingsPage(array $vm, array $ctx, array $clients, bool $threa
             } else {
                 $acts[] = $btn('open', 'Reopen', 'btn-outline-secondary');
             }
+            if ($x['provider'] === 'clamav' && (int) ($x['device_id'] ?? 0) > 0 && ($status === 'open' || $status === 'acknowledged')) {
+                $acts[] = rivetRmmAutoActionForm('security', 'finding_quarantine', ['client_id' => (int) $x['client_id'], 'finding_id' => (int) $x['id']], $ctx['csrf'], $return, 'Quarantine', 'btn btn-sm btn-outline-danger', 'Move the file this finding names into quarantine on the computer? You can restore it later.');
+                $confirmUsed = true;
+            }
             $t .= '<td class="text-nowrap">' . implode(' ', $acts) . '</td>';
         }
         $t .= '</tr>';
     }
 
-    return $o . $t . '</tbody></table></div></div>' . ($vm['capped'] ? '<p class="small text-muted mt-2">Showing the most severe 200. Narrow the filters to see the rest.</p>' : '');
+    return $o . $t . '</tbody></table></div></div>' . ($confirmUsed ? rivetRmmAutoConfirmModal() : '') . ($vm['capped'] ? '<p class="small text-muted mt-2">Showing the most severe 200. Narrow the filters to see the rest.</p>' : '');
 }
 
 // ---------------------------------------------------------------- ClamAV and Quarantine
@@ -1151,4 +1156,57 @@ function rivetSecCfgDriftPage(array $ctx, array $clients, int $clientId, string 
     }
 
     return $o . '</tbody></table></div></div>';
+}
+
+
+// ---------------------------------------------------------------- ClamAV scan history (RivetCore rc.87: GET clamav/scans)
+
+function rivetSecScansPage(array $ctx, array $clients, int $clientId, array $get): string
+{
+    $page = '/agent/security_scans.php';
+    $o = rmmxHead('history', 'Scan history', 'Every ClamAV request sent to this client\'s computers, newest first: scans, status checks and quarantine jobs, and how each ended. File names and threat names are on the Threat detections and Quarantine tabs.');
+    $o .= rivetSecClientPicker($page, $clients, $clientId);
+    if ($clientId < 1) {
+        return $o . rmmxEmpty('building', 'No client to show', 'You do not have access to any client.');
+    }
+    $kind = in_array($get['kind'] ?? '', ['scan', 'status', 'quarantine'], true) ? (string) $get['kind'] : '';
+    $state = in_array($get['state'] ?? '', ['queued', 'running', 'succeeded', 'failed', 'timed_out', 'cancelled', 'expired', 'refused'], true) ? (string) $get['state'] : '';
+    $off = isset($get['offset']) && is_string($get['offset']) && ctype_digit($get['offset']) ? min((int) $get['offset'], 100000) : 0;
+    $limit = 50;
+    $o .= '<form method="get" action="' . $page . '" class="d-flex flex-wrap align-items-end mb-3" style="gap:8px"><input type="hidden" name="client_id" value="' . $clientId . '">';
+    foreach (['kind' => ['Kind', ['scan' => 'Scan', 'status' => 'Status check', 'quarantine' => 'Quarantine'], $kind], 'state' => ['Result', ['queued' => 'Queued', 'running' => 'Running', 'succeeded' => 'Succeeded', 'failed' => 'Failed', 'timed_out' => 'Timed out', 'cancelled' => 'Cancelled', 'expired' => 'Expired', 'refused' => 'Refused'], $state]] as $name => [$label, $opts, $cur]) {
+        $o .= '<div><label class="form-label small mb-0" for="sc_' . $name . '">' . $label . '</label><select class="form-select form-select-sm" id="sc_' . $name . '" name="' . $name . '"><option value="">Any</option>';
+        foreach ($opts as $v => $l) {
+            $o .= '<option value="' . $v . '"' . ($v === $cur ? ' selected' : '') . '>' . $l . '</option>';
+        }
+        $o .= '</select></div>';
+    }
+    $o .= '<button class="btn btn-sm btn-outline-secondary">Filter</button></form>';
+    $q = ['client_id' => (string) $clientId, 'limit' => (string) $limit, 'offset' => (string) $off];
+    if ($kind !== '') { $q['kind'] = $kind; }
+    if ($state !== '') { $q['state'] = $state; }
+    $r = rivetSecApi($ctx, 'GET', ['clamav', 'scans'], $q);
+    if (!$r['ok']) {
+        return $o . '<div class="alert alert-danger" role="alert">' . rmmH($r['error'] !== '' ? $r['error'] : 'Scan history could not be read.') . '</div>';
+    }
+    $items = is_array($r['data']['items'] ?? null) ? $r['data']['items'] : [];
+    $total = (int) ($r['data']['total'] ?? count($items));
+    if ($items === []) {
+        return $o . rmmxEmpty('history', 'Nothing yet', 'Scans and checks appear here after they are requested.');
+    }
+    $names = rivetSecDevices($ctx['mysqli'], array_map(static fn (array $x): int => (int) $x['device_id'], $items));
+    $o .= '<div class="card"><div class="table-responsive"><table class="table table-vcenter card-table"><thead><tr><th>Requested</th><th>Computer</th><th>Kind</th><th>Source</th><th>Result</th><th>Files</th><th>Summary</th></tr></thead><tbody>';
+    foreach ($items as $x) {
+        $st = (string) ($x['state'] ?? '');
+        $pill = match ($st) { 'succeeded' => rivetRmmUiPill('ok', 'Succeeded'), 'failed', 'timed_out', 'refused' => rivetRmmUiPill('crit', ucfirst(str_replace('_', ' ', $st))), '' => rivetRmmUiPill('off', 'Unknown'), default => rivetRmmUiPill('warn', ucfirst(str_replace('_', ' ', $st))) };
+        $inf = $x['infected_files'] ?? null;
+        $o .= '<tr><td>' . rmmxWhen($x['requested_at'] ?? null) . '</td><td>' . rivetSecDeviceLink($names, (int) $x['device_id']) . '</td><td>' . rmmH(ucfirst((string) $x['kind'])) . '</td><td>' . rmmH(ucfirst((string) ($x['source'] ?? ''))) . '</td><td>' . $pill . '</td><td>'
+            . (($x['scanned_files'] ?? null) !== null ? (int) $x['scanned_files'] . ($inf ? ' <span class="text-danger">(' . (int) $inf . ' infected)</span>' : '') : '-') . '</td><td class="small">' . rmmH(mb_substr((string) ($x['summary'] ?? ''), 0, 200)) . '</td></tr>';
+    }
+    $o .= '</tbody></table></div></div>';
+    $base = $page . '?' . http_build_query(array_filter(['client_id' => $clientId, 'kind' => $kind, 'state' => $state], static fn ($v): bool => $v !== '' && $v !== null));
+    $o .= '<div class="d-flex mt-2" style="gap:8px">' . ($off > 0 ? '<a class="btn btn-sm btn-outline-secondary" href="' . $base . '&offset=' . max(0, $off - $limit) . '">Newer</a>' : '')
+        . ($off + $limit < $total ? '<a class="btn btn-sm btn-outline-secondary" href="' . $base . '&offset=' . ($off + $limit) . '">Older</a>' : '') . '<span class="text-muted small align-self-center">' . $total . ' in all</span></div>';
+
+    return $o;
 }

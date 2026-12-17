@@ -23,7 +23,7 @@ function rivetNavManifestUrls(): array
             'catalog' => '/agent/rmm_software_catalog.php', 'assignments' => '/agent/rmm_software_assignments.php', 'software_report' => '/agent/rmm_software_report.php'],
         'logs' => '/agent/rmm_logs.php',
         'configuration' => ['profiles' => '/agent/config_profiles.php', 'editor' => '/agent/config_editor.php', 'revisions' => '/agent/config_revisions.php', 'approvals' => '/agent/config_approvals.php', 'deployments' => '/agent/config_deployments.php', 'drift' => '/agent/config_drift.php'],
-        'security' => ['overview' => '/agent/security.php', 'agents' => '/agent/security_agents.php', 'wazuh' => '/agent/security_wazuh.php', 'clamav' => '/agent/security_clamav.php', 'threats' => '/agent/security_threats.php', 'quarantine' => '/agent/security_quarantine.php', 'findings' => '/agent/security_findings.php'],
+        'security' => ['overview' => '/agent/security.php', 'agents' => '/agent/security_agents.php', 'wazuh' => '/agent/security_wazuh.php', 'clamav' => '/agent/security_clamav.php', 'threats' => '/agent/security_threats.php', 'quarantine' => '/agent/security_quarantine.php', 'scans' => '/agent/security_scans.php', 'findings' => '/agent/security_findings.php'],
         'modules' => '/admin/modules.php',
         'price_quotes' => '/agent/quotes.php',
     ];
