@@ -382,6 +382,7 @@ foreach ($section_pages as $key => $pages) {
                         }
                         // ONE entry per group (Alerts, Automation: RivetCore navigation manifest): its pages are tabs across the top of each page (includes/rmm_nav_tabs.php). Same gates as before, per page.
                         foreach (rivetRmmNavGroupEntries((int) $session_user_id) as $gk_entry => $ge) {
+                            if ($gk_entry === 'security') { continue; }   // the Security hub is its own section, below
                             $nav_add($gk_entry === 'alerts' ? 'overview' : 'automation', $ge['href'], $ge['title'], $ge['icon'], array_merge($ge['pages'], rivetRmmNavGroupExtraPages($gk_entry)));
                         }
                         $nav_add('devices', '/agent/network.php', 'Network', 'fa-network-wired', ['network.php', 'firewalls.php']);
@@ -420,6 +421,22 @@ foreach ($section_pages as $key => $pages) {
                     </div>
                 </li>
                 <?php } ?>
+
+                <?php
+                // Security (RivetCore rc.86 manifest hub): its own section, drawn only while a Security tab is available to this user (module and switches on, state file; no query).
+                // With every Security switch off nothing here is printed.
+                if ($rmm_nav_agent && lookupUserPermission("module_rmm") >= 1) {
+                    require_once dirname(__DIR__, 2) . '/includes/rmm_nav_tabs.php';
+                    $sec_entry = rivetRmmNavGroupEntries((int) $session_user_id)['security'] ?? null;
+                    if ($sec_entry !== null) { ?>
+                <li class="nav-item mt-3<?php if (in_array($current_page, $sec_entry['pages'], true)) { echo ' active'; } ?>">
+                    <a href="<?php echo nullable_htmlentities($sec_entry['href']); ?>" class="nav-link<?php if (in_array($current_page, $sec_entry['pages'], true)) { echo ' active'; } ?>">
+                        <span class="nav-link-icon"><i class="fas <?php echo nullable_htmlentities($sec_entry['icon']); ?>"></i></span>
+                        <span class="nav-link-title"><?php echo nullable_htmlentities($sec_entry['title']); ?></span>
+                    </a>
+                </li>
+                <?php }
+                } ?>
 
                 <?php if (!empty($config_comet_enabled) && lookupUserPermission("module_rmm") >= 1) { ?>
                 <li class="nav-item mt-3<?php if ($current_page == 'backups.php') { echo ' active'; } ?>">

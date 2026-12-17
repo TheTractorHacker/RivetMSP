@@ -21,7 +21,7 @@ function rivetRmmNavGroups(): array
     if ($groups !== null) {
         return $groups;
     }
-    $icons = ['alerts' => 'fa-bell', 'automation' => 'fa-bolt'];
+    $icons = ['alerts' => 'fa-bell', 'automation' => 'fa-bolt', 'security' => 'fa-shield-alt'];
     $groups = [];
     foreach (\RivetCore\Navigation\NavigationManifest::entries() as $e) {
         if (!isset($icons[$e->id]) || ($e->editions !== 'both' && $e->editions !== 'msp')) {
@@ -111,6 +111,12 @@ function rivetRmmNavAvailable(int $userId): array
             foreach (rivetRmmAutoNav($userId) as $e) {
                 $out[basename((string) $e['href'])] = true;
             }
+        }
+    }
+    if ($agent && function_exists('lookupUserPermission') && lookupUserPermission('module_rmm') >= 1) {
+        // The Security hub (rc.86): every built tab is a candidate; the manifest below decides by switch (security_config, security_providers, wazuh, clamav) and the page checks again.
+        foreach (array_keys(rivetRmmNavGroups()['security']['tabs'] ?? []) as $f) {
+            $out[$f] = true;
         }
     }
     if ($vendor && function_exists('lookupUserPermission') && lookupUserPermission('module_rmm_alerts') >= 1) {
