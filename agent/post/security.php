@@ -1,7 +1,7 @@
 <?php
 if (defined('FROM_POST_HANDLER')) return;
 /*
- * Form posts of the Security pages (RivetCore rc.86): save_integration, delete_integration, test_integration (the per-client connection of a provider).
+ * Form posts of the Security pages (RivetCore rc.86): save_integration, delete_integration, test_integration (the per-client connection of a provider) and set_finding_status.
  *
  * A direct endpoint like agent/post/rmm_patch.php: the prologue checks POST, CSRF, the module and the `security_config` switch; every action then calls RivetCore's technician API as
  * the signed-in user, which decides again (the provider's switch, rmm.device.view, the client scope, security.manage, the super-admin rule of allowed_networks, audit).
@@ -23,6 +23,15 @@ $ret = $ctx['return'];
 $action = rivetRmmAutoStr('action', 40);
 $provider = rivetRmmAutoStr('provider', 20);
 $client = rivetRmmAutoInt('client_id') ?? 0;
+if ($action === 'set_finding_status') {
+    $fid = rivetRmmAutoInt('finding_id') ?? 0;
+    $to = rivetRmmAutoStr('status', 20);
+    if ($client < 1 || $fid < 1 || !in_array($to, ['open', 'acknowledged', 'resolved', 'ignored'], true)) {
+        rivetRmmAutoDone(['ok' => false, 'status' => 422, 'error' => 'That finding or status is not valid.'], '', $ret);
+    }
+    $r = rivetSecApi($ctx, 'POST', ['security_findings', $fid, 'status'], [], ['client_id' => $client, 'status' => $to]);
+    rivetRmmAutoDone($r, !empty($r['data']['changed']) ? 'Finding marked ' . $to . '.' : 'It already had that status.', $ret);
+}
 if ($client < 1 || $provider !== 'wazuh') {
     rivetRmmAutoDone(['ok' => false, 'status' => 422, 'error' => 'Choose a client first.'], '', $ret);
 }
