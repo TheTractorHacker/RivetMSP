@@ -71,6 +71,14 @@ if (!$client_url) {
     }
 }
 
+// Source filter (RivetCore AssetSources: Agent-managed, Vendor RMM, Intune, Hypervisor hosts, Unmanaged); a source that is off for this viewer is not offered and is ignored
+require_once dirname(__DIR__) . '/includes/nav_manifest.php';
+$source_offered = rivetAssetSourcesOffered((int) $session_user_id);
+$source_filter = (isset($_GET['source']) && is_string($_GET['source']) && isset($source_offered[$_GET['source']])) ? $_GET['source'] : '';
+if ($source_filter !== '') {
+    $client_query .= ' ' . rivetAssetSourceSql($source_filter);   // fixed strings only; applies to the counts, the list and the RMM status lookup alike
+}
+
 // Location Filter
 if ($client_url && isset($_GET['location']) && !empty($_GET['location'])) {
     $location_query = 'AND (asset_location_id = ' . intval($_GET['location']) . ')';
@@ -236,11 +244,15 @@ $can_rmm_remote_connect = lookupUserPermission('module_rmm_remote_connect') >= 1
     </div>
 </div>
 
+<?php if (!$client_url) { require_once dirname(__DIR__) . '/includes/rmm_bootstrap.php'; require_once dirname(__DIR__) . '/includes/rmm_nav_tabs.php'; echo rivetRmmNavTabs((int) $session_user_id); } // the Assets entry: Active / Trash tabs (global list only) ?>
 <div class="card card-dark">
     <div class="card-header py-2">
         <h3 class="card-title mt-2"><i class="fas fa-fw fa-desktop me-2"></i>Assets</h3>
         <div class="card-tools">
-            <?php if (lookupUserPermission("module_support") >= 3) { ?>
+            <?php if (!$client_url && $config_module_enable_rmm && lookupUserPermission("module_rmm") >= 1) { ?>
+            <a href="/agent/rmm_assets.php" class="btn btn-outline-secondary me-1"><i class="fas fa-satellite-dish me-2"></i>Vendor RMM view</a>
+            <?php } ?>
+<?php if ($client_url && lookupUserPermission("module_support") >= 3) { ?>
             <a href="/agent/asset_trash.php" class="btn btn-outline-secondary me-1"><i class="fas fa-trash me-2"></i>Trash</a>
             <?php } ?>
             <?php if (lookupUserPermission("module_support") >= 2) { ?>
@@ -285,6 +297,18 @@ $can_rmm_remote_connect = lookupUserPermission('module_rmm_remote_connect') >= 1
                         </div>
                     </div>
                 </div>
+                <?php if ($source_offered) { ?>
+                <div class="col-md-2">
+                    <div class="input-group mb-3 mb-md-0">
+                        <select class="form-control select2 auto-submit-select" name="source" aria-label="Source">
+                            <option value="">- All Sources -</option>
+                            <?php foreach ($source_offered as $sid => $slabel) { ?>
+                            <option value="<?= nullable_htmlentities($sid) ?>" <?= $source_filter === $sid ? 'selected' : '' ?>><?= nullable_htmlentities($slabel) ?></option>
+                            <?php } ?>
+                        </select>
+                    </div>
+                </div>
+                <?php } ?>
                 <?php if ($client_url) { ?>
                 <div class="col-md-2">
                     <div class="input-group mb-3 mb-md-0">
