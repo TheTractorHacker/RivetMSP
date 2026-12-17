@@ -490,11 +490,16 @@ function rivetSecClamavView(array $ctx, int $clientId): array
     }
     try {
         $states = [];
-        foreach (rivetRmmModule($ctx['mysqli'])->securityDeviceStates()->forProvider($ctx['uid'], $clientId, 'clamav') as $s) {
-            $states[$s->deviceId] = $s;
+        $sr = rivetSecApi($ctx, 'GET', ['security_state', 'devices'], ['client_id' => (string) $clientId, 'provider' => 'clamav', 'limit' => '200']);
+        if (!$sr['ok']) {
+            $vm['error'] = $sr['error'] !== '' ? $sr['error'] : 'ClamAV data could not be read.';
+
+            return $vm;
+        }
+        foreach (is_array($sr['data']['items'] ?? null) ? $sr['data']['items'] : [] as $s) {
+            $states[(int) $s['device_id']] = $s;
         }
         $r = mysqli_query($ctx['mysqli'], 'SELECT device_id, hostname, os, asset_id FROM endpoint_agent_devices WHERE client_id = ' . $clientId . ' AND revoked_at IS NULL AND retired_at IS NULL ORDER BY hostname LIMIT 201');
-        $now = new \DateTimeImmutable('now', new \DateTimeZone('UTC'));
         while ($r && ($row = mysqli_fetch_assoc($r))) {
             if (count($vm['devices']) >= 200) {
                 $vm['capped'] = true;
@@ -502,8 +507,8 @@ function rivetSecClamavView(array $ctx, int $clientId): array
             }
             $s = $states[(int) $row['device_id']] ?? null;
             $vm['devices'][] = ['device_id' => (int) $row['device_id'], 'hostname' => (string) $row['hostname'], 'os' => (string) $row['os'], 'asset_id' => (int) $row['asset_id'],
-                'reported' => $s !== null, 'version' => $s?->installedVersion, 'health' => $s?->serviceHealth->value ?? 'unknown', 'sig_age' => $s?->signatureAgeSeconds($now),
-                'last_seen' => $s?->lastSeen?->format('Y-m-d H:i:s') . ($s?->lastSeen ? ' UTC' : '')];
+                'reported' => $s !== null, 'version' => $s['installed_version'] ?? null, 'health' => (string) ($s['service_health'] ?? 'unknown'), 'sig_age' => isset($s['signatures_age_seconds']) ? (int) $s['signatures_age_seconds'] : null,
+                'last_seen' => !empty($s['last_seen']) ? gmdate('Y-m-d H:i:s', (int) strtotime((string) $s['last_seen'])) . ' UTC' : ''];
         }
     } catch (\Throwable $e) {
         error_log('ClamAV view failed: ' . get_class($e) . ': ' . $e->getMessage());
@@ -937,18 +942,13 @@ function rivetSecCfgApprovalsPage(array $ctx, array $clients, int $clientId): st
     if ($clientId < 1) {
         return $o . rmmxEmpty('building', 'No client to show', 'You do not have access to any client.');
     }
-    $profiles = rivetSecCfgProfiles($ctx, $clientId);
-    $rows = [];
-    foreach (array_slice($profiles['items'], 0, 50) as $p) {
-        $r = rivetSecApi($ctx, 'GET', ['security_config', 'profiles', (int) $p['id'], 'revisions'], ['client_id' => (string) $clientId]);
-        foreach ($r['ok'] && is_array($r['data']['items'] ?? null) ? $r['data']['items'] : [] as $v) {
-            if (($v['approval']['status'] ?? '') === 'pending') {
-                $rows[] = [$p, $v];
-            }
-        }
+    $q = rivetSecApi($ctx, 'GET', ['security_config', 'revisions'], ['client_id' => (string) $clientId, 'approval' => 'pending', 'limit' => '100']);
+    if (!$q['ok']) {
+        return $o . '<div class="alert alert-danger" role="alert">' . rmmH($q['error'] !== '' ? $q['error'] : 'Approvals could not be read.') . '</div>';
     }
-    if ($profiles['error'] !== '') {
-        return $o . '<div class="alert alert-danger" role="alert">' . rmmH($profiles['error']) . '</div>';
+    $rows = [];
+    foreach (is_array($q['data']['items'] ?? null) ? $q['data']['items'] : [] as $v) {
+        $rows[] = [['id' => (int) $v['profile_id'], 'name' => (string) ($v['profile_name'] ?? 'Profile removed'), 'provider' => (string) $v['provider']], $v];
     }
     if ($rows === []) {
         return $o . rmmxEmpty('check-circle', 'Nothing waiting', 'Revisions that need approval appear here.');
@@ -986,29 +986,6 @@ function rivetSecDepStatePill(string $s): string
     return rivetRmmUiPill($kind, ucfirst(str_replace('_', ' ', $s)));
 }
 
-/**
- * Read-only list of a client's deployments, newest first. RivetCore has no list route before rc.87, so this reads the table (client-scoped, no secrets in it);
- * the page is only reached after the user's access to the client was decided by rivetSecClient().
- *
- * @return list<array<string,mixed>>
- */
-function rivetSecDepList(\mysqli $mysqli, int $clientId): array
-{
-    $out = [];
-    $st = $mysqli->prepare('SELECT d.id, d.revision_id, d.state, d.scheduled_at, d.created_at, r.number, p.name, p.provider FROM security_config_deployment d LEFT JOIN security_config_revision r ON r.id = d.revision_id AND r.client_id = d.client_id LEFT JOIN security_config_profile p ON p.id = r.profile_id AND p.client_id = d.client_id WHERE d.client_id = ? ORDER BY d.id DESC LIMIT 50');
-    if ($st) {
-        $st->bind_param('i', $clientId);
-        $st->execute();
-        $res = $st->get_result();
-        while ($res && ($row = $res->fetch_assoc())) {
-            $out[] = $row;
-        }
-        $st->close();
-    }
-
-    return $out;
-}
-
 function rivetSecCfgDeploymentsPage(array $ctx, array $clients, int $clientId, int $depId): string
 {
     $page = '/agent/config_deployments.php';
@@ -1022,7 +999,21 @@ function rivetSecCfgDeploymentsPage(array $ctx, array $clients, int $clientId, i
     if ($depId > 0) {
         return $o . rivetSecCfgDeploymentDetail($ctx, $clientId, $depId, $deploy, $page);
     }
-    $rows = rivetSecDepList($ctx['mysqli'], $clientId);
+    $rv = rivetSecApi($ctx, 'GET', ['security_config', 'revisions'], ['client_id' => (string) $clientId, 'approval' => 'all', 'limit' => '200']);
+    $revMap = [];
+    foreach ($rv['ok'] && is_array($rv['data']['items'] ?? null) ? $rv['data']['items'] : [] as $v) {
+        $revMap[(int) $v['id']] = $v;
+    }
+    $dl = rivetSecApi($ctx, 'GET', ['security_config', 'deployments'], ['client_id' => (string) $clientId, 'limit' => '50']);
+    if (!$dl['ok']) {
+        return $o . '<div class="alert alert-danger" role="alert">' . rmmH($dl['error'] !== '' ? $dl['error'] : 'Deployments could not be read.') . '</div>';
+    }
+    $rows = [];
+    foreach (is_array($dl['data']['items'] ?? null) ? $dl['data']['items'] : [] as $d) {
+        $r0 = $revMap[(int) $d['revision_id']] ?? null;
+        $rows[] = ['id' => (int) $d['id'], 'state' => (string) $d['state'], 'scheduled_at' => $d['scheduled_at'] ?? '', 'created_at' => $d['created_at'] ?? null, 'number' => $r0['number'] ?? null,
+            'name' => $r0 !== null ? ($r0['profile_name'] ?? null) : null, 'provider' => $r0['provider'] ?? ''];
+    }
     if ($rows === []) {
         $o .= rmmxEmpty('rocket', 'No deployments yet', $deploy ? 'Create one below from an approved revision.' : 'Nothing has been deployed for this client.');
     } else {
@@ -1038,12 +1029,9 @@ function rivetSecCfgDeploymentsPage(array $ctx, array $clients, int $clientId, i
     }
     // Create: approved revisions of this client's profiles and the client's computers.
     $revs = [];
-    foreach (array_slice(rivetSecCfgProfiles($ctx, $clientId)['items'], 0, 50) as $p) {
-        $r = rivetSecApi($ctx, 'GET', ['security_config', 'profiles', (int) $p['id'], 'revisions'], ['client_id' => (string) $clientId]);
-        foreach ($r['ok'] && is_array($r['data']['items'] ?? null) ? $r['data']['items'] : [] as $v) {
-            if (!empty($v['deployable'])) {
-                $revs[] = [$p, $v];
-            }
+    foreach ($revMap as $v) {
+        if (in_array((string) ($v['approval']['status'] ?? ''), ['approved', 'not_required'], true)) {
+            $revs[] = [['name' => (string) ($v['profile_name'] ?? 'Profile removed'), 'provider' => (string) $v['provider']], $v];
         }
     }
     $devs = [];
