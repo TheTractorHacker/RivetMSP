@@ -56,4 +56,21 @@ $ok("vendor RMM on: Open alerts page renders with the Alerts strip (got $st)", $
 $ok("vendor RMM on: Check policies is a Policies tab (got $st)", $st === 200 && in_array('rmm_checks.php', $tabs($b), true) && array_search('rmm_policies.php', $tabs($b)) < array_search('rmm_checks.php', $tabs($b)) && array_search('rmm_checks.php', $tabs($b)) < array_search('rmm_fields.php', $tabs($b)));
 [, , $b] = scratchHttp($app, 'GET', '/agent/rmm_fleet.php', null, 'ada');
 $ok('vendor RMM on: the Alerts entry now opens Open alerts, and there is no separate Check Policies entry', $entry($b, 'rmm_alerts.php') && !$entry($b, 'rmm_agent_alerts.php') && !$entry($b, 'rmm_checks.php') && str_contains($b, '>Alerts</span>'));
+
+// Step 2: Patching and software is ONE entry; its pages are tabs in the manifest's order, each gated by its own switch
+$setFeatures(['patching' => true, 'software_deploy' => true, 'inventory_software' => true]);
+foreach (['ada', 'tess'] as $who) {
+    [$st, , $b] = scratchHttp($app, 'GET', '/agent/rmm_patch_policies.php', null, $who);
+    $ok("$who: patch policies renders with the Patching and software strip ($st)", $st === 200 && $tabs($b) === ['rmm_patch_compliance.php', 'rmm_patch_approvals.php', 'rmm_patch_policies.php', 'rmm_software_catalog.php', 'rmm_software_assignments.php', 'rmm_software_report.php']);
+    $ok("$who: ONE sidebar entry for patching and software", $entry($b, 'rmm_patch_compliance.php') && !$entry($b, 'rmm_patch_approvals.php') && !$entry($b, 'rmm_software_catalog.php') && !$entry($b, 'rmm_software_report.php') && str_contains($b, '>Patching and software</span>'));
+}
+$setFeatures(['patching' => true, 'software_deploy' => true, 'inventory_software' => false]);
+[, , $b] = scratchHttp($app, 'GET', '/agent/rmm_software_catalog.php', null, 'ada');
+$ok('inventory_software off: the Software report tab is not offered, catalog and assignments are', !in_array('rmm_software_report.php', $tabs($b), true) && in_array('rmm_software_assignments.php', $tabs($b), true));
+$setFeatures(['patching' => false, 'software_deploy' => true, 'inventory_software' => true]);
+[, , $b] = scratchHttp($app, 'GET', '/agent/rmm_software_catalog.php', null, 'ada');
+$ok('patching off: only the software tabs remain', $tabs($b) === ['rmm_software_catalog.php', 'rmm_software_assignments.php', 'rmm_software_report.php'] && $entry($b, 'rmm_software_catalog.php') && !$entry($b, 'rmm_patch_compliance.php'));
+$setFeatures(['patching' => false, 'software_deploy' => false]);
+[, , $b] = scratchHttp($app, 'GET', '/agent/rmm_fleet.php', null, 'ada');
+$ok('both off: no Patching and software entry', !$entry($b, 'rmm_patch_compliance.php') && !$entry($b, 'rmm_software_catalog.php'));
 echo $fail ? "FAILED $fail\n" : "ALL PASS\n"; exit($fail ? 1 : 0);

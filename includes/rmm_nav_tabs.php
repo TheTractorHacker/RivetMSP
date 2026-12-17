@@ -21,7 +21,7 @@ function rivetRmmNavGroups(): array
     if ($groups !== null) {
         return $groups;
     }
-    $icons = ['alerts' => 'fa-bell', 'automation' => 'fa-bolt', 'security' => 'fa-shield-alt', 'configuration' => 'fa-sliders-h'];
+    $icons = ['alerts' => 'fa-bell', 'automation' => 'fa-bolt', 'patching_software' => 'fa-box', 'security' => 'fa-shield-alt', 'configuration' => 'fa-sliders-h'];
     $groups = [];
     foreach (\RivetCore\Navigation\NavigationManifest::entries() as $e) {
         if (!isset($icons[$e->id]) || ($e->editions !== 'both' && $e->editions !== 'msp')) {
@@ -59,7 +59,7 @@ function rivetRmmNavGroupOf(string $file): ?string
 /** Pages that belong to a group's sidebar entry (highlight it) without being a tab. */
 function rivetRmmNavGroupExtraPages(string $group): array
 {
-    return $group === 'automation' ? ['rmm_script_library.php', 'rmm_script_run.php'] : [];
+    return $group === 'automation' ? ['rmm_script_library.php', 'rmm_script_run.php'] : [];   // (software report CSV is a download, not a page)
 }
 
 /** Manifest tabs this viewer passes: entry id => [tab id => true]. */
