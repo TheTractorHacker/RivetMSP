@@ -633,3 +633,118 @@ function rivetSecQuarantinePage(array $vm, array $ctx, array $clients): string
 
     return $o . $t . '</tbody></table></div></div>' . rivetRmmAutoConfirmModal() . '<p class="small text-muted mt-2">A restore or delete is a signed job. The record changes when the computer confirms it, at its next check-in.</p>';
 }
+
+// ---------------------------------------------------------------- Managed agents (Wazuh)
+
+/**
+ * The Wazuh agents of one client and their groups, as the manager reports them now (a network call to the manager, only on this page and only for one client).
+ *
+ * @return array{error:string,none:bool,client_id:int,agents:list<array<string,mixed>>,groups:list<array<string,mixed>>,capped:bool}
+ */
+function rivetSecAgentsView(array $ctx, int $clientId): array
+{
+    $vm = ['error' => '', 'none' => false, 'client_id' => $clientId, 'agents' => [], 'groups' => [], 'capped' => false];
+    if ($clientId < 1) {
+        return $vm;
+    }
+    $conn = rivetSecApi($ctx, 'GET', ['security_integrations', 'wazuh'], ['client_id' => (string) $clientId]);   // no connection is an empty state, not a manager error
+    if ($conn['status'] === 404) {
+        $vm['none'] = true;
+
+        return $vm;
+    }
+    $a = rivetSecApi($ctx, 'GET', ['wazuh', 'agents'], ['client_id' => (string) $clientId]);
+    if (!$a['ok']) {
+        if ($a['status'] === 404 || $a['status'] === 501) {
+            $vm['none'] = true;
+        } else {
+            $vm['error'] = $a['error'] !== '' ? $a['error'] : 'The Wazuh manager did not answer.';
+        }
+
+        return $vm;
+    }
+    $items = is_array($a['data']['items'] ?? null) ? $a['data']['items'] : [];
+    $vm['capped'] = count($items) > 500;
+    $vm['agents'] = array_slice($items, 0, 500);
+    $g = rivetSecApi($ctx, 'GET', ['wazuh', 'groups'], ['client_id' => (string) $clientId]);
+    $vm['groups'] = $g['ok'] && is_array($g['data']['items'] ?? null) ? $g['data']['items'] : [];
+
+    return $vm;
+}
+
+function rivetSecAgentStatusPill(string $status): string
+{
+    return match ($status) {
+        'active' => rivetRmmUiPill('ok', 'Active'),
+        'disconnected' => rivetRmmUiPill('crit', 'Disconnected'),
+        'pending' => rivetRmmUiPill('warn', 'Pending'),
+        'never_connected' => rivetRmmUiPill('off', 'Never connected'),
+        default => rivetRmmUiPill('off', ucfirst(str_replace('_', ' ', $status !== '' ? $status : 'unknown'))),
+    };
+}
+
+function rivetSecAgentsPage(array $vm, array $ctx, array $clients, bool $manage, bool $managerEdit): string
+{
+    $page = '/agent/security_agents.php';
+    $o = rmmxHead('network-wired', 'Managed agents', 'The Wazuh agents of this client and the computers they belong to. Rivet links an agent to a computer only when exactly one computer has the same host name; it never creates a computer and never guesses.');
+    $o .= rivetSecClientPicker($page, $clients, $vm['client_id']);
+    if ($vm['client_id'] < 1) {
+        return $o . rmmxEmpty('building', 'No client to show', 'You do not have access to any client.');
+    }
+    if ($vm['none']) {
+        return $o . rmmxEmpty('plug', 'No Wazuh connection for this client', 'Connect this client to its Wazuh manager first.', '<a class="btn btn-primary" href="/agent/security_wazuh.php?client_id=' . $vm['client_id'] . '">Open Wazuh</a>');
+    }
+    if ($vm['error'] !== '') {
+        return $o . '<div class="alert alert-danger" role="alert">' . rmmH($vm['error']) . '</div>';
+    }
+    $return = $page . '?client_id=' . $vm['client_id'];
+    $head = '';
+    if ($manage) {
+        $head = rivetRmmAutoActionForm('security', 'wazuh_sync', ['client_id' => $vm['client_id']], $ctx['csrf'], $return, '<i class="fas fa-link me-1" aria-hidden="true"></i>Link agents to computers', 'btn btn-sm btn-outline-secondary', '', 'Match agents to this client\'s computers by host name. Nothing is created.');
+    }
+    $devices = rivetSecDevices($ctx['mysqli'], array_map(static fn (array $a): int => (int) ($a['device_id'] ?? 0), $vm['agents']));
+    $groupNames = array_values(array_filter(array_map(static fn (array $g): string => (string) ($g['name'] ?? ''), $vm['groups']), static fn (string $n): bool => $n !== ''));
+    $o .= '<div class="card mb-3"><div class="card-header d-flex align-items-center"><h4 class="card-title mb-0 me-auto">Agents (' . count($vm['agents']) . ')</h4>' . $head . '</div>';
+    if ($vm['agents'] === []) {
+        $o .= '<div class="card-body">' . rmmxEmpty('network-wired', 'No agents', 'The manager reports no agents for this connection.') . '</div></div>';
+    } else {
+        $o .= '<div class="table-responsive"><table class="table table-vcenter card-table"><thead><tr><th>Agent</th><th>Address</th><th>Status</th><th>Version</th><th>Groups</th><th>Computer</th>' . ($managerEdit ? '<th></th>' : '') . '</tr></thead><tbody>';
+        foreach ($vm['agents'] as $a) {
+            $did = (int) ($a['device_id'] ?? 0);
+            $o .= '<tr><td>' . rmmH((string) ($a['name'] ?? '')) . '<div class="small text-muted">' . rmmH((string) ($a['id'] ?? '')) . (($a['os'] ?? '') !== '' ? ' · ' . rmmH((string) $a['os']) : '') . '</div></td><td>' . rmmH((string) ($a['ip'] ?? '')) . '</td><td>'
+                . rivetSecAgentStatusPill((string) ($a['status'] ?? '')) . '<div class="small text-muted">' . rmmxWhen($a['last_keep_alive'] ?? null) . '</div></td><td class="small">' . rmmH((string) ($a['version'] ?? '')) . '</td><td class="small">'
+                . rmmH(implode(', ', array_map('strval', is_array($a['groups'] ?? null) ? $a['groups'] : []))) . '</td><td>' . ($did > 0 ? rivetSecDeviceLink($devices, $did) : rivetRmmUiPill('off', 'Not linked')) . '</td>';
+            if ($managerEdit) {
+                $cell = '';
+                if ($did > 0 && $groupNames !== []) {
+                    $cell = '<form method="post" action="/agent/post/security.php" class="d-flex" style="gap:4px">' . rivetRmmAutoHidden($ctx['csrf'], $return) . '<input type="hidden" name="action" value="wazuh_group_assign"><input type="hidden" name="client_id" value="' . $vm['client_id'] . '"><input type="hidden" name="device_id" value="' . $did . '">'
+                        . '<label class="visually-hidden" for="ag' . $did . '">Group</label><select class="form-select form-select-sm w-auto" id="ag' . $did . '" name="group">';
+                    foreach ($groupNames as $n) {
+                        $cell .= '<option value="' . rmmH($n) . '">' . rmmH($n) . '</option>';
+                    }
+                    $cell .= '</select><button class="btn btn-sm btn-outline-secondary" title="Add this computer\'s agent to the group in Wazuh">Add to group</button></form>';
+                }
+                $o .= '<td>' . $cell . '</td>';
+            }
+            $o .= '</tr>';
+        }
+        $o .= '</tbody></table></div></div>' . ($vm['capped'] ? '<p class="small text-muted">Showing the first 500 agents.</p>' : '');
+    }
+    $o .= '<div class="card mb-3"><div class="card-header"><h4 class="card-title mb-0">Groups</h4></div><div class="card-body">';
+    if ($vm['groups'] === []) {
+        $o .= '<p class="text-muted mb-2">No groups reported.</p>';
+    } else {
+        $o .= '<ul class="list-inline mb-2">';
+        foreach ($vm['groups'] as $g) {
+            $o .= '<li class="list-inline-item"><span class="badge text-bg-secondary">' . rmmH((string) ($g['name'] ?? '')) . ' <span class="opacity-75">' . (int) ($g['agent_count'] ?? 0) . '</span></span></li>';
+        }
+        $o .= '</ul>';
+    }
+    if ($managerEdit) {
+        $o .= '<form method="post" action="/agent/post/security.php" class="d-flex align-items-end" style="gap:8px">' . rivetRmmAutoHidden($ctx['csrf'], $return) . '<input type="hidden" name="action" value="wazuh_group_create"><input type="hidden" name="client_id" value="' . $vm['client_id'] . '">'
+            . '<div><label class="form-label small mb-0" for="gn">New group</label><input class="form-control form-control-sm" id="gn" name="name" maxlength="64" required pattern="[A-Za-z0-9_.\-]+" placeholder="servers"></div><button class="btn btn-sm btn-outline-secondary">Create in Wazuh</button></form>'
+            . '<div class="form-text">Changing groups changes the Wazuh manager, so it is limited to administrators.</div>';
+    }
+
+    return $o . '</div></div>';
+}
