@@ -1,0 +1,298 @@
+# Security wiring and REST API
+
+## Overview
+
+How the Security module (foundation: [security.md](security.md); providers: [wazuh.md](wazuh.md), [clamav.md](clamav.md); configuration: [config-management.md](config-management.md); dashboard: [security-dashboard.md](security-dashboard.md)) is connected to a running `RmmModule`, and every route an edition builds its UI on. Core has no UI.
+
+- **Owns:** `security_wazuh_link` (agent to device link) and `security_job_run` (when each scheduled task last ran), created by migration `0071_security_wiring`, and `security_config_job` (the ledger of the configuration agent jobs), created by migration `0072_security_config_jobs` (both additive, idempotent, no row written).
+- **This page is the route spec** of the Security routes. `docs/rmm/openapi-device.yaml` describes the device protocol and the base technician device routes only; `tests/Unit/Rmm/OpenApiDocTest.php` does not require the Security families there, so they are not duplicated in it.
+- **Off by default.** With every switch off: no route answers (`404 disabled`), `RmmModule::jobs()` has exactly the job types it had, the housekeeping pass reads no security table and the check-in path of a disabled module still costs no query.
+- **Edition options** (`RmmModule` `$options`): `security_envelope` (a `RivetCore\Crypto\EnvelopeInterface`; without it integrations and Wazuh answer `501 not_configured`, ClamAV and configuration management are unaffected), `security_roles` (a `SecurityRoleResolver`, see Approval), `wazuh_transport` (a `WazuhTransport`; default `CurlWazuhTransport` over the module's `UrlPolicy`), `audit_service` (existing). The module must also be given an `AccessPolicyInterface` (already required by the technician API).
+
+## What the module does by itself
+
+| Piece | Behaviour |
+|---|---|
+| Job types | `ClamAvJobTypes::register()` runs on the first lookup of a job type, and only while `clamav` (so `security_config` and `security_providers`) is on |
+| Finished jobs | the `onJobFinished` listener hands a finished `clamav_*` job to `ClamAvService::applyJob()`, and a finished `sec_config_apply` / `sec_config_hash` job to `ConfigAgentDispatcher::onJobFinished()` while `config_management` is on (neither at shed level 2) |
+| Configuration job types | `ConfigAgentJobs::register()` runs on the first lookup of a job type, only while `config_management` is on |
+| Providers | `RmmModule::securityProviders()` registers `ClamAvProvider` when `clamav` is on and `WazuhProvider` when `wazuh` is on and an envelope exists; `ProviderRegistry::enabled()` applies the switch rules again on every use |
+| Housekeeping | `Housekeeping::setSecurity(SecurityScheduler)`, see below |
+| Wazuh directory | `SqlWazuhDeviceDirectory`: the client's enrolled devices (host name, last address) and the links in `security_wazuh_link`. A device that moves to another client loses its link |
+
+`SecurityScheduler::run()` (called by `RmmModule::housekeeping()`; nothing at all unless `security_config` is on, nothing at shed level 2, no scans queued at shed level 1):
+
+| Step | Needs | When |
+|---|---|---|
+| `ClamAvService::applyPending(100)` then `ClamAvScheduler::runDue()` | `clamav` | every pass |
+| `ConfigDeploymentService::releaseDue()` for clients with a due scheduled deployment, then `ConfigAgentDispatcher::dispatchQueued()` (the signed `sec_config_apply` jobs of every started deployment whose devices are `queued`) and `sweep()` (reports of finished jobs not applied yet) | `config_management` | every pass |
+| `ConfigAgentDispatcher::checkAllDrift()`: one `sec_config_hash` job per managed file for every device with a verified baseline | `config_management` | every 21600 seconds (6 hours) |
+| `SecurityHealthMonitor::run()` then `SecurityAlerter::run()` | `security_providers` | every 300 seconds |
+| `WazuhScheduledSync::run()`: link agents, write findings (`SecurityFindingStore::record()`), resolve findings the summary no longer reports (only after a pass whose health was `ok`) | `wazuh` | every 900 seconds |
+
+The two slow steps claim their slot with one compare-and-set on `security_job_run`, so two cron processes never both run it. A step that throws is logged by class name and the others still run. The scheduled Wazuh sync acts as the explicit system actor `SecuritySystemActor::instance()`: not `null` (which the edition's policy would have to grant) and not a user id. `SecurityAccess` accepts it for `security.manage` alone and refuses it for every other ability; only `SecurityFindingStore::setStatus()` and `WazuhManagement::syncAgents()` take it in their signature, no file under `src/Rmm/Http` mentions it, and its writes are audited without a user. `tests/Unit/Security/SecuritySystemActorTest.php` pins that list of files, so a new use is a reviewed change.
+
+## Conventions
+
+All routes are under the technician API (`endpoint_devices/...`), mounted by `TechnicianApi`; the edition authenticates and passes the principal. Bodies are JSON objects (`Content-Type: application/json`, at most 2 MiB); every response is JSON.
+
+Order of checks, always the same:
+
+1. the switch of the route family (`404`, `{"error": "...", "code": "disabled"}`),
+2. `rmm.device.view` (`403 forbidden`),
+3. a client: `client_id` in the JSON body or the query (`422 invalid` when missing or not a positive integer),
+4. client scope: a client outside the caller's clients is `404 not_found`, the same answer as a client that does not exist; so is any id (finding, device, record, revision, deployment) that is not that client's,
+5. the Security ability on the client (`403 forbidden`, `{"error": "Your role cannot do that.", "code": "forbidden"}`),
+6. the action.
+
+Errors: `405 method_not_allowed`, `404 not_found`, `413 too_large`, `400 invalid` (body is not a JSON object), `422 invalid` (bad input, a refusal of the service; `problems` lists provider validation problems), `409 conflict` (a rule broken: a decision twice, self-approval, an illegal state move), `502 upstream` (Wazuh unreachable, TLS refused, bad credentials; the message never holds a URL query, header, token or password), `501 not_configured`. Timestamps are RFC 3339 UTC (`2026-12-17T10:00:00Z`).
+
+| Route family | Switch | Abilities |
+|---|---|---|
+| `security_integrations`, `security_findings`, `security_state` | `security_providers` | `security.view` to read, `security.manage` to write |
+| `clamav/...` | `clamav` | `security.view` (status, `scans`, `quarantine` list), `security.manage` (the rest, `findings/{id}/quarantine` included) |
+| `wazuh/...` | `wazuh` | `security.view` to read, `security.manage` to sync, `wazuh.manager.edit` for groups |
+| `security_config/...` | `config_management` | `security.view`, `config.edit`, `config.approve`, `config.deploy`, `security.manage` (policy) |
+| `endpoint_devices/security`, `{id}/security` | `security_config` | existing: [security-dashboard.md](security-dashboard.md) (the dashboard handlers are reused unchanged) |
+
+## Integrations
+
+An integration is one connection of one client to one provider. Fields come from the provider's `configSchema()`: a field the schema marks `secret` goes in `secrets` and nowhere else, any other goes in `settings`; an unknown field is refused. **Secrets are write-only**: no response, audit entry or error ever holds one, only the names (`secret_names`). The provider must be enabled (its switch on), otherwise `404 disabled`.
+
+`GET security_integrations?client_id=1` (`security.view`)
+
+```json
+{"items": [
+  {"id": 4, "client_id": 1, "provider": "wazuh", "enabled": true,
+   "settings": {"manager_url": "https://wazuh.example.test:55000", "api_user": "wazuh-wui"},
+   "secret_names": ["api_password", "indexer_password"], "updated_at": "2026-12-17 10:00:00"}
+]}
+```
+
+`POST security_integrations` (`security.manage`) creates (`201`, the object above; `409 conflict` when the client already has that provider):
+
+```json
+{"client_id": 1, "provider": "wazuh", "enabled": true,
+ "settings": {"manager_url": "https://wazuh.example.test:55000", "api_user": "wazuh-wui"},
+ "secrets": {"api_password": "..."}}
+```
+
+`GET security_integrations/{provider}?client_id=1` (`security.view`): one object, `404` when none.
+
+`PUT|PATCH security_integrations/{provider}` (`security.manage`): `settings` (when sent, replaces the settings; omit to keep), `secrets` (a merge: a name with a value is set, a name with `null` or `""` is removed, names not sent are kept), `enabled`. Returns `200` with the object. The merged configuration is checked by the provider's `validate()`; a problem is `422 {"error": "The settings are not valid.", "code": "invalid", "problems": ["Manager API password must be a non-empty text."]}`.
+
+`DELETE security_integrations/{provider}?client_id=1` (`security.manage`): `200 {"deleted": true}`, `404` when none.
+
+`POST security_integrations/{provider}/test` (`security.manage`), body `{"client_id": 1}`: asks the provider for its health now (a network call to the manager) and returns it, never a secret:
+
+```json
+{"provider": "wazuh", "status": "ok", "ok": true, "message": "", "checked_at": "2026-12-17T10:00:00Z"}
+```
+
+`status` is `ok`, `degraded`, `down` or `unknown`.
+
+## Findings and device state
+
+`GET security_findings?client_id=1&status=open&min_severity=high&device_id=12&limit=100` (`security.view`; all filters optional; `status` is `open`, `acknowledged`, `resolved` or `ignored`; `min_severity` is `info`, `low`, `medium`, `high` or `critical`; `limit` 1 to 500):
+
+```json
+{"items": [
+  {"id": 7, "client_id": 1, "device_id": 12, "provider": "clamav", "severity": "high", "kind": "malware", "title": "Eicar-Test-Signature in /data/e.com",
+   "ref": "", "status": "open", "first_seen": "2026-12-17T09:59:00Z", "last_seen": "2026-12-17T09:59:00Z"}
+]}
+```
+
+`POST security_findings/{id}/status` (`security.manage`), body `{"client_id": 1, "status": "acknowledged"}` returns `{"id": 7, "status": "acknowledged", "changed": true}` (`changed` is false when it already had that status; audited as `security.finding.status_changed`).
+
+`GET security_state?client_id=1&device_id=12` (`security.view`; `device_id` required, see `security_state/devices` below for the whole client): the state each provider reported for the device (the full tab, with findings, is `GET endpoint_devices/{id}/security`):
+
+```json
+{"client_id": 1, "device_id": 12, "items": [
+  {"provider": "clamav", "installed_version": "1.4.1", "service_health": "ok",
+   "signatures_updated_at": "2026-12-17T09:00:00Z", "signatures_age_seconds": 3600,
+   "rules_updated_at": null, "rules_age_seconds": null, "last_seen": "2026-12-17T09:59:55Z"}
+]}
+```
+
+`GET security_state/devices?client_id=1&provider=clamav&health=down&limit=50&offset=0` (`security.view`, switch `security_providers`): the state every provider reported, across the client's devices, with the dashboard's coverage. All filters are optional; `provider` is a provider token, `health` is `ok`, `degraded`, `down` or `unknown`, `limit` is 1 to 200 (default 50), `offset` 0 or more (anything else is `422 invalid`). Ordered by provider then device id. `total` counts every row the filters match, `coverage` ignores the filters:
+
+```json
+{"client_id": 1, "total": 3, "limit": 50, "offset": 0, "items": [
+  {"provider": "clamav", "device_id": 12, "hostname": "web01", "installed_version": "1.4.1", "service_health": "ok",
+   "signatures_updated_at": "2026-12-17T09:00:00Z", "signatures_age_seconds": 3600,
+   "rules_updated_at": null, "rules_age_seconds": null, "last_seen": "2026-12-17T09:59:55Z"}
+ ],
+ "coverage": {"devices_total": 3, "devices_covered": 2, "devices_uncovered": 1, "percent": 66.7, "by_provider": {"clamav": 2, "wazuh": 1}}}
+```
+
+`coverage` counts the client's enrolled devices (not revoked, retired or panel-only) and how many have a state row from any provider (`percent` is `null` with no device). A device of another client is never listed.
+
+## ClamAV
+
+Scans and quarantine actions are signed jobs; these routes only queue them. The device is the path id and its client is the device's own (a device of another client is `404`). Every queueing answer is `202` with the job id; `skipped: "already_queued"` means a status or scan job of that device is already waiting or running and its id is returned. The result arrives with the agent's report (finding, device state, quarantine record; see [clamav.md](clamav.md)).
+
+`POST clamav/devices/{id}/status` (`security.view`), no body: `202 {"job_id": "9f1c...", "skipped": null}`.
+
+`POST clamav/devices/{id}/scan` (`security.manage`):
+
+```json
+{"paths": ["/home", "/srv"], "recursive": true, "max_findings": 100, "max_minutes": 60}
+```
+
+`paths` is a list of clean absolute paths (or one string with a path per line); the rest is optional. `422` for a path that is not absolute and clean, `409 unsupported` when the device's agent does not announce `clamav:scan`, `404 disabled` while `clamav` is off.
+
+`POST clamav/jobs/{job_id}/cancel` (`security.manage`): `200 {"cancelled": true, "job_id": "..."}`. Only a scan that has not started is cancelled (`409 not_cancellable` once it runs or finished, `422 invalid` for a job that is not a pending scan of that client).
+
+`GET clamav/quarantine?client_id=1&status=quarantined&device_id=12&limit=100` (`security.view`; `status` is `quarantined`, `restored`, `false_positive` or `deleted`):
+
+```json
+{"items": [
+  {"id": 3, "client_id": 1, "device_id": 12, "original_path": "/data/e.com", "sha256": "aaaa...", "size_bytes": 68, "threat": "Eicar-Test-Signature",
+   "status": "quarantined", "finding_id": 7, "quarantined_at": "2026-12-17T10:00:00Z"}
+]}
+```
+
+`POST clamav/quarantine/{id}/restore`, `.../false_positive` (restore, recorded as the scanner being wrong) and `.../delete` (`security.manage`), body `{"client_id": 1}`: `202 {"job_id": "...", "skipped": null}`. The record changes status only when the device confirms; `422 invalid` when the item is no longer held.
+
+`POST clamav/findings/{id}/quarantine` (`security.manage`, switch `clamav`), body `{"client_id": 1}`: queues the quarantine of the file a ClamAV finding names: `202 {"job_id": "...", "skipped": null}`. The path is **never** read from the request: the body accepts only `client_id` (any other key, `path` included, is `422 invalid` and nothing is queued). Core takes the path and the threat from the finding itself: a ClamAV finding's title is `<threat> in <path>` and its external id is `ca:` plus the SHA-1 of `<device id>|<path>|<threat>`; the split is used only when that hash matches the stored external id, so a title that was cut at 300 characters or no longer matches yields no path. The path must then pass the job type's own rules (absolute, clean: no `.`, `..` or doubled separators, at most 1024 characters, no control characters), the job is the same signed `clamav_quarantine` job as every quarantine, and the finding is tied to it (when the agent confirms, the finding is resolved and a quarantine record appears). Answers: `404` for a finding that is not this client's or does not exist (or a device that is not the client's), `422 invalid` for a finding of another provider, one without a device, one whose path cannot be proven or is not clean, `409 conflict` for a finding that is already `resolved`, `409 unsupported` when the device's agent does not announce `clamav:quarantine`. A device with a quarantine job in flight is not blocked; each request queues its own job.
+
+`GET clamav/scans?client_id=1&device_id=12&kind=scan&state=succeeded&limit=50&offset=0` (`security.view`, switch `clamav`): the client's ClamAV job history, newest request first. Filters (all optional): `device_id`, `kind` (`scan`, `status` or `quarantine`), `state` (the job's state: `queued`, `running`, `succeeded`, `failed`, `timed_out`, `cancelled`, `expired`, `refused`), `limit` 1 to 200 (default 50) and `offset`; anything else is `422 invalid`.
+
+```json
+{"client_id": 1, "total": 1, "limit": 50, "offset": 0, "items": [
+  {"id": "9f1c5a52-0000-4000-8000-000000000001", "device_id": 12, "kind": "scan", "source": "manual", "state": "succeeded", "result": "completed",
+   "requested_at": "2026-12-17T09:58:00Z", "started_at": "2026-12-17T09:58:05Z", "finished_at": "2026-12-17T09:59:00Z",
+   "scanned_files": 9, "infected_files": 1, "summary": "9 files scanned, 1 infected"}
+]}
+```
+
+`source` is `manual`, `schedule` and so on as recorded; `state` is the job's state (`null` if the job row is gone); `result` is what the agent's report was applied as (`completed`, `cancelled`, `error`, ... or `null` until it is applied); `scanned_files` and `infected_files` are `null` until a scan report is applied; `finished_at` is the job's finish time, else the report's end time; `summary` is `"<n> files scanned, <m> infected"` for an applied scan and otherwise the result or the job state. No path, threat name or scan output is in this list (the findings and the quarantine list hold those).
+
+## Wazuh
+
+`GET wazuh/agents?client_id=1` (`security.view`):
+
+```json
+{"items": [
+  {"id": "001", "name": "web01", "ip": "10.0.0.5", "status": "active", "version": "Wazuh v5.0.0", "groups": ["default"], "os": "Ubuntu",
+   "last_keep_alive": "2026-12-17T09:59:00Z", "device_id": 12}
+]}
+```
+
+`device_id` is the linked Rivet device or `null`. `GET wazuh/groups?client_id=1`: `{"items": [{"name": "default", "agent_count": 2}]}`. A client with no connection, or a manager that does not answer, is `502 upstream`.
+
+`POST wazuh/sync` (`security.manage`), body `{"client_id": 1}`: links agents to the client's devices by host name (see [wazuh.md](wazuh.md); ambiguous and unmatched agents are listed, never linked, never created as devices):
+
+```json
+{"linked": {"001": 12}, "already_linked": ["003"], "ambiguous": {"004": [12, 15]}, "unmatched": {"005": "db09"}}
+```
+
+`POST wazuh/groups` (`wazuh.manager.edit`), body `{"client_id": 1, "name": "servers"}`: `201 {"name": "servers"}`; `422` for a name Wazuh does not allow. `POST wazuh/groups/{name}/assign` (`wazuh.manager.edit`), body `{"client_id": 1, "device_id": 12}`: `200 {"device_id": 12, "group": "servers"}`; `422` for a device that is not the client's or not linked to an agent.
+
+## Configuration management
+
+Paths are under `security_config/`; every route needs `client_id` (query for `GET` and `DELETE`, body otherwise). Profile and revision JSON:
+
+```json
+{"id": 5, "client_id": 1, "provider": "clamav", "name": "Workstations", "schema_version": 1, "format": "json", "layer": "client", "layer_ref": "",
+ "body": "{\"clamd.MaxThreads\": 8}", "status": "draft", "updated_by": 2, "updated_at": "2026-12-17 10:00:00"}
+```
+
+```json
+{"id": 9, "client_id": 1, "profile_id": 5, "number": 1, "provider": "clamav", "schema_version": 1, "format": "json", "layer": "client", "layer_ref": "",
+ "content_hash": "ab12...", "created_by": 2, "created_by_role": "technician", "created_at": "2026-12-17 10:05:00", "unchanged": false,
+ "approval": {"status": "pending", "requested_by": 2, "requested_role": "technician", "decided_by": null, "decided_role": null, "reason": ""},
+ "deployable": false}
+```
+
+`approval.status` is `pending`, `approved`, `rejected` or `not_required`; `deployable` is true for `approved` and `not_required`. `body` is included on `GET revisions/{id}` only.
+
+| Route | Ability | Request | Response |
+|---|---|---|---|
+| `GET profiles?provider=clamav&limit=100` | `security.view` | | `{"items": [profile]}` |
+| `POST profiles` | `config.edit` | `{"client_id", "provider", "name", "format": "json\|yaml\|xml\|native", "layer": "client", "layer_ref": "", "body": "...", "schema_version": 1}` | `201` profile (draft) |
+| `GET profiles/{id}` | `security.view` | | profile |
+| `PUT\|PATCH profiles/{id}` | `config.edit` | `{"client_id", "body"}` | `200` profile (a draft again) |
+| `DELETE profiles/{id}` | `config.edit` | | `200 {"deleted": true}` (revisions stay) |
+| `POST profiles/{id}/validate` | `config.edit` | `{"client_id"}` | `{"valid": true, "problems": []}` |
+| `POST profiles/{id}/publish` | `config.edit` | `{"client_id"}` | `201` revision, or `200` with `"unchanged": true` when the body equals the newest revision |
+| `GET profiles/{id}/revisions` | `security.view` | | `{"items": [revision]}` newest first |
+| `GET revisions/{id}` | `security.view` | | revision with `body` |
+| `POST revisions/{id}/approve` and `/reject` | `config.approve` | `{"client_id", "reason": ""}` | `200` revision |
+| `GET revisions?approval=pending&limit=50&offset=0` | `security.view` | | the approvals queue, see below |
+| `GET deployments?state=queued&limit=50&offset=0` | `security.view` | | the deployment list, see below |
+| `POST deployments` | `config.deploy` | `{"client_id", "revision_id", "device_ids": [12, 15], "test_device_ids": [12], "scheduled_at": "2026-12-18T02:00:00Z"}` (the last two optional) | `201` deployment |
+| `GET deployments/{id}` | `security.view` | | deployment |
+| `POST deployments/{id}/start`, `/promote`, `/cancel` | `config.deploy` | `{"client_id"}` | `200` deployment |
+| `POST deployments/{id}/retry` | `config.deploy` | `{"client_id", "device_id"}` | `200` deployment |
+| `POST deployments/{id}/rollback` | `config.deploy` | `{"client_id", "device_id"}` | `201 {"rollback_deployment_id": 8, "deployment": {...}}` |
+| `GET drift?status=open\|accepted\|ignored\|resolved\|all` | `security.view` | | `{"items": [{"id", "device_id", "profile_id", "revision_id", "expected_hash", "reported_hash", "status", "first_seen", "last_seen"}]}` |
+| `POST drift/{id}/resolve` | `config.deploy` | `{"client_id", "decision": "accepted\|ignored"}` | `200 {"id": 3, "decision": "accepted"}` |
+| `GET approval_policy` | `security.view` | | policy |
+| `PUT\|PATCH approval_policy` | `security.manage` | any of `{"client_id", "enabled", "needs", "exempt", "approvers", "layers"}` (omitted keys keep their value) | `200` policy |
+
+Deployment JSON (`state` is one of the states in [config-management.md](config-management.md); `counts` is per device state):
+
+```json
+{"id": 8, "client_id": 1, "state": "queued", "counts": {"queued": 1, "draft": 1},
+ "devices": [{"device_id": 12, "wave": "test", "state": "queued", "error": "", "verified_hash": null, "previous_revision_id": null}]}
+```
+
+### Lists: deployments and the approvals queue
+
+Both are `GET`, need `client_id` and `security.view` (the same ability as `GET deployments/{id}`), and run the usual order: switch `404 disabled`, `rmm.device.view` `403`, client scope `404` (another client's id is `404`, never an empty page), ability `403`. Every statement filters on the client. `limit` is 1 to 200 (default 50), `offset` 0 to 1000000 (default 0); a value that is not an integer in range, an unknown `state` or an unknown `approval` is `422 {"error": "...", "code": "invalid"}`. Both are newest first (`created_at`, then `id`, descending) and answer `{"client_id", "total", "limit", "offset", "items"}`; `total` is the number of rows matching the filters.
+
+`GET security_config/deployments?client_id=1&state=queued&limit=2&offset=0`. `state` is one of the thirteen deployment states of [config-management.md](config-management.md) and filters on the state the row reports (the derived one, as on `GET deployments/{id}`: a stored `queued` deployment reports `applying`, `successful`, `failed` ... from its devices), not on the stored column.
+
+```json
+{"client_id": 1, "total": 3, "limit": 2, "offset": 0, "items": [
+  {"id": 8, "client_id": 1, "revision_id": 9, "revision_hash": "ab12...64 hex", "profile_id": 5, "state": "queued", "rollback_of": null,
+   "created_by": 1, "created_at": "2026-12-17 11:00:00", "scheduled_at": null, "promoted_at": null,
+   "started_at": "2026-12-17 11:02:00", "finished_at": null, "updated_at": "2026-12-17 11:02:00",
+   "counts": {"queued": 1, "draft": 1}}
+]}
+```
+
+`counts` is the number of devices per device state (an object, `{}` for none). `started_at` is when the first device left `draft`, `null` before; `finished_at` is the time of the last device update once every device is `successful`, `failed`, `rolled_back` or `canceled`, `null` while one is not (the tables have no separate columns for them). `rollback_of` is the deployment this one rolls back, or `null`. The device rows stay on `GET deployments/{id}`.
+
+`GET security_config/revisions?client_id=1&approval=pending&limit=50&offset=0`: every revision of every profile of the client. `approval` is `pending`, `approved`, `rejected` or `all` (default `all`; `not_required` revisions, a super admin's own, appear only under `all`).
+
+```json
+{"client_id": 1, "total": 1, "limit": 50, "offset": 0, "items": [
+  {"id": 9, "profile_id": 5, "profile_name": "Workstations", "provider": "clamav", "number": 2, "content_hash": "ab12...64 hex",
+   "created_by": 2, "created_by_role": "technician", "created_at": "2026-12-17 10:05:00",
+   "approval": {"status": "pending", "requested_by": 2, "requested_role": "technician", "decided_by": null, "decided_role": null, "decided_at": null, "reason": ""}}
+]}
+```
+
+There is no `body` (it stays on `GET revisions/{id}`). `profile_name` is `null` when the profile was deleted (its revisions stay); `approval` is `null` for a revision without an approval record (not deployable).
+
+Policy JSON: `{"client_id": 1, "enabled": true, "needs": ["technician"], "exempt": ["super_admin"], "approvers": ["super_admin", "manager"], "layers": {}}`.
+
+A deployment of a revision that is not yet approved can be created; `start` parks it (`state: "awaiting_approval"`) and nothing reaches a device. `promote` is `409` until every test device is `successful`. A device that is not one of the client's enrolled devices is `422`. `Successful` is only ever reached by an agent's verification report, never by these routes.
+
+### The approval rule
+
+Decided by the maintainer and enforced by `ConfigApprovalService`, not by the route: a **super admin's** change needs **no** second approval; a **technician's** needs approval by a **super admin or a manager**; the **author never approves or rejects their own** revision; a decision is made once. It is configurable per client through `approval_policy` (a role whose own changes need approval and that is not an approver cannot rewrite the policy: `409`).
+
+Core does not know who holds which role. The edition implements `RivetCore\Security\SecurityRoleResolver::roleOf($userId, $clientId)` and passes it as the `security_roles` option; the role is recorded on the revision (`created_by_role`) and on every audit entry. Without a resolver every caller is `technician` (everything waits for approval, nobody is exempt): it fails closed. Approving still needs the `config.approve` ability, so the rule cannot be reached around by a role name.
+
+## Audit
+
+Nothing new is invented: the stores and services audit as before (`security.integration.*`, `security.finding.status_changed`, `security.config.*`, `security.wazuh.*`, `clamav.*`), now also `clamav.scan.cancelled` (ids only). Metadata holds ids, provider and secret field names, never a value, a path or a token.
+
+### Configuration jobs (what the module queues by itself)
+
+`POST security_config/deployments/{id}/start`, `.../promote`, `.../retry` and `.../rollback` queue, after the service call succeeded, one signed `sec_config_apply` job per managed file (`clamd.conf`, `freshclam.conf`) for every device of the deployment that is `queued` and has no unfinished jobs for it; `.../cancel` cancels the jobs no agent has fetched. The response is the deployment as before: a device stays `queued` until its agent reports, then moves through the states of [config-management.md](config-management.md). The housekeeping pass does the same for what the scheduled release moved to `queued` and for anything the request path deferred. A device whose revision cannot be sent (a provider the agent does not configure, a body that is not JSON, a secret in the revision, an agent without the `securitycfg:apply` capability) is marked `failed` with the reason; a refusal that may pass (the `jobs` switch is off) leaves it `queued` for the next pass. The jobs are recorded in `security_config_job` before they are created, in one transaction, and the reports of a device are applied once, when its last job has finished (a job that ended without a report of the agent fails the device with that reason). The output of these two job types keeps its 64-digit hashes: the generic redaction of job output masks any such word, and a masked hash would make every deployment fail verification and every drift check report drift; every other redaction rule still applies.
+
+## Fails how
+
+A service refusal is mapped as in Conventions; anything else (a database error) is a `500 internal` from `TechnicianApi` with the details only in the log. A housekeeping step that fails is logged by class and does not stop the others (a missing migration 0071 logs and skips). A scan that already started cannot be cancelled through these routes (the job service cancels queued jobs only).
+
+## Tests
+
+`tests/Integration/Security/ConfigAgentDispatchTest.php` (scratch database): the switch off queues nothing and registers no job type; start queues one signed job per file with the right parameters and applies the reports through the finished-job listener; a failed file fails the device and retry queues new jobs; cancel cancels the unfetched jobs; test wave then promote; an agent without the capability fails the device, the `jobs` switch off defers it; drift checks queue hash jobs once per slot and their reports open or close drift, an unanswered check says nothing; another client's device and jobs are never touched. `tests/Unit/Security/SecuritySystemActorTest.php` and `tests/Unit/Security/Config/ConfigReportRedactionTest.php`.
+
+`tests/Integration/Security/SecurityRoutesRc87Test.php` (scratch database): the three routes of this section onwards (`clamav/findings/{id}/quarantine`, `clamav/scans`, `security_state/devices`): switch off 404 (and `clamav` off with `security_providers` on), tenant isolation (another client's finding, device and rows), ability denial, paging and filters, the path coming from the finding only (a body path refused, a cut or edited title, a relative or `..` path, another provider's finding, a resolved finding).
+
+`tests/Integration/Security/SecurityWiringApiTest.php` (scratch database): every route family with its switch off, the sub-switch rule, secrets write-only, tenant isolation (a user limited to one client, ids of another client), ability denial per route, the ClamAV flow (scan, cancel, status report through the finished-job listener, a missed report applied by housekeeping, quarantine actions), the Wazuh flow against `FakeWazuhServer` (sync, groups, scheduled findings and health, throttling), and the approval rule through the API (super admin exempt, technician needs a manager, author never approves their own, policy change).

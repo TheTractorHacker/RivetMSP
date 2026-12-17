@@ -8,6 +8,8 @@ if (getenv('RIVETMSP_TEST_DB') !== '1' || !preg_match('/scratch/i', (string) get
 // default mysqli error mode on purpose: that is how the real Update Database request runs, so a failing ALTER would be an exception here too
 $mysqli = new mysqli('localhost', (string) getenv('RIVETMSP_TEST_DB_USER'), (string) getenv('RIVETMSP_TEST_DB_PASS'), (string) getenv('RIVETMSP_TEST_DB_NAME'));
 $mysqli->query("SET SESSION sql_mode=''");
+// the real updater runs inside an app that has loaded Composer (update_cli.php, admin/database_updates request): Core steps are skipped without it
+require_once $root . '/vendor/autoload.php';
 define('LATEST_DATABASE_VERSION', (string) $argv[1]);
 define('CURRENT_DATABASE_VERSION', (string) $argv[2]);
 ob_start();

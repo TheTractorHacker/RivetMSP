@@ -142,6 +142,9 @@ final class TechnicianApi
         private readonly ?SuspensionApi $suspensionApi = null,
         private readonly ?ExecAuditApi $execAuditApi = null,
         private readonly ?VulnApi $vulnApi = null,
+        private readonly ?SecurityApi $securityApi = null,
+        private readonly ?SecurityIntegrationApi $securityIntegrationApi = null,
+        private readonly ?SecurityConfigApi $securityConfigApi = null,
     ) {
     }
 
@@ -199,6 +202,15 @@ final class TechnicianApi
             }
             if ($seg !== [] && $this->vulnApi !== null && in_array($seg[0], VulnApi::FLEET, true)) {
                 return $this->vulnApi->fleet($req, $who, $seg);
+            }
+            if ($seg !== [] && $this->securityApi !== null && in_array($seg[0], SecurityApi::FLEET, true)) {
+                return $this->securityApi->fleet($req, $who, $seg);
+            }
+            if ($seg !== [] && $this->securityIntegrationApi !== null && in_array($seg[0], SecurityIntegrationApi::FLEET, true)) {
+                return $this->securityIntegrationApi->fleet($req, $who, $seg);
+            }
+            if ($seg !== [] && $this->securityConfigApi !== null && in_array($seg[0], SecurityConfigApi::FLEET, true)) {
+                return $this->securityConfigApi->fleet($req, $who, $seg);
             }
             if ($seg !== [] && $this->suspensionApi !== null && in_array($seg[0], SuspensionApi::FLEET, true)) {
                 return $this->suspensionApi->fleet($req, $who, $seg);
@@ -365,6 +377,9 @@ final class TechnicianApi
         }
         if ($what === 'vulnerabilities' && $this->vulnApi !== null) {
             return $this->vulnApi->device($req, $who, $id, $seg);
+        }
+        if ($what === 'security' && $this->securityApi !== null) {
+            return $this->securityApi->device($req, $who, $id, $seg);
         }
         if ($what === 'suspension' && $this->suspensionApi !== null && ($routed = $this->suspensionApi->device($req, $who, $id, $seg)) !== null) {
             return $routed;

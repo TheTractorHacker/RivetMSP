@@ -22,12 +22,14 @@ function rivetNavManifestUrls(): array
         'patching_software' => ['patch_compliance' => '/agent/rmm_patch_compliance.php', 'patch_approvals' => '/agent/rmm_patch_approvals.php', 'patch_policies' => '/agent/rmm_patch_policies.php',
             'catalog' => '/agent/rmm_software_catalog.php', 'assignments' => '/agent/rmm_software_assignments.php', 'software_report' => '/agent/rmm_software_report.php'],
         'logs' => '/agent/rmm_logs.php',
+        'configuration' => ['profiles' => '/agent/config_profiles.php', 'editor' => '/agent/config_editor.php', 'revisions' => '/agent/config_revisions.php', 'approvals' => '/agent/config_approvals.php', 'deployments' => '/agent/config_deployments.php', 'drift' => '/agent/config_drift.php'],
+        'security' => ['overview' => '/agent/security.php', 'agents' => '/agent/security_agents.php', 'wazuh' => '/agent/security_wazuh.php', 'clamav' => '/agent/security_clamav.php', 'threats' => '/agent/security_threats.php', 'quarantine' => '/agent/security_quarantine.php', 'scans' => '/agent/security_scans.php', 'findings' => '/agent/security_findings.php'],
         'modules' => '/admin/modules.php',
         'price_quotes' => '/agent/quotes.php',
     ];
 }
 
-/** The URL of an entry (its first tab) or of one tab; null when MSP has no such page (security, configuration management and Linux fleet are not built here). */
+/** The URL of an entry (its first tab) or of one tab; null when MSP has no such page (configuration management and most Security tabs are not built here yet). */
 function rivetNavManifestUrl(string $entryId, ?string $tabId = null): ?string
 {
     $u = rivetNavManifestUrls()[$entryId] ?? null;
@@ -38,18 +40,36 @@ function rivetNavManifestUrl(string $entryId, ?string $tabId = null): ?string
     return $tabId === null ? $u : null;
 }
 
+/** The edition access policy over the request's connection (the one the RMM module is built with), for the Security abilities the manifest asks about. */
+function rivetNavSecurityPolicy(): \RivetMSP\Core\Adapter\Endpoint\EndpointAccessPolicy
+{
+    static $policy = null;
+
+    return $policy ??= new \RivetMSP\Core\Adapter\Endpoint\EndpointAccessPolicy(rivetCoreDb($GLOBALS['mysqli']));
+}
+
 /** The viewer context: enabled switches, abilities (Core RMM abilities for this user) and the MSP gates. */
 function rivetNavManifestContext(?int $userId, array $extraReserved = [], array $deviceFacts = [], bool $vendorRmm = false): \RivetCore\Navigation\ManifestContext
 {
     $switches = $vendorRmm ? ['scripts'] : [];   // the vendor RMM integration serves the scripts page without the agent's sub-switch
-    foreach (['alerting', 'logs', 'scripts', 'policies', 'patching', 'software_deploy', 'inventory_software', 'hypervisor'] as $f) {
+    foreach (['alerting', 'logs', 'scripts', 'policies', 'patching', 'software_deploy', 'inventory_software', 'hypervisor', 'security_config', 'security_providers', 'config_management', 'wazuh', 'clamav'] as $f) {
         if (function_exists('rivetRmmFeatureOn') && rivetRmmFeatureOn($f)) {
             $switches[] = $f;
+        }
+    }
+    // The Security sub-switches only count while their parents are on (Core's RmmSettings::SECURITY_REQUIRES; the state file already collapses them, this is belt and braces).
+    foreach (\RivetCore\Rmm\Settings\RmmSettings::SECURITY_REQUIRES as $sw => $needs) {
+        if (in_array($sw, $switches, true) && array_diff($needs, $switches) !== []) {
+            $switches = array_values(array_diff($switches, [$sw]));
         }
     }
     $ability = static function (string $a) use ($userId): bool {
         if ($userId === null || !function_exists('rivetRmmModule')) {
             return false;
+        }
+        if (in_array($a, ['config.edit', 'config.approve', 'config.deploy', 'security.view', 'security.manage'], true)) {
+            // Security module abilities: the role-level question (client 0) through the edition's own policy, the same one Core asks.
+            return rivetNavSecurityPolicy()->can($userId, $a, 'client', 0);
         }
         $map = ['alert.manage' => \RivetCore\Rmm\Authz\RmmAbility::ALERT_MANAGE, 'audit.read' => \RivetCore\Rmm\Authz\RmmAbility::AUDIT_READ];
         if (!isset($map[$a])) {
