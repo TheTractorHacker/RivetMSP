@@ -36,9 +36,17 @@ function rmmxKpiGrid(array $kpis): string
     return '<div class="rmmx-kpis">' . implode('', array_map(static fn ($k): string => is_array($k) ? rmmxKpi($k) : (string) $k, $kpis)) . '</div>';
 }
 
+/** An icon name as a Font Awesome class: "shield-alt" and "fa-shield-alt" both give "fa-shield-alt" (a bare name used to draw nothing). */
+function rmmxIcon(string $icon): string
+{
+    return str_starts_with($icon, 'fa-') ? $icon : 'fa-' . $icon;
+}
+
 /** Page header: title, optional one-paragraph intro (max ~75ch), actions on the right. */
 function rmmxHead(string $icon, string $title, string $intro = '', string $actionsHtml = ''): string
 {
+    $icon = rmmxIcon($icon);
+
     return '<div class="rmmx-head"><h1><i class="fas ' . rmmxH($icon) . ' text-secondary" aria-hidden="true"></i>' . rmmxH($title) . '</h1>'
         . ($actionsHtml !== '' ? '<div class="rmmx-head-actions">' . $actionsHtml . '</div>' : '') . ($intro !== '' ? '<p class="rmmx-sub">' . rmmxH($intro) . '</p>' : '') . '</div>';
 }
@@ -93,6 +101,8 @@ function rmmxChips(array $chips, string $clearUrl, string $countText = ''): stri
 
 function rmmxEmpty(string $icon, string $title, string $text = '', string $actionsHtml = ''): string
 {
+    $icon = rmmxIcon($icon);
+
     return '<div class="rmmx-empty"><i class="fas ' . rmmxH($icon) . '" aria-hidden="true"></i><div class="rmmx-empty-title">' . rmmxH($title) . '</div>' . ($text !== '' ? '<div>' . rmmxH($text) . '</div>' : '')
         . ($actionsHtml !== '' ? '<div class="mt-3">' . $actionsHtml . '</div>' : '') . '</div>';
 }
