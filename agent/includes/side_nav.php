@@ -369,7 +369,7 @@ foreach ($section_pages as $key => $pages) {
                             $nav_add('devices', '/agent/rmm_device_approvals.php', 'Device approvals', 'fa-user-clock', ['rmm_device_approvals.php']);   // no count badge: the count is not in the state file and the menu is built on every page
                             $nav_group_of = ['policies' => 'automation', 'scripts' => 'automation', 'alerting' => 'automation', 'logs' => 'automation', 'patching' => 'patching', 'software' => 'patching', 'hypervisor' => 'devices'];
                             foreach (rivetRmmAutoNav((int) $session_user_id) as $nav_auto) { // policies / scripts / alerting / patching / software / hypervisor sub-switches (state file; no query)
-                                if (rivetRmmNavGroupOf(basename($nav_auto['href'])) !== null) { continue; } // a tab of Alerts / Automation: one entry per group, below
+                                if (rivetRmmNavGroupOf(basename($nav_auto['href'])) !== null) { continue; } // a tab of Alerts / Automation / Patching and software: one entry per group, below
                                 $g = $nav_group_of[$nav_auto['group']] ?? 'automation';
                                 if ($nav_auto['href'] === '/agent/rmm_fields.php' || $nav_auto['href'] === '/agent/rmm_logs.php') { $g = 'settings'; }
                                 if ($nav_auto['href'] === '/agent/rmm_approvals.php') { $g = 'devices'; } // the queue people with approval rights work from sits with the devices, not buried under Automation
@@ -380,12 +380,12 @@ foreach ($section_pages as $key => $pages) {
                             $nav_add('devices', '/agent/rmm_assets.php', 'Assets', 'fa-desktop', ['rmm_assets.php', 'rmm_asset.php']);
                             if (lookupUserPermission("module_support") >= 3) { $nav_add('devices', '/agent/asset_trash.php', 'Asset Trash', 'fa-trash', ['asset_trash.php']); }
                         }
-                        // ONE entry per group (Alerts, Automation: RivetCore navigation manifest): its pages are tabs across the top of each page (includes/rmm_nav_tabs.php). Same gates as before, per page.
+                        // ONE entry per group (Alerts, Automation, Patching and software: RivetCore navigation manifest): its pages are tabs across the top of each page (includes/rmm_nav_tabs.php). Same gates as before, per page.
                         foreach (rivetRmmNavGroupEntries((int) $session_user_id) as $gk_entry => $ge) {
-                            $nav_add($gk_entry === 'alerts' ? 'overview' : 'automation', $ge['href'], $ge['title'], $ge['icon'], array_merge($ge['pages'], rivetRmmNavGroupExtraPages($gk_entry)));
+                            $nav_add(['alerts' => 'overview', 'patching_software' => 'patching'][$gk_entry] ?? 'automation', $ge['href'], $ge['title'], $ge['icon'], array_merge($ge['pages'], rivetRmmNavGroupExtraPages($gk_entry)));
                         }
                         $nav_add('devices', '/agent/network.php', 'Network', 'fa-network-wired', ['network.php', 'firewalls.php']);
-                        $nav_titles = ['overview' => 'Overview', 'devices' => 'Devices', 'automation' => 'Automation', 'patching' => 'Patching & software', 'settings' => 'Logs'];
+                        $nav_titles = ['overview' => 'Overview', 'devices' => 'Devices', 'automation' => 'Automation', 'patching' => 'Patching and software', 'settings' => 'Logs'];
                         foreach ($nav_ep as $gk => $items) {
                             if (!$items) { continue; }
                             $g_active = false;
