@@ -21,7 +21,7 @@ $m->query("INSERT INTO user_client_permissions (user_id, client_id) VALUES ($tec
 $m->query("UPDATE settings SET config_core_rmm_enabled = 1");
 $setFeatures = function (array $f) use ($m, &$app) { $j = $m->real_escape_string(json_encode($f)); $m->query("UPDATE endpoint_agent_settings SET enabled = 1, service_url = 'https://s.example.test', features_json = '$j' WHERE id = 1"); @unlink($app['dir'] . '/backups/rmm-state/rmm_state.json'); };
 foreach (['ada', 'tess', 'vic'] as $n) { scratchHttp($app, 'POST', '/login.php', ['login' => 1, 'email' => "$n@scratch.test", 'password' => $pw], $n); }
-$secLink = fn (string $b) => (bool) preg_match('#<a href="/agent/security_wazuh.php" class="nav-link#', $b);
+$secLink = fn (string $b) => (bool) preg_match('#<a href="/agent/security(_wazuh)?.php" class="nav-link#', $b);
 $page = '/agent/security_wazuh.php';
 
 // ---- everything off: no menu entry, the URL says "switched off"
@@ -31,14 +31,14 @@ $ok("all off: no Security section in the sidebar ($st)", $st === 200 && !$secLin
 [$st, , $b] = scratchHttp($app, 'GET', $page, null, 'ada');
 $ok("all off: the Wazuh URL shows the switched-off notice with where to turn it on ($st)", in_array($st, [200, 403], true) && str_contains($b, 'Wazuh is switched off') && str_contains($b, 'Security module'));
 // security on but wazuh off: still no tab
-$setFeatures(['security_config' => true, 'security_providers' => true]);
+$setFeatures(['security_config' => true]);
 [, , $b] = scratchHttp($app, 'GET', '/agent/rmm_fleet.php', null, 'ada');
-$ok('security + providers on, wazuh and clamav off: no entry (no built tab is on)', !$secLink($b));
+$ok('only the parent switch on: no entry (every built tab needs a provider switch)', !$secLink($b));
 
 // ---- on
 $setFeatures(['security_config' => true, 'security_providers' => true, 'wazuh' => true]);
 [$st, , $b] = scratchHttp($app, 'GET', '/agent/rmm_fleet.php', null, 'ada');
-$ok('wazuh on: the Security entry is in the sidebar and opens the Wazuh page', $st === 200 && $secLink($b) && str_contains($b, '>Security</span>'));
+$ok('wazuh on: the Security entry is in the sidebar (it opens the first tab, Overview)', $st === 200 && $secLink($b) && str_contains($b, '>Security</span>'));
 [$st, , $b] = scratchHttp($app, 'GET', $page, null, 'ada');
 preg_match('/name="csrf_token" value="([^"]+)"/', $b, $c); $csrf = $c[1] ?? '';
 $ok("admin: Wazuh page renders with the form, Alpha Co first ($st)", $st === 200 && str_contains($b, 'name="manager_url"') && str_contains($b, 'Not connected') && $csrf !== '');
