@@ -122,11 +122,14 @@ function rivetSecWazuhView(array $ctx, int $clientId): array
     return $vm;
 }
 
-/** The connection form and its actions. */
-function rivetSecWazuhPage(array $vm, array $ctx, array $clients): string
+/** Where the connection settings live (Administration > Endpoint agent > Security module). */
+const RIVET_SEC_ADMIN_CONNECTIONS = '/admin/settings_security_connections.php';
+
+/** The connection form and its actions: the Administration page (administrators only; agent/post/security.php checks again). */
+function rivetSecWazuhAdminPage(array $vm, array $ctx, array $clients): string
 {
-    $page = '/agent/security_wazuh.php';
-    $o = rmmxHead('shield-alt', 'Wazuh', 'Each client brings its own Wazuh manager. Rivet reads its health, agents and findings; it does not copy the Wazuh index and does not change anything on the manager except groups (administrators only).');
+    $page = RIVET_SEC_ADMIN_CONNECTIONS;
+    $o = rmmxHead('shield-alt', 'Security connections: Wazuh', 'Each client brings its own Wazuh manager. Rivet reads its health, agents and findings; it does not copy the Wazuh index and does not change anything on the manager except groups (administrators only). The Security menu only shows what these connections report.');
     $o .= rivetSecClientPicker($page, $clients, $vm['client_id']);
     if ($vm['note'] !== '') {
         return $o . '<div class="alert alert-warning" role="alert">' . rmmH($vm['note']) . '</div>';
@@ -180,6 +183,39 @@ function rivetSecWazuhPage(array $vm, array $ctx, array $clients): string
     }
 
     return $o . '<p class="small text-muted mt-3 mb-0">Passwords are stored sealed and never shown again. An internal manager (the usual case) needs its network listed under "Internal networks"; loopback, link-local and cloud-metadata addresses are never allowed.</p></div></div>';
+}
+
+
+/** The Security > Wazuh tab: read-only status of this client's connection. Setting it up is an Administration task. */
+function rivetSecWazuhPage(array $vm, array $ctx, array $clients): string
+{
+    $page = '/agent/security_wazuh.php';
+    $o = rmmxHead('shield-alt', 'Wazuh', 'Each client brings its own Wazuh manager. This page shows the state of the connection; Rivet reads its health, agents and findings and does not copy the Wazuh index.');
+    $o .= rivetSecClientPicker($page, $clients, $vm['client_id']);
+    if ($vm['note'] !== '') {
+        return $o . '<div class="alert alert-warning" role="alert">' . rmmH($vm['note']) . '</div>';
+    }
+    if ($vm['client_id'] < 1) {
+        return $o . rmmxEmpty('building', 'No client to show', 'You do not have access to any client.');
+    }
+    if ($vm['error'] !== '') {
+        return $o . '<div class="alert alert-danger" role="alert">' . rmmH($vm['error']) . '</div>';
+    }
+    $cur = $vm['integration'];
+    $isAdmin = !empty($GLOBALS['session_is_admin']);
+    $adminLink = $isAdmin ? '<a class="btn btn-primary" href="' . RIVET_SEC_ADMIN_CONNECTIONS . '?client_id=' . $vm['client_id'] . '"><i class="fas fa-cog me-1" aria-hidden="true"></i>' . ($cur === null ? 'Set up in Administration' : 'Edit in Administration') . '</a>' : '';
+    if ($cur === null) {
+        return $o . rmmxEmpty('plug', 'Not connected', $isAdmin ? 'This client is not connected to a Wazuh manager yet.' : 'This client is not connected to a Wazuh manager yet. An administrator sets connections up under Administration > Endpoint agent > Security module.', $adminLink);
+    }
+    $settings = is_array($cur['settings'] ?? null) ? $cur['settings'] : [];
+    $o .= '<div class="card mb-3"><div class="card-header d-flex align-items-center"><h4 class="card-title mb-0 me-auto">Connection for ' . rmmH((string) ($clients[$vm['client_id']] ?? 'this client')) . '</h4>'
+        . (!empty($cur['enabled']) ? rivetRmmUiPill('ok', 'Enabled') : rivetRmmUiPill('warn', 'Disabled')) . '</div><div class="card-body">'
+        . '<dl class="row mb-3"><dt class="col-sm-3">Manager</dt><dd class="col-sm-9">' . rmmH((string) ($settings['manager_url'] ?? '-')) . '</dd>'
+        . '<dt class="col-sm-3">API user</dt><dd class="col-sm-9">' . rmmH((string) ($settings['api_user'] ?? '-')) . '</dd></dl>'
+        . ($adminLink !== '' ? $adminLink : '<p class="small text-muted mb-0">Changing or testing the connection is done by an administrator under Administration > Endpoint agent > Security module.</p>')
+        . '</div></div>';
+
+    return $o;
 }
 
 // ---------------------------------------------------------------- Overview, Findings, Threats

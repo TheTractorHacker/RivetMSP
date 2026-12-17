@@ -1,7 +1,7 @@
 <?php
 if (defined('FROM_POST_HANDLER')) return;
 /*
- * Form posts of the Security pages (RivetCore rc.86): save_integration, delete_integration, test_integration (the per-client connection of a provider) set_finding_status, finding_quarantine, the Wazuh actions (wazuh_sync, wazuh_group_create, wazuh_group_assign), and the ClamAV actions (clamav_status, clamav_scan, quarantine_restore, quarantine_false_positive, quarantine_delete).
+ * Form posts of the Security pages (RivetCore rc.86): save_integration, delete_integration, test_integration (the per-client connection of a provider; administrators only, posted from Administration > Security connections) set_finding_status, finding_quarantine, the Wazuh actions (wazuh_sync, wazuh_group_create, wazuh_group_assign), and the ClamAV actions (clamav_status, clamav_scan, quarantine_restore, quarantine_false_positive, quarantine_delete).
  *
  * A direct endpoint like agent/post/rmm_patch.php: the prologue checks POST, CSRF, the module and the `security_config` switch; every action then calls RivetCore's technician API as
  * the signed-in user, which decides again (the provider's switch, rmm.device.view, the client scope, security.manage, the super-admin rule of allowed_networks, audit).
@@ -99,6 +99,10 @@ if ($client < 1 || $provider !== 'wazuh') {
     rivetRmmAutoDone(['ok' => false, 'status' => 422, 'error' => 'Choose a client first.'], '', $ret);
 }
 $segments = ['security_integrations', $provider];
+// Connection settings (URL, credentials, CA, test, remove) are Administration settings: administrators only, on top of Core's own checks (the switch, the client scope, security.manage / wazuh.manager.edit).
+if (empty($session_is_admin)) {
+    rivetRmmAutoDone(['ok' => false, 'status' => 403, 'error' => 'Connections are set up by an administrator under Administration > Endpoint agent > Security module.'], '', $ret);
+}
 
 switch ($action) {
     case 'save_integration':
