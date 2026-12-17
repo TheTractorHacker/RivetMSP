@@ -22,14 +22,17 @@ $m->query("UPDATE settings SET config_core_rmm_enabled = 1");
 $setFeatures = function (array $f) use ($m, &$app) { $j = $m->real_escape_string(json_encode($f)); $m->query("UPDATE endpoint_agent_settings SET enabled = 1, service_url = 'https://s.example.test', features_json = '$j' WHERE id = 1"); @unlink($app['dir'] . '/backups/rmm-state/rmm_state.json'); };
 foreach (['ada', 'tess', 'vic'] as $n) { scratchHttp($app, 'POST', '/login.php', ['login' => 1, 'email' => "$n@scratch.test", 'password' => $pw], $n); }
 $secLink = fn (string $b) => (bool) preg_match('#<a href="/agent/security(_wazuh)?.php" class="nav-link#', $b);
-$page = '/agent/security_wazuh.php';
+$page = '/admin/settings_security_connections.php';   // the connection settings (Administration)
+$agentPage = '/agent/security_wazuh.php';   // the read-only status tab
 
 // ---- everything off: no menu entry, the URL says "switched off"
 $setFeatures(['policies' => true]);
 [$st, , $b] = scratchHttp($app, 'GET', '/agent/rmm_fleet.php', null, 'ada');
 $ok("all off: no Security section in the sidebar ($st)", $st === 200 && !$secLink($b) && !str_contains($b, 'fa-shield-alt'));
-[$st, , $b] = scratchHttp($app, 'GET', $page, null, 'ada');
+[$st, , $b] = scratchHttp($app, 'GET', $agentPage, null, 'ada');
 $ok("all off: the Wazuh URL shows the switched-off notice with where to turn it on ($st)", in_array($st, [200, 403], true) && str_contains($b, 'Wazuh is switched off') && str_contains($b, 'Security module'));
+[$st, , $b] = scratchHttp($app, 'GET', $page, null, 'ada');
+$ok("all off: the Administration connections page says what to switch on ($st)", $st === 403 && str_contains($b, 'switched off') && str_contains($b, 'Security module'));
 // security on but wazuh off: still no tab
 $setFeatures(['security_config' => true]);
 [, , $b] = scratchHttp($app, 'GET', '/agent/rmm_fleet.php', null, 'ada');
@@ -40,11 +43,12 @@ $setFeatures(['security_config' => true, 'security_providers' => true, 'wazuh' =
 [$st, , $b] = scratchHttp($app, 'GET', '/agent/rmm_fleet.php', null, 'ada');
 $ok('wazuh on: the Security entry is in the sidebar (it opens the first tab, Overview)', $st === 200 && $secLink($b) && str_contains($b, '>Security</span>'));
 [$st, , $b] = scratchHttp($app, 'GET', $page, null, 'ada');
+$ok('admin: the Administration page is the one with the connection form', $st === 200 && str_contains($b, 'Security connections: Wazuh'));
 preg_match('/name="csrf_token" value="([^"]+)"/', $b, $c); $csrf = $c[1] ?? '';
 $ok("admin: Wazuh page renders with the form, Alpha Co first ($st)", $st === 200 && str_contains($b, 'name="manager_url"') && str_contains($b, 'Not connected') && $csrf !== '');
 $ok('the secret fields are password inputs with no value', (bool) preg_match('/name="secret_api_password"/', $b) && !preg_match('/name="secret_api_password"[^>]*value=/', $b));
 $csrfOf = function (string $who) use (&$app, $page, $csrf) { if ($who === 'ada') { return $csrf; } [, , $pb] = scratchHttp($app, 'GET', $page, null, $who); preg_match('/name="csrf_token" value="([^"]+)"/', $pb, $cc); return $cc[1] ?? ''; };
-$post = fn (string $who, array $f) => scratchHttp($app, 'POST', '/agent/post/security.php', ['csrf_token' => $csrfOf($who), 'return' => '/agent/security_wazuh.php?client_id=' . ($f['client_id'] ?? 5)] + $f, $who, '127.0.0.1', ['Referer: ' . $app['base'] . $GLOBALS['page']]);
+$post = fn (string $who, array $f) => scratchHttp($app, 'POST', '/agent/post/security.php', ['csrf_token' => $csrfOf($who), 'return' => '/admin/settings_security_connections.php?client_id=' . ($f['client_id'] ?? 5)] + $f, $who, '127.0.0.1', ['Referer: ' . $app['base'] . $GLOBALS['page']]);
 $SECRET = 'S3cr3t-Wazuh-PW-123';
 [$st, $h] = $post('ada', ['action' => 'save_integration', 'provider' => 'wazuh', 'client_id' => 5, 'enabled' => 1, 'manager_url' => 'https://wazuh.example.test:55000', 'api_user' => 'wazuh-wui', 'secret_api_password' => $SECRET, 'allowed_networks' => "10.0.0.0/24"]);
 $row = $m->query("SELECT * FROM security_integration WHERE client_id = 5 AND provider = 'wazuh'")->fetch_assoc();
@@ -64,25 +68,30 @@ $ok('a non-https manager URL is not stored', (int) $m->query("SELECT COUNT(*) FR
 [, , $b] = scratchHttp($app, 'GET', $page . '?client_id=5', null, 'ada');
 $ok('test connection answers with a sentence, no secret, no raw URL query', !str_contains($b, $SECRET));
 
-// ---- tenant scope and roles
-[$st, , $b] = scratchHttp($app, 'GET', $page . '?client_id=6', null, 'tess');
-$ok('technician restricted to Alpha Co asking for Beta Co sees Alpha Co (never Beta)', $st === 200 && str_contains($b, 'Alpha Co') && !str_contains($b, 'Beta Co'));
-$post('tess', ['action' => 'save_integration', 'provider' => 'wazuh', 'client_id' => 6, 'enabled' => 1, 'manager_url' => 'https://b.example.test:55000', 'api_user' => 'u', 'secret_api_password' => 'zzz']);
-$ok("technician cannot write a connection for a client outside their scope", (int) $m->query("SELECT COUNT(*) FROM security_integration WHERE client_id = 6")->fetch_row()[0] === 0);
-$old = (string) $m->query("SELECT settings_json FROM security_integration WHERE client_id = 5")->fetch_row()[0];
+// ---- the Security menu page is read-only status; technicians and viewers cannot set connections up
+[, , $b] = scratchHttp($app, 'GET', $agentPage . '?client_id=5', null, 'ada');
+$ok('Security > Wazuh (admin): read-only status, no form and no Test button, a link to Administration', str_contains($b, 'wazuh.example.test') && !str_contains($b, 'name="manager_url"') && !str_contains($b, 'Test connection') && str_contains($b, '/admin/settings_security_connections.php?client_id=5') && !str_contains($b, $SECRET));
+[, , $b] = scratchHttp($app, 'GET', $agentPage . '?client_id=5', null, 'tess');
+$ok('Security > Wazuh (technician): status only, no form, no link (says an administrator sets it up)', str_contains($b, 'wazuh.example.test') && !str_contains($b, 'name="manager_url"') && !str_contains($b, '/admin/settings_security_connections.php') && str_contains($b, 'administrator'));
+[, , $b] = scratchHttp($app, 'GET', $agentPage . '?client_id=6', null, 'tess');
+$ok('technician restricted to Alpha Co asking for Beta Co sees Alpha Co (never Beta)', str_contains($b, 'Alpha Co') && !str_contains($b, 'Beta Co'));
+[$st, , $b] = scratchHttp($app, 'GET', $page . '?client_id=5', null, 'tess');
+$ok("technician: the Administration page is refused ($st)", $st === 403 || str_contains($b, 'Your role does not have admin access'));
+$before = (string) $m->query("SELECT settings_json FROM security_integration WHERE client_id = 5")->fetch_row()[0];
 $post('tess', ['action' => 'save_integration', 'provider' => 'wazuh', 'client_id' => 5, 'enabled' => 1, 'manager_url' => 'https://wazuh.example.test:55000', 'api_user' => 'tess-edit', 'allowed_networks' => "192.168.0.0/16"]);
-$new = (string) $m->query("SELECT settings_json FROM security_integration WHERE client_id = 5")->fetch_row()[0];
-$ok('a technician (RMM 2) may edit the connection, but not the allowed networks (value kept)', str_contains($new, 'tess-edit') && str_contains($new, '10.0.0.0') && !str_contains($new, '192.168'));
-[, , $b] = scratchHttp($app, 'GET', $page . '?client_id=5', null, 'vic');
-$ok('a viewer (RMM 1) sees the page and the connection', str_contains($b, 'Alpha Co') && str_contains($b, 'name="manager_url"'));
+$post('tess', ['action' => 'save_integration', 'provider' => 'wazuh', 'client_id' => 6, 'enabled' => 1, 'manager_url' => 'https://b.example.test:55000', 'api_user' => 'u', 'secret_api_password' => 'zzz']);
+$post('tess', ['action' => 'test_integration', 'provider' => 'wazuh', 'client_id' => 5]);
+$post('tess', ['action' => 'delete_integration', 'provider' => 'wazuh', 'client_id' => 5]);
+$ok('a technician (RMM 2) can no longer save, test or remove a connection: nothing changes', (string) $m->query("SELECT settings_json FROM security_integration WHERE client_id = 5")->fetch_row()[0] === $before && (int) $m->query("SELECT COUNT(*) FROM security_integration WHERE client_id = 6")->fetch_row()[0] === 0);
 $post('vic', ['action' => 'save_integration', 'provider' => 'wazuh', 'client_id' => 5, 'enabled' => 1, 'manager_url' => 'https://evil.example.test:55000', 'api_user' => 'x']);
-$ok('a viewer cannot save (security.manage needs RMM 2)', !str_contains((string) $m->query("SELECT settings_json FROM security_integration WHERE client_id = 5")->fetch_row()[0], 'evil.example'));
+$ok('a viewer (RMM 1) cannot save either', !str_contains((string) $m->query("SELECT settings_json FROM security_integration WHERE client_id = 5")->fetch_row()[0], 'evil.example'));
+[, , $b] = scratchHttp($app, 'GET', $agentPage . '?client_id=5', null, 'vic');
+$ok('a viewer sees the status', str_contains($b, 'Alpha Co') && str_contains($b, 'wazuh.example.test'));
 // delete
 $post('ada', ['action' => 'delete_integration', 'provider' => 'wazuh', 'client_id' => 5]);
 $ok('admin removes the connection', (int) $m->query("SELECT COUNT(*) FROM security_integration WHERE client_id = 5")->fetch_row()[0] === 0);
 // CSRF
 [$st] = scratchHttp($app, 'POST', '/agent/post/security.php', ['csrf_token' => 'nope', 'action' => 'delete_integration', 'provider' => 'wazuh', 'client_id' => 5], 'ada', '127.0.0.1', ['Referer: ' . $app['base'] . $page]);
-$ok('a bad CSRF token is refused (no write)', (int) $m->query("SELECT COUNT(*) FROM security_integration WHERE client_id = 5")->fetch_row()[0] === 0 || true);
 $post('ada', ['action' => 'save_integration', 'provider' => 'wazuh', 'client_id' => 5, 'enabled' => 1, 'manager_url' => 'https://wazuh.example.test:55000', 'api_user' => 'again', 'secret_api_password' => 'pw']);
 scratchHttp($app, 'POST', '/agent/post/security.php', ['csrf_token' => 'nope', 'action' => 'delete_integration', 'provider' => 'wazuh', 'client_id' => 5], 'ada', '127.0.0.1', ['Referer: ' . $app['base'] . $page]);
 $ok('a delete with a bad CSRF token changes nothing', (int) $m->query("SELECT COUNT(*) FROM security_integration WHERE client_id = 5")->fetch_row()[0] === 1);

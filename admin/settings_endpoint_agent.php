@@ -949,6 +949,11 @@ echo rivetAgentLinuxFilesCard($mysqli, (string) $csrf);
             </div>
             <button type="submit" name="save_security_module" class="btn btn-primary mt-2"><i class="fas fa-save me-1"></i>Save Security module settings</button>
         </form>
+        <hr>
+        <h5 class="mb-1">Connections</h5>
+        <p class="small text-muted mb-2">Connecting a tool is set up here, per client: the Wazuh manager and indexer address, the API credentials (stored sealed and never shown again), the CA or pin, the networks a manager may live in, and the connection test. The Security menu only shows what the connections report.</p>
+        <a class="btn btn-outline-primary btn-sm<?= ($secOn('security_config') && $secOn('security_providers') && $secOn('wazuh')) ? '' : ' disabled' ?>" href="/admin/settings_security_connections.php"<?= ($secOn('security_config') && $secOn('security_providers') && $secOn('wazuh')) ? '' : ' aria-disabled="true"' ?>><i class="fas fa-plug me-1"></i>Security connections (Wazuh)</a>
+        <?php if (!($secOn('security_config') && $secOn('security_providers') && $secOn('wazuh'))) { ?><span class="small text-muted ms-2">Turn on Security, Provider connections and Wazuh first.</span><?php } ?>
     </div>
 </div>
 <?php $eaTab('security'); ?>
