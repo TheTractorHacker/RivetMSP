@@ -21,7 +21,7 @@ function rivetRmmNavGroups(): array
     if ($groups !== null) {
         return $groups;
     }
-    $icons = ['alerts' => 'fa-bell', 'automation' => 'fa-bolt', 'patching_software' => 'fa-box', 'security' => 'fa-shield-alt', 'configuration' => 'fa-sliders-h'];
+    $icons = ['alerts' => 'fa-bell', 'automation' => 'fa-bolt', 'patching_software' => 'fa-box', 'security' => 'fa-shield-alt', 'configuration' => 'fa-sliders-h', 'assets' => 'fa-desktop'];
     $groups = [];
     foreach (\RivetCore\Navigation\NavigationManifest::entries() as $e) {
         if (!isset($icons[$e->id]) || ($e->editions !== 'both' && $e->editions !== 'msp')) {
@@ -59,6 +59,10 @@ function rivetRmmNavGroupOf(string $file): ?string
 /** Pages that belong to a group's sidebar entry (highlight it) without being a tab. */
 function rivetRmmNavGroupExtraPages(string $group): array
 {
+    if ($group === 'assets') {
+        return ['rmm_assets.php', 'rmm_asset.php', 'asset_details.php'];   // the vendor-RMM list and the asset pages keep the Assets entry highlighted
+    }
+
     return $group === 'automation' ? ['rmm_script_library.php', 'rmm_script_run.php'] : [];   // (software report CSV is a download, not a page)
 }
 
@@ -118,6 +122,11 @@ function rivetRmmNavAvailable(int $userId): array
         foreach (array_keys(array_merge(rivetRmmNavGroups()['security']['tabs'] ?? [], rivetRmmNavGroups()['configuration']['tabs'] ?? [])) as $f) {
             $out[$f] = true;
         }
+    }
+    // Assets (step 3): Active for module_support >= 1, Trash for >= 3 (the manifest's assets.level3 gate decides again below)
+    if (function_exists('lookupUserPermission') && lookupUserPermission('module_rmm') >= 1 && ($vendor || $agent)) {
+        if (lookupUserPermission('module_support') >= 1) { $out['assets.php'] = true; }
+        if (lookupUserPermission('module_support') >= 3) { $out['asset_trash.php'] = true; }
     }
     if ($vendor && function_exists('lookupUserPermission') && lookupUserPermission('module_rmm_alerts') >= 1) {
         $out['rmm_alerts.php'] = true;

@@ -84,10 +84,57 @@ function rivetNavManifestContext(?int $userId, array $extraReserved = [], array 
             'module.client' => function_exists('lookupUserPermission') && lookupUserPermission('module_client') >= 1,
             'assets.level3' => function_exists('lookupUserPermission') && lookupUserPermission('module_support') >= 3,
             'admin' => function_exists('rivetRmmModule') && $userId !== null && rivetRmmModule()->authorizer()->allowed($userId, \RivetCore\Rmm\Authz\RmmAbility::ADMIN, 0),
+            'vendor_rmm' => !empty($GLOBALS['config_module_enable_rmm']),
+            'intune' => function_exists('rivetAssetsHaveIntune') && rivetAssetsHaveIntune(),
             'installer.allowed' => true,
             default => false,
         };
     };
 
     return new \RivetCore\Navigation\ManifestContext('msp', $switches, $ability, $gate, array_merge(['Clients', 'Tickets', 'Reports', 'Work', 'Billing'], $extraReserved), $deviceFacts);
+}
+
+
+/** True when any asset has an Intune link (the Intune source is only offered then). */
+function rivetAssetsHaveIntune(): bool
+{
+    static $has = null;
+    if ($has === null) {
+        $r = isset($GLOBALS['mysqli']) ? @mysqli_query($GLOBALS['mysqli'], 'SELECT 1 FROM asset_intune_links LIMIT 1') : false;
+        $has = $r && mysqli_num_rows($r) > 0;
+    }
+
+    return $has;
+}
+
+/** The Source filter values this viewer is offered on the Assets page (RivetCore AssetSources), limited to the ones this edition can query: id => label. */
+function rivetAssetSourcesOffered(?int $userId): array
+{
+    $ctx = rivetNavManifestContext($userId, [], [], !empty($GLOBALS['config_module_enable_rmm']));
+    $out = [];
+    foreach (\RivetCore\Navigation\AssetSources::offered($ctx) as $s) {
+        if (in_array($s['id'], ['agent', 'vendor', 'intune', 'hypervisor', 'unmanaged'], true)) {   // Mobile (MDM) has no asset link table in MSP
+            $out[$s['id']] = $s['label'];
+        }
+    }
+
+    return $out;
+}
+
+/** SQL condition on the `assets` table for one Source value ('' for none or an unknown value). Fixed strings only. */
+function rivetAssetSourceSql(string $id): string
+{
+    $agent = "EXISTS (SELECT 1 FROM endpoint_agent_devices sd WHERE sd.asset_id = assets.asset_id AND sd.retired_at IS NULL AND sd.revoked_at IS NULL)";
+    $vendor = "EXISTS (SELECT 1 FROM asset_rmm_links sv WHERE sv.asset_id = assets.asset_id)";
+    $intune = "EXISTS (SELECT 1 FROM asset_intune_links si WHERE si.asset_id = assets.asset_id)";
+    $hyper = "EXISTS (SELECT 1 FROM endpoint_agent_devices sh JOIN rmm_hypervisor_hosts hh ON hh.device_id = sh.device_id WHERE sh.asset_id = assets.asset_id)";
+
+    return match ($id) {
+        'agent' => "AND $agent",
+        'vendor' => "AND $vendor",
+        'intune' => "AND $intune",
+        'hypervisor' => "AND $hyper",
+        'unmanaged' => "AND NOT $agent AND NOT $vendor AND NOT $intune",
+        default => '',
+    };
 }

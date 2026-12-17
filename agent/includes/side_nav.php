@@ -376,14 +376,11 @@ foreach ($section_pages as $key => $pages) {
                                 $nav_add($g, $nav_auto['href'], $nav_auto['label'], $nav_auto['icon'], $nav_auto['pages']);
                             }
                         }
-                        if ($config_module_enable_rmm) {
-                            $nav_add('devices', '/agent/rmm_assets.php', 'Assets', 'fa-desktop', ['rmm_assets.php', 'rmm_asset.php']);
-                            if (lookupUserPermission("module_support") >= 3) { $nav_add('devices', '/agent/asset_trash.php', 'Asset Trash', 'fa-trash', ['asset_trash.php']); }
-                        }
+                        // Assets (and its Trash) are ONE entry now, drawn with the groups below (manifest entry `assets`: Active, Trash).
                         // ONE entry per group (Alerts, Automation, Patching and software: RivetCore navigation manifest): its pages are tabs across the top of each page (includes/rmm_nav_tabs.php). Same gates as before, per page.
                         foreach (rivetRmmNavGroupEntries((int) $session_user_id) as $gk_entry => $ge) {
                             if ($gk_entry === 'security') { continue; }   // the Security hub is its own section, below
-                            $nav_add(['alerts' => 'overview', 'patching_software' => 'patching'][$gk_entry] ?? 'automation', $ge['href'], $ge['title'], $ge['icon'], array_merge($ge['pages'], rivetRmmNavGroupExtraPages($gk_entry)));
+                            $nav_add(['alerts' => 'overview', 'patching_software' => 'patching', 'assets' => 'devices'][$gk_entry] ?? 'automation', $ge['href'], $ge['title'], $ge['icon'], array_merge($ge['pages'], rivetRmmNavGroupExtraPages($gk_entry)));
                         }
                         $nav_add('devices', '/agent/network.php', 'Network', 'fa-network-wired', ['network.php', 'firewalls.php']);
                         $nav_titles = ['overview' => 'Overview', 'devices' => 'Devices', 'automation' => 'Automation', 'patching' => 'Patching and software', 'settings' => 'Logs'];
