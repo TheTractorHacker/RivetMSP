@@ -881,8 +881,8 @@ function rivetSecCfgStatusPill(string $status): string
 /** Profiles list and the new-profile form. */
 function rivetSecCfgProfilesPage(array $ctx, array $clients, int $clientId): string
 {
-    $page = '/agent/config_profiles.php';
-    $o = rmmxHead('sliders-h', 'Profiles and templates', 'A profile is the configuration of a security tool for one client. Write it as a draft, validate it, then publish a numbered revision; a technician\'s revision waits for a super administrator or manager to approve it.');
+    $page = '/admin/config_profiles.php';
+    $o = rmmxHead('file-code', 'Profiles and templates', 'A profile is the configuration of a security tool for one client. Write it as a draft, validate it, then publish a numbered revision; a technician\'s revision waits for a super administrator or manager to approve it.');
     $o .= rivetSecClientPicker($page, $clients, $clientId);
     if ($clientId < 1) {
         return $o . rmmxEmpty('building', 'No client to show', 'You do not have access to any client.');
@@ -900,8 +900,8 @@ function rivetSecCfgProfilesPage(array $ctx, array $clients, int $clientId): str
         foreach ($v['items'] as $p) {
             $q = '?client_id=' . $clientId . '&profile_id=' . (int) $p['id'];
             $o .= '<tr><td>' . rmmH((string) $p['name']) . '</td><td>' . rmmH(rivetSecProvLabel((string) $p['provider'])) . '</td><td>' . rmmH(ucfirst((string) $p['layer'])) . (($p['layer_ref'] ?? '') !== '' ? ' ' . rmmH((string) $p['layer_ref']) : '') . '</td><td>' . rmmH(strtoupper((string) $p['format'])) . '</td><td>'
-                . rivetSecCfgStatusPill((string) $p['status']) . '</td><td>' . rmmxWhen($p['updated_at'] ?? null) . '</td><td class="text-nowrap"><a class="btn btn-sm btn-outline-secondary" href="/agent/config_editor.php' . $q . '">' . ($edit ? 'Edit' : 'View') . '</a> '
-                . '<a class="btn btn-sm btn-outline-secondary" href="/agent/config_revisions.php' . $q . '">Revisions</a>'
+                . rivetSecCfgStatusPill((string) $p['status']) . '</td><td>' . rmmxWhen($p['updated_at'] ?? null) . '</td><td class="text-nowrap"><a class="btn btn-sm btn-outline-secondary" href="/admin/config_editor.php' . $q . '">' . ($edit ? 'Edit' : 'View') . '</a> '
+                . '<a class="btn btn-sm btn-outline-secondary" href="/admin/config_revisions.php' . $q . '">Revisions</a>'
                 . ($edit ? ' ' . rivetRmmAutoActionForm('config_mgmt', 'config_profile_delete', ['client_id' => $clientId, 'profile_id' => (int) $p['id']], $ctx['csrf'], $return, 'Delete', 'btn btn-sm btn-outline-danger', 'Delete the profile "' . (string) $p['name'] . '"? Published revisions stay.') : '') . '</td></tr>';
         }
         $o .= '</tbody></table></div></div>' . rivetRmmAutoConfirmModal();
@@ -926,7 +926,7 @@ function rivetSecCfgProfilesPage(array $ctx, array $clients, int $clientId): str
 /** The editor of one profile: body, validate, publish. */
 function rivetSecCfgEditorPage(array $ctx, array $clients, int $clientId, int $profileId): string
 {
-    $page = '/agent/config_editor.php';
+    $page = '/admin/config_editor.php';
     $o = rmmxHead('edit', 'Editor', 'Edit the draft, check it with Validate, and Publish to make a numbered revision. Nothing reaches a computer until a revision is approved and deployed.');
     $o .= rivetSecClientPicker($page, $clients, $clientId);
     if ($clientId < 1) {
@@ -934,7 +934,7 @@ function rivetSecCfgEditorPage(array $ctx, array $clients, int $clientId, int $p
     }
     $r = $profileId > 0 ? rivetSecApi($ctx, 'GET', ['security_config', 'profiles', $profileId], ['client_id' => (string) $clientId]) : null;
     if ($r === null || !$r['ok']) {
-        return $o . ($r === null ? rmmxEmpty('file-code', 'Choose a profile', 'Open one from Profiles and templates.', '<a class="btn btn-primary" href="/agent/config_profiles.php?client_id=' . $clientId . '">Profiles</a>')
+        return $o . ($r === null ? rmmxEmpty('file-code', 'Choose a profile', 'Open one from Profiles and templates.', '<a class="btn btn-primary" href="/admin/config_profiles.php?client_id=' . $clientId . '">Profiles</a>')
             : rivetSecError($r['error'] !== '' ? $r['error'] : 'That profile was not found.'));
     }
     $p = $r['data'];
@@ -969,7 +969,7 @@ function rivetSecCfgEditorPage(array $ctx, array $clients, int $clientId, int $p
 /** Revisions of one profile and the body of one revision. */
 function rivetSecCfgRevisionsPage(array $ctx, array $clients, int $clientId, int $profileId, int $revisionId): string
 {
-    $page = '/agent/config_revisions.php';
+    $page = '/admin/config_revisions.php';
     $o = rmmxHead('history', 'Revisions', 'Published revisions never change. Each one shows who published it and whether it has been approved.');
     $o .= rivetSecClientPicker($page, $clients, $clientId);
     if ($clientId < 1) {
@@ -1013,7 +1013,7 @@ function rivetSecCfgRevisionsPage(array $ctx, array $clients, int $clientId, int
 /** Revisions waiting for a decision, across the client's profiles. */
 function rivetSecCfgApprovalsPage(array $ctx, array $clients, int $clientId): string
 {
-    $page = '/agent/config_approvals.php';
+    $page = '/admin/config_approvals.php';
     $o = rmmxHead('check-double', 'Pending approvals', 'A technician\'s revision needs a super administrator or manager. You can never approve or reject your own.');
     $o .= rivetSecClientPicker($page, $clients, $clientId);
     if ($clientId < 1) {
@@ -1035,7 +1035,7 @@ function rivetSecCfgApprovalsPage(array $ctx, array $clients, int $clientId): st
     $o .= '<div class="card"><div class="table-responsive"><table class="table table-vcenter card-table rmmx-tbl"><thead><tr><th>Profile</th><th>Revision</th><th>Published by</th><th>When</th><th></th></tr></thead><tbody>';
     foreach ($rows as [$p, $v]) {
         $own = (int) ($v['created_by'] ?? 0) === $ctx['uid'];
-        $o .= '<tr><td>' . rmmH((string) $p['name']) . '<div class="small text-muted">' . rmmH(rivetSecProvLabel((string) $p['provider'])) . '</div></td><td>#' . (int) $v['number'] . ' <a class="small" href="/agent/config_revisions.php?client_id=' . $clientId . '&profile_id=' . (int) $p['id'] . '&revision_id=' . (int) $v['id'] . '">View</a></td><td>' . rmmH((string) ($v['created_by_role'] ?? '')) . '</td><td>' . rmmxWhen($v['created_at'] ?? null) . '</td><td>';
+        $o .= '<tr><td>' . rmmH((string) $p['name']) . '<div class="small text-muted">' . rmmH(rivetSecProvLabel((string) $p['provider'])) . '</div></td><td>#' . (int) $v['number'] . ' <a class="small" href="/admin/config_revisions.php?client_id=' . $clientId . '&profile_id=' . (int) $p['id'] . '&revision_id=' . (int) $v['id'] . '">View</a></td><td>' . rmmH((string) ($v['created_by_role'] ?? '')) . '</td><td>' . rmmxWhen($v['created_at'] ?? null) . '</td><td>';
         if ($own) {
             $o .= '<span class="text-muted small">Your own change: someone else decides.</span>';
         } elseif ($decide) {
@@ -1065,7 +1065,7 @@ function rivetSecDepStatePill(string $s): string
 
 function rivetSecCfgDeploymentsPage(array $ctx, array $clients, int $clientId, int $depId): string
 {
-    $page = '/agent/config_deployments.php';
+    $page = '/admin/config_deployments.php';
     $o = rmmxHead('rocket', 'Deployments', 'A deployment sends one approved revision to chosen computers. With test computers it goes to them first and waits for you to promote it to the rest. Each computer checks the result and reports back.');
     $o .= rivetSecClientPicker($page, $clients, $clientId);
     if ($clientId < 1) {
@@ -1194,7 +1194,7 @@ function rivetSecCfgDeploymentDetail(array $ctx, int $clientId, int $depId, bool
 
 function rivetSecCfgDriftPage(array $ctx, array $clients, int $clientId, string $status): string
 {
-    $page = '/agent/config_drift.php';
+    $page = '/admin/config_drift.php';
     $o = rmmxHead('exchange-alt', 'Drift', 'A computer drifts when the configuration it reports differs from the revision deployed to it. Accept the change to keep it, or ignore it; the next deployment puts the approved revision back.');
     $o .= rivetSecClientPicker($page, $clients, $clientId);
     if ($clientId < 1) {

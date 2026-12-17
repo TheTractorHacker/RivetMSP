@@ -185,10 +185,11 @@ $admin_current_page = basename($_SERVER['PHP_SELF']);
                 }
                 {
                     if ($cfg_entry !== null) { ?>
-                <li class="nav-item">
-                    <a href="<?php echo nullable_htmlentities($cfg_entry['href']); ?>" class="nav-link">
+                <?php $nav_cfg_active = str_starts_with(basename($_SERVER['PHP_SELF']), 'config_'); ?>
+                <li class="nav-item<?php echo $nav_cfg_active ? ' active' : ''; ?>">
+                    <a href="<?php echo nullable_htmlentities($cfg_entry['href']); ?>" class="nav-link<?php echo $nav_cfg_active ? ' active' : ''; ?>" title="Security tool configuration: profiles, revisions, approvals, deployments and drift">
                         <span class="nav-link-icon"><i class="fas <?php echo nullable_htmlentities($cfg_entry['icon']); ?>"></i></span>
-                        <span class="nav-link-title"><?php echo nullable_htmlentities($cfg_entry['title']); ?></span>
+                        <span class="nav-link-title">Configuration</span>
                     </a>
                 </li>
                 <?php }
