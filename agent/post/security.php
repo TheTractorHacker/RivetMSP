@@ -1,7 +1,7 @@
 <?php
 if (defined('FROM_POST_HANDLER')) return;
 /*
- * Form posts of the Security pages (RivetCore rc.86): save_integration, delete_integration, test_integration (the per-client connection of a provider) and set_finding_status.
+ * Form posts of the Security pages (RivetCore rc.86): save_integration, delete_integration, test_integration (the per-client connection of a provider) set_finding_status, and the ClamAV actions (clamav_status, clamav_scan, quarantine_restore, quarantine_false_positive, quarantine_delete).
  *
  * A direct endpoint like agent/post/rmm_patch.php: the prologue checks POST, CSRF, the module and the `security_config` switch; every action then calls RivetCore's technician API as
  * the signed-in user, which decides again (the provider's switch, rmm.device.view, the client scope, security.manage, the super-admin rule of allowed_networks, audit).
@@ -31,6 +31,33 @@ if ($action === 'set_finding_status') {
     }
     $r = rivetSecApi($ctx, 'POST', ['security_findings', $fid, 'status'], [], ['client_id' => $client, 'status' => $to]);
     rivetRmmAutoDone($r, !empty($r['data']['changed']) ? 'Finding marked ' . $to . '.' : 'It already had that status.', $ret);
+}
+if (in_array($action, ['clamav_status', 'clamav_scan', 'quarantine_restore', 'quarantine_false_positive', 'quarantine_delete'], true)) {
+    // ClamAV (RivetCore rc.86): signed jobs queued through Core's routes, which check the clamav switch, the device's own client, the scope and security.manage.
+    $queued = static fn (array $r): string => !empty($r['data']['skipped']) ? 'A job for this computer is already waiting. Its answer arrives at the next check-in.' : 'Requested. The computer answers at its next check-in.';
+    $dev = rivetRmmAutoInt('device_id') ?? 0;
+    $item = rivetRmmAutoInt('item_id') ?? 0;
+    if ($action === 'clamav_status' || $action === 'clamav_scan') {
+        if ($dev < 1) {
+            rivetRmmAutoDone(['ok' => false, 'status' => 422, 'error' => 'Choose a computer first.'], '', $ret);
+        }
+        if ($action === 'clamav_status') {
+            $r = rivetSecApi($ctx, 'POST', ['clamav', 'devices', $dev, 'status']);
+            rivetRmmAutoDone($r, $queued($r), $ret);
+        }
+        $paths = array_values(array_filter(array_map('trim', preg_split('/\R/', mb_substr(rivetRmmAutoStr('paths', 4000), 0, 4000)) ?: []), static fn (string $x): bool => $x !== ''));
+        if ($paths === []) {
+            rivetRmmAutoDone(['ok' => false, 'status' => 422, 'error' => 'Enter at least one folder to scan.'], '', $ret);
+        }
+        $r = rivetSecApi($ctx, 'POST', ['clamav', 'devices', $dev, 'scan'], [], ['paths' => array_slice($paths, 0, 20), 'recursive' => !empty($_POST['recursive'])]);
+        rivetRmmAutoDone($r, $queued($r), $ret);
+    }
+    if ($client < 1 || $item < 1) {
+        rivetRmmAutoDone(['ok' => false, 'status' => 422, 'error' => 'Choose an item first.'], '', $ret);
+    }
+    $op = substr($action, strlen('quarantine_'));   // restore | false_positive | delete
+    $r = rivetSecApi($ctx, 'POST', ['clamav', 'quarantine', $item, $op], [], ['client_id' => $client]);
+    rivetRmmAutoDone($r, $queued($r), $ret);
 }
 if ($client < 1 || $provider !== 'wazuh') {
     rivetRmmAutoDone(['ok' => false, 'status' => 422, 'error' => 'Choose a client first.'], '', $ret);
