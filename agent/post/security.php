@@ -1,7 +1,7 @@
 <?php
 if (defined('FROM_POST_HANDLER')) return;
 /*
- * Form posts of the Security pages (RivetCore rc.86): save_integration, delete_integration, test_integration (the per-client connection of a provider) set_finding_status, and the ClamAV actions (clamav_status, clamav_scan, quarantine_restore, quarantine_false_positive, quarantine_delete).
+ * Form posts of the Security pages (RivetCore rc.86): save_integration, delete_integration, test_integration (the per-client connection of a provider) set_finding_status, the Wazuh actions (wazuh_sync, wazuh_group_create, wazuh_group_assign), and the ClamAV actions (clamav_status, clamav_scan, quarantine_restore, quarantine_false_positive, quarantine_delete).
  *
  * A direct endpoint like agent/post/rmm_patch.php: the prologue checks POST, CSRF, the module and the `security_config` switch; every action then calls RivetCore's technician API as
  * the signed-in user, which decides again (the provider's switch, rmm.device.view, the client scope, security.manage, the super-admin rule of allowed_networks, audit).
@@ -58,6 +58,33 @@ if (in_array($action, ['clamav_status', 'clamav_scan', 'quarantine_restore', 'qu
     $op = substr($action, strlen('quarantine_'));   // restore | false_positive | delete
     $r = rivetSecApi($ctx, 'POST', ['clamav', 'quarantine', $item, $op], [], ['client_id' => $client]);
     rivetRmmAutoDone($r, $queued($r), $ret);
+}
+if (in_array($action, ['wazuh_sync', 'wazuh_group_create', 'wazuh_group_assign'], true)) {
+    // Wazuh management (RivetCore rc.86): the switch, client scope, security.manage (sync) or wazuh.manager.edit (groups) are Core's; a manager that does not answer is a sentence.
+    if ($client < 1) {
+        rivetRmmAutoDone(['ok' => false, 'status' => 422, 'error' => 'Choose a client first.'], '', $ret);
+    }
+    if ($action === 'wazuh_sync') {
+        $r = rivetSecApi($ctx, 'POST', ['wazuh', 'sync'], [], ['client_id' => $client]);
+        $d = $r['data'];
+        $n = static fn (string $k): int => is_array($d[$k] ?? null) ? count($d[$k]) : 0;
+        rivetRmmAutoDone($r, 'Linked ' . $n('linked') . ', already linked ' . $n('already_linked') . '. Needs a look: ' . $n('ambiguous') . ' with more than one possible computer, ' . $n('unmatched') . ' with no computer of that name.', $ret);
+    }
+    if ($action === 'wazuh_group_create') {
+        $name = rivetRmmAutoStr('name', 64);
+        if (preg_match('/^[A-Za-z0-9_.\-]{1,64}$/', $name) !== 1) {
+            rivetRmmAutoDone(['ok' => false, 'status' => 422, 'error' => 'A group name uses letters, digits, dot, dash and underscore.'], '', $ret);
+        }
+        $r = rivetSecApi($ctx, 'POST', ['wazuh', 'groups'], [], ['client_id' => $client, 'name' => $name]);
+        rivetRmmAutoDone($r, 'Group created in Wazuh.', $ret);
+    }
+    $dev = rivetRmmAutoInt('device_id') ?? 0;
+    $group = rivetRmmAutoStr('group', 64);
+    if ($dev < 1 || preg_match('/^[A-Za-z0-9_.\-]{1,64}$/', $group) !== 1) {
+        rivetRmmAutoDone(['ok' => false, 'status' => 422, 'error' => 'Choose a computer and a group.'], '', $ret);
+    }
+    $r = rivetSecApi($ctx, 'POST', ['wazuh', 'groups', $group, 'assign'], [], ['client_id' => $client, 'device_id' => $dev]);
+    rivetRmmAutoDone($r, 'Added to the group in Wazuh.', $ret);
 }
 if ($client < 1 || $provider !== 'wazuh') {
     rivetRmmAutoDone(['ok' => false, 'status' => 422, 'error' => 'Choose a client first.'], '', $ret);
