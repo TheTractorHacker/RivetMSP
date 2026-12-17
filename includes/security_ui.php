@@ -748,3 +748,219 @@ function rivetSecAgentsPage(array $vm, array $ctx, array $clients, bool $manage,
 
     return $o . '</div></div>';
 }
+
+// ---------------------------------------------------------------- Configuration management: profiles, editor, revisions, approvals
+
+/** The page frame of a configuration page: the client chooser and the common read of one client's profiles. */
+function rivetSecCfgProfiles(array $ctx, int $clientId): array
+{
+    if ($clientId < 1) {
+        return ['error' => '', 'items' => []];
+    }
+    $r = rivetSecApi($ctx, 'GET', ['security_config', 'profiles'], ['client_id' => (string) $clientId, 'limit' => '100']);
+
+    return ['error' => $r['ok'] ? '' : ($r['error'] !== '' ? $r['error'] : 'Profiles could not be read.'), 'items' => $r['ok'] && is_array($r['data']['items'] ?? null) ? $r['data']['items'] : []];
+}
+
+/** @return array<string,string> provider id => label, of the providers that are switched on */
+function rivetSecCfgProviders(array $ctx): array
+{
+    $out = [];
+    try {
+        foreach (rivetRmmModule($ctx['mysqli'])->securityProviders()->all() as $p) {
+            $out[$p->id()] = $p->label();
+        }
+    } catch (\Throwable $e) {
+        error_log('Security providers unavailable: ' . get_class($e));
+    }
+
+    return $out;
+}
+
+function rivetSecCfgStatusPill(string $status): string
+{
+    return match ($status) {
+        'draft' => rivetRmmUiPill('off', 'Draft'),
+        'published' => rivetRmmUiPill('ok', 'Published'),
+        'pending' => rivetRmmUiPill('warn', 'Waiting for approval'),
+        'approved', 'not_required' => rivetRmmUiPill('ok', $status === 'approved' ? 'Approved' : 'No approval needed'),
+        'rejected' => rivetRmmUiPill('crit', 'Rejected'),
+        default => rivetRmmUiPill('off', ucfirst(str_replace('_', ' ', $status))),
+    };
+}
+
+/** Profiles list and the new-profile form. */
+function rivetSecCfgProfilesPage(array $ctx, array $clients, int $clientId): string
+{
+    $page = '/agent/config_profiles.php';
+    $o = rmmxHead('sliders-h', 'Profiles and templates', 'A profile is the configuration of a security tool for one client. Write it as a draft, validate it, then publish a numbered revision; a technician\'s revision waits for a super administrator or manager to approve it.');
+    $o .= rivetSecClientPicker($page, $clients, $clientId);
+    if ($clientId < 1) {
+        return $o . rmmxEmpty('building', 'No client to show', 'You do not have access to any client.');
+    }
+    $v = rivetSecCfgProfiles($ctx, $clientId);
+    if ($v['error'] !== '') {
+        return $o . '<div class="alert alert-danger" role="alert">' . rmmH($v['error']) . '</div>';
+    }
+    $edit = rivetSecCan($ctx, 'config.edit', $clientId);
+    $return = $page . '?client_id=' . $clientId;
+    if ($v['items'] === []) {
+        $o .= rmmxEmpty('file-code', 'No profiles yet', 'Create the first one below.');
+    } else {
+        $o .= '<div class="card mb-3"><div class="table-responsive"><table class="table table-vcenter card-table"><thead><tr><th>Name</th><th>Tool</th><th>Applies to</th><th>Format</th><th>State</th><th>Changed</th><th></th></tr></thead><tbody>';
+        foreach ($v['items'] as $p) {
+            $q = '?client_id=' . $clientId . '&profile_id=' . (int) $p['id'];
+            $o .= '<tr><td>' . rmmH((string) $p['name']) . '</td><td>' . rmmH(ucfirst((string) $p['provider'])) . '</td><td>' . rmmH(ucfirst((string) $p['layer'])) . (($p['layer_ref'] ?? '') !== '' ? ' ' . rmmH((string) $p['layer_ref']) : '') . '</td><td>' . rmmH(strtoupper((string) $p['format'])) . '</td><td>'
+                . rivetSecCfgStatusPill((string) $p['status']) . '</td><td>' . rmmxWhen($p['updated_at'] ?? null) . '</td><td class="text-nowrap"><a class="btn btn-sm btn-outline-secondary" href="/agent/config_editor.php' . $q . '">' . ($edit ? 'Edit' : 'View') . '</a> '
+                . '<a class="btn btn-sm btn-outline-secondary" href="/agent/config_revisions.php' . $q . '">Revisions</a>'
+                . ($edit ? ' ' . rivetRmmAutoActionForm('config', 'config_profile_delete', ['client_id' => $clientId, 'profile_id' => (int) $p['id']], $ctx['csrf'], $return, 'Delete', 'btn btn-sm btn-outline-danger', 'Delete the profile "' . (string) $p['name'] . '"? Published revisions stay.') : '') . '</td></tr>';
+        }
+        $o .= '</tbody></table></div></div>' . rivetRmmAutoConfirmModal();
+    }
+    if ($edit) {
+        $prov = rivetSecCfgProviders($ctx);
+        $o .= '<div class="card"><div class="card-header"><h4 class="card-title mb-0">New profile</h4></div><div class="card-body"><form method="post" action="/agent/post/config.php" autocomplete="off">' . rivetRmmAutoHidden($ctx['csrf'], $return)
+            . '<input type="hidden" name="action" value="config_profile_create"><input type="hidden" name="client_id" value="' . $clientId . '"><div class="row g-3">'
+            . '<div class="col-md-4"><label class="form-label" for="np_name">Name</label><input class="form-control" id="np_name" name="name" maxlength="120" required></div>'
+            . '<div class="col-md-4"><label class="form-label" for="np_prov">Tool</label><select class="form-select" id="np_prov" name="provider">';
+        foreach ($prov as $id => $label) {
+            $o .= '<option value="' . rmmH($id) . '">' . rmmH($label) . '</option>';
+        }
+        $o .= '</select></div><div class="col-md-4"><label class="form-label" for="np_fmt">Format</label><select class="form-select" id="np_fmt" name="format"><option value="json">JSON</option></select><div class="form-text">ClamAV settings are JSON: {"clamd.MaxThreads": 8}.</div></div>'
+            . '<div class="col-12"><label class="form-label" for="np_body">Settings</label><textarea class="form-control font-monospace" id="np_body" name="body" rows="8" required>{}</textarea></div></div>'
+            . '<button class="btn btn-primary mt-3"><i class="fas fa-plus me-1" aria-hidden="true"></i>Create draft</button><div class="form-text">Applies to every computer of this client. Passwords never go in a profile.</div></form></div></div>';
+    }
+
+    return $o;
+}
+
+/** The editor of one profile: body, validate, publish. */
+function rivetSecCfgEditorPage(array $ctx, array $clients, int $clientId, int $profileId): string
+{
+    $page = '/agent/config_editor.php';
+    $o = rmmxHead('edit', 'Editor', 'Edit the draft, check it with Validate, and Publish to make a numbered revision. Nothing reaches a computer until a revision is approved and deployed.');
+    $o .= rivetSecClientPicker($page, $clients, $clientId);
+    if ($clientId < 1) {
+        return $o . rmmxEmpty('building', 'No client to show', 'You do not have access to any client.');
+    }
+    $r = $profileId > 0 ? rivetSecApi($ctx, 'GET', ['security_config', 'profiles', $profileId], ['client_id' => (string) $clientId]) : null;
+    if ($r === null || !$r['ok']) {
+        return $o . ($r === null ? rmmxEmpty('file-code', 'Choose a profile', 'Open one from Profiles and templates.', '<a class="btn btn-primary" href="/agent/config_profiles.php?client_id=' . $clientId . '">Profiles</a>')
+            : '<div class="alert alert-danger" role="alert">' . rmmH($r['error'] !== '' ? $r['error'] : 'That profile was not found.') . '</div>');
+    }
+    $p = $r['data'];
+    $edit = rivetSecCan($ctx, 'config.edit', $clientId);
+    $return = $page . '?client_id=' . $clientId . '&profile_id=' . $profileId;
+    $hint = '';
+    try {
+        $prov = rivetRmmModule($ctx['mysqli'])->securityProviders()->get((string) $p['provider']);
+        if ($prov !== null) {
+            $keys = [];
+            foreach ($prov->configSchema() as $k => $f) {
+                $keys[] = '<code>' . rmmH($k) . '</code>';
+            }
+            $hint = '<details class="mt-2"><summary class="small">Settings this tool accepts</summary><p class="small mt-1">' . implode(' ', array_slice($keys, 0, 80)) . '</p></details>';
+        }
+    } catch (\Throwable $e) {
+        error_log('Provider schema unavailable: ' . get_class($e));
+    }
+    $o .= '<div class="card"><div class="card-header d-flex align-items-center"><h4 class="card-title mb-0 me-auto">' . rmmH((string) $p['name']) . ' <span class="text-muted small">' . rmmH(ucfirst((string) $p['provider'])) . ' · ' . rmmH(strtoupper((string) $p['format'])) . '</span></h4>' . rivetSecCfgStatusPill((string) $p['status']) . '</div><div class="card-body">'
+        . '<form method="post" action="/agent/post/config.php" autocomplete="off">' . rivetRmmAutoHidden($ctx['csrf'], $return) . '<input type="hidden" name="client_id" value="' . $clientId . '"><input type="hidden" name="profile_id" value="' . $profileId . '">'
+        . '<label class="form-label" for="cfg_body">Settings</label><textarea class="form-control font-monospace" id="cfg_body" name="body" rows="16"' . ($edit ? '' : ' readonly') . ' spellcheck="false">' . rmmH((string) $p['body']) . '</textarea>' . $hint;
+    if ($edit) {
+        $o .= '<div class="mt-3 d-flex flex-wrap" style="gap:8px"><button class="btn btn-primary" name="action" value="config_profile_save"><i class="fas fa-save me-1" aria-hidden="true"></i>Save draft</button>'
+            . '<button class="btn btn-outline-secondary" name="action" value="config_profile_validate">Validate</button>'
+            . '<button class="btn btn-outline-success" name="action" value="config_profile_publish" title="Make a numbered revision from the saved draft">Publish revision</button></div>'
+            . '<div class="form-text">Validate and Publish use the saved draft: save first.</div>';
+    }
+
+    return $o . '</form></div></div>';
+}
+
+/** Revisions of one profile and the body of one revision. */
+function rivetSecCfgRevisionsPage(array $ctx, array $clients, int $clientId, int $profileId, int $revisionId): string
+{
+    $page = '/agent/config_revisions.php';
+    $o = rmmxHead('history', 'Revisions', 'Published revisions never change. Each one shows who published it and whether it has been approved.');
+    $o .= rivetSecClientPicker($page, $clients, $clientId);
+    if ($clientId < 1) {
+        return $o . rmmxEmpty('building', 'No client to show', 'You do not have access to any client.');
+    }
+    $profiles = rivetSecCfgProfiles($ctx, $clientId);
+    $o .= '<form method="get" action="' . $page . '" class="d-flex align-items-end mb-3" style="gap:8px"><input type="hidden" name="client_id" value="' . $clientId . '"><div><label class="form-label small mb-0" for="rp">Profile</label><select class="form-select form-select-sm" id="rp" name="profile_id" data-sec-autosubmit>';
+    $o .= '<option value="0">Choose...</option>';
+    foreach ($profiles['items'] as $p) {
+        $o .= '<option value="' . (int) $p['id'] . '"' . ((int) $p['id'] === $profileId ? ' selected' : '') . '>' . rmmH((string) $p['name']) . ' (' . rmmH((string) $p['provider']) . ')</option>';
+    }
+    $o .= '</select></div><noscript><button class="btn btn-sm btn-outline-secondary">Show</button></noscript></form><script nonce="' . rmmH($GLOBALS['csp_nonce'] ?? '') . '">document.querySelectorAll("[data-sec-autosubmit]").forEach(function(s){s.addEventListener("change",function(){s.form.submit();});});</script>';
+    if ($profileId < 1) {
+        return $o . rmmxEmpty('history', 'Choose a profile', 'Pick one above to see its revisions.');
+    }
+    $r = rivetSecApi($ctx, 'GET', ['security_config', 'profiles', $profileId, 'revisions'], ['client_id' => (string) $clientId]);
+    if (!$r['ok']) {
+        return $o . '<div class="alert alert-danger" role="alert">' . rmmH($r['error'] !== '' ? $r['error'] : 'Revisions could not be read.') . '</div>';
+    }
+    $items = is_array($r['data']['items'] ?? null) ? $r['data']['items'] : [];
+    if ($items === []) {
+        return $o . rmmxEmpty('history', 'No revisions yet', 'Publish the draft in the Editor to make the first one.');
+    }
+    $o .= '<div class="card mb-3"><div class="table-responsive"><table class="table table-vcenter card-table"><thead><tr><th>#</th><th>Published by</th><th>When</th><th>Fingerprint</th><th>Approval</th><th></th></tr></thead><tbody>';
+    foreach ($items as $v) {
+        $ap = is_array($v['approval'] ?? null) ? $v['approval'] : [];
+        $o .= '<tr><td><strong>' . (int) $v['number'] . '</strong></td><td>' . rmmH((string) ($v['created_by_role'] ?? '')) . '</td><td>' . rmmxWhen($v['created_at'] ?? null) . '</td><td class="font-monospace small">' . rmmH(substr((string) $v['content_hash'], 0, 12)) . '</td><td>'
+            . rivetSecCfgStatusPill((string) ($ap['status'] ?? '')) . (($ap['reason'] ?? '') !== '' ? '<div class="small text-muted">' . rmmH((string) $ap['reason']) . '</div>' : '') . '</td><td><a class="btn btn-sm btn-outline-secondary" href="' . $page . '?client_id=' . $clientId . '&profile_id=' . $profileId . '&revision_id=' . (int) $v['id'] . '">View</a></td></tr>';
+    }
+    $o .= '</tbody></table></div></div>';
+    if ($revisionId > 0) {
+        $rv = rivetSecApi($ctx, 'GET', ['security_config', 'revisions', $revisionId], ['client_id' => (string) $clientId]);
+        if ($rv['ok'] && (int) ($rv['data']['profile_id'] ?? 0) === $profileId) {
+            $o .= '<div class="card"><div class="card-header"><h4 class="card-title mb-0">Revision ' . (int) $rv['data']['number'] . '</h4></div><div class="card-body"><pre class="mb-0" style="white-space:pre-wrap">' . rmmH((string) ($rv['data']['body'] ?? '')) . '</pre></div></div>';
+        }
+    }
+
+    return $o;
+}
+
+/** Revisions waiting for a decision, across the client's profiles. */
+function rivetSecCfgApprovalsPage(array $ctx, array $clients, int $clientId): string
+{
+    $page = '/agent/config_approvals.php';
+    $o = rmmxHead('check-double', 'Pending approvals', 'A technician\'s revision needs a super administrator or manager. You can never approve or reject your own.');
+    $o .= rivetSecClientPicker($page, $clients, $clientId);
+    if ($clientId < 1) {
+        return $o . rmmxEmpty('building', 'No client to show', 'You do not have access to any client.');
+    }
+    $profiles = rivetSecCfgProfiles($ctx, $clientId);
+    $rows = [];
+    foreach (array_slice($profiles['items'], 0, 50) as $p) {
+        $r = rivetSecApi($ctx, 'GET', ['security_config', 'profiles', (int) $p['id'], 'revisions'], ['client_id' => (string) $clientId]);
+        foreach ($r['ok'] && is_array($r['data']['items'] ?? null) ? $r['data']['items'] : [] as $v) {
+            if (($v['approval']['status'] ?? '') === 'pending') {
+                $rows[] = [$p, $v];
+            }
+        }
+    }
+    if ($profiles['error'] !== '') {
+        return $o . '<div class="alert alert-danger" role="alert">' . rmmH($profiles['error']) . '</div>';
+    }
+    if ($rows === []) {
+        return $o . rmmxEmpty('check-circle', 'Nothing waiting', 'Revisions that need approval appear here.');
+    }
+    $decide = rivetSecCan($ctx, 'config.approve', $clientId);
+    $return = $page . '?client_id=' . $clientId;
+    $o .= '<div class="card"><div class="table-responsive"><table class="table table-vcenter card-table"><thead><tr><th>Profile</th><th>Revision</th><th>Published by</th><th>When</th><th></th></tr></thead><tbody>';
+    foreach ($rows as [$p, $v]) {
+        $own = (int) ($v['created_by'] ?? 0) === $ctx['uid'];
+        $o .= '<tr><td>' . rmmH((string) $p['name']) . '<div class="small text-muted">' . rmmH(ucfirst((string) $p['provider'])) . '</div></td><td>#' . (int) $v['number'] . ' <a class="small" href="/agent/config_revisions.php?client_id=' . $clientId . '&profile_id=' . (int) $p['id'] . '&revision_id=' . (int) $v['id'] . '">View</a></td><td>' . rmmH((string) ($v['created_by_role'] ?? '')) . '</td><td>' . rmmxWhen($v['created_at'] ?? null) . '</td><td>';
+        if ($own) {
+            $o .= '<span class="text-muted small">Your own change: someone else decides.</span>';
+        } elseif ($decide) {
+            $o .= '<form method="post" action="/agent/post/config.php" class="d-flex align-items-center" style="gap:6px">' . rivetRmmAutoHidden($ctx['csrf'], $return) . '<input type="hidden" name="client_id" value="' . $clientId . '"><input type="hidden" name="revision_id" value="' . (int) $v['id'] . '">'
+                . '<label class="visually-hidden" for="rs' . (int) $v['id'] . '">Reason</label><input class="form-control form-control-sm" id="rs' . (int) $v['id'] . '" name="reason" maxlength="200" placeholder="Reason (optional)">'
+                . '<button class="btn btn-sm btn-success" name="action" value="config_revision_approve">Approve</button><button class="btn btn-sm btn-outline-danger" name="action" value="config_revision_reject">Reject</button></form>';
+        }
+        $o .= '</td></tr>';
+    }
+
+    return $o . '</tbody></table></div></div>';
+}
