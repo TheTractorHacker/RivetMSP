@@ -15,6 +15,7 @@ use RivetCore\Redis\CronGuard;
 use RivetCore\Redis\LockManager;
 use RivetCore\Redis\RateLimiter;
 use RivetCore\Support\SystemClock;
+use RivetCore\Todo\TodoService;
 use RivetCore\Webhooks\UrlPolicy;
 use RivetCore\Webhooks\WebhookDispatcher;
 use RivetCore\Workflow\WorkflowService;
@@ -270,6 +271,26 @@ final class CoreBridge
     public static function automation(): ?AutomationRuleEvaluator
     {
         return self::service('core.automation.enabled', 'automation', static fn () => new AutomationRuleEvaluator(self::database()));
+    }
+
+    // ---- personal to-do (core.todo.enabled, default off)
+
+    /** The signed-in technician's to-do service (their time zone decides "today" and overdue), or null while the switch is off. Never cached across users. */
+    public static function todo(): ?TodoService
+    {
+        if (!self::enabled('core.todo.enabled')) {
+            return null;
+        }
+        try {
+            $tz = new \DateTimeZone((string) ($_SESSION['session_timezone'] ?? 'UTC'));
+        } catch (\Throwable) {
+            $tz = new \DateTimeZone('UTC');
+        }
+        try {
+            return new TodoService(self::database(), new SystemClock(), $tz);
+        } catch (\Throwable) {
+            return null;
+        }
     }
 
     // ---- health (core.health.enabled)

@@ -1,0 +1,180 @@
+# Configuration management (Security module)
+
+## Overview
+
+`RivetCore\Security\Config` manages the configuration of the tools Rivet orchestrates (Wazuh, ClamAV, later others) as a generic, provider-agnostic
+lifecycle: profile, validation, immutable revision, approval, schedule, staging, deployment, verification, rollback, drift. It sits on the Security
+foundation (`docs/modules/security.md`): providers answer `validate()`, `render()` and `deployPlan()`; Core decides who may do what, audits and records.
+Design: `docs/design/security-config/DESIGN.md` (branch `docs/security-config-design`), issues #196 to #201.
+
+- **Owns:** `security_config_profile`, `security_config_revision`, `security_config_approval`, `security_config_deployment`,
+  `security_config_deployment_device`, `security_config_applied`, `security_config_drift`, `security_config_setting`, created by migration
+  `0069_config_management` (additive, idempotent, writes no row).
+- **Off by default:** every service is gated by the `config_management` switch (which needs `security_config`). A service built without a
+  `ConfigGate` refuses everything with `ConfigDisabled` and runs no statement. Open it with `ConfigGate::fromSettings($rmmSettings)`.
+- **Tenant-scoped:** every table has `client_id` and every statement filters on it.
+- **Abilities:** `config.edit` (profiles), `config.approve` (decisions), `config.deploy` (deployments, drift decisions), `security.view` (reads),
+  `security.manage` (the approval policy). Agent-side calls (progress, verification, drift reports, `releaseDue`) are system actions of the
+  edition's agent endpoint and are audited without a user.
+- **Agent side:** the Go agent module `endpoint-agent/internal/secconfig` applies a signed revision and reports back (see "Agent" below). Core refuses to
+  call a device `successful` without the agent's verification.
+
+## Lifecycle
+
+1. `ConfigProfileStore::create()` a draft at a layer (`client`, `site`, `group`, `os`, `device`, see `ConfigLayer`), format `xml`, `yaml`, `json` or `native`.
+2. `validate()` runs `ConfigValidator`: size (1 MiB), UTF-8, syntax (JSON object; XML well-formed and without DOCTYPE/ENTITY), no field the provider marks
+   `secret` in a JSON body (secrets live only in the sealed integration store), then `SecurityProvider::validate()`. For `xml`, `yaml` and `native` the
+   provider receives `['format' => ..., 'body' => ...]` and parses its own dialect.
+3. `publish()` makes the next `ConfigRevision` (number, SHA-256 `contentHash` over provider, schema version, format and body). Revisions are never
+   updated or deleted by the module; an unchanged body publishes nothing new. The approval record opens in the same transaction.
+4. Approval (`ConfigApprovalService`), then `ConfigDeploymentService::create()`, `start()`, `promote()`, agent progress, `recordVerification()`.
+5. `ConfigDriftDetector::report()` compares what the agent runs with what was last verified.
+
+## Approval
+
+Decided by the maintainer: a super admin's revision needs no second approval; a technician's needs approval from a super admin or a manager.
+It is configuration, not code: `ApprovalPolicy` (per client, stored in `security_config_setting`, changed with `setPolicy()`, needs `security.manage`, audited).
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `enabled` | true | false: nothing needs approval |
+| `needs` | `technician` | roles whose changes need approval |
+| `exempt` | `super_admin` | roles whose changes need none |
+| `approvers` | `super_admin`, `manager` | roles that may approve or reject |
+| `layers` | none | per-layer override of any of the above |
+
+A role in neither list needs approval (fail closed). Beyond the policy: the author never approves or rejects their own revision, the approver needs
+`config.approve`, and a decision is made once. The roles come from the edition (`ConfigActor`); Core does not know who holds a role. A damaged
+policy row falls back to the strict default.
+
+## Deployment states
+
+`DeploymentState` has exactly: draft, awaiting_approval, scheduled, queued, offline, downloading, validating, applying, verifying, successful, failed,
+rolled_back, canceled. `canGoTo()` is the transition table; every illegal move throws `LogicException`. Updates are compare-and-set on the previous
+state, so a concurrent change is refused instead of overwritten. Every transition is audited with `from` and `to`.
+
+- The **deployment row** holds only the pre-dispatch states (draft, awaiting approval, scheduled, queued, canceled). What is happening on the devices is on
+  the device rows; `status()` derives the overall state (applying while any device is working, then failed, rolled back or successful once all settle).
+- **Schedule:** `scheduledAt` in the future; `releaseDue()` (cron) moves due deployments to queued.
+- **Staging:** `create($actor, $client, $revision, $devices, $testDevices)`: only the test wave is queued by `start()`; `promote()` releases the rest, and
+  only when every test device is `successful`.
+- **Successful** is reached only by `recordVerification()`: the device must be `verifying`, healthy, and report exactly the revision's hash. A wrong hash
+  or an unhealthy service makes it `failed`. `advance()` refuses `successful`.
+- **Rollback:** the agent reports its own restore with `recordRollback()` (failed to rolled back; a restored hash that does not match the previous
+  revision is noted on the row). A person's `requestRollback()` deploys the previous revision again as a new deployment; the original device row becomes
+  `rolled_back` only when that deployment verifies. With no previous revision there is nothing to deploy (restore the agent backup).
+- **Cancel** stops what has not reached a device; a device already working finishes and reports.
+- Device ids are checked with the `deviceScope` closure the edition passes (Core has no device table).
+
+## Inheritance and explanation
+
+`ConfigInheritance::resolve($revisions, $device)` is pure. Layers are global-to-specific as in `Rmm\Policy\PolicyResolver` with `os` added before `device`
+(there is no cross-tenant global layer). For `json` the merge is per key (objects merge, lists and scalars replace) and `sources` / `overridden` say which layer
+supplied or lost each dotted key; for other formats the most specific revision wins whole. The result is a preview: deployment moves one approved revision at a time.
+
+## Drift
+
+The agent reports the hash of the effective configuration. `ConfigDriftDetector::report()` compares it with the revision last verified on that device
+(`security_config_applied`, written only by a successful verification). A mismatch is kept as an open drift (one row per device and profile); it is never
+overwritten and never redeployed automatically. `resolve()` records a person's `accepted` or `ignored`; the same hash stays decided, a new hash reopens it,
+a matching hash closes it. No verified baseline means nothing to drift from.
+
+## Agent
+
+The agent half of a deployment (issue #203 and the agent halves of #199 to #201). Two signed jobs in the Rmm job contract, registered only while the
+`config_management` switch is on (`ConfigAgentJobs::register($registry, $gate)`; with it off the registry is exactly what it was, no job type exists, nothing
+is offered). The wire names are `sec_config_apply` and `sec_config_hash` (the registry limits a name to 20 characters); capabilities `securitycfg:apply` and
+`securitycfg:hash`; both run on Windows and Linux and are withdrawn by the agent's `disable_remote` setting like the ClamAV and remote tools.
+
+| Job | Ability | Destructive | Parameters |
+|---|---|---|---|
+| `sec_config_apply` | `config.deploy` | yes (offered once, never re-sent) | `provider`, `file`, `os`, `revision`, `sha256`, `size`, `body_01`..`body_12` |
+| `sec_config_hash` | `security.view` | no | `provider`, `file`, `os` |
+
+Job parameters are flat scalars of at most 1024 bytes, so the file body (printable ASCII, at most 12 KiB) travels as up to twelve chunks inside the signed job:
+the job signature already covers it and there is no second download to authenticate. `ConfigAgentJobs::clamAvApplyParams()` renders a ClamAV revision with the
+adapter (`ClamAvConfig`) and builds the parameters; a revision with several files is one job per file. The job never names a path: `file` is a logical name.
+
+**What the agent does** (every check is repeated on the device; the server is not trusted for syntax), reporting each state:
+
+1. `downloading`: assemble the chunks, check the size and the SHA-256 the job states (`hash_mismatch` otherwise). Provider and OS must be what the agent is
+   (`provider_mismatch`, `os_mismatch` are refused before any state).
+2. `validating`: the body may hold only the closed list of ClamAV settings of that file (the same list the server renders): no `Include`, `User`, listener,
+   `VirusEvent`/`OnUpdateExecute` hook, or proxy password (a secret is never sent in a job). Then the target is resolved from a closed list of absolute paths
+   (Linux `/etc/clamav/clamd.conf`, `/etc/clamd.d/scan.conf`, `/etc/clamd.conf`, `/usr/local/etc/clamd.conf`, and the freshclam equivalents; Windows
+   `<ProgramFiles|ProgramData>\ClamAV\clamd.conf` and `freshclam.conf`). The file must exist (`not_installed`), no component of the path may be a symbolic link,
+   it must be a regular file not writable by group or others, and (Linux) it and every directory above it must be owned by root and not writable by others
+   (`unsafe_path`). The service that reads it must be known to the service manager, otherwise nothing is changed (a change that cannot be verified is not made).
+3. `applying`: back up the current file to `<state dir>/secconfig/backups` (directory 0700, file 0600, newest ten kept per file), write the new file
+   atomically (temp file in the same directory, mode and owner of the old file, fsync, rename, directory fsync), restart the one service through the closed
+   allowlist (Linux `systemctl restart -- clamav-daemon|clamd@scan|clamd` for clamd.conf, `clamav-freshclam|freshclam` for freshclam.conf; Windows
+   `sc.exe stop|start` of `clamd` / `freshclam`). A restart is used because clamd and freshclam read their configuration only at start (`clamdscan --reload`
+   re-reads the signature databases, not clamd.conf). No other program, argument or service name can be reached.
+4. `verifying`: re-read the file and compare its hash, then poll the service until it is active.
+5. `successful`, or on any failure from the write on: `failed`, then the backup is restored the same atomic way, the service restarted and the restored file read
+   back, then `rolled_back` with `restored_hash`. If the restore itself fails the report ends at `failed` with `rollback_failed` (never a false `rolled_back`).
+
+**Effective hash.** The agent keeps `<state dir>/secconfig/applied.json` (file, revision hash, file SHA-256) written only after a verified apply. The reported
+`effective_hash` is the revision hash while the file is byte for byte what was verified, otherwise the file's own SHA-256, which no revision has. That is what
+`recordVerification()` and the drift detector compare with. The output never holds the body.
+
+**Core, applying the reports.** `ConfigDeploymentService::recordAgentReports($client, $deployment, $device, $outputs)` takes the outputs of a device's finished
+`sec_config_apply` jobs (the host calls it once all file jobs of the device are done) and walks `downloading, validating, applying, verifying` through `advance()`,
+then `recordVerification()` with one effective hash (the revision's only when EVERY file reports it, `ConfigAgentJobs::effectiveHash()`) or `failed` with the
+agent's reason, and `recordRollback()` when every failed file was restored. `ConfigDriftDetector::reportAgentFiles()` does the same for the outputs of
+`sec_config_hash` jobs and ends in `report()`; a missing file reports a hash no revision has. `ConfigAgentJobs::parseReport()` type checks and clips the output.
+
+**Core, queuing the jobs.** `ConfigAgentDispatcher` (built by `RmmModule::configAgent()`) is the host side: `dispatchDeployment()` queues one `sec_config_apply` job per
+managed file for every `queued` device of a started deployment (called by the start, promote, retry and rollback routes, and by the housekeeping pass through
+`dispatchQueued()`), `checkDrift()` / `checkAllDrift()` queue the `sec_config_hash` jobs (a scheduled pass every 6 hours on the `config_drift` slot of
+`security_job_run`), and `onJobFinished()` / `sweep()` apply the reports once every job of a device's batch has finished. The ledger is `security_config_job`
+(migration 0072). A job that ended without a report of the agent (timed out, expired, cancelled, refused) fails the deployment device with that reason; for a drift
+check it reports nothing, because a silent device is not drift. The job output of these two types keeps its 64-digit hashes (the generic redaction of job output masks
+them, which would fail every verification); all other redaction rules apply.
+
+<!-- skip: needs a database, a job registry and the edition's job queue -->
+```php
+ConfigAgentJobs::register($jobTypes, $gate);                       // only when config_management is on
+$dispatcher = $module->configAgent();                              // RmmModule builds it; the routes and the scheduler call it
+$dispatcher->dispatchDeployment($clientId, $deploymentId, $userId); // one signed sec_config_apply job per file and queued device
+// ... the agents report; the finished-job listener (or the housekeeping sweep) then calls
+$deploy->recordAgentReports($clientId, $deploymentId, $deviceId, [$clamdJobOutput, $freshclamJobOutput]);
+$drift->reportAgentFiles($clientId, $deviceId, $profileId, [$hashJobOutput1, $hashJobOutput2]);
+```
+
+Not touched: Wazuh's `ossec.conf` (not on the allowlist, tonight's scope), any file outside the two ClamAV files, and secrets (the proxy password has no job path).
+
+## Audit
+
+Through `SecurityAudit` (the existing audit module): `security.config.profile_created|updated|deleted`, `revision_published`, `approval_requested|approved|rejected`,
+`approval_policy_changed`, `deployment_created`, `deployment_state_changed`, `device_state_changed`, `drift_detected`, `drift_resolved`. Metadata holds ids,
+hashes, states and roles; never a body or a secret.
+
+<!-- skip: needs a database, a provider registry and an access policy -->
+```php
+$gate = ConfigGate::fromSettings($rmmSettings);
+$approvals = new ConfigApprovalService($sql, $gate, $audit, $policy);
+$profiles = new ConfigProfileStore($sql, $registry, $approvals, $gate, $audit, $policy);
+$deploy = new ConfigDeploymentService($sql, $profiles, $approvals, $registry, $deviceScope, $gate, $audit, $policy);
+
+$tech = new ConfigActor($userId, 'technician');
+$p = $profiles->create($tech, $clientId, 'clamav', 'Workstations', ConfigFormat::Json, ConfigLayer::CLIENT, '', $json);
+$rev = $profiles->publish($tech, $clientId, $p->id);          // pending: a technician authored it
+$approvals->approve(new ConfigActor($managerId, 'manager'), $clientId, $rev->id);
+$id = $deploy->create($tech, $clientId, $rev->id, $deviceIds, $testDeviceIds);
+$deploy->start($tech, $clientId, $id);                        // test wave queued
+```
+
+## Fails how
+
+Bad input throws `InvalidArgumentException`; a refused ability `AccessDenied`; a rule broken (self-approval, illegal transition, promote before the test
+group succeeded, a decision twice, a concurrent change) `LogicException`; the switch off `ConfigDisabled`.
+
+## Wiring and REST routes
+
+`RmmModule` builds these services and mounts `security_config/...` (profiles, revisions, validate, publish, approve, deploy, promote, rollback, cancel, drift, approval policy), housekeeping releases due scheduled deployments, and starting, promoting, retrying and rolling back queue the signed agent jobs. The approval role of a caller comes from the edition's `SecurityRoleResolver`. All of it is in [security-api.md](security-api.md).
+
+## Not in this release
+
+UI, an on-demand drift check route (`ConfigAgentDispatcher::checkDrift()` is there for an edition to call; the scheduled check runs every 6 hours), Wazuh `ossec.conf`, a cross-tenant global layer, per-key merge for YAML/XML, and managed-block markers
+(an adapter concern). `ConfigInheritance` is not yet wired into a deployment (it explains and previews).

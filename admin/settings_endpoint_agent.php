@@ -746,17 +746,50 @@ if ($feed->ready()) {
                 <div class="col-lg-2"><button class="btn btn-sm btn-primary w-100" name="upload_agent_binary" id="bn_go"><i class="fas fa-upload me-1" aria-hidden="true"></i>Upload</button></div>
             </div>
         </form>
-        <div class="table-responsive"><table class="table table-sm align-middle mb-0">
-            <thead><tr><th>Version</th><th>Platform</th><th>Size</th><th>SHA-256</th><th>Uploaded</th><th>State</th><th></th></tr></thead><tbody>
-            <?php foreach ($binaries as $b) { $fid = 'bn_' . (int) $b['binary_id']; $bOs = (string) ($b['os'] ?? 'windows'); ?>
-                <tr>
-                    <td><?= $h($b['version']) ?></td><td><?= $h($bOs === 'linux' ? 'Linux' : 'Windows') ?> <span class="text-muted"><?= $h($b['arch']) ?></span></td><td><?= $h(BinaryStore::human((int) $b['size_bytes'])) ?></td>
-                    <td class="small font-monospace text-break"><?= $h($b['sha256']) ?></td><td><?= $h($dt($b['created_at'])) ?></td>
-                    <td><?php if (!(int) $b['active']) { echo '<span class="badge bg-secondary">Inactive</span>'; } elseif ((int) $b['is_current']) { echo '<span class="badge bg-success">Current</span>'; } else { echo '<span class="badge bg-info text-dark">Available</span>'; }
-                        // RivetCore rc.30: false = the stored file is not an executable of this row's platform (a Linux program stored as Windows, or the other way round). Core never
-                        // serves it: it is deactivated, with its releases, the first time a device asks for it.
-                        if (($b['platform_ok'] ?? null) === false) { echo ' <span class="badge bg-danger" title="The stored file is not a ' . $h($bOs) . ' executable. It is never served to a device; upload the right file under a new version.">Wrong platform</span>'; } ?></td>
-                    <td class="text-nowrap">
+        <?php
+        // One row per version: its builds (Windows/Linux, x64/arm64) are chips inside the row. Whole-version buttons post version_action; the server resolves the
+        // version's builds itself and runs the same per-build check on each. "Advanced: per build" keeps the single-file buttons.
+        $verList = [];   // version => ['builds' => [...], 'created' => newest upload]
+        foreach ($binaries as $b) { $verList[(string) $b['version']]['builds'][] = $b; }
+        uksort($verList, static fn ($x, $y) => version_compare((string) $y, (string) $x));
+        $fleet = [];
+        foreach ($devices as $d) { if (empty($d['retired']) && empty($d['revoked']) && ($d['agent_version'] ?? '') !== '') { $fleet[(string) $d['agent_version']] = ($fleet[(string) $d['agent_version']] ?? 0) + 1; } }
+        uksort($fleet, static fn ($x, $y) => version_compare((string) $x, (string) $y));
+        if ($fleet) { $fl = []; foreach ($fleet as $v => $n) { $fl[] = $h($v) . ' (' . $n . ')'; } echo '<p class="small mb-2" id="bn_fleet"><i class="fas fa-fw fa-server me-1 text-muted" aria-hidden="true"></i><strong>' . array_sum($fleet) . ' device' . (array_sum($fleet) === 1 ? '' : 's') . ':</strong> ' . implode(', ', $fl) . '</p>'; }
+        $bnChip = static function (array $b) use ($h) {
+            $os = (string) ($b['os'] ?? 'windows'); $arch = (string) $b['arch'] === 'amd64' ? 'x64' : (string) $b['arch'];
+            $cls = !(int) $b['active'] ? 'bg-secondary text-white' : ((int) $b['is_current'] ? 'bg-success text-white' : 'bg-info text-dark');
+            $t = !(int) $b['active'] ? 'Inactive' : ((int) $b['is_current'] ? 'Current build' : 'Available');
+            return '<span class="badge ' . $cls . ' me-1 mb-1" title="' . $h($t) . '">' . $h(($os === 'linux' ? 'Linux ' : 'Windows ') . $arch . ' ' . BinaryStore::human((int) $b['size_bytes'])) . '</span>'
+                . (($b['platform_ok'] ?? null) === false ? '<span class="badge bg-danger me-1 mb-1" title="The stored file is not a ' . $h($os) . ' executable. It is never served to a device; upload the right file under a new version.">Wrong platform</span>' : '');
+        };
+        $bnRow = function (string $ver, array $vd, int $i) use ($h, $dt, $csrf, $bnChip) {
+            $builds = $vd['builds']; $anyActive = false; $anyCurrent = false; $allInactive = true; $newest = '';
+            foreach ($builds as $b) { if ((int) $b['active']) { $anyActive = true; $allInactive = false; } if ((int) $b['is_current']) { $anyCurrent = true; } if ((string) $b['created_at'] > $newest) { $newest = (string) $b['created_at']; } }
+            $rid = 'bnv_' . $i; ?>
+            <tr>
+                <td class="fw-bold"><?= $h($ver) ?><?php if ($anyCurrent) { echo ' <span class="badge bg-success text-white">Current</span>'; } elseif ($allInactive) { echo ' <span class="badge bg-secondary text-white">Inactive</span>'; } ?></td>
+                <td><?php foreach ($builds as $b) { echo $bnChip($b); } ?></td>
+                <td class="small"><?= $h($dt($newest)) ?></td>
+                <td class="text-nowrap">
+                    <form action="post.php" method="post" class="d-inline-flex gap-1 flex-wrap align-items-center"><input type="hidden" name="csrf_token" value="<?= $csrf ?>"><input type="hidden" name="version" value="<?= $h($ver) ?>">
+                    <?php if ($anyActive) { ?>
+                        <?php if (!$anyCurrent) { ?><button class="btn btn-xs btn-outline-primary" name="version_action" value="make_current" title="Make this version's Windows builds the ones installers are made from">Make current</button><?php } ?>
+                        <select name="release_ring" class="form-select form-select-sm w-auto" aria-label="Ring"><option>pilot</option><option>stable</option></select>
+                        <input type="number" name="rollout_pct" min="0" max="100" value="10" class="form-control form-control-sm" style="width:5rem" aria-label="Rollout percent">
+                        <button class="btn btn-xs btn-outline-secondary" name="version_action" value="offer_update" title="Offer every active build of this version to the ring">Offer as update</button>
+                        <button class="btn btn-xs btn-outline-danger" name="version_action" value="deactivate" data-ea-confirm="Deactivate every build of version <?= $h($ver) ?>? They stop being used for installers and updates. The files are kept.">Deactivate</button>
+                    <?php } else { ?><button class="btn btn-xs btn-outline-primary" name="version_action" value="activate">Reactivate</button><?php } ?>
+                    </form>
+                    <a class="small ms-2" data-bs-toggle="collapse" href="#<?= $rid ?>" role="button" aria-expanded="false" aria-controls="<?= $rid ?>"><i class="fas fa-chevron-down" aria-hidden="true"></i> Details</a>
+                </td>
+            </tr>
+            <tr class="collapse" id="<?= $rid ?>"><td colspan="4" class="bg-body-tertiary">
+                <div class="small fw-bold mb-1">Advanced: per build</div>
+                <?php foreach ($builds as $b) { $fid = 'bn_' . (int) $b['binary_id']; $bOs = (string) ($b['os'] ?? 'windows'); ?>
+                    <div class="d-flex flex-wrap gap-2 align-items-center border-top py-1">
+                        <span class="me-2"><?= $bnChip($b) ?></span>
+                        <span class="small font-monospace text-break flex-grow-1" title="SHA-256"><?= $h($b['sha256']) ?></span>
                         <form id="<?= $fid ?>" action="post.php" method="post" class="d-inline-flex gap-1 flex-wrap align-items-center"><input type="hidden" name="csrf_token" value="<?= $csrf ?>"><input type="hidden" name="binary_id" value="<?= (int) $b['binary_id'] ?>">
                         <?php if ((int) $b['active']) { ?>
                             <?php if (!(int) $b['is_current'] && $bOs === 'windows') { ?><button class="btn btn-xs btn-outline-primary" name="binary_action" value="make_current">Make current</button><?php } ?>
@@ -766,10 +799,25 @@ if ($feed->ready()) {
                             <button class="btn btn-xs btn-outline-danger" name="binary_action" value="deactivate" data-ea-confirm="Deactivate this binary? It stops being used for installers and updates. The file is kept.">Deactivate</button>
                         <?php } else { ?><button class="btn btn-xs btn-outline-primary" name="binary_action" value="activate">Reactivate</button><?php } ?>
                         </form>
-                    </td>
-                </tr>
-            <?php } if (!$binaries) { echo '<tr><td colspan="7" class="text-muted">No agent binary uploaded yet. Drop the Windows agent above; installers cannot be created until one is current.</td></tr>'; } ?>
-        </tbody></table></div>
+                    </div>
+                <?php } ?>
+            </td></tr>
+        <?php };
+        // Shown: everything newer than the current version, the current version, and the one before it (same rule as RivetIT); the rest folds. No current version: the two newest.
+        $verKeys = array_keys($verList); $curIdx = null;
+        foreach ($verKeys as $ix => $vk) { foreach ($verList[$vk]['builds'] as $b) { if ((int) $b['is_current'] && (int) $b['active']) { $curIdx = $ix; break 2; } } }
+        $cut = $curIdx === null ? 2 : $curIdx + 2;
+        $shown = array_slice($verKeys, 0, $cut); $older = array_slice($verKeys, $cut); ?>
+        <div class="table-responsive"><table class="table table-sm align-middle mb-0">
+            <thead><tr><th>Version</th><th>Builds</th><th>Uploaded</th><th></th></tr></thead><tbody>
+            <?php foreach ($shown as $i => $v) { $bnRow($v, $verList[$v], $i); }
+            if (!$verList) { echo '<tr><td colspan="4" class="text-muted">No agent binary uploaded yet. Drop the Windows agent above; installers cannot be created until one is current.</td></tr>'; } ?>
+            </tbody>
+            <?php if ($older) { ?>
+            <tbody><tr><td colspan="4"><a data-bs-toggle="collapse" href="#bn_older" role="button" aria-expanded="false" aria-controls="bn_older"><i class="fas fa-chevron-down me-1" aria-hidden="true"></i>Older versions (<?= count($older) ?>)</a></td></tr></tbody>
+            <tbody class="collapse" id="bn_older"><?php foreach ($older as $j => $v) { $bnRow($v, $verList[$v], $j + $cut); } ?></tbody>
+            <?php } ?>
+        </table></div>
     </div>
 </div>
 
@@ -799,7 +847,7 @@ if ($feed->ready()) {
                     <td class="small font-monospace text-break"><?= $h($t['sha256']) ?></td>
                     <td class="small"><?= $t['arch_source'] === 'declared' ? '<span class="badge bg-warning text-dark" title="The package\'s own platform could not be read; the architecture is as you declared it.">declared by uploader</span>' : '<span class="badge bg-secondary">package summary</span>' ?></td>
                     <td><?= $h($dt($t['created_at'])) ?></td>
-                    <td><?php if (!$t['active']) { echo '<span class="badge bg-secondary">Inactive</span>'; } elseif ($t['is_current']) { echo '<span class="badge bg-success">Current</span>'; } else { echo '<span class="badge bg-info text-dark">Available</span>'; } ?></td>
+                    <td><?php if (!$t['active']) { echo '<span class="badge bg-secondary">Inactive</span>'; } elseif ($t['is_current']) { echo '<span class="badge bg-success text-white">Current</span>'; } else { echo '<span class="badge bg-info text-dark">Available</span>'; } ?></td>
                     <td class="text-nowrap">
                         <form action="post.php" method="post" class="d-inline-flex gap-1"><input type="hidden" name="csrf_token" value="<?= $csrf ?>"><input type="hidden" name="template_id" value="<?= (int) $t['template_id'] ?>">
                         <?php if ($t['active']) { ?>
@@ -860,6 +908,54 @@ echo rivetAgentLinuxFilesCard($mysqli, (string) $csrf);
     </div>
 </div>
 
+<?php $eaTab('secmodule'); ?>
+<?php $secOn = static fn (string $k): bool => !empty($cfg['features'][$k]); ?>
+<div class="card mb-3" id="secmodule">
+    <div class="card-header"><h4 class="card-title mb-0">Security module</h4></div>
+    <div class="card-body">
+        <p class="small text-muted">Rivet manages, configures and watches the security tools on your endpoints (Wazuh, ClamAV) without replacing them: Rivet orchestrates and records, the tool detects. Everything here is <strong>off by default</strong>; with it off there is no menu entry, page, scheduled work or database write. Turning on <em>Security</em> shows the Security section in the menu to technicians whose role allows it; the tabs below add the parts you choose. Secrets of a connection (a Wazuh password) are stored sealed and never shown again.</p>
+        <form action="post.php" method="post" autocomplete="off">
+            <input type="hidden" name="csrf_token" value="<?= $csrf ?>">
+            <div class="form-check form-switch mb-1">
+                <input type="checkbox" class="form-check-input" id="ea_sw_security_config" name="feature_security_config" value="1" <?= $secOn('security_config') ? 'checked' : '' ?> aria-describedby="ea_sw_security_config_h">
+                <label class="form-check-label fw-semibold" for="ea_sw_security_config">Security (<code>security_config</code>)</label>
+            </div>
+            <p class="small text-muted" id="ea_sw_security_config_h">The parent switch. Nothing below counts while it is off.</p>
+            <div class="ms-4">
+                <div class="form-check form-switch mb-1">
+                    <input type="checkbox" class="form-check-input" id="ea_sw_security_providers" name="feature_security_providers" value="1" <?= $secOn('security_providers') ? 'checked' : '' ?> aria-describedby="ea_sw_security_providers_h">
+                    <label class="form-check-label fw-semibold" for="ea_sw_security_providers">Provider connections and findings (<code>security_providers</code>)</label>
+                </div>
+                <p class="small text-muted" id="ea_sw_security_providers_h"><strong>Cost:</strong> a health check of each connection and a pass over findings about every five minutes; findings and device state are kept in the database. Adds the Overview, Endpoint security, Managed agents, Threat detections, Findings and Reports tabs.</p>
+                <div class="ms-4">
+                    <div class="form-check form-switch mb-1">
+                        <input type="checkbox" class="form-check-input" id="ea_sw_wazuh" name="feature_wazuh" value="1" <?= $secOn('wazuh') ? 'checked' : '' ?> aria-describedby="ea_sw_wazuh_h">
+                        <label class="form-check-label fw-semibold" for="ea_sw_wazuh">Wazuh (<code>wazuh</code>)</label>
+                    </div>
+                    <p class="small text-muted" id="ea_sw_wazuh_h">Connects each client to its own Wazuh manager (the Manager API, optionally the Indexer): health, agents linked to your devices by host name, groups, and vulnerability, configuration-assessment and file-integrity counts as findings. Needs Wazuh 5.x. <strong>Not run against a real Wazuh manager yet:</strong> try one client first. It reads; the only thing it changes is Wazuh groups, and only for administrators.</p>
+                    <div class="form-check form-switch mb-1">
+                        <input type="checkbox" class="form-check-input" id="ea_sw_clamav" name="feature_clamav" value="1" <?= $secOn('clamav') ? 'checked' : '' ?> aria-describedby="ea_sw_clamav_h">
+                        <label class="form-check-label fw-semibold" for="ea_sw_clamav">ClamAV (<code>clamav</code>)</label>
+                    </div>
+                    <p class="small text-muted" id="ea_sw_clamav_h">Scans on demand or on a schedule through the endpoint agent, with quarantine (restore, false positive, delete) and signature age. Needs an agent built with the ClamAV jobs and ClamAV installed on the computer. <strong>Not run on a real machine yet:</strong> try one pilot computer first.</p>
+                </div>
+            </div>
+            <div class="ms-4">
+                <div class="form-check form-switch mb-1 mt-2">
+                    <input type="checkbox" class="form-check-input" id="ea_sw_config_management" name="feature_config_management" value="1" <?= $secOn('config_management') ? 'checked' : '' ?> aria-describedby="ea_sw_config_management_h">
+                    <label class="form-check-label fw-semibold" for="ea_sw_config_management">Configuration management (<code>config_management</code>)</label>
+                </div>
+                <p class="small text-muted" id="ea_sw_config_management_h">Profiles, revisions, approvals and staged deployments of a security tool's configuration, with a drift check every six hours. A technician's change waits for a super admin or manager (a "manager" is a role with scripts level 3 while "level 3 users may approve" is on); you never approve your own. Adds Administration &gt; Configuration management. <strong>The agent-side apply has not run on a real machine yet.</strong></p>
+            </div>
+            <button type="submit" name="save_security_module" class="btn btn-primary mt-2"><i class="fas fa-save me-1"></i>Save Security module settings</button>
+        </form>
+        <hr>
+        <h5 class="mb-1">Connections</h5>
+        <p class="small text-muted mb-2">Connecting a tool is set up here, per client: the Wazuh manager and indexer address, the API credentials (stored sealed and never shown again), the CA or pin, the networks a manager may live in, and the connection test. The Security menu only shows what the connections report.</p>
+        <a class="btn btn-outline-primary btn-sm<?= ($secOn('security_config') && $secOn('security_providers') && $secOn('wazuh')) ? '' : ' disabled' ?>" href="/admin/settings_security_connections.php"<?= ($secOn('security_config') && $secOn('security_providers') && $secOn('wazuh')) ? '' : ' aria-disabled="true"' ?>><i class="fas fa-plug me-1"></i>Security connections (Wazuh)</a>
+        <?php if (!($secOn('security_config') && $secOn('security_providers') && $secOn('wazuh'))) { ?><span class="small text-muted ms-2">Turn on Security, Provider connections and Wazuh first.</span><?php } ?>
+    </div>
+</div>
 <?php $eaTab('security'); ?>
 <div class="card mb-3" id="signing">
     <div class="card-header"><h4 class="card-title mb-0">Signing key</h4></div>

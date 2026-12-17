@@ -2225,6 +2225,184 @@ paths:
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFoundOrDisabled'}
+  /endpoint_devices/{id}/storage:
+    get:
+      tags: [Technician]
+      operationId: getStorageTab
+      summary: The Storage tab of a device (volumes, usage trend, largest directories and files)
+      description: |
+        Needs `rmm.remote.manage` and the `storage_scan` sub-switch (`409 feature_disabled` while it is off, `409 client_disabled` when the client switched scans off). Opt-in: the default
+        device detail carries none of this. `empty` is true until the first scan arrives. Each volume has `used_pct`, `warning` (at or over the client's `warn_pct`), `trend`
+        (`points`, `slope_pct_per_day`, `days_until_full`) and `scan` (the volume's largest directories and files from the last scan, each with `delta_bytes` against the scan before). See docs/rmm/STORAGE_TAB.md.
+      security: [{userToken: []}]
+      parameters: [{$ref: '#/components/parameters/DeviceId'}]
+      responses:
+        '200': {description: The tab, content: {application/json: {schema: {type: object}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFoundOrDisabled'}
+        '409': {$ref: '#/components/responses/Conflict'}
+  /endpoint_devices/{id}/storage/scan:
+    post:
+      tags: [Technician]
+      operationId: scanStorage
+      summary: Scan the device's volumes now
+      description: Queues a signed `storage_scan` job (read only: sizes and paths, one file system, protected paths skipped). `200` with `skipped: already_queued` when one is already waiting or running; `409 unsupported` when the agent never announced `remote:storage`.
+      security: [{userToken: []}]
+      parameters: [{$ref: '#/components/parameters/DeviceId'}]
+      requestBody:
+        required: false
+        content: {application/json: {schema: {type: object, properties: {depth: {type: integer, minimum: 1, maximum: 4}, top_dirs: {type: integer, minimum: 1, maximum: 100}, top_files: {type: integer, minimum: 0, maximum: 100}, mounts: {type: array, maxItems: 16, items: {type: string}}, budget_s: {type: integer, minimum: 5, maximum: 1800}}}}}
+      responses:
+        '200': {description: A scan is already waiting or running}
+        '202': {description: Queued, content: {application/json: {schema: {$ref: '#/components/schemas/Queued'}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFoundOrDisabled'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '422': {$ref: '#/components/responses/Invalid'}
+  /endpoint_devices/storage/clients/{client_id}:
+    get:
+      tags: [Technician]
+      operationId: getStorageClientPolicy
+      summary: A client's storage scan policy (administrators)
+      security: [{userToken: []}]
+      parameters: [{name: client_id, in: path, required: true, schema: {type: integer}}]
+      responses:
+        '200': {description: "{scan_enabled, interval_days, warn_pct, stored}", content: {application/json: {schema: {type: object}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFoundOrDisabled'}
+    put:
+      tags: [Technician]
+      operationId: putStorageClientPolicy
+      summary: Set a client's storage scan policy (administrators, audited)
+      security: [{userToken: []}]
+      parameters: [{name: client_id, in: path, required: true, schema: {type: integer}}]
+      requestBody:
+        required: true
+        content: {application/json: {schema: {type: object, properties: {scan_enabled: {type: boolean}, interval_days: {type: integer, minimum: 0, maximum: 90, description: 0 means on demand only}, warn_pct: {type: integer, minimum: 50, maximum: 99}}}}}
+      responses:
+        '200': {description: Saved, content: {application/json: {schema: {type: object}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFoundOrDisabled'}
+        '422': {$ref: '#/components/responses/Invalid'}
+  /endpoint_devices/security:
+    get:
+      tags: [Technician]
+      operationId: getSecurityOverview
+      summary: Security overview (provider health, coverage, open findings, stale signatures, recent threats) for every client the caller may see, or one
+      description: |
+        Read only. Needs `rmm.device.view` and the `security.view` ability on each client shown, and the `security_config` switch (`404 disabled` while it is off). Reads stored data only: it never
+        calls a security provider. A client outside the caller's clients, or one it may not view security for, is the same 404 as a missing one. See docs/modules/security-dashboard.md for every field.
+      security: [{userToken: []}]
+      parameters:
+        - {name: client_id, in: query, required: false, schema: {type: integer}}
+      responses:
+        '200': {description: "{generated_at, client_ids, providers, provider_summary, coverage, findings, top_devices, stale, recent_threats, deployments}", content: {application/json: {schema: {type: object}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFoundOrDisabled'}
+  /endpoint_devices/{id}/security:
+    get:
+      tags: [Technician]
+      operationId: getDeviceSecurity
+      summary: Security tab of one device (providers, health, versions, signature age, open findings)
+      description: |
+        Read only. Needs `rmm.device.view` and `security.view` for the device's client, and the `security_config` switch (`404 disabled` while it is off). A device outside the caller's clients is the same 404
+        as a missing one. See docs/modules/security-dashboard.md.
+      security: [{userToken: []}]
+      parameters:
+        - {$ref: '#/components/parameters/DeviceId'}
+        - {name: limit, in: query, required: false, schema: {type: integer, minimum: 1, maximum: 200, default: 50}}
+      responses:
+        '200': {description: "{generated_at, device, covered, providers, findings, deployments}", content: {application/json: {schema: {type: object}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFoundOrDisabled'}
+  /endpoint_devices/vulnerabilities:
+    get:
+      tags: [Technician]
+      operationId: getVulnerabilityFleet
+      summary: Vulnerability counters of the fleet (or one client), the advisories and software that affect the most devices, time to fix
+      description: |
+        Needs `rmm.device.view` and `rmm.software.view`, and the `vulnerability_scan` sub-switch (`409 feature_disabled` while it is off). Opt-in: the default device detail carries none of this.
+        `summary.open` counts open findings by severity; muted and accepted findings are not counted. `summary.coverage` says how many installed packages could be evaluated at all
+        (`covered`) and how many could not (`uncovered`): an uncovered package is not a clean one. `summary.feed.stale` is true when no advisory source succeeded within `vuln_feed_stale_days`.
+        A caller limited to some clients sees only those clients (another client is the same 404 as a missing one). See docs/rmm/VULNERABILITIES.md.
+      security: [{userToken: []}]
+      parameters:
+        - {name: client_id, in: query, required: false, schema: {type: integer}}
+        - {name: limit, in: query, required: false, schema: {type: integer, minimum: 1, maximum: 100, default: 20}}
+      responses:
+        '200': {description: "{summary, top_advisories, top_software, ageing}", content: {application/json: {schema: {$ref: '#/components/schemas/VulnerabilityFleet'}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFoundOrDisabled'}
+        '409': {$ref: '#/components/responses/Conflict'}
+  /endpoint_devices/vulnerabilities/advisories/{advisory_id}:
+    get:
+      tags: [Technician]
+      operationId: getVulnerabilityAdvisory
+      summary: One advisory with its CVE ids, its CISA KEV entry and the devices it is open on
+      description: Needs `rmm.device.view` and `rmm.software.view`. The device list holds only devices of the caller's clients (at most 200).
+      security: [{userToken: []}]
+      parameters: [{name: advisory_id, in: path, required: true, schema: {type: string, maxLength: 64}}]
+      responses:
+        '200': {description: "{advisory}", content: {application/json: {schema: {type: object}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFoundOrDisabled'}
+        '409': {$ref: '#/components/responses/Conflict'}
+  /endpoint_devices/vulnerabilities/mutes:
+    get:
+      tags: [Technician]
+      operationId: getVulnerabilityMutes
+      summary: Mute and accept-risk rules
+      description: Needs `rmm.device.view` and `rmm.software.view`. Rules are created and deleted through the actions an edition calls (`VulnActions::addMute`, `deleteMute`); a REST write is a later slice.
+      security: [{userToken: []}]
+      responses:
+        '200': {description: "{mutes}, each with `active` (not expired)", content: {application/json: {schema: {type: object}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '409': {$ref: '#/components/responses/Conflict'}
+  /endpoint_devices/{id}/vulnerabilities:
+    get:
+      tags: [Technician]
+      operationId: getDeviceVulnerabilities
+      summary: Vulnerability counters, coverage and findings of one device
+      description: |
+        Needs `rmm.device.view` and `rmm.software.view` for the device's client and the `vulnerability_scan` sub-switch (`409 feature_disabled`). Findings are sorted exploited first,
+        then by severity and age. `confidence` is `high` (a Linux package matched by name in its own ecosystem), `medium` (the version string was only partly understood) or `low` (a Windows
+        application matched through the alias table). `fixed_version` is null for an advisory with no fix. Opt-in: the default device detail carries none of this.
+      security: [{userToken: []}]
+      parameters:
+        - {$ref: '#/components/parameters/DeviceId'}
+        - {name: status, in: query, required: false, schema: {type: string, enum: [open, fixed, muted, accepted, all], default: open}}
+        - {name: min_severity, in: query, required: false, schema: {type: string, enum: [low, medium, high, critical]}}
+        - {name: exploited, in: query, required: false, schema: {type: string, enum: ['1', 'true']}}
+        - {name: limit, in: query, required: false, schema: {type: integer, minimum: 1, maximum: 2000, default: 500}}
+      responses:
+        '200': {description: "{summary, findings}", content: {application/json: {schema: {$ref: '#/components/schemas/VulnerabilityDevice'}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFoundOrDisabled'}
+        '409': {$ref: '#/components/responses/Conflict'}
+  /endpoint_devices/{id}/vulnerabilities/rescan:
+    post:
+      tags: [Technician]
+      operationId: rescanDeviceVulnerabilities
+      summary: Scan this device's software against the cached advisories now
+      description: Needs `rmm.software.manage` for the device's client. Reads only the local cache: no network request is made. Audited.
+      security: [{userToken: []}]
+      parameters: [{$ref: '#/components/parameters/DeviceId'}]
+      responses:
+        '200': {description: "{scan: {scanned, reason, open, new, fixed, covered, uncovered}}", content: {application/json: {schema: {type: object}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFoundOrDisabled'}
+        '409': {$ref: '#/components/responses/Conflict'}
   /endpoint_devices/{id}/services:
     get:
       tags: [Technician]
@@ -3650,8 +3828,8 @@ paths:
         Needs `rmm.exec.suspend` at the scope's client; a `group` also needs access to every client and the `instance` also `rmm.admin`. The ability is checked
         before the body is read and every refusal is audited. A client, site or device outside the caller's clients is a 404, the same as a missing one; a site
         needs its `client_id`. The queued script jobs (powershell, shell, python) of every device the scope reaches are cancelled (`execution_suspended`, counted
-        in `cancelled_jobs`), and until the suspension is lifted no script job is created for or delivered to them. Check-ins, monitoring, metrics, inventory,
-        other job types and the reports of running jobs are not affected. Audited (`rmm.exec.suspended`: actor, scope, reason, cancelled job count).
+        in `cancelled_jobs`); a job already delivered to the agent (`queued` and offered, not yet reported started) is NOT cancelled, because the agent may still run it, and is counted in `delivered_jobs` instead; when the agent reports it `running` the server answers 409 and the job ends cancelled (`execution_suspended`), and the agent does not launch it. Until the suspension is lifted no script job is created for or delivered to them. Check-ins, monitoring, metrics, inventory,
+        other job types and the reports of running jobs are not affected. Audited (`rmm.exec.suspended`: actor, scope, reason, cancelled and delivered job counts).
       security: [{userToken: []}]
       requestBody:
         required: true
@@ -3669,7 +3847,7 @@ paths:
       responses:
         '201':
           description: Suspended
-          content: {application/json: {schema: {type: object, required: [suspension, cancelled_jobs], properties: {suspension: {$ref: '#/components/schemas/ExecutionSuspension'}, cancelled_jobs: {type: integer}}}}}
+          content: {application/json: {schema: {type: object, required: [suspension, cancelled_jobs], properties: {suspension: {$ref: '#/components/schemas/ExecutionSuspension'}, cancelled_jobs: {type: integer}, delivered_jobs: {type: integer, description: 'Script jobs already delivered to an agent and not cancelled (they may still run)'}}}}}
         '400': {description: 'The body is not a JSON object', content: {application/json: {schema: {type: object, properties: {error: {type: string}}}}}}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
@@ -4134,6 +4312,59 @@ components:
       headers: {Retry-After: {schema: {type: integer}}}
       content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
   schemas:
+    VulnerabilitySeverityCounts:
+      type: object
+      properties: {critical: {type: integer}, high: {type: integer}, medium: {type: integer}, low: {type: integer}, unknown: {type: integer}}
+    VulnerabilityFleet:
+      type: object
+      properties:
+        summary:
+          type: object
+          properties:
+            devices: {type: integer}
+            devices_scanned: {type: integer}
+            devices_affected: {type: integer}
+            open: {$ref: '#/components/schemas/VulnerabilitySeverityCounts'}
+            exploited_open: {type: integer, description: Open findings whose advisory is in the CISA Known Exploited Vulnerabilities catalogue}
+            coverage: {type: object, properties: {covered: {type: integer}, uncovered: {type: integer}}}
+            feed: {type: object, properties: {stale: {type: boolean}, never_synced: {type: boolean}, last_success_at: {type: [string, 'null']}, sources: {type: array, items: {type: object}}}}
+        top_advisories: {type: array, items: {type: object, properties: {advisory_id: {type: string}, summary: {type: [string, 'null']}, exploited: {type: integer}, devices: {type: integer}, fixed_version: {type: [string, 'null']}}}}
+        top_software: {type: array, items: {type: object, properties: {software_name: {type: string}, devices: {type: integer}, findings: {type: integer}, exploited: {type: integer}}}}
+        ageing: {type: object, properties: {fixed: {type: integer}, within_7d: {type: integer}, within_30d: {type: integer}, within_90d: {type: integer}, longer: {type: integer}}}
+    VulnerabilityDevice:
+      type: object
+      properties:
+        summary:
+          type: object
+          properties:
+            device_id: {type: integer}
+            client_id: {type: integer}
+            scanned: {type: boolean}
+            last_scanned_at: {type: [string, 'null']}
+            open: {$ref: '#/components/schemas/VulnerabilitySeverityCounts'}
+            exploited_open: {type: integer}
+            muted: {type: integer}
+            coverage: {type: object, properties: {covered: {type: integer}, uncovered: {type: integer}}}
+            truncated: {type: boolean, description: The device hit vuln_max_findings_per_device; the lowest severities were left out}
+            feed: {type: object}
+        findings:
+          type: array
+          items:
+            type: object
+            properties:
+              id: {type: integer}
+              advisory_id: {type: string}
+              summary: {type: [string, 'null']}
+              software_name: {type: string}
+              installed_version: {type: string}
+              fixed_version: {type: [string, 'null']}
+              severity: {type: string, enum: [critical, high, medium, low, unknown]}
+              confidence: {type: string, enum: [high, medium, low]}
+              exploited: {type: integer}
+              status: {type: string, enum: [open, fixed, muted, accepted]}
+              first_seen_at: {type: string}
+              last_seen_at: {type: string}
+              fixed_at: {type: [string, 'null']}
     ExecutionSuspension:
       type: object
       required: [suspension_id, scope_type, scope_id, client_id, reason, created_by, created_at, cancelled_jobs, active]
@@ -4620,7 +4851,7 @@ components:
         job_id: {type: string, format: uuid}
         attempt: {type: integer, minimum: 1}
         state: {type: string, enum: [running, succeeded, failed, timed_out, cancelled, refused]}
-        reason: {type: string, enum: [context_unavailable, context_unsupported, session_unavailable, identity_failed, policy], description: 'Only with state `refused` (the agent executed nothing). A missing or unknown value is stored as `policy`.'}
+        reason: {type: string, enum: [context_unavailable, context_unsupported, session_unavailable, identity_failed, policy, start_not_confirmed], description: 'Only with state `refused` (the agent executed nothing). A missing or unknown value is stored as `policy`.'}
         exit_code: {type: [integer, 'null']}
         output: {type: string}
         started_at: {type: [string, 'null'], format: date-time}
@@ -4875,7 +5106,7 @@ components:
         stage: {type: integer, description: '1.0.0. Approvals collected'}
         next_stage: {type: [string, 'null'], enum: [second, final, null], description: '1.0.0. While pending: the approval it waits for'}
         steps: {type: array, items: {type: object, properties: {stage: {type: string}, by: {type: integer}, at: {type: [string, 'null'], format: date-time}, decision: {type: string, enum: [approve, reject]}}}}
-        request: {type: object, description: '1.0.0, adhoc only, for a caller with rmm.job.approve or rmm.job.run_saved on its client: the frozen script text, its SHA-256, job type, parameters, target and session'}
+        request: {type: object, description: '1.0.0, adhoc only, for the requester or a caller with rmm.job.approve or rmm.job.run_script on its client: the frozen script text, its SHA-256, job type, parameters, target and session'}
     ScheduleInput:
       type: object
       properties:

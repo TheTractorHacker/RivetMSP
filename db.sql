@@ -463,6 +463,7 @@ CREATE TABLE `audit_chain_head` (
   `hash_mode` varchar(8) NOT NULL DEFAULT '',
   `key_fp` varchar(16) NOT NULL DEFAULT '',
   `updated_at` datetime DEFAULT NULL,
+  `chain_start_id` int(11) DEFAULT NULL,
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 INSERT IGNORE INTO `audit_chain_head` (`id`, `head_hash`) VALUES (1, '0000000000000000000000000000000000000000000000000000000000000000');
@@ -1498,6 +1499,49 @@ CREATE TABLE `discount_codes` (
   `discount_code_archived_at` datetime DEFAULT NULL,
   `discount_code_expire_at` date DEFAULT NULL,
   PRIMARY KEY (`discount_code_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `doc_template_versions`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `doc_template_versions` (
+  `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  `template_id` bigint(20) unsigned NOT NULL,
+  `version_no` int(10) unsigned NOT NULL,
+  `state` varchar(10) NOT NULL DEFAULT 'draft',
+  `source` varchar(10) NOT NULL DEFAULT 'custom',
+  `body` mediumtext NOT NULL,
+  `meta_json` text DEFAULT NULL,
+  `content_hash` char(64) NOT NULL,
+  `based_on_version_id` bigint(20) unsigned DEFAULT NULL,
+  `change_note` varchar(255) DEFAULT NULL,
+  `author_user_id` int(11) DEFAULT NULL,
+  `created_at` datetime NOT NULL,
+  `updated_at` datetime NOT NULL,
+  `published_at` datetime DEFAULT NULL,
+  `published_by` int(11) DEFAULT NULL,
+  `archived_at` datetime DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uniq_doc_version_no` (`template_id`,`version_no`),
+  KEY `idx_doc_version_state` (`template_id`,`state`),
+  KEY `idx_doc_version_hash` (`content_hash`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `doc_templates`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `doc_templates` (
+  `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  `template_key` varchar(100) NOT NULL,
+  `client_id` int(11) NOT NULL DEFAULT 0,
+  `doc_type` varchar(40) NOT NULL DEFAULT 'document',
+  `title` varchar(200) NOT NULL,
+  `created_by` int(11) DEFAULT NULL,
+  `created_at` datetime NOT NULL,
+  `archived_at` datetime DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uniq_doc_template_key_scope` (`template_key`,`client_id`),
+  KEY `idx_doc_templates_type` (`doc_type`,`archived_at`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `document_files`;
@@ -3912,6 +3956,30 @@ CREATE TABLE `rmm_client_remote_policy` (
   PRIMARY KEY (`client_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `rmm_client_remote_provider`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `rmm_client_remote_provider` (
+  `client_id` int(11) NOT NULL,
+  `provider` varchar(32) NOT NULL,
+  `updated_by` int(11) NOT NULL DEFAULT 0,
+  `updated_at` datetime NOT NULL,
+  PRIMARY KEY (`client_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `rmm_client_storage_scan`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `rmm_client_storage_scan` (
+  `client_id` int(11) NOT NULL,
+  `scan_enabled` tinyint(4) NOT NULL DEFAULT 1,
+  `interval_days` smallint(6) NOT NULL DEFAULT 7,
+  `warn_pct` tinyint(4) NOT NULL DEFAULT 90,
+  `updated_by` int(11) NOT NULL DEFAULT 0,
+  `updated_at` datetime NOT NULL,
+  PRIMARY KEY (`client_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `rmm_console_settings`;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!40101 SET character_set_client = utf8mb4 */;
@@ -5132,6 +5200,37 @@ CREATE TABLE `rmm_remote_sessions` (
   KEY `asset_id` (`asset_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `rmm_reporting_token_usage`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `rmm_reporting_token_usage` (
+  `token_id` int(11) NOT NULL,
+  `hour_start` datetime NOT NULL,
+  `requests` int(11) NOT NULL DEFAULT 0,
+  `rows_returned` bigint(20) NOT NULL DEFAULT 0,
+  PRIMARY KEY (`token_id`,`hour_start`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `rmm_reporting_tokens`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `rmm_reporting_tokens` (
+  `token_id` int(11) NOT NULL AUTO_INCREMENT,
+  `token_selector` char(12) NOT NULL,
+  `token_digest` char(64) NOT NULL,
+  `label` varchar(100) NOT NULL,
+  `scope_clients` text DEFAULT NULL,
+  `scope_views` text DEFAULT NULL,
+  `rate_per_min` int(11) NOT NULL DEFAULT 60,
+  `expires_at` datetime NOT NULL,
+  `created_by` int(11) DEFAULT NULL,
+  `created_at` datetime NOT NULL DEFAULT current_timestamp(),
+  `last_used_at` datetime DEFAULT NULL,
+  `revoked_at` datetime DEFAULT NULL,
+  PRIMARY KEY (`token_id`),
+  UNIQUE KEY `uniq_selector` (`token_selector`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `rmm_schedule_runs`;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!40101 SET character_set_client = utf8mb4 */;
@@ -5295,6 +5394,36 @@ CREATE TABLE `rmm_software_hosts` (
   `created_by` int(11) NOT NULL DEFAULT 0,
   `created_at` datetime NOT NULL,
   PRIMARY KEY (`host`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `rmm_storage_scan_state`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `rmm_storage_scan_state` (
+  `device_id` int(11) NOT NULL,
+  `last_requested_at` datetime NOT NULL,
+  `last_job_id` char(36) DEFAULT NULL,
+  `last_source` varchar(12) NOT NULL DEFAULT 'manual',
+  PRIMARY KEY (`device_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `rmm_storage_scans`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `rmm_storage_scans` (
+  `id` bigint(20) NOT NULL AUTO_INCREMENT,
+  `device_id` int(11) NOT NULL,
+  `client_id` int(11) NOT NULL DEFAULT 0,
+  `job_id` char(36) NOT NULL,
+  `scanned_at` datetime NOT NULL,
+  `complete` tinyint(4) NOT NULL DEFAULT 1,
+  `truncated` tinyint(4) NOT NULL DEFAULT 0,
+  `volume_count` int(11) NOT NULL DEFAULT 0,
+  `result_json` mediumtext NOT NULL,
+  `created_at` datetime NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_storage_scan_job` (`job_id`),
+  KEY `idx_storage_scan_device` (`device_id`,`scanned_at`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `rmm_storage_state`;
@@ -5479,6 +5608,154 @@ CREATE TABLE `rmm_version_hosted` (
   `file_id` int(11) NOT NULL,
   PRIMARY KEY (`version_id`),
   KEY `idx_file` (`file_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `rmm_vuln_advisory`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `rmm_vuln_advisory` (
+  `advisory_id` varchar(64) NOT NULL,
+  `source` varchar(12) NOT NULL DEFAULT 'osv',
+  `summary` varchar(500) NOT NULL DEFAULT '',
+  `severity` varchar(10) NOT NULL DEFAULT 'unknown',
+  `cvss` decimal(3,1) DEFAULT NULL,
+  `published_at` datetime DEFAULT NULL,
+  `modified_at` datetime DEFAULT NULL,
+  `withdrawn_at` datetime DEFAULT NULL,
+  `exploited` tinyint(4) NOT NULL DEFAULT 0,
+  `loaded_at` datetime NOT NULL,
+  PRIMARY KEY (`advisory_id`),
+  KEY `idx_vuln_adv_exploited` (`exploited`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `rmm_vuln_affected`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `rmm_vuln_affected` (
+  `id` bigint(20) NOT NULL AUTO_INCREMENT,
+  `advisory_id` varchar(64) NOT NULL,
+  `ecosystem` varchar(64) NOT NULL,
+  `package_name` varchar(200) NOT NULL,
+  `scheme` varchar(10) NOT NULL,
+  `ranges_json` mediumtext NOT NULL,
+  `fixed_version` varchar(100) DEFAULT NULL,
+  `no_fix` tinyint(4) NOT NULL DEFAULT 0,
+  PRIMARY KEY (`id`),
+  KEY `idx_vuln_aff_pkg` (`ecosystem`,`package_name`),
+  KEY `idx_vuln_aff_adv` (`advisory_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `rmm_vuln_alias`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `rmm_vuln_alias` (
+  `alias_id` varchar(64) NOT NULL,
+  `name_pattern` varchar(200) NOT NULL,
+  `publisher_pattern` varchar(200) NOT NULL DEFAULT '',
+  `package` varchar(200) NOT NULL,
+  `created_at` datetime NOT NULL,
+  PRIMARY KEY (`alias_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `rmm_vuln_cve`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `rmm_vuln_cve` (
+  `advisory_id` varchar(64) NOT NULL,
+  `cve_id` varchar(32) NOT NULL,
+  PRIMARY KEY (`advisory_id`,`cve_id`),
+  KEY `idx_vuln_cve` (`cve_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `rmm_vuln_device_state`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `rmm_vuln_device_state` (
+  `device_id` int(11) NOT NULL,
+  `last_scanned_at` datetime NOT NULL,
+  `fingerprint` char(40) NOT NULL,
+  `open_critical` int(11) NOT NULL DEFAULT 0,
+  `open_high` int(11) NOT NULL DEFAULT 0,
+  `open_medium` int(11) NOT NULL DEFAULT 0,
+  `open_low` int(11) NOT NULL DEFAULT 0,
+  `open_unknown` int(11) NOT NULL DEFAULT 0,
+  `exploited_open` int(11) NOT NULL DEFAULT 0,
+  `covered` int(11) NOT NULL DEFAULT 0,
+  `uncovered` int(11) NOT NULL DEFAULT 0,
+  `truncated` tinyint(4) NOT NULL DEFAULT 0,
+  PRIMARY KEY (`device_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `rmm_vuln_feed_state`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `rmm_vuln_feed_state` (
+  `source` varchar(12) NOT NULL,
+  `scope` varchar(80) NOT NULL,
+  `etag` varchar(200) DEFAULT NULL,
+  `cursor_json` text DEFAULT NULL,
+  `last_success_at` datetime DEFAULT NULL,
+  `last_attempt_at` datetime DEFAULT NULL,
+  `last_error` varchar(300) DEFAULT NULL,
+  `advisory_count` int(11) NOT NULL DEFAULT 0,
+  PRIMARY KEY (`source`,`scope`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `rmm_vuln_finding`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `rmm_vuln_finding` (
+  `id` bigint(20) NOT NULL AUTO_INCREMENT,
+  `device_id` int(11) NOT NULL,
+  `software_key` char(40) NOT NULL,
+  `advisory_id` varchar(64) NOT NULL,
+  `software_name` varchar(200) NOT NULL DEFAULT '',
+  `installed_version` varchar(100) NOT NULL DEFAULT '',
+  `fixed_version` varchar(100) DEFAULT NULL,
+  `severity` varchar(10) NOT NULL DEFAULT 'unknown',
+  `confidence` varchar(8) NOT NULL DEFAULT 'high',
+  `exploited` tinyint(4) NOT NULL DEFAULT 0,
+  `status` varchar(10) NOT NULL DEFAULT 'open',
+  `mute_rule_id` int(11) DEFAULT NULL,
+  `first_seen_at` datetime NOT NULL,
+  `last_seen_at` datetime NOT NULL,
+  `fixed_at` datetime DEFAULT NULL,
+  `reopened` smallint(6) NOT NULL DEFAULT 0,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_vuln_finding` (`device_id`,`software_key`,`advisory_id`),
+  KEY `idx_vuln_finding_dev` (`device_id`,`status`),
+  KEY `idx_vuln_finding_adv` (`advisory_id`,`status`),
+  KEY `idx_vuln_finding_status` (`status`,`severity`),
+  KEY `idx_vuln_finding_fixed` (`fixed_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `rmm_vuln_kev`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `rmm_vuln_kev` (
+  `cve_id` varchar(32) NOT NULL,
+  `added_at` date DEFAULT NULL,
+  `due_at` date DEFAULT NULL,
+  `ransomware` tinyint(4) NOT NULL DEFAULT 0,
+  PRIMARY KEY (`cve_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `rmm_vuln_mute`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `rmm_vuln_mute` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `scope` varchar(8) NOT NULL DEFAULT 'global',
+  `scope_id` int(11) NOT NULL DEFAULT 0,
+  `advisory_id` varchar(64) DEFAULT NULL,
+  `software_name` varchar(200) DEFAULT NULL,
+  `kind` varchar(16) NOT NULL DEFAULT 'false_positive',
+  `reason` varchar(500) NOT NULL,
+  `created_by` int(11) NOT NULL DEFAULT 0,
+  `created_at` datetime NOT NULL,
+  `expires_at` datetime DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  KEY `idx_vuln_mute_scope` (`scope`,`scope_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
@@ -5823,6 +6100,7 @@ CREATE TABLE `settings` (
   `config_core_workflow_enabled` tinyint(1) NOT NULL DEFAULT 1,
   `config_core_automation_enabled` tinyint(1) NOT NULL DEFAULT 1,
   `config_core_health_enabled` tinyint(1) NOT NULL DEFAULT 1,
+  `config_core_todo_enabled` tinyint(1) NOT NULL DEFAULT 0,
   `config_core_panel_enabled` tinyint(1) NOT NULL DEFAULT 0,
   `config_compliance_profile` varchar(20) NOT NULL DEFAULT 'none',
   `config_release_channel` varchar(12) NOT NULL DEFAULT 'production',
@@ -6685,6 +6963,384 @@ CREATE TABLE `tickets` (
   KEY `idx_tickets_parent_id` (`ticket_parent_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `todo_items`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `todo_items` (
+  `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  `owner_user_id` int(11) NOT NULL,
+  `title` varchar(500) NOT NULL,
+  `notes` text DEFAULT NULL,
+  `due_date` date DEFAULT NULL,
+  `starred` tinyint(1) NOT NULL DEFAULT 0,
+  `completed_at` datetime DEFAULT NULL,
+  `created_at` datetime NOT NULL,
+  `updated_at` datetime NOT NULL,
+  `deleted_at` datetime DEFAULT NULL,
+  `status` varchar(8) NOT NULL DEFAULT 'todo',
+  `position` int(11) NOT NULL DEFAULT 0,
+  `priority` tinyint(4) NOT NULL DEFAULT 0,
+  `list_name` varchar(100) DEFAULT NULL,
+  `parent_id` bigint(20) unsigned DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  KEY `idx_todo_owner_state` (`owner_user_id`,`deleted_at`,`completed_at`),
+  KEY `idx_todo_owner_updated` (`owner_user_id`,`updated_at`),
+  KEY `idx_todo_owner_board` (`owner_user_id`,`deleted_at`,`parent_id`,`status`,`position`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+--
+-- RivetCore migrations 0066 to 0072 (rc.86): the Security module (foundation, ClamAV, configuration management, dashboard, wiring, agent config jobs). Every switch is off by default.
+--
+DROP TABLE IF EXISTS `clamav_job`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `clamav_job` (
+  `job_id` char(36) NOT NULL,
+  `client_id` int(11) NOT NULL,
+  `device_id` bigint(20) NOT NULL,
+  `type` varchar(20) NOT NULL,
+  `source` varchar(12) NOT NULL DEFAULT 'manual',
+  `intent` varchar(14) NOT NULL DEFAULT '',
+  `ref_id` bigint(20) DEFAULT NULL,
+  `requested_by` int(11) DEFAULT NULL,
+  `created_at` datetime NOT NULL,
+  `applied_at` datetime DEFAULT NULL,
+  `result` varchar(12) DEFAULT NULL,
+  `scanned_files` int(11) DEFAULT NULL,
+  `infected_files` int(11) DEFAULT NULL,
+  `ended_at` datetime DEFAULT NULL,
+  PRIMARY KEY (`job_id`),
+  KEY `idx_clamav_job_device` (`device_id`,`type`,`applied_at`),
+  KEY `idx_clamav_job_client` (`client_id`,`created_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `clamav_quarantine`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `clamav_quarantine` (
+  `id` bigint(20) NOT NULL AUTO_INCREMENT,
+  `client_id` int(11) NOT NULL,
+  `device_id` bigint(20) NOT NULL,
+  `item_id` char(32) NOT NULL,
+  `original_path` varchar(1024) NOT NULL,
+  `sha256` char(64) NOT NULL DEFAULT '',
+  `size_bytes` bigint(20) NOT NULL DEFAULT 0,
+  `threat` varchar(120) NOT NULL DEFAULT '',
+  `status` varchar(14) NOT NULL DEFAULT 'quarantined',
+  `finding_id` bigint(20) DEFAULT NULL,
+  `quarantined_by` int(11) DEFAULT NULL,
+  `quarantined_at` datetime NOT NULL,
+  `status_by` int(11) DEFAULT NULL,
+  `status_at` datetime DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_clamav_quarantine_item` (`device_id`,`item_id`),
+  KEY `idx_clamav_quarantine_client` (`client_id`,`status`,`quarantined_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `clamav_schedule`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `clamav_schedule` (
+  `id` bigint(20) NOT NULL AUTO_INCREMENT,
+  `client_id` int(11) NOT NULL,
+  `device_id` bigint(20) NOT NULL,
+  `paths` varchar(1024) NOT NULL,
+  `recurse` tinyint(4) NOT NULL DEFAULT 1,
+  `interval_hours` int(11) NOT NULL DEFAULT 24,
+  `enabled` tinyint(4) NOT NULL DEFAULT 1,
+  `last_run_at` datetime DEFAULT NULL,
+  `created_by` int(11) DEFAULT NULL,
+  `created_at` datetime NOT NULL,
+  PRIMARY KEY (`id`),
+  KEY `idx_clamav_schedule_due` (`enabled`,`last_run_at`),
+  KEY `idx_clamav_schedule_device` (`client_id`,`device_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `security_alert_state`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `security_alert_state` (
+  `id` bigint(20) NOT NULL AUTO_INCREMENT,
+  `client_id` int(11) NOT NULL,
+  `dedupe_key` varchar(120) NOT NULL,
+  `episode` int(11) NOT NULL DEFAULT 1,
+  `kind` varchar(16) NOT NULL,
+  `provider` varchar(32) NOT NULL,
+  `finding_id` bigint(20) DEFAULT NULL,
+  `severity` varchar(10) NOT NULL DEFAULT 'error',
+  `alert_id` bigint(20) NOT NULL DEFAULT 0,
+  `opened_at` datetime NOT NULL,
+  `resolved_at` datetime DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_security_alert_state` (`client_id`,`dedupe_key`,`episode`),
+  KEY `idx_security_alert_active` (`kind`,`resolved_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `security_config_applied`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `security_config_applied` (
+  `client_id` int(11) NOT NULL,
+  `device_id` bigint(20) NOT NULL,
+  `profile_id` bigint(20) NOT NULL,
+  `revision_id` bigint(20) NOT NULL,
+  `content_hash` char(64) NOT NULL,
+  `verified_at` datetime NOT NULL,
+  PRIMARY KEY (`client_id`,`device_id`,`profile_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `security_config_approval`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `security_config_approval` (
+  `id` bigint(20) NOT NULL AUTO_INCREMENT,
+  `client_id` int(11) NOT NULL,
+  `revision_id` bigint(20) NOT NULL,
+  `status` varchar(12) NOT NULL,
+  `requested_by` int(11) NOT NULL,
+  `requested_role` varchar(32) NOT NULL,
+  `decided_by` int(11) DEFAULT NULL,
+  `decided_role` varchar(32) DEFAULT NULL,
+  `reason` varchar(300) NOT NULL DEFAULT '',
+  `created_at` datetime NOT NULL,
+  `decided_at` datetime DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_security_config_approval` (`client_id`,`revision_id`),
+  KEY `idx_security_config_approval_status` (`client_id`,`status`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `security_config_deployment`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `security_config_deployment` (
+  `id` bigint(20) NOT NULL AUTO_INCREMENT,
+  `client_id` int(11) NOT NULL,
+  `revision_id` bigint(20) NOT NULL,
+  `state` varchar(18) NOT NULL DEFAULT 'draft',
+  `scheduled_at` datetime DEFAULT NULL,
+  `promoted_at` datetime DEFAULT NULL,
+  `rollback_of` bigint(20) DEFAULT NULL,
+  `created_by` int(11) NOT NULL,
+  `created_at` datetime NOT NULL,
+  `updated_at` datetime NOT NULL,
+  PRIMARY KEY (`id`),
+  KEY `idx_security_config_deployment_state` (`client_id`,`state`,`scheduled_at`),
+  KEY `idx_security_config_deployment_revision` (`client_id`,`revision_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `security_config_deployment_device`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `security_config_deployment_device` (
+  `id` bigint(20) NOT NULL AUTO_INCREMENT,
+  `client_id` int(11) NOT NULL,
+  `deployment_id` bigint(20) NOT NULL,
+  `device_id` bigint(20) NOT NULL,
+  `wave` varchar(5) NOT NULL DEFAULT 'main',
+  `state` varchar(18) NOT NULL DEFAULT 'draft',
+  `previous_revision_id` bigint(20) DEFAULT NULL,
+  `verified_hash` char(64) DEFAULT NULL,
+  `error` varchar(300) NOT NULL DEFAULT '',
+  `updated_at` datetime NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_security_config_deployment_device` (`client_id`,`deployment_id`,`device_id`),
+  KEY `idx_security_config_dd_device` (`client_id`,`device_id`,`state`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `security_config_drift`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `security_config_drift` (
+  `id` bigint(20) NOT NULL AUTO_INCREMENT,
+  `client_id` int(11) NOT NULL,
+  `device_id` bigint(20) NOT NULL,
+  `profile_id` bigint(20) NOT NULL,
+  `revision_id` bigint(20) NOT NULL,
+  `expected_hash` char(64) NOT NULL,
+  `reported_hash` char(64) NOT NULL,
+  `status` varchar(10) NOT NULL DEFAULT 'open',
+  `first_seen` datetime NOT NULL,
+  `last_seen` datetime NOT NULL,
+  `resolved_by` int(11) DEFAULT NULL,
+  `resolved_at` datetime DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_security_config_drift` (`client_id`,`device_id`,`profile_id`),
+  KEY `idx_security_config_drift_status` (`client_id`,`status`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `security_config_job`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `security_config_job` (
+  `job_id` char(36) NOT NULL,
+  `batch` char(36) NOT NULL,
+  `client_id` int(11) NOT NULL,
+  `device_id` bigint(20) NOT NULL,
+  `kind` varchar(5) NOT NULL,
+  `deployment_id` bigint(20) NOT NULL DEFAULT 0,
+  `profile_id` bigint(20) NOT NULL DEFAULT 0,
+  `file` varchar(40) NOT NULL,
+  `requested_by` int(11) DEFAULT NULL,
+  `created_at` datetime NOT NULL,
+  `finished_at` datetime DEFAULT NULL,
+  `applied_at` datetime DEFAULT NULL,
+  PRIMARY KEY (`job_id`),
+  KEY `idx_security_config_job_batch` (`batch`),
+  KEY `idx_security_config_job_device` (`client_id`,`device_id`,`kind`,`applied_at`),
+  KEY `idx_security_config_job_dep` (`client_id`,`deployment_id`,`device_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `security_config_profile`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `security_config_profile` (
+  `id` bigint(20) NOT NULL AUTO_INCREMENT,
+  `client_id` int(11) NOT NULL,
+  `provider` varchar(32) NOT NULL,
+  `name` varchar(120) NOT NULL,
+  `schema_version` int(11) NOT NULL DEFAULT 1,
+  `format` varchar(8) NOT NULL,
+  `layer` varchar(8) NOT NULL,
+  `layer_ref` varchar(24) NOT NULL DEFAULT '',
+  `body` mediumtext NOT NULL,
+  `status` varchar(10) NOT NULL DEFAULT 'draft',
+  `created_by` int(11) DEFAULT NULL,
+  `updated_by` int(11) DEFAULT NULL,
+  `created_at` datetime NOT NULL,
+  `updated_at` datetime NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_security_config_profile` (`client_id`,`provider`,`name`),
+  KEY `idx_security_config_profile_layer` (`client_id`,`provider`,`layer`,`layer_ref`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `security_config_revision`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `security_config_revision` (
+  `id` bigint(20) NOT NULL AUTO_INCREMENT,
+  `client_id` int(11) NOT NULL,
+  `profile_id` bigint(20) NOT NULL,
+  `number` int(11) NOT NULL,
+  `provider` varchar(32) NOT NULL,
+  `schema_version` int(11) NOT NULL,
+  `format` varchar(8) NOT NULL,
+  `layer` varchar(8) NOT NULL,
+  `layer_ref` varchar(24) NOT NULL DEFAULT '',
+  `body` mediumtext NOT NULL,
+  `content_hash` char(64) NOT NULL,
+  `created_by` int(11) NOT NULL,
+  `created_by_role` varchar(32) NOT NULL,
+  `created_at` datetime NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_security_config_revision` (`client_id`,`profile_id`,`number`),
+  KEY `idx_security_config_revision_hash` (`client_id`,`content_hash`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `security_config_setting`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `security_config_setting` (
+  `client_id` int(11) NOT NULL,
+  `name` varchar(40) NOT NULL,
+  `value_json` mediumtext NOT NULL,
+  `updated_by` int(11) DEFAULT NULL,
+  `updated_at` datetime NOT NULL,
+  PRIMARY KEY (`client_id`,`name`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `security_device_state`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `security_device_state` (
+  `client_id` int(11) NOT NULL,
+  `device_id` bigint(20) NOT NULL,
+  `provider` varchar(32) NOT NULL,
+  `installed_version` varchar(64) DEFAULT NULL,
+  `service_health` varchar(10) NOT NULL DEFAULT 'unknown',
+  `signatures_updated_at` datetime DEFAULT NULL,
+  `rules_updated_at` datetime DEFAULT NULL,
+  `last_seen` datetime DEFAULT NULL,
+  `updated_at` datetime NOT NULL,
+  PRIMARY KEY (`client_id`,`device_id`,`provider`),
+  KEY `idx_security_state_provider` (`client_id`,`provider`,`service_health`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `security_finding`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `security_finding` (
+  `id` bigint(20) NOT NULL AUTO_INCREMENT,
+  `client_id` int(11) NOT NULL,
+  `provider` varchar(32) NOT NULL,
+  `external_id` varchar(190) NOT NULL,
+  `device_id` bigint(20) DEFAULT NULL,
+  `severity` varchar(10) NOT NULL DEFAULT 'info',
+  `kind` varchar(64) NOT NULL DEFAULT '',
+  `title` varchar(300) NOT NULL DEFAULT '',
+  `ref_url` varchar(500) NOT NULL DEFAULT '',
+  `first_seen` datetime NOT NULL,
+  `last_seen` datetime NOT NULL,
+  `status` varchar(12) NOT NULL DEFAULT 'open',
+  `status_by` int(11) DEFAULT NULL,
+  `status_at` datetime DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_security_finding` (`client_id`,`provider`,`external_id`),
+  KEY `idx_security_finding_status` (`client_id`,`status`,`severity`),
+  KEY `idx_security_finding_device` (`client_id`,`device_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `security_integration`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `security_integration` (
+  `id` bigint(20) NOT NULL AUTO_INCREMENT,
+  `client_id` int(11) NOT NULL,
+  `provider` varchar(32) NOT NULL,
+  `enabled` tinyint(4) NOT NULL DEFAULT 1,
+  `settings_json` mediumtext DEFAULT NULL,
+  `secrets_enc` mediumtext DEFAULT NULL,
+  `created_by` int(11) DEFAULT NULL,
+  `updated_by` int(11) DEFAULT NULL,
+  `created_at` datetime NOT NULL,
+  `updated_at` datetime NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_security_integration` (`client_id`,`provider`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `security_job_run`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `security_job_run` (
+  `name` varchar(32) NOT NULL,
+  `last_run_at` datetime NOT NULL,
+  PRIMARY KEY (`name`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `security_provider_health`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `security_provider_health` (
+  `client_id` int(11) NOT NULL,
+  `provider` varchar(32) NOT NULL,
+  `status` varchar(10) NOT NULL DEFAULT 'unknown',
+  `message` varchar(300) NOT NULL DEFAULT '',
+  `checked_at` datetime NOT NULL,
+  PRIMARY KEY (`client_id`,`provider`),
+  KEY `idx_security_health_status` (`status`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `security_wazuh_link`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `security_wazuh_link` (
+  `client_id` int(11) NOT NULL,
+  `agent_id` varchar(64) NOT NULL,
+  `device_id` bigint(20) NOT NULL,
+  `linked_at` datetime NOT NULL,
+  PRIMARY KEY (`client_id`,`agent_id`),
+  UNIQUE KEY `uq_security_wazuh_device` (`client_id`,`device_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `transfers`;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!40101 SET character_set_client = utf8mb4 */;
@@ -7362,6 +8018,38 @@ INSERT INTO `rivet_core_migrations` VALUES ('0035_rmm_device_type','2026-10-20 0
 INSERT INTO `rivet_core_migrations` VALUES ('0036_rmm_hypervisors','2026-10-20 00:00:00');
 INSERT INTO `rivet_core_migrations` VALUES ('0037_rmm_agent_os','2026-10-21 00:00:00');
 INSERT INTO `rivet_core_migrations` VALUES ('0038_rmm_config_seq','2026-10-23 00:00:00');
+INSERT INTO `rivet_core_migrations` VALUES ('0039_rmm_automation_disabled','2026-12-16 00:00:00');
+INSERT INTO `rivet_core_migrations` VALUES ('0040_panel_api','2026-12-16 00:00:00');
+INSERT INTO `rivet_core_migrations` VALUES ('0041_daily_budget','2026-12-16 00:00:00');
+INSERT INTO `rivet_core_migrations` VALUES ('0042_rmm_data_store','2026-12-16 00:00:00');
+INSERT INTO `rivet_core_migrations` VALUES ('0043_rmm_store_denormalisation','2026-12-16 00:00:00');
+INSERT INTO `rivet_core_migrations` VALUES ('0044_rmm_store_switch','2026-12-16 00:00:00');
+INSERT INTO `rivet_core_migrations` VALUES ('0046_compliance_framework_profiles','2026-12-16 00:00:00');
+INSERT INTO `rivet_core_migrations` VALUES ('0047_reporting_views','2026-12-16 00:00:00');
+INSERT INTO `rivet_core_migrations` VALUES ('0048_audit_hash_chain','2026-12-16 00:00:00');
+INSERT INTO `rivet_core_migrations` VALUES ('0049_rmm_installer_managed_externally','2026-12-16 00:00:00');
+INSERT INTO `rivet_core_migrations` VALUES ('0050_rmm_client_remote_policy','2026-12-16 00:00:00');
+INSERT INTO `rivet_core_migrations` VALUES ('0051_rmm_console_sessions','2026-12-16 00:00:00');
+INSERT INTO `rivet_core_migrations` VALUES ('0052_rmm_mesh_verify','2026-12-16 00:00:00');
+INSERT INTO `rivet_core_migrations` VALUES ('0053_rmm_mesh_token_exact','2026-12-16 00:00:00');
+INSERT INTO `rivet_core_migrations` VALUES ('0054_rmm_signed_contracts','2026-12-16 00:00:00');
+INSERT INTO `rivet_core_migrations` VALUES ('0055_rmm_hardening_repair','2026-12-16 00:00:00');
+INSERT INTO `rivet_core_migrations` VALUES ('0056_rmm_execution_context','2026-12-16 00:00:00');
+INSERT INTO `rivet_core_migrations` VALUES ('0057_rmm_exec_suspensions','2026-12-16 00:00:00');
+INSERT INTO `rivet_core_migrations` VALUES ('0058_rmm_client_remote_provider','2026-12-16 00:00:00');
+INSERT INTO `rivet_core_migrations` VALUES ('0059_audit_chain_start','2026-12-16 00:00:00');
+INSERT INTO `rivet_core_migrations` VALUES ('0060_rmm_storage_scan','2026-12-16 00:00:00');
+INSERT INTO `rivet_core_migrations` VALUES ('0061_reporting_feed_tokens','2026-12-16 00:00:00');
+INSERT INTO `rivet_core_migrations` VALUES ('0062_document_templates','2026-12-16 00:00:00');
+INSERT INTO `rivet_core_migrations` VALUES ('0063_todo_items','2026-12-16 00:00:00');
+INSERT INTO `rivet_core_migrations` VALUES ('0064_vulnerability_scanning','2026-12-16 00:00:00');
+INSERT INTO `rivet_core_migrations` VALUES ('0065_todo_board','2026-12-16 00:00:00');
+INSERT INTO `rivet_core_migrations` VALUES ('0066_security_foundation','2026-12-17 00:00:00');
+INSERT INTO `rivet_core_migrations` VALUES ('0068_clamav','2026-12-17 00:00:00');
+INSERT INTO `rivet_core_migrations` VALUES ('0069_config_management','2026-12-17 00:00:00');
+INSERT INTO `rivet_core_migrations` VALUES ('0070_security_dashboard','2026-12-17 00:00:00');
+INSERT INTO `rivet_core_migrations` VALUES ('0071_security_wiring','2026-12-17 00:00:00');
+INSERT INTO `rivet_core_migrations` VALUES ('0072_security_config_jobs','2026-12-17 00:00:00');
 INSERT INTO `rmm_patch_rings` VALUES (1,'pilot',0,10,'Try updates first, on a few machines');
 INSERT INTO `rmm_patch_rings` VALUES (2,'broad',7,20,'Most machines: a week after the pilot');
 INSERT INTO `rmm_patch_rings` VALUES (3,'last',14,30,'Sensitive machines: two weeks after the pilot');

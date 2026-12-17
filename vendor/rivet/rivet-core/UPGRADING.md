@@ -76,6 +76,26 @@ the public API freeze (docblock `@api`/`@internal` and array-shape annotations, 
 (`docs/security/`), and the adapter conformance kit under `RivetCore\Testing` ([ADR-009](docs/architecture/ADR-009-test-helpers-in-package.md)).
 If a release candidate breaks something that this guide did not warn about, that is a bug in the release candidate: report it.
 
+## Adopting application vulnerability scanning (unreleased; migration 0064; optional, off by default)
+
+Core now ships the engine for "which installed packages and applications have a known vulnerability" (`docs/rmm/VULNERABILITIES.md`). Nothing changes for an edition that does not turn it on, except that migration 0064 must run (nine empty `rmm_vuln_*` tables).
+
+1. **Run the migration.** Add `Migration0064VulnerabilityScanning` to your database-version step (it is in `CoreMigrations::all()`). Number 0063 is skipped in Core on purpose (reserved for the to-do module); your runner must accept gaps, as it already does for 0045.
+2. **Housekeeping.** Nothing to schedule: `RmmModule::housekeeping()` runs the step while the `vulnerability_scan` sub-switch is on. If your edition builds `Housekeeping` itself instead of calling `RmmModule::housekeeping()`, call `$h->setVulnerabilities($module->vulnerabilities())`.
+3. **Network.** While the switch is on and `vuln_feed_offline` is 0 the nightly step downloads public files from `osv-vulnerabilities.storage.googleapis.com` and `www.cisa.gov` over HTTPS (nothing about your devices is sent). Behind a proxy or on an air-gapped host pass your own `VulnFeedFetcherInterface` as the `vuln_fetcher` option of `RmmModule`, or set `vuln_feed_offline` to 1 and import bundles (`VulnActions::importBundle`, `scripts/vuln-feed.php`).
+4. **Abilities.** No new constants: reads need `rmm.device.view` and `rmm.software.view`, mutes and rescans `rmm.software.manage`, sync and import `rmm.admin`. Map your own role names onto those three.
+5. **UI.** Core has none. Build the device tab and fleet page on `RmmModule::vulnerabilityReader()` / `vulnerabilityActions()` (or the REST routes), always show the coverage and confidence next to a count, show the stale-feed state, and give the OSV and CISA attribution. `docs/rmm/VULNERABILITIES.md` lists what an edition adds.
+6. **Settings page.** `RmmSettings::validateFeatures()` refuses `vulnerability_scan` without `inventory_software`; surface that message. Eight new limits (`vuln_*`) are validated by `validateLimits()` like the others.
+7. **Tests.** Your fixtures that assert the list of Core migration ids, `RmmSettings::FEATURES` or the nightly summary keys need the new entries (`0064_vulnerability_scanning`, `vulnerability_scan`).
+
+## Audit chain start boundary for an edition with sealed history (unreleased; migration 0059; optional, off by default)
+
+Migration `0059_audit_chain_start` adds `audit_chain_head.chain_start_id` (NULL). Add the database-version step that runs it (docs/EDITION_CHECKLIST.md). Nothing changes until an edition records a boundary: `AuditChainResult` gains `chainStartId` and `skippedSealed` (trailing optional constructor arguments), `AuditChainBoundary` is new, and `scripts/audit-verify.php` gains `--start-chain[=ID]`.
+
+| Change | Who is affected | What to do |
+|---|---|---|
+| (switch on) `AuditChainBoundary::start()` / `audit-verify.php --start-chain` records the boundary; Core's verifier then skips and counts rows below it. | An edition with its own sealed `prev_hash` / `row_hash` history that wants Core's chain (RivetIT). RivetMSP (no chain) and every install without sealed history do not need it. | Run 0059, stop the edition's own sealing, record the boundary before Core writes its first row, keep verifying the sealed rows with the edition's code. docs/security/AUDIT_CHAIN.md. It is write-once. |
+
 ## Execution contexts and the approval chain (unreleased; migration 0056; System runs unchanged until you turn the chain on)
 
 Contract: [docs/rmm/EXECUTION_CONTEXTS.md](docs/rmm/EXECUTION_CONTEXTS.md). **Compatibility switch `exec_approval_enforcement`, OFF for every install (new ones
@@ -213,6 +233,15 @@ Nothing is required of an edition's PHP code; these items are for whoever releas
 - **Release operations (NEW-2).** `RmmAdmin`'s binary, release, MSI template, release signature and rollover operations refuse a caller limited to some clients
   (403), like `clearUpdateFailures` already did. Nothing to change while `rmm.binary.publish` stays an administrator ability.
 
+## Adopting the personal to-do list (migration 0063; optional, off by default)
+
+Nothing changes until an edition adds the page. Full steps and the page/nav/API contract: [docs/modules/todo.md](docs/modules/todo.md#edition-integration-exact-steps).
+
+1. Run the migration runner in your database-version step (`0063_todo_items`, additive, idempotent); add the `todo_items` DDL (`RivetCore\Todo\Migration\TodoSchema::tables()`) and the migration id to `db.sql`.
+2. Add the `core.todo.enabled` module toggle (default off) and map ability `todo.use` to technician and administrator accounts only.
+3. Add one technician page (add, edit, tick, star, delete, collapsed Done, clear done) and a nav entry with an overdue badge, both behind the switch and the ability. The owner is the signed-in user, never a request parameter. No admin view, report, search hit or webhook.
+4. Later: `api/v1/todos` for mobile, built on `TodoService::changedSince()`.
+
 ## Adopting the Rivet Console redeem and events routes (1.0.0-rc.70, provisional; migration 0051; optional, off by default)
 
 Needs the remote session policy / Rivet Console release (rc.68 and rc.69, PR #130) first. Nothing is required: with `remote_console` off (the default) every existing call behaves as before.
@@ -288,6 +317,14 @@ No migration and no API removal. Things an edition may notice, none needs a code
 ## Showing the data store on an Update page (1.0.0-rc.43; nothing required)
 
 Optional, additive, no migration. `$rmm->dataStoreInfo()->report()` returns the RMM data store in use and, for PostgreSQL, its version, storage mode, schema state and size (never throws; no PostgreSQL connection on a MariaDB install); `DataStoreInfo::summaryLine($info)` is the one line for a tile. To show it, paste the snippet from [docs/rmm/POSTGRES.md](docs/rmm/POSTGRES.md) section 18 into `update.php` and the server status page and escape the output. Pass a cache (`cache` module option) if you want the live check kept for 30 seconds; the check is already bounded by 2 second timeouts and the data store's circuit breaker. No public signature or constant value changed; new: `DataStoreInfo`, `RmmModule::dataStoreInfo()`.
+
+## Adopting the reporting feed (Unreleased after 1.0.0-rc.82; migration 0061; optional)
+
+Phase 3 of [#91](https://github.com/TheTractorHacker/rivet-core/issues/91). **An edition that changes nothing keeps running exactly as before**: the migration only adds two tables and nothing calls them until the edition routes the feed.
+
+1. **Run Core migration 0061** (`0061_reporting_feed_tokens`) through your normal DB-update step; mirror `RivetCore\Reporting\Feed\FeedSchema::tables()` in `db.sql` and add `0061_reporting_feed_tokens` to the `rivet_core_migrations` row list.
+2. **Route** `GET /reporting/v1/*` to `ReportingFeedApi::handle()` (an `RmmRequest` with endpoint `reporting_feed` and the view name as the first path segment), behind a setting that is **off by default**; pass your rate limiter closure and, with the PostgreSQL data store, its `PostgresConnectionInterface`. Wiring and rules: [docs/reporting/FEED.md](docs/reporting/FEED.md), [docs/reporting/openapi-feed.yaml](docs/reporting/openapi-feed.yaml).
+3. **Token administration** (phase 4, the edition's page): `ReportingTokens::create / rotate / revoke / list`; pass the creator's visible clients as `creatorClients` so a technician scoped to some clients cannot mint a token for others; show the token once; the page is for administrators.
 
 ## Adopting the reporting views (1.0.0-rc.45; migration 0047; optional)
 

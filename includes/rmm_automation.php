@@ -30,7 +30,15 @@ const RIVET_RMM_AUTO_FEATURES = [
     'patching' => 'Patch management',
     'software_deploy' => 'Software deployment',
     'hypervisor' => 'Hypervisor visibility',
+    'security_config' => 'Security',
+    'security_providers' => 'Security provider connections and findings',
+    'wazuh' => 'Wazuh',
+    'clamav' => 'ClamAV',
+    'config_management' => 'Configuration management',
 ];
+
+/** The switches of the Security module (RivetCore rc.86): turned on under Administration > Endpoint agent > Security module, not with the automation switches. */
+const RIVET_RMM_SECURITY_FEATURES = ['security_config', 'security_providers', 'wazuh', 'clamav', 'config_management'];
 
 // ------------------------------------------------------------------ the internal call into the technician API
 
@@ -127,7 +135,8 @@ function rivetRmmAutoPage(\mysqli $mysqli, string $feature, int $userId, string 
         return null;
     }
     if ($feature !== '' && !rivetRmmFeatureOn($feature, $mysqli)) {   // '' = a page of the core device module that has no sub-switch (device groups, device approvals)
-        rivetRmmAutoDenied((RIVET_RMM_AUTO_FEATURES[$feature] ?? 'This part of the endpoint agent') . ' is switched off. An administrator can turn it on under Administration > Endpoint agent > Policies, scripts, alerting, patching and software deployment.',
+        rivetRmmAutoDenied((RIVET_RMM_AUTO_FEATURES[$feature] ?? 'This part of the endpoint agent') . ' is switched off. An administrator can turn it on under Administration > Endpoint agent > '
+            . (in_array($feature, RIVET_RMM_SECURITY_FEATURES, true) ? 'Security module.' : 'Policies, scripts, alerting, patching and software deployment.'),
             'Switched off');
 
         return null;
@@ -139,6 +148,8 @@ function rivetRmmAutoPage(\mysqli $mysqli, string $feature, int $userId, string 
         return null;
     }
     $GLOBALS['rmm_auto_scripts'] = true;   // includes/footer.php links js/rmm_automation.js only when this is set
+    require_once __DIR__ . '/rmm_nav_tabs.php';
+    echo rivetRmmNavTabs($userId);   // the tab strip of the page's group (Alerts, Scripts, Policies, Safety); '' for any other page
 
     return ['uid' => $userId, 'name' => $userName, 'csrf' => (string) ($_SESSION['csrf_token'] ?? ''), 'perm' => $perm, 'mysqli' => $mysqli];
 }
@@ -265,7 +276,7 @@ function rivetRmmAutoScopeData(\mysqli $mysqli, int $userId): array
     foreach ($read->tags($visible) as $t) {
         $out['tags'][(int) $t['tag_id']] = (string) $t['name'];
     }
-    foreach ($read->listDevices([], $visible, 500, 0)['items'] as $d) {
+    foreach ($read->listDevices([], $visible, 500, 0, false)['items'] as $d) {
         $out['devices'][(int) $d['device_id']] = (string) $d['hostname'];
     }
     foreach ($read->automation()?->policyStore()->all() ?? [] as $p) {
@@ -273,6 +284,54 @@ function rivetRmmAutoScopeData(\mysqli $mysqli, int $userId): array
     }
 
     return $out;
+}
+
+/**
+ * The choices of ONE scope type for the lazy pickers (agent/rmm_scope_options.php), filtered by what was typed, at most $limit of them. Same visibility rules
+ * as rivetRmmAutoScopeData(), but only the asked-for list is read (the whole picker used to be built on every page load).
+ *
+ * @return array{options:list<array{id:int,name:string}>,more:bool}
+ */
+function rivetRmmAutoScopeOptions(\mysqli $mysqli, int $userId, string $type, string $q = '', int $limit = 100): array
+{
+    $rmm = rivetRmmModule($mysqli);
+    $visible = $rmm->authorizer()->visibleClientIds($userId);
+    $read = $rmm->readModel();
+    $q = trim(mb_substr($q, 0, 100));
+    $like = '%' . addcslashes($mysqli->real_escape_string($q), '%_') . '%';
+    $scope = '';
+    if ($visible !== null) {
+        $scope = $visible === [] ? ' AND 1 = 0' : ' AND %s IN (' . implode(',', array_map('intval', $visible)) . ')';
+    }
+    $rows = [];
+    if ($type === 'client') {
+        $r = mysqli_query($mysqli, 'SELECT client_id, client_name FROM clients WHERE client_archived_at IS NULL' . sprintf($scope, 'client_id') . ($q !== '' ? " AND client_name LIKE '$like'" : '') . ' ORDER BY client_name LIMIT ' . ($limit + 1));
+        while ($r && ($row = mysqli_fetch_assoc($r))) {
+            $rows[] = ['id' => (int) $row['client_id'], 'name' => (string) $row['client_name']];
+        }
+    } elseif ($type === 'site') {
+        $r = mysqli_query($mysqli, 'SELECT l.location_id, l.location_name, c.client_name FROM locations l JOIN clients c ON c.client_id = l.location_client_id WHERE l.location_archived_at IS NULL'
+            . sprintf($scope, 'l.location_client_id') . ($q !== '' ? " AND (l.location_name LIKE '$like' OR c.client_name LIKE '$like')" : '') . ' ORDER BY c.client_name, l.location_name LIMIT ' . ($limit + 1));
+        while ($r && ($row = mysqli_fetch_assoc($r))) {
+            $rows[] = ['id' => (int) $row['location_id'], 'name' => (string) $row['client_name'] . ' / ' . (string) $row['location_name']];
+        }
+    } elseif ($type === 'group' || $type === 'tag') {
+        $all = $type === 'group' ? $read->groups($visible) : $read->tags($visible);
+        foreach ($all as $g) {
+            $name = (string) $g['name'];
+            if ($q === '' || mb_stripos($name, $q) !== false) {
+                $rows[] = ['id' => (int) $g[$type . '_id'], 'name' => $name];
+            }
+        }
+        usort($rows, static fn (array $a, array $b): int => strcasecmp($a['name'], $b['name']));
+    } elseif ($type === 'device') {
+        foreach ($read->listDevices($q !== '' ? ['q' => $q] : [], $visible, $limit + 1, 0, false)['items'] as $d) {
+            $rows[] = ['id' => (int) $d['device_id'], 'name' => (string) $d['hostname']];
+        }
+    }
+    $more = count($rows) > $limit;
+
+    return ['options' => array_slice($rows, 0, $limit), 'more' => $more];
 }
 
 /** Text for a scope: "All devices", "Client Acme", "Tag VIP", "Device WIN1" ... Unknown ids read as "#id". */
@@ -372,7 +431,7 @@ function rivetRmmAutoReadScope(string $prefix, array $types): array
 function rivetRmmAutoSafeReturn(?string $to, string $default = '/agent/rmm_fleet.php'): string
 {
     $to = (string) $to;
-    if (preg_match('~^/agent/(rmm_[a-z_]+|asset_details)\.php(\?[A-Za-z0-9_=&%.\-\[\]+]*)?(#[A-Za-z0-9_-]*)?$~', $to) === 1 && !str_contains($to, '//')) {
+    if (preg_match('~^/(?:agent/(?:rmm_[a-z_]+|security_[a-z_]+|config_[a-z_]+|asset_details)|admin/settings_security_connections)\.php(\?[A-Za-z0-9_=&%.\-\[\]+]*)?(#[A-Za-z0-9_-]*)?$~', $to) === 1 && !str_contains($to, '//')) {
         return $to;
     }
 
