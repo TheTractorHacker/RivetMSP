@@ -176,6 +176,25 @@ $admin_current_page = basename($_SERVER['PHP_SELF']);
                 </li>
 
                 <?php
+                // Configuration management (RivetCore rc.86): administrators only, here under Administration; drawn only while the switch is on and the pages are available.
+                $cfg_entry = null;
+                if (!empty($session_is_admin) && !empty($config_core_rmm_enabled) && lookupUserPermission('module_rmm') >= 1) {
+                    require_once dirname(__DIR__, 2) . '/includes/rmm_bootstrap.php';
+                    require_once dirname(__DIR__, 2) . '/includes/rmm_nav_tabs.php';
+                    $cfg_entry = rivetRmmEnabled($mysqli) ? (rivetRmmNavGroupEntries((int) $session_user_id)['configuration'] ?? null) : null;
+                }
+                {
+                    if ($cfg_entry !== null) { ?>
+                <li class="nav-item">
+                    <a href="<?php echo nullable_htmlentities($cfg_entry['href']); ?>" class="nav-link">
+                        <span class="nav-link-icon"><i class="fas <?php echo nullable_htmlentities($cfg_entry['icon']); ?>"></i></span>
+                        <span class="nav-link-title"><?php echo nullable_htmlentities($cfg_entry['title']); ?></span>
+                    </a>
+                </li>
+                <?php }
+                } ?>
+
+                <?php
                 $sql_custom_links = mysqli_query($mysqli, "SELECT * FROM custom_links
                     WHERE custom_link_location = 4 AND custom_link_archived_at IS NULL
                     ORDER BY custom_link_order ASC, custom_link_name ASC"

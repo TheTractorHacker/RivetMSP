@@ -382,7 +382,7 @@ foreach ($section_pages as $key => $pages) {
                         }
                         // ONE entry per group (Alerts, Automation: RivetCore navigation manifest): its pages are tabs across the top of each page (includes/rmm_nav_tabs.php). Same gates as before, per page.
                         foreach (rivetRmmNavGroupEntries((int) $session_user_id) as $gk_entry => $ge) {
-                            if ($gk_entry === 'security' || $gk_entry === 'configuration') { continue; }   // the Security hub is its own section, below
+                            if ($gk_entry === 'security') { continue; }   // the Security hub is its own section, below
                             $nav_add($gk_entry === 'alerts' ? 'overview' : 'automation', $ge['href'], $ge['title'], $ge['icon'], array_merge($ge['pages'], rivetRmmNavGroupExtraPages($gk_entry)));
                         }
                         $nav_add('devices', '/agent/network.php', 'Network', 'fa-network-wired', ['network.php', 'firewalls.php']);
@@ -427,8 +427,8 @@ foreach ($section_pages as $key => $pages) {
                 // With every Security switch off nothing here is printed.
                 if ($rmm_nav_agent && lookupUserPermission("module_rmm") >= 1) {
                     require_once dirname(__DIR__, 2) . '/includes/rmm_nav_tabs.php';
-                    foreach (['security', 'configuration'] as $sec_key) {
-                    $sec_entry = rivetRmmNavGroupEntries((int) $session_user_id)[$sec_key] ?? null;
+                    {
+                    $sec_entry = rivetRmmNavGroupEntries((int) $session_user_id)['security'] ?? null;
                     if ($sec_entry !== null) { ?>
                 <li class="nav-item mt-3<?php if (in_array($current_page, $sec_entry['pages'], true)) { echo ' active'; } ?>">
                     <a href="<?php echo nullable_htmlentities($sec_entry['href']); ?>" class="nav-link<?php if (in_array($current_page, $sec_entry['pages'], true)) { echo ' active'; } ?>">
