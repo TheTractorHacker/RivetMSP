@@ -89,6 +89,12 @@ $ok('super admin publish needs no approval', str_contains($b, '"success":true') 
 $ok('unknown action refused', str_contains($b, '"success":false'));
 [, , $b] = $act('tess', ['action' => 'config_profile_delete', 'client_id' => 5, 'profile_id' => $pid]);
 $ok('technician deletes the profile (' . trim(substr($b, 0, 100)) . ')', str_contains($b, '"success":true'));
+[, , $b] = scratchHttp($app, 'GET', '/admin/settings.php', null, 'ada');
+$ok('administrator: Configuration management is under Administration', str_contains($b, 'href="/agent/config_profiles.php"') && str_contains($b, 'Configuration management'));
+[, , $b] = scratchHttp($app, 'GET', '/agent/config_profiles.php', null, 'ada');
+$ok('and no longer a top-level item of the main menu', substr_count($b, 'Configuration management') === 0 || !preg_match('~<li class="nav-item mt-3[^>]*>\\s*<a href="/agent/config_profiles.php~', $b));
+[, , $b] = scratchHttp($app, 'GET', '/agent/config_profiles.php', null, 'lee');
+$ok('non-admin: no Configuration management item in the menu', !str_contains($b, 'nav-link-title">Configuration management'));
 $feat(['security_config' => true, 'security_providers' => true]);
 [$st, , $b] = scratchHttp($app, 'GET', '/agent/config_profiles.php', null, 'ada');
 $ok("config_management off: switched-off notice ($st)", str_contains($b, 'switched off'));
