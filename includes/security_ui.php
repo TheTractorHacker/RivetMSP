@@ -473,3 +473,163 @@ function rivetSecFindingsPage(array $vm, array $ctx, array $clients, bool $threa
 
     return $o . $t . '</tbody></table></div></div>' . ($vm['capped'] ? '<p class="small text-muted mt-2">Showing the most severe 200. Narrow the filters to see the rest.</p>' : '');
 }
+
+// ---------------------------------------------------------------- ClamAV and Quarantine
+
+/**
+ * The client's enrolled devices with ClamAV's last reported state. The client was chosen from the user's visible clients (rivetSecClient), the state store applies security.view,
+ * and the scan and status buttons go through Core's routes, which check the device's own client again.
+ *
+ * @return array{error:string,client_id:int,devices:list<array<string,mixed>>,capped:bool}
+ */
+function rivetSecClamavView(array $ctx, int $clientId): array
+{
+    $vm = ['error' => '', 'client_id' => $clientId, 'devices' => [], 'capped' => false];
+    if ($clientId < 1) {
+        return $vm;
+    }
+    try {
+        $states = [];
+        foreach (rivetRmmModule($ctx['mysqli'])->securityDeviceStates()->forProvider($ctx['uid'], $clientId, 'clamav') as $s) {
+            $states[$s->deviceId] = $s;
+        }
+        $r = mysqli_query($ctx['mysqli'], 'SELECT device_id, hostname, os, asset_id FROM endpoint_agent_devices WHERE client_id = ' . $clientId . ' AND revoked_at IS NULL AND retired_at IS NULL ORDER BY hostname LIMIT 201');
+        $now = new \DateTimeImmutable('now', new \DateTimeZone('UTC'));
+        while ($r && ($row = mysqli_fetch_assoc($r))) {
+            if (count($vm['devices']) >= 200) {
+                $vm['capped'] = true;
+                break;
+            }
+            $s = $states[(int) $row['device_id']] ?? null;
+            $vm['devices'][] = ['device_id' => (int) $row['device_id'], 'hostname' => (string) $row['hostname'], 'os' => (string) $row['os'], 'asset_id' => (int) $row['asset_id'],
+                'reported' => $s !== null, 'version' => $s?->installedVersion, 'health' => $s?->serviceHealth->value ?? 'unknown', 'sig_age' => $s?->signatureAgeSeconds($now),
+                'last_seen' => $s?->lastSeen?->format('Y-m-d H:i:s') . ($s?->lastSeen ? ' UTC' : '')];
+        }
+    } catch (\Throwable $e) {
+        error_log('ClamAV view failed: ' . get_class($e) . ': ' . $e->getMessage());
+        $vm['error'] = 'ClamAV data could not be read. Run Update Database (the ClamAV tables come from RivetCore migration 0068).';
+    }
+
+    return $vm;
+}
+
+function rivetSecClamavPage(array $vm, array $ctx, array $clients): string
+{
+    $page = '/agent/security_clamav.php';
+    $o = rmmxHead('virus-slash', 'ClamAV', 'On-demand and scheduled virus scans through the endpoint agent. ClamAV stays a separate program on each computer; Rivet starts it, reads what it finds and, when a person asks, moves one file into quarantine. It is not real-time protection.');
+    $o .= rivetSecClientPicker($page, $clients, $vm['client_id']);
+    if ($vm['client_id'] < 1) {
+        return $o . rmmxEmpty('building', 'No client to show', 'You do not have access to any client.');
+    }
+    if ($vm['error'] !== '') {
+        return $o . '<div class="alert alert-danger" role="alert">' . rmmH($vm['error']) . '</div>';
+    }
+    if ($vm['devices'] === []) {
+        return $o . rmmxEmpty('desktop', 'No enrolled computers', 'Enrol a computer with the endpoint agent first.');
+    }
+    $manage = rivetSecCan($ctx, 'security.manage', $vm['client_id']);
+    $return = $page . '?client_id=' . $vm['client_id'];
+    $t = '<div class="card"><div class="table-responsive"><table class="table table-vcenter card-table"><thead><tr><th>Computer</th><th>ClamAV</th><th>State</th><th>Signatures</th><th>Last reported</th><th></th></tr></thead><tbody>';
+    foreach ($vm['devices'] as $d) {
+        $name = rmmH($d['hostname'] !== '' ? $d['hostname'] : 'Device ' . $d['device_id']);
+        $host = $d['asset_id'] > 0 ? '<a href="/agent/asset_details.php?asset_id=' . $d['asset_id'] . '">' . $name . '</a>' : $name;
+        if (!$d['reported']) {
+            $state = rivetRmmUiPill('off', 'Not checked yet');
+            $ver = '<span class="text-muted">-</span>';
+            $sig = '<span class="text-muted">-</span>';
+        } else {
+            $state = rivetSecHealthPill($d['health']);
+            $ver = $d['version'] !== null ? rmmH($d['version']) : '<span class="text-muted">Not installed</span>';
+            $sig = $d['sig_age'] === null ? '<span class="text-muted">-</span>' : rmmH(rivetSecAge($d['sig_age'])) . ' old' . ($d['sig_age'] > 259200 ? ' ' . rivetRmmUiPill('warn', 'Stale') : '');
+        }
+        $t .= '<tr><td>' . $host . '<div class="small text-muted">' . rmmH($d['os']) . '</div></td><td>' . $ver . '</td><td>' . $state . '</td><td>' . $sig . '</td><td>' . ($d['last_seen'] !== '' ? rmmxWhen($d['last_seen']) : '<span class="text-muted">-</span>') . '</td>';
+        // A status check only reads (security.view); a scan is security.manage.
+        $check = rivetRmmAutoActionForm('security', 'clamav_status', ['client_id' => $vm['client_id'], 'device_id' => $d['device_id']], $ctx['csrf'], $return, 'Check now', 'btn btn-sm btn-outline-secondary', '', 'Ask the computer what ClamAV version and signatures it has');
+        $scan = '';
+        if ($manage) {
+            $scan = '<details class="d-inline-block align-top"><summary class="btn btn-sm btn-outline-secondary">Scan...</summary>'
+                . '<form method="post" action="/agent/post/security.php" class="card card-body mt-1 position-absolute shadow" style="z-index:5;min-width:300px">' . rivetRmmAutoHidden($ctx['csrf'], $return)
+                . '<input type="hidden" name="action" value="clamav_scan"><input type="hidden" name="client_id" value="' . $vm['client_id'] . '"><input type="hidden" name="device_id" value="' . $d['device_id'] . '">'
+                . '<label class="form-label small" for="sp' . $d['device_id'] . '">Folders to scan (one full path per line)</label>'
+                . '<textarea class="form-control form-control-sm" rows="3" id="sp' . $d['device_id'] . '" name="paths" required placeholder="' . ($d['os'] === 'windows' ? 'C:\\Users' : '/home') . '"></textarea>'
+                . '<div class="form-check mt-2"><input class="form-check-input" type="checkbox" name="recursive" value="1" checked id="sr' . $d['device_id'] . '"><label class="form-check-label small" for="sr' . $d['device_id'] . '">Include subfolders</label></div>'
+                . '<button class="btn btn-sm btn-primary mt-2">Start scan</button><div class="form-text">Nothing is moved or deleted by a scan.</div></form></details>';
+        }
+        $t .= '<td class="text-nowrap">' . $check . $scan . '</td>';
+        $t .= '</tr>';
+    }
+
+    return $o . $t . '</tbody></table></div></div>' . ($vm['capped'] ? '<p class="small text-muted mt-2">Showing the first 200 computers.</p>' : '')
+        . '<p class="small text-muted mt-2">A check or a scan is a signed job; the computer answers at its next check-in and the result appears here and under Threat detections. Needs the Jobs switch and an agent built with ClamAV support.</p>';
+}
+
+/**
+ * Quarantine records of one client (a quarantined file is held on its computer, never copied to the server).
+ *
+ * @return array{error:string,client_id:int,items:list<array<string,mixed>>,status:string}
+ */
+function rivetSecQuarantineView(array $ctx, array $get, int $clientId): array
+{
+    $status = isset($get['status']) && is_string($get['status']) && in_array($get['status'], ['quarantined', 'restored', 'false_positive', 'deleted'], true) ? $get['status'] : '';
+    $vm = ['error' => '', 'client_id' => $clientId, 'items' => [], 'status' => $status];
+    if ($clientId < 1) {
+        return $vm;
+    }
+    $q = ['client_id' => (string) $clientId, 'limit' => '200'];
+    if ($status !== '') {
+        $q['status'] = $status;
+    }
+    $r = rivetSecApi($ctx, 'GET', ['clamav', 'quarantine'], $q);
+    if (!$r['ok']) {
+        $vm['error'] = $r['error'] !== '' ? $r['error'] : 'Quarantine could not be read.';
+
+        return $vm;
+    }
+    $vm['items'] = is_array($r['data']['items'] ?? null) ? $r['data']['items'] : [];
+
+    return $vm;
+}
+
+function rivetSecQuarantinePage(array $vm, array $ctx, array $clients): string
+{
+    $page = '/agent/security_quarantine.php';
+    $o = rmmxHead('lock', 'Quarantine', 'Files ClamAV found that have been moved into quarantine. The file stays on its computer, locked away from running; Rivet keeps only a record. Restore puts it back where it was, "Not a threat" restores it and records that the scanner was wrong, Delete removes it for good.');
+    $o .= rivetSecClientPicker($page, $clients, $vm['client_id']);
+    if ($vm['client_id'] < 1) {
+        return $o . rmmxEmpty('building', 'No client to show', 'You do not have access to any client.');
+    }
+    $o .= '<form method="get" action="' . $page . '" class="d-flex align-items-end mb-3" style="gap:10px"><input type="hidden" name="client_id" value="' . $vm['client_id'] . '"><div><label class="form-label small mb-0" for="qs">Status</label><select class="form-select form-select-sm" id="qs" name="status"><option value="">Any</option>';
+    foreach (['quarantined' => 'In quarantine', 'restored' => 'Restored', 'false_positive' => 'Not a threat', 'deleted' => 'Deleted'] as $v => $l) {
+        $o .= '<option value="' . $v . '"' . ($vm['status'] === $v ? ' selected' : '') . '>' . rmmH($l) . '</option>';
+    }
+    $o .= '</select></div><button class="btn btn-sm btn-outline-secondary">Filter</button></form>';
+    if ($vm['error'] !== '') {
+        return $o . '<div class="alert alert-danger" role="alert">' . rmmH($vm['error']) . '</div>';
+    }
+    if ($vm['items'] === []) {
+        return $o . rmmxEmpty('lock-open', 'Nothing in quarantine', 'Files appear here once they have been quarantined.');
+    }
+    $devices = rivetSecDevices($ctx['mysqli'], array_map(static fn (array $x): int => (int) $x['device_id'], $vm['items']));
+    $manage = rivetSecCan($ctx, 'security.manage', $vm['client_id']);
+    $return = $page . '?' . http_build_query(array_filter(['client_id' => $vm['client_id'], 'status' => $vm['status']], static fn ($v): bool => $v !== ''));
+    $words = ['quarantined' => ['warn', 'In quarantine'], 'restored' => ['info', 'Restored'], 'false_positive' => ['ok', 'Not a threat'], 'deleted' => ['off', 'Deleted']];
+    $t = '<div class="card"><div class="table-responsive"><table class="table table-vcenter card-table"><thead><tr><th>Threat</th><th>File</th><th>Computer</th><th>Size</th><th>Status</th><th>Since</th>' . ($manage ? '<th></th>' : '') . '</tr></thead><tbody>';
+    foreach ($vm['items'] as $x) {
+        [$k, $w] = $words[(string) $x['status']] ?? ['off', (string) $x['status']];
+        $t .= '<tr><td>' . rmmH((string) $x['threat']) . '</td><td class="small font-monospace text-break">' . rmmH((string) $x['original_path']) . '</td><td>' . rivetSecDeviceLink($devices, (int) $x['device_id']) . '</td><td>'
+            . rmmH(number_format(((int) $x['size_bytes']) / 1024, 1)) . ' KB</td><td>' . rivetRmmUiPill($k, $w) . '</td><td>' . rmmxWhen($x['quarantined_at'] ?? null) . '</td>';
+        if ($manage) {
+            $acts = '';
+            if ($x['status'] === 'quarantined') {
+                $f = ['client_id' => $vm['client_id'], 'item_id' => (int) $x['id']];
+                $acts = rivetRmmAutoActionForm('security', 'quarantine_restore', $f, $ctx['csrf'], $return, 'Restore', 'btn btn-sm btn-outline-secondary', 'Put this file back where it was? It will be able to run again.')
+                    . ' ' . rivetRmmAutoActionForm('security', 'quarantine_false_positive', $f, $ctx['csrf'], $return, 'Not a threat', 'btn btn-sm btn-outline-success', 'Restore this file and record that ClamAV was wrong about it?')
+                    . ' ' . rivetRmmAutoActionForm('security', 'quarantine_delete', $f, $ctx['csrf'], $return, 'Delete', 'btn btn-sm btn-outline-danger', 'Delete this file from the computer for good? This cannot be undone.');
+            }
+            $t .= '<td class="text-nowrap">' . $acts . '</td>';
+        }
+        $t .= '</tr>';
+    }
+
+    return $o . $t . '</tbody></table></div></div>' . rivetRmmAutoConfirmModal() . '<p class="small text-muted mt-2">A restore or delete is a signed job. The record changes when the computer confirms it, at its next check-in.</p>';
+}
