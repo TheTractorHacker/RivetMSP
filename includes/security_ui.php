@@ -59,13 +59,14 @@ function rivetSecClient(array $ctx, array $get): array
 }
 
 /** A client chooser (a GET form back to the same page). */
-function rivetSecClientPicker(string $page, array $clients, int $selected): string
+function rivetSecClientPicker(string $page, array $clients, int $selected, bool $withAll = false): string
 {
-    if (count($clients) < 2) {
+    if (count($clients) < 2 && !$withAll) {
         return $clients === [] ? '' : '<p class="text-muted small mb-3">Client: <strong>' . rmmH((string) reset($clients)) . '</strong></p>';
     }
     $o = '<form method="get" action="' . rmmH($page) . '" class="d-flex align-items-center mb-3" style="gap:8px"><label for="sec-client" class="form-label mb-0">Client</label>'
-        . '<select id="sec-client" name="client_id" class="form-select form-select-sm w-auto" data-sec-autosubmit>';
+        . '<select id="sec-client" name="client_id" class="form-select form-select-sm w-auto" data-sec-autosubmit>'
+        . ($withAll ? '<option value="0"' . ($selected === 0 ? ' selected' : '') . '>All clients</option>' : '');
     foreach ($clients as $id => $name) {
         $o .= '<option value="' . (int) $id . '"' . ($id === $selected ? ' selected' : '') . '>' . rmmH($name) . '</option>';
     }
@@ -179,4 +180,296 @@ function rivetSecWazuhPage(array $vm, array $ctx, array $clients): string
     }
 
     return $o . '<p class="small text-muted mt-3 mb-0">Passwords are stored sealed and never shown again. An internal manager (the usual case) needs its network listed under "Internal networks"; loopback, link-local and cloud-metadata addresses are never allowed.</p></div></div>';
+}
+
+// ---------------------------------------------------------------- Overview, Findings, Threats
+
+/** Severity (critical, high, medium, low, info) as an icon-and-word pill. */
+function rivetSecSevPill(string $sev): string
+{
+    return match ($sev) {
+        'critical' => rivetRmmUiPill('crit', 'Critical'),
+        'high' => rivetRmmUiPill('crit', 'High'),
+        'medium' => rivetRmmUiPill('warn', 'Medium'),
+        'low' => rivetRmmUiPill('info', 'Low'),
+        default => rivetRmmUiPill('off', ucfirst($sev !== '' ? $sev : 'info')),
+    };
+}
+
+/** A finding's status as a pill. */
+function rivetSecStatusPill(string $status): string
+{
+    return match ($status) {
+        'open' => rivetRmmUiPill('warn', 'Open'),
+        'acknowledged' => rivetRmmUiPill('info', 'Acknowledged'),
+        'resolved' => rivetRmmUiPill('ok', 'Resolved'),
+        'ignored' => rivetRmmUiPill('off', 'Ignored'),
+        default => rivetRmmUiPill('off', ucfirst($status)),
+    };
+}
+
+/**
+ * Host name and asset page for device ids that Core already returned for this user (so no scope decision is made here).
+ *
+ * @param list<int> $ids
+ * @return array<int,array{hostname:string,asset_id:int}>
+ */
+function rivetSecDevices(\mysqli $mysqli, array $ids): array
+{
+    $ids = array_values(array_unique(array_filter(array_map('intval', $ids), static fn (int $i): bool => $i > 0)));
+    if ($ids === []) {
+        return [];
+    }
+    $out = [];
+    $r = mysqli_query($mysqli, 'SELECT device_id, hostname, asset_id FROM endpoint_agent_devices WHERE device_id IN (' . implode(',', array_slice($ids, 0, 500)) . ')');
+    while ($r && ($row = mysqli_fetch_assoc($r))) {
+        $out[(int) $row['device_id']] = ['hostname' => (string) $row['hostname'], 'asset_id' => (int) $row['asset_id']];
+    }
+
+    return $out;
+}
+
+/** A device name, linked to its asset page when it has one. */
+function rivetSecDeviceLink(array $devices, int $deviceId): string
+{
+    $d = $devices[$deviceId] ?? null;
+    if ($d === null) {
+        return $deviceId > 0 ? '<span class="text-muted">Device ' . $deviceId . '</span>' : '<span class="text-muted">-</span>';
+    }
+    $name = rmmH($d['hostname'] !== '' ? $d['hostname'] : 'Device ' . $deviceId);
+
+    return $d['asset_id'] > 0 ? '<a href="/agent/asset_details.php?asset_id=' . $d['asset_id'] . '">' . $name . '</a>' : $name;
+}
+
+/** UI hint only (Core decides again on every action): may this user change security data of this client? */
+function rivetSecCan(array $ctx, string $ability, int $clientId): bool
+{
+    require_once __DIR__ . '/nav_manifest.php';
+
+    return rivetNavSecurityPolicy()->can($ctx['uid'], $ability, 'client', $clientId);
+}
+
+/** A link on the finding to the provider's own console, only when it is a plain web address. */
+function rivetSecRefLink(string $ref): string
+{
+    return preg_match('#^https://[^\s"<>]+$#', $ref) === 1 ? ' <a href="' . rmmH($ref) . '" target="_blank" rel="noopener noreferrer" title="Open in the provider\'s console"><i class="fas fa-external-link-alt small" aria-hidden="true"></i><span class="visually-hidden">Open in console</span></a>' : '';
+}
+
+/**
+ * The Overview: one read of Core's dashboard (no network call to any provider), for one client or for every client the user may see.
+ *
+ * @return array{error:string,client_id:int,data:array<string,mixed>}
+ */
+function rivetSecOverviewView(array $ctx, array $get, array $clients): array
+{
+    $want = isset($get['client_id']) && is_string($get['client_id']) && ctype_digit($get['client_id']) ? (int) $get['client_id'] : 0;
+    $cid = isset($clients[$want]) ? $want : 0;
+    $r = rivetSecApi($ctx, 'GET', ['security'], $cid > 0 ? ['client_id' => (string) $cid] : []);
+
+    return ['error' => $r['ok'] ? '' : ($r['error'] !== '' ? $r['error'] : 'The overview could not be read.'), 'client_id' => $cid, 'data' => $r['ok'] ? $r['data'] : []];
+}
+
+function rivetSecAge(?int $seconds): string
+{
+    if ($seconds === null) {
+        return '-';
+    }
+
+    return $seconds < 3600 ? intdiv($seconds, 60) . ' min' : ($seconds < 172800 ? intdiv($seconds, 3600) . ' h' : intdiv($seconds, 86400) . ' d');
+}
+
+function rivetSecOverviewPage(array $vm, array $ctx, array $clients): string
+{
+    $page = '/agent/security.php';
+    $o = rmmxHead('shield-alt', 'Security overview', 'How the security tools on your endpoints are doing: connections, coverage, open findings and stale signatures. Read from what the tools last reported; nothing here calls a provider.');
+    $o .= rivetSecClientPicker($page, $clients, $vm['client_id'], true);
+    if ($vm['error'] !== '') {
+        return $o . '<div class="alert alert-danger" role="alert">' . rmmH($vm['error']) . '</div>';
+    }
+    $d = $vm['data'];
+    $ps = is_array($d['provider_summary'] ?? null) ? $d['provider_summary'] : [];
+    $cov = is_array($d['coverage'] ?? null) ? $d['coverage'] : [];
+    $fin = is_array($d['findings'] ?? null) ? $d['findings'] : [];
+    $sev = is_array($fin['by_severity'] ?? null) ? $fin['by_severity'] : [];
+    $stale = is_array($d['stale'] ?? null) ? $d['stale'] : [];
+    $providers = is_array($d['providers'] ?? null) ? $d['providers'] : [];
+    if ($providers === [] && (int) ($cov['devices_covered'] ?? 0) === 0 && (int) ($fin['open_total'] ?? 0) === 0) {
+        return $o . rmmxEmpty('shield-alt', 'Nothing connected yet', 'Connect a client to Wazuh, or switch on ClamAV, and the first results appear here.',
+            '<a class="btn btn-primary" href="/agent/security_wazuh.php' . ($vm['client_id'] > 0 ? '?client_id=' . $vm['client_id'] : '') . '">Open Wazuh</a>');
+    }
+    $down = (int) ($ps['down'] ?? 0) + (int) ($ps['degraded'] ?? 0);
+    $pct = $cov['percent'] ?? null;
+    $o .= rmmxKpiGrid([
+        ['icon' => 'fa-plug', 'value' => (string) (int) ($ps['ok'] ?? 0) . '/' . count($providers), 'label' => 'Connections healthy', 'tone' => $down > 0 ? 'warn' : 'ok', 'sub' => $down > 0 ? $down . ' need attention' : ''],
+        ['icon' => 'fa-desktop', 'value' => $pct === null ? '-' : rtrim(rtrim(number_format((float) $pct, 1), '0'), '.') . '%', 'label' => 'Devices covered', 'tone' => 'neutral',
+            'sub' => (int) ($cov['devices_covered'] ?? 0) . ' of ' . (int) ($cov['devices_total'] ?? 0)],
+        ['icon' => 'fa-bug', 'value' => (string) (int) ($sev['critical'] ?? 0), 'label' => 'Critical findings', 'tone' => (int) ($sev['critical'] ?? 0) > 0 ? 'danger' : 'neutral', 'sub' => (int) ($sev['high'] ?? 0) . ' high'],
+        ['icon' => 'fa-clipboard-list', 'value' => (string) (int) ($fin['open_total'] ?? 0), 'label' => 'Open findings', 'tone' => 'neutral'],
+        ['icon' => 'fa-hourglass-half', 'value' => (string) (int) ($stale['signatures_count'] ?? 0), 'label' => 'Stale signatures', 'tone' => (int) ($stale['signatures_count'] ?? 0) > 0 ? 'warn' : 'neutral',
+            'sub' => (int) ($stale['rules_count'] ?? 0) . ' stale rule sets'],
+    ]);
+    $ids = [];
+    foreach (['top_devices', 'recent_threats'] as $k) {
+        foreach (is_array($d[$k] ?? null) ? $d[$k] : [] as $x) {
+            $ids[] = (int) ($x['device_id'] ?? 0);
+        }
+    }
+    foreach (['signatures', 'rules'] as $k) {
+        foreach (is_array($stale[$k] ?? null) ? $stale[$k] : [] as $x) {
+            $ids[] = (int) ($x['device_id'] ?? 0);
+        }
+    }
+    $devices = rivetSecDevices($ctx['mysqli'], $ids);
+    $cname = static fn (int $id): string => rmmH($clients[$id] ?? ('Client ' . $id));
+    $card = static fn (string $title, string $body, string $actions = ''): string => '<div class="card mb-3"><div class="card-header d-flex align-items-center"><h4 class="card-title mb-0 me-auto">' . rmmH($title) . '</h4>' . $actions . '</div>' . $body . '</div>';
+    if ($providers !== []) {
+        $t = '<div class="table-responsive"><table class="table table-vcenter card-table"><thead><tr><th>Client</th><th>Provider</th><th>State</th><th>Checked</th><th>Message</th></tr></thead><tbody>';
+        foreach ($providers as $p) {
+            $t .= '<tr><td>' . $cname((int) $p['client_id']) . '</td><td>' . rmmH(ucfirst((string) $p['provider'])) . (empty($p['enabled']) ? ' <span class="text-muted small">(disabled)</span>' : '') . '</td><td>' . rivetSecHealthPill((string) ($p['status'] ?? 'unknown'))
+                . (!empty($p['stale']) ? ' <span class="small text-muted">out of date</span>' : '') . '</td><td>' . rmmxWhen($p['checked_at'] ?? null) . '</td><td class="small">' . rmmH((string) ($p['message'] ?? '')) . '</td></tr>';
+        }
+        $o .= $card('Connections', $t . '</tbody></table></div>');
+    }
+    $top = is_array($d['top_devices'] ?? null) ? $d['top_devices'] : [];
+    if ($top !== []) {
+        $t = '<div class="table-responsive"><table class="table table-vcenter card-table"><thead><tr><th>Device</th><th>Client</th><th>Critical</th><th>High</th><th>Medium</th><th>Low</th><th>Open</th></tr></thead><tbody>';
+        foreach ($top as $x) {
+            $t .= '<tr><td>' . rivetSecDeviceLink($devices, (int) $x['device_id']) . '</td><td>' . $cname((int) $x['client_id']) . '</td><td>' . (int) $x['critical'] . '</td><td>' . (int) $x['high'] . '</td><td>' . (int) $x['medium'] . '</td><td>' . (int) $x['low'] . '</td><td><strong>' . (int) $x['open_total'] . '</strong></td></tr>';
+        }
+        $o .= $card('Devices with the most open findings', $t . '</tbody></table></div>', '<a class="small" href="/agent/security_findings.php' . ($vm['client_id'] > 0 ? '?client_id=' . $vm['client_id'] : '') . '">All findings</a>');
+    }
+    $threats = is_array($d['recent_threats'] ?? null) ? $d['recent_threats'] : [];
+    if ($threats !== []) {
+        $t = '<div class="table-responsive"><table class="table table-vcenter card-table"><thead><tr><th>Severity</th><th>Detection</th><th>Device</th><th>Client</th><th>Seen</th></tr></thead><tbody>';
+        foreach ($threats as $x) {
+            $t .= '<tr><td>' . rivetSecSevPill((string) $x['severity']) . '</td><td>' . rmmH((string) $x['title']) . rivetSecRefLink((string) ($x['ref'] ?? '')) . '</td><td>' . rivetSecDeviceLink($devices, (int) $x['device_id']) . '</td><td>' . $cname((int) $x['client_id']) . '</td><td>' . rmmxWhen($x['last_seen'] ?? null) . '</td></tr>';
+        }
+        $o .= $card('Recent detections', $t . '</tbody></table></div>', '<a class="small" href="/agent/security_threats.php' . ($vm['client_id'] > 0 ? '?client_id=' . $vm['client_id'] : '') . '">Threat detections</a>');
+    }
+    $st = [];
+    foreach (['signatures' => 'Signatures', 'rules' => 'Rules'] as $k => $label) {
+        foreach (is_array($stale[$k] ?? null) ? $stale[$k] : [] as $x) {
+            $st[] = '<tr><td>' . rivetSecDeviceLink($devices, (int) $x['device_id']) . '</td><td>' . $cname((int) $x['client_id']) . '</td><td>' . rmmH(ucfirst((string) $x['provider'])) . '</td><td>' . $label . '</td><td>' . rmmH(rivetSecAge((int) $x['age_seconds'])) . ' old</td></tr>';
+        }
+    }
+    if ($st !== []) {
+        $o .= $card('Out-of-date signatures and rules', '<div class="table-responsive"><table class="table table-vcenter card-table"><thead><tr><th>Device</th><th>Client</th><th>Provider</th><th>Kind</th><th>Age</th></tr></thead><tbody>' . implode('', $st) . '</tbody></table></div>');
+    }
+    $dep = is_array($d['deployments'] ?? null) ? $d['deployments'] : [];
+    if (!empty($dep['available']) && !empty($dep['items'])) {
+        $t = '<div class="table-responsive"><table class="table table-vcenter card-table"><thead><tr><th>Deployment</th><th>Client</th><th>Device</th><th>State</th><th>Created</th></tr></thead><tbody>';
+        foreach ($dep['items'] as $x) {
+            $t .= '<tr><td>#' . (int) $x['id'] . '</td><td>' . $cname((int) $x['client_id']) . '</td><td>' . rivetSecDeviceLink($devices, (int) ($x['device_id'] ?? 0)) . '</td><td>' . rmmH((string) $x['state']) . '</td><td>' . rmmxWhen($x['created_at'] ?? null) . '</td></tr>';
+        }
+        $o .= $card('Configuration deployments', $t . '</tbody></table></div>');
+    }
+
+    return $o;
+}
+
+const RIVET_SEC_THREAT_KINDS = ['threat', 'malware', 'virus', 'detection', 'intrusion'];
+const RIVET_SEC_SEVERITIES = ['critical', 'high', 'medium', 'low', 'info'];
+const RIVET_SEC_STATUSES = ['open', 'acknowledged', 'resolved', 'ignored'];
+
+/**
+ * Findings of one client, filtered; `threats` keeps only the detection kinds and hides resolved/ignored unless a status is chosen.
+ *
+ * @return array{error:string,client_id:int,items:list<array<string,mixed>>,filters:array<string,string>,capped:bool}
+ */
+function rivetSecFindingsView(array $ctx, array $get, int $clientId, bool $threats): array
+{
+    $pick = static fn (string $k, array $allowed): string => isset($get[$k]) && is_string($get[$k]) && in_array($get[$k], $allowed, true) ? $get[$k] : '';
+    $f = ['status' => $pick('status', RIVET_SEC_STATUSES), 'min_severity' => $pick('min_severity', RIVET_SEC_SEVERITIES), 'provider' => $pick('provider', ['wazuh', 'clamav'])];
+    $vm = ['error' => '', 'client_id' => $clientId, 'items' => [], 'filters' => $f, 'capped' => false];
+    if ($clientId < 1) {
+        return $vm;
+    }
+    $q = ['client_id' => (string) $clientId, 'limit' => '500'];
+    foreach (['status', 'min_severity'] as $k) {
+        if ($f[$k] !== '') {
+            $q[$k] = $f[$k];
+        }
+    }
+    $r = rivetSecApi($ctx, 'GET', ['security_findings'], $q);
+    if (!$r['ok']) {
+        $vm['error'] = $r['error'] !== '' ? $r['error'] : 'Findings could not be read.';
+
+        return $vm;
+    }
+    $items = is_array($r['data']['items'] ?? null) ? $r['data']['items'] : [];
+    $vm['capped'] = count($items) >= 500;
+    $items = array_values(array_filter($items, static function (array $x) use ($f, $threats): bool {
+        if ($f['provider'] !== '' && ($x['provider'] ?? '') !== $f['provider']) {
+            return false;
+        }
+        if ($threats && !in_array((string) ($x['kind'] ?? ''), RIVET_SEC_THREAT_KINDS, true)) {
+            return false;
+        }
+
+        return !$threats || $f['status'] !== '' || in_array((string) ($x['status'] ?? ''), ['open', 'acknowledged'], true);
+    }));
+    $rank = array_flip(RIVET_SEC_SEVERITIES);
+    usort($items, static fn (array $a, array $b): int => [$rank[$a['severity'] ?? 'info'] ?? 9, (string) ($b['last_seen'] ?? '')] <=> [$rank[$b['severity'] ?? 'info'] ?? 9, (string) ($a['last_seen'] ?? '')]);   // most severe first, newest first
+    $vm['items'] = array_slice($items, 0, 200);
+    $vm['capped'] = $vm['capped'] || count($items) > 200;
+
+    return $vm;
+}
+
+function rivetSecFindingsPage(array $vm, array $ctx, array $clients, bool $threats): string
+{
+    $page = $threats ? '/agent/security_threats.php' : '/agent/security_findings.php';
+    $o = $threats
+        ? rmmxHead('virus', 'Threat detections', 'Malware, virus and intrusion detections reported by your security tools. Acknowledge a detection to say someone is on it, resolve it when it is dealt with, or ignore it when it is a false alarm.')
+        : rmmxHead('clipboard-list', 'Findings', 'Everything the security tools reported for one client: vulnerabilities, configuration problems, file changes and detections. Each links to the tool that found it; Rivet keeps a summary, not a copy.');
+    $o .= rivetSecClientPicker($page, $clients, $vm['client_id']);
+    if ($vm['client_id'] < 1) {
+        return $o . rmmxEmpty('building', 'No client to show', 'You do not have access to any client.');
+    }
+    $f = $vm['filters'];
+    $sel = static function (string $name, string $label, array $opts, string $cur): string {
+        $h = '<div><label class="form-label small mb-0" for="sf_' . $name . '">' . rmmH($label) . '</label><select class="form-select form-select-sm" id="sf_' . $name . '" name="' . $name . '"><option value="">Any</option>';
+        foreach ($opts as $v) {
+            $h .= '<option value="' . rmmH($v) . '"' . ($v === $cur ? ' selected' : '') . '>' . rmmH(ucfirst($v)) . '</option>';
+        }
+
+        return $h . '</select></div>';
+    };
+    $o .= '<form method="get" action="' . $page . '" class="d-flex flex-wrap align-items-end mb-3" style="gap:10px"><input type="hidden" name="client_id" value="' . $vm['client_id'] . '">'
+        . $sel('status', 'Status', RIVET_SEC_STATUSES, $f['status']) . $sel('min_severity', 'At least', RIVET_SEC_SEVERITIES, $f['min_severity']) . $sel('provider', 'Tool', ['wazuh', 'clamav'], $f['provider'])
+        . '<button class="btn btn-sm btn-outline-secondary">Filter</button></form>';
+    if ($vm['error'] !== '') {
+        return $o . '<div class="alert alert-danger" role="alert">' . rmmH($vm['error']) . '</div>';
+    }
+    if ($vm['items'] === []) {
+        return $o . rmmxEmpty($threats ? 'check-circle' : 'clipboard-check', $threats ? 'No detections' : 'No findings', 'Nothing matches. If a tool is connected, results arrive after its next sync.');
+    }
+    $devices = rivetSecDevices($ctx['mysqli'], array_map(static fn (array $x): int => (int) ($x['device_id'] ?? 0), $vm['items']));
+    $manage = rivetSecCan($ctx, 'security.manage', $vm['client_id']);
+    $return = $page . '?' . http_build_query(array_filter(['client_id' => $vm['client_id']] + $f, static fn ($v): bool => $v !== '' && $v !== null));
+    $t = '<div class="card"><div class="table-responsive"><table class="table table-vcenter card-table"><thead><tr><th>Severity</th><th>Finding</th><th>Device</th><th>Tool</th><th>Status</th><th>Last seen</th>' . ($manage ? '<th></th>' : '') . '</tr></thead><tbody>';
+    foreach ($vm['items'] as $x) {
+        $status = (string) $x['status'];
+        $t .= '<tr><td>' . rivetSecSevPill((string) $x['severity']) . '</td><td>' . rmmH((string) $x['title']) . rivetSecRefLink((string) ($x['ref'] ?? '')) . '<div class="small text-muted">' . rmmH((string) ($x['kind'] ?? '')) . '</div></td><td>'
+            . rivetSecDeviceLink($devices, (int) ($x['device_id'] ?? 0)) . '</td><td>' . rmmH(ucfirst((string) $x['provider'])) . '</td><td>' . rivetSecStatusPill($status) . '</td><td>' . rmmxWhen($x['last_seen'] ?? null) . '</td>';
+        if ($manage) {
+            $btn = static function (string $to, string $label, string $cls) use ($x, $ctx, $return): string {
+                return rivetRmmAutoActionForm('security', 'set_finding_status', ['client_id' => (int) $x['client_id'], 'finding_id' => (int) $x['id'], 'status' => $to], $ctx['csrf'], $return, $label, 'btn btn-sm ' . $cls);
+            };
+            $acts = [];
+            if ($status === 'open') {
+                $acts[] = $btn('acknowledged', 'Acknowledge', 'btn-outline-secondary');
+            }
+            if ($status === 'open' || $status === 'acknowledged') {
+                $acts[] = $btn('resolved', 'Resolve', 'btn-outline-success');
+                $acts[] = $btn('ignored', 'Ignore', 'btn-outline-secondary');
+            } else {
+                $acts[] = $btn('open', 'Reopen', 'btn-outline-secondary');
+            }
+            $t .= '<td class="text-nowrap">' . implode(' ', $acts) . '</td>';
+        }
+        $t .= '</tr>';
+    }
+
+    return $o . $t . '</tbody></table></div></div>' . ($vm['capped'] ? '<p class="small text-muted mt-2">Showing the most severe 200. Narrow the filters to see the rest.</p>' : '');
 }
