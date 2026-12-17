@@ -21,7 +21,7 @@ function rivetRmmNavGroups(): array
     if ($groups !== null) {
         return $groups;
     }
-    $icons = ['alerts' => 'fa-bell', 'automation' => 'fa-bolt', 'patching_software' => 'fa-box', 'security' => 'fa-shield-alt', 'configuration' => 'fa-sliders-h', 'assets' => 'fa-desktop'];
+    $icons = ['alerts' => 'fa-bell', 'automation' => 'fa-bolt', 'patching_software' => 'fa-box', 'security' => 'fa-shield-alt', 'configuration' => 'fa-file-code', 'assets' => 'fa-desktop'];
     $groups = [];
     foreach (\RivetCore\Navigation\NavigationManifest::entries() as $e) {
         if (!isset($icons[$e->id]) || ($e->editions !== 'both' && $e->editions !== 'msp')) {

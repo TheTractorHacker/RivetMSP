@@ -4,8 +4,17 @@ require_once $_SERVER['DOCUMENT_ROOT'] . '/config.php';
 require_once $_SERVER['DOCUMENT_ROOT'] . '/functions.php';
 require_once $_SERVER['DOCUMENT_ROOT'] . '/includes/check_login.php';
 require_once $_SERVER['DOCUMENT_ROOT'] . '/includes/page_title.php';
+// A page may let managers in as well (define RIVET_ADMIN_OR_MANAGER before including this file): they get a one-item Administration menu, nothing else.
+$admin_shell_manager = false;
 if (!isset($session_is_admin) || !$session_is_admin) {
-    denyAccess("Tell your admin: Your role does not have admin access.");
+    if (defined('RIVET_ADMIN_OR_MANAGER') && !empty($session_user_id)) {
+        require_once $_SERVER['DOCUMENT_ROOT'] . '/vendor/autoload.php';
+        require_once $_SERVER['DOCUMENT_ROOT'] . '/includes/security_roles_guard.php';
+        $admin_shell_manager = rivetSecConfigAllowed($mysqli, (int) $session_user_id);
+    }
+    if (!$admin_shell_manager) {
+        denyAccess("Tell your admin: Your role does not have admin access.");
+    }
 }
 require_once $_SERVER['DOCUMENT_ROOT'] . '/includes/header.php';
 require_once $_SERVER['DOCUMENT_ROOT'] . '/includes/top_nav.php';

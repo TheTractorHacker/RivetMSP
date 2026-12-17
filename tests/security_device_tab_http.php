@@ -28,7 +28,7 @@ $m->query("UPDATE settings SET config_core_rmm_enabled = 1, config_rmm_approve_s
 $feat = fn (array $f) => $m->query("UPDATE endpoint_agent_settings SET enabled = 1, service_url = 'https://s.example.test', features_json = '" . $m->real_escape_string(json_encode($f)) . "' WHERE id = 1") && @unlink($app['dir'] . '/backups/rmm-state/rmm_state.json');
 $feat(['security_config' => true, 'security_providers' => true, 'config_management' => true, 'clamav' => true, 'wazuh' => true]);
 foreach (['ada', 'tess', 'vic', 'lee'] as $n) { scratchHttp($app, 'POST', '/login.php', ['login' => 1, 'email' => "$n@scratch.test", 'password' => $pw], $n); }
-$csrfOf = function (string $who) use (&$app) { [, , $pb] = scratchHttp($app, 'GET', '/agent/config_profiles.php?client_id=5', null, $who); preg_match('/name="csrf_token" value="([^"]+)"/', $pb, $cc); return $cc[1] ?? ''; };
+$csrfOf = function (string $who) use (&$app) { [, , $pb] = scratchHttp($app, 'GET', '/admin/config_profiles.php?client_id=5', null, $who); preg_match('/name="csrf_token" value="([^"]+)"/', $pb, $cc); return $cc[1] ?? ''; };
 $act = function (string $who, array $f, string $page = 'config_profiles') use (&$app, $csrfOf) {
     return scratchHttp($app, 'POST', '/agent/post/config_mgmt.php', ['csrf_token' => $csrfOf($who), 'return' => "/agent/$page.php?client_id=5"] + $f, $who, '127.0.0.1', ['Referer: ' . $app['base'] . "/agent/$page.php", 'Accept: application/json']);
 };
