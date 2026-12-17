@@ -749,6 +749,12 @@ function rivetSecAgentsPage(array $vm, array $ctx, array $clients, bool $manage,
     return $o . '</div></div>';
 }
 
+/** Display name of a security tool id. */
+function rivetSecProvLabel(string $id): string
+{
+    return ['clamav' => 'ClamAV', 'wazuh' => 'Wazuh'][$id] ?? ucfirst($id);
+}
+
 // ---------------------------------------------------------------- Configuration management: profiles, editor, revisions, approvals
 
 /** The page frame of a configuration page: the client chooser and the common read of one client's profiles. */
@@ -781,6 +787,7 @@ function rivetSecCfgStatusPill(string $status): string
 {
     return match ($status) {
         'draft' => rivetRmmUiPill('off', 'Draft'),
+        'validated' => rivetRmmUiPill('ok', 'Validated'),
         'published' => rivetRmmUiPill('ok', 'Published'),
         'pending' => rivetRmmUiPill('warn', 'Waiting for approval'),
         'approved', 'not_required' => rivetRmmUiPill('ok', $status === 'approved' ? 'Approved' : 'No approval needed'),
@@ -810,7 +817,7 @@ function rivetSecCfgProfilesPage(array $ctx, array $clients, int $clientId): str
         $o .= '<div class="card mb-3"><div class="table-responsive"><table class="table table-vcenter card-table"><thead><tr><th>Name</th><th>Tool</th><th>Applies to</th><th>Format</th><th>State</th><th>Changed</th><th></th></tr></thead><tbody>';
         foreach ($v['items'] as $p) {
             $q = '?client_id=' . $clientId . '&profile_id=' . (int) $p['id'];
-            $o .= '<tr><td>' . rmmH((string) $p['name']) . '</td><td>' . rmmH(ucfirst((string) $p['provider'])) . '</td><td>' . rmmH(ucfirst((string) $p['layer'])) . (($p['layer_ref'] ?? '') !== '' ? ' ' . rmmH((string) $p['layer_ref']) : '') . '</td><td>' . rmmH(strtoupper((string) $p['format'])) . '</td><td>'
+            $o .= '<tr><td>' . rmmH((string) $p['name']) . '</td><td>' . rmmH(rivetSecProvLabel((string) $p['provider'])) . '</td><td>' . rmmH(ucfirst((string) $p['layer'])) . (($p['layer_ref'] ?? '') !== '' ? ' ' . rmmH((string) $p['layer_ref']) : '') . '</td><td>' . rmmH(strtoupper((string) $p['format'])) . '</td><td>'
                 . rivetSecCfgStatusPill((string) $p['status']) . '</td><td>' . rmmxWhen($p['updated_at'] ?? null) . '</td><td class="text-nowrap"><a class="btn btn-sm btn-outline-secondary" href="/agent/config_editor.php' . $q . '">' . ($edit ? 'Edit' : 'View') . '</a> '
                 . '<a class="btn btn-sm btn-outline-secondary" href="/agent/config_revisions.php' . $q . '">Revisions</a>'
                 . ($edit ? ' ' . rivetRmmAutoActionForm('config', 'config_profile_delete', ['client_id' => $clientId, 'profile_id' => (int) $p['id']], $ctx['csrf'], $return, 'Delete', 'btn btn-sm btn-outline-danger', 'Delete the profile "' . (string) $p['name'] . '"? Published revisions stay.') : '') . '</td></tr>';
@@ -864,7 +871,7 @@ function rivetSecCfgEditorPage(array $ctx, array $clients, int $clientId, int $p
     } catch (\Throwable $e) {
         error_log('Provider schema unavailable: ' . get_class($e));
     }
-    $o .= '<div class="card"><div class="card-header d-flex align-items-center"><h4 class="card-title mb-0 me-auto">' . rmmH((string) $p['name']) . ' <span class="text-muted small">' . rmmH(ucfirst((string) $p['provider'])) . ' · ' . rmmH(strtoupper((string) $p['format'])) . '</span></h4>' . rivetSecCfgStatusPill((string) $p['status']) . '</div><div class="card-body">'
+    $o .= '<div class="card"><div class="card-header d-flex align-items-center"><h4 class="card-title mb-0 me-auto">' . rmmH((string) $p['name']) . ' <span class="text-muted small">' . rmmH(rivetSecProvLabel((string) $p['provider'])) . ' · ' . rmmH(strtoupper((string) $p['format'])) . '</span></h4>' . rivetSecCfgStatusPill((string) $p['status']) . '</div><div class="card-body">'
         . '<form method="post" action="/agent/post/config.php" autocomplete="off">' . rivetRmmAutoHidden($ctx['csrf'], $return) . '<input type="hidden" name="client_id" value="' . $clientId . '"><input type="hidden" name="profile_id" value="' . $profileId . '">'
         . '<label class="form-label" for="cfg_body">Settings</label><textarea class="form-control font-monospace" id="cfg_body" name="body" rows="16"' . ($edit ? '' : ' readonly') . ' spellcheck="false">' . rmmH((string) $p['body']) . '</textarea>' . $hint;
     if ($edit) {
@@ -951,13 +958,206 @@ function rivetSecCfgApprovalsPage(array $ctx, array $clients, int $clientId): st
     $o .= '<div class="card"><div class="table-responsive"><table class="table table-vcenter card-table"><thead><tr><th>Profile</th><th>Revision</th><th>Published by</th><th>When</th><th></th></tr></thead><tbody>';
     foreach ($rows as [$p, $v]) {
         $own = (int) ($v['created_by'] ?? 0) === $ctx['uid'];
-        $o .= '<tr><td>' . rmmH((string) $p['name']) . '<div class="small text-muted">' . rmmH(ucfirst((string) $p['provider'])) . '</div></td><td>#' . (int) $v['number'] . ' <a class="small" href="/agent/config_revisions.php?client_id=' . $clientId . '&profile_id=' . (int) $p['id'] . '&revision_id=' . (int) $v['id'] . '">View</a></td><td>' . rmmH((string) ($v['created_by_role'] ?? '')) . '</td><td>' . rmmxWhen($v['created_at'] ?? null) . '</td><td>';
+        $o .= '<tr><td>' . rmmH((string) $p['name']) . '<div class="small text-muted">' . rmmH(rivetSecProvLabel((string) $p['provider'])) . '</div></td><td>#' . (int) $v['number'] . ' <a class="small" href="/agent/config_revisions.php?client_id=' . $clientId . '&profile_id=' . (int) $p['id'] . '&revision_id=' . (int) $v['id'] . '">View</a></td><td>' . rmmH((string) ($v['created_by_role'] ?? '')) . '</td><td>' . rmmxWhen($v['created_at'] ?? null) . '</td><td>';
         if ($own) {
             $o .= '<span class="text-muted small">Your own change: someone else decides.</span>';
         } elseif ($decide) {
             $o .= '<form method="post" action="/agent/post/config.php" class="d-flex align-items-center" style="gap:6px">' . rivetRmmAutoHidden($ctx['csrf'], $return) . '<input type="hidden" name="client_id" value="' . $clientId . '"><input type="hidden" name="revision_id" value="' . (int) $v['id'] . '">'
                 . '<label class="visually-hidden" for="rs' . (int) $v['id'] . '">Reason</label><input class="form-control form-control-sm" id="rs' . (int) $v['id'] . '" name="reason" maxlength="200" placeholder="Reason (optional)">'
                 . '<button class="btn btn-sm btn-success" name="action" value="config_revision_approve">Approve</button><button class="btn btn-sm btn-outline-danger" name="action" value="config_revision_reject">Reject</button></form>';
+        }
+        $o .= '</td></tr>';
+    }
+
+    return $o . '</tbody></table></div></div>';
+}
+
+// ---------------------------------------------------------------- Configuration management: deployments and drift
+
+function rivetSecDepStatePill(string $s): string
+{
+    $kind = match ($s) {
+        'successful' => 'ok',
+        'failed', 'rolled_back' => 'crit',
+        'canceled', 'draft', 'offline' => 'off',
+        default => 'warn',
+    };
+
+    return rivetRmmUiPill($kind, ucfirst(str_replace('_', ' ', $s)));
+}
+
+/**
+ * Read-only list of a client's deployments, newest first. RivetCore has no list route before rc.87, so this reads the table (client-scoped, no secrets in it);
+ * the page is only reached after the user's access to the client was decided by rivetSecClient().
+ *
+ * @return list<array<string,mixed>>
+ */
+function rivetSecDepList(\mysqli $mysqli, int $clientId): array
+{
+    $out = [];
+    $st = $mysqli->prepare('SELECT d.id, d.revision_id, d.state, d.scheduled_at, d.created_at, r.number, p.name, p.provider FROM security_config_deployment d LEFT JOIN security_config_revision r ON r.id = d.revision_id AND r.client_id = d.client_id LEFT JOIN security_config_profile p ON p.id = r.profile_id AND p.client_id = d.client_id WHERE d.client_id = ? ORDER BY d.id DESC LIMIT 50');
+    if ($st) {
+        $st->bind_param('i', $clientId);
+        $st->execute();
+        $res = $st->get_result();
+        while ($res && ($row = $res->fetch_assoc())) {
+            $out[] = $row;
+        }
+        $st->close();
+    }
+
+    return $out;
+}
+
+function rivetSecCfgDeploymentsPage(array $ctx, array $clients, int $clientId, int $depId): string
+{
+    $page = '/agent/config_deployments.php';
+    $o = rmmxHead('rocket', 'Deployments', 'A deployment sends one approved revision to chosen computers. With test computers it goes to them first and waits for you to promote it to the rest. Each computer checks the result and reports back.');
+    $o .= rivetSecClientPicker($page, $clients, $clientId);
+    if ($clientId < 1) {
+        return $o . rmmxEmpty('building', 'No client to show', 'You do not have access to any client.');
+    }
+    $deploy = rivetSecCan($ctx, 'config.deploy', $clientId);
+    $return = $page . '?client_id=' . $clientId;
+    if ($depId > 0) {
+        return $o . rivetSecCfgDeploymentDetail($ctx, $clientId, $depId, $deploy, $page);
+    }
+    $rows = rivetSecDepList($ctx['mysqli'], $clientId);
+    if ($rows === []) {
+        $o .= rmmxEmpty('rocket', 'No deployments yet', $deploy ? 'Create one below from an approved revision.' : 'Nothing has been deployed for this client.');
+    } else {
+        $o .= '<div class="card mb-3"><div class="table-responsive"><table class="table table-vcenter card-table"><thead><tr><th>#</th><th>Profile</th><th>Revision</th><th>State</th><th>Created</th><th></th></tr></thead><tbody>';
+        foreach ($rows as $d) {
+            $o .= '<tr><td>' . (int) $d['id'] . '</td><td>' . rmmH((string) ($d['name'] ?? 'Profile removed')) . '<div class="small text-muted">' . rmmH(rivetSecProvLabel((string) ($d['provider'] ?? ''))) . '</div></td><td>' . ($d['number'] !== null ? '#' . (int) $d['number'] : '-') . '</td><td>' . rivetSecDepStatePill((string) $d['state'])
+                . (($d['scheduled_at'] ?? '') !== '' && $d['state'] === 'scheduled' ? '<div class="small text-muted">' . rmmxWhen($d['scheduled_at']) . '</div>' : '') . '</td><td>' . rmmxWhen($d['created_at']) . '</td><td><a class="btn btn-sm btn-outline-secondary" href="' . $page . '?client_id=' . $clientId . '&deployment_id=' . (int) $d['id'] . '">Open</a></td></tr>';
+        }
+        $o .= '</tbody></table></div></div>';
+    }
+    if (!$deploy) {
+        return $o;
+    }
+    // Create: approved revisions of this client's profiles and the client's computers.
+    $revs = [];
+    foreach (array_slice(rivetSecCfgProfiles($ctx, $clientId)['items'], 0, 50) as $p) {
+        $r = rivetSecApi($ctx, 'GET', ['security_config', 'profiles', (int) $p['id'], 'revisions'], ['client_id' => (string) $clientId]);
+        foreach ($r['ok'] && is_array($r['data']['items'] ?? null) ? $r['data']['items'] : [] as $v) {
+            if (!empty($v['deployable'])) {
+                $revs[] = [$p, $v];
+            }
+        }
+    }
+    $devs = [];
+    $st = $ctx['mysqli']->prepare("SELECT device_id, hostname FROM endpoint_agent_devices WHERE client_id = ? AND link_state = 'linked' ORDER BY hostname LIMIT 300");
+    if ($st) {
+        $st->bind_param('i', $clientId);
+        $st->execute();
+        $res = $st->get_result();
+        while ($res && ($row = $res->fetch_assoc())) {
+            $devs[(int) $row['device_id']] = (string) $row['hostname'];
+        }
+        $st->close();
+    }
+    if ($revs === [] || $devs === []) {
+        return $o . '<div class="card"><div class="card-body text-muted">To deploy you need an approved revision (Revisions) and at least one enrolled computer of this client.</div></div>';
+    }
+    $o .= '<div class="card"><div class="card-header"><h4 class="card-title mb-0">New deployment</h4></div><div class="card-body"><form method="post" action="/agent/post/config.php" autocomplete="off">' . rivetRmmAutoHidden($ctx['csrf'], $return)
+        . '<input type="hidden" name="action" value="config_deployment_create"><input type="hidden" name="client_id" value="' . $clientId . '"><div class="mb-3"><label class="form-label" for="dp_rev">Revision</label><select class="form-select" id="dp_rev" name="revision_id">';
+    foreach ($revs as [$p, $v]) {
+        $o .= '<option value="' . (int) $v['id'] . '">' . rmmH((string) $p['name']) . ' (' . rmmH((string) $p['provider']) . ') revision ' . (int) $v['number'] . '</option>';
+    }
+    $o .= '</select></div><fieldset class="mb-3"><legend class="form-label">Computers</legend><div class="form-text mb-1">Tick "Test first" to send to those computers first; the rest wait until you promote.</div>';
+    foreach ($devs as $id => $h) {
+        $o .= '<div class="d-flex align-items-center" style="gap:16px"><label class="form-check mb-1"><input class="form-check-input" type="checkbox" name="device_ids[]" value="' . $id . '"><span class="form-check-label">' . rmmH($h !== '' ? $h : 'Device ' . $id) . '</span></label>'
+            . '<label class="form-check mb-1 text-muted small"><input class="form-check-input" type="checkbox" name="test_device_ids[]" value="' . $id . '"><span class="form-check-label">Test first</span></label></div>';
+    }
+    $o .= '</fieldset><button class="btn btn-primary"><i class="fas fa-plus me-1" aria-hidden="true"></i>Create draft deployment</button><div class="form-text">Creating does not send anything. Start it from the deployment page.</div></form></div></div>';
+
+    return $o;
+}
+
+function rivetSecCfgDeploymentDetail(array $ctx, int $clientId, int $depId, bool $deploy, string $page): string
+{
+    $back = '<a class="btn btn-sm btn-outline-secondary mb-3" href="' . $page . '?client_id=' . $clientId . '">All deployments</a>';
+    $r = rivetSecApi($ctx, 'GET', ['security_config', 'deployments', $depId], ['client_id' => (string) $clientId]);
+    if (!$r['ok']) {
+        return $back . '<div class="alert alert-danger" role="alert">' . rmmH($r['error'] !== '' ? $r['error'] : 'That deployment was not found.') . '</div>';
+    }
+    $d = $r['data'];
+    $state = (string) ($d['state'] ?? '');
+    $devs = is_array($d['devices'] ?? null) ? $d['devices'] : [];
+    $names = rivetSecDevices($ctx['mysqli'], array_map(static fn (array $x): int => (int) $x['device_id'], $devs));
+    $return = $page . '?client_id=' . $clientId . '&deployment_id=' . $depId;
+    $btn = static fn (string $act, string $label, string $cls, array $extra = [], string $confirm = ''): string => rivetRmmAutoActionForm('config', $act, ['client_id' => $clientId, 'deployment_id' => $depId] + $extra, $ctx['csrf'], $return, $label, 'btn btn-sm ' . $cls, $confirm);
+    $o = $back . '<div class="card mb-3"><div class="card-header d-flex align-items-center"><h4 class="card-title mb-0 me-auto">Deployment #' . $depId . '</h4>' . rivetSecDepStatePill($state) . '</div><div class="card-body">';
+    $counts = [];
+    foreach ((array) ($d['counts'] ?? []) as $k => $n) {
+        $counts[] = rmmH(ucfirst(str_replace('_', ' ', (string) $k))) . ': ' . (int) $n;
+    }
+    $o .= '<p class="text-muted mb-2">' . ($counts !== [] ? implode(' · ', $counts) : 'No computers.') . '</p>';
+    if ($deploy) {
+        $o .= '<div class="d-flex flex-wrap" style="gap:8px">';
+        if ($state === 'draft') {
+            $o .= $btn('config_deployment_start', 'Start', 'btn-primary', [], 'Start this deployment? Computers will be asked to apply the revision.');
+        }
+        if (in_array($state, ['successful', 'applying', 'verifying', 'queued', 'downloading', 'validating'], true) && array_filter($devs, static fn (array $x): bool => ($x['wave'] ?? '') === 'main' && ($x['state'] ?? '') === 'draft') !== []) {
+            $o .= $btn('config_deployment_promote', 'Promote to the rest', 'btn-success', [], 'Promote? The remaining computers will be asked to apply the revision.');
+        }
+        if (!in_array($state, ['successful', 'failed', 'rolled_back', 'canceled'], true)) {
+            $o .= $btn('config_deployment_cancel', 'Cancel', 'btn-outline-danger', [], 'Cancel this deployment? Computers that have not applied it yet will not.');
+        }
+        $o .= '</div>';
+    }
+    $o .= '</div></div>';
+    if ($devs !== []) {
+        $o .= '<div class="card"><div class="table-responsive"><table class="table table-vcenter card-table"><thead><tr><th>Computer</th><th>Wave</th><th>State</th><th>Detail</th><th></th></tr></thead><tbody>';
+        foreach ($devs as $x) {
+            $did = (int) $x['device_id'];
+            $o .= '<tr><td>' . rivetSecDeviceLink($names, $did) . '</td><td>' . rmmH(ucfirst((string) $x['wave'])) . '</td><td>' . rivetSecDepStatePill((string) $x['state']) . '</td><td class="small">' . rmmH((string) ($x['error'] ?? '')) . '</td><td class="text-nowrap">';
+            if ($deploy && ($x['state'] ?? '') === 'failed') {
+                $o .= $btn('config_deployment_retry', 'Retry', 'btn-outline-secondary', ['device_id' => $did]) . ' ';
+            }
+            if ($deploy && ($x['state'] ?? '') === 'successful' && ($x['previous_revision_id'] ?? null) !== null) {
+                $o .= $btn('config_deployment_rollback', 'Roll back', 'btn-outline-danger', ['device_id' => $did], 'Roll this computer back to its previous revision?');
+            }
+            $o .= '</td></tr>';
+        }
+        $o .= '</tbody></table></div></div>' . rivetRmmAutoConfirmModal();
+    }
+
+    return $o;
+}
+
+function rivetSecCfgDriftPage(array $ctx, array $clients, int $clientId, string $status): string
+{
+    $page = '/agent/config_drift.php';
+    $o = rmmxHead('exchange-alt', 'Drift', 'A computer drifts when the configuration it reports differs from the revision deployed to it. Accept the change to keep it, or ignore it; the next deployment puts the approved revision back.');
+    $o .= rivetSecClientPicker($page, $clients, $clientId);
+    if ($clientId < 1) {
+        return $o . rmmxEmpty('building', 'No client to show', 'You do not have access to any client.');
+    }
+    $status = in_array($status, ['open', 'accepted', 'ignored', 'resolved', 'all'], true) ? $status : 'open';
+    $o .= '<ul class="nav nav-pills mb-3">';
+    foreach (['open' => 'Open', 'accepted' => 'Accepted', 'ignored' => 'Ignored', 'resolved' => 'Resolved', 'all' => 'All'] as $k => $l) {
+        $o .= '<li class="nav-item"><a class="nav-link' . ($k === $status ? ' active' : '') . '" href="' . $page . '?client_id=' . $clientId . '&status=' . $k . '">' . $l . '</a></li>';
+    }
+    $o .= '</ul>';
+    $r = rivetSecApi($ctx, 'GET', ['security_config', 'drift'], ['client_id' => (string) $clientId, 'status' => $status]);
+    if (!$r['ok']) {
+        return $o . '<div class="alert alert-danger" role="alert">' . rmmH($r['error'] !== '' ? $r['error'] : 'Drift could not be read.') . '</div>';
+    }
+    $items = is_array($r['data']['items'] ?? null) ? $r['data']['items'] : [];
+    if ($items === []) {
+        return $o . rmmxEmpty('check-circle', 'No drift', 'Every computer matches what was deployed to it.');
+    }
+    $names = rivetSecDevices($ctx['mysqli'], array_map(static fn (array $x): int => (int) $x['device_id'], $items));
+    $can = rivetSecCan($ctx, 'config.deploy', $clientId);
+    $return = $page . '?client_id=' . $clientId . '&status=' . $status;
+    $o .= '<div class="card"><div class="table-responsive"><table class="table table-vcenter card-table"><thead><tr><th>Computer</th><th>Expected</th><th>Reported</th><th>Last seen</th><th>State</th><th></th></tr></thead><tbody>';
+    foreach ($items as $x) {
+        $o .= '<tr><td>' . rivetSecDeviceLink($names, (int) $x['device_id']) . '</td><td class="font-monospace small">' . rmmH(substr((string) $x['expected_hash'], 0, 12)) . '</td><td class="font-monospace small">' . rmmH(substr((string) $x['reported_hash'], 0, 12)) . '</td><td>' . rmmxWhen($x['last_seen'] ?? null) . '</td><td>' . rivetSecCfgStatusPill((string) $x['status']) . '</td><td class="text-nowrap">';
+        if ($can && ($x['status'] ?? '') === 'open') {
+            $f = ['client_id' => $clientId, 'drift_id' => (int) $x['id']];
+            $o .= rivetRmmAutoActionForm('config', 'config_drift_accept', $f, $ctx['csrf'], $return, 'Accept', 'btn btn-sm btn-outline-secondary') . ' ' . rivetRmmAutoActionForm('config', 'config_drift_ignore', $f, $ctx['csrf'], $return, 'Ignore', 'btn btn-sm btn-outline-secondary');
         }
         $o .= '</td></tr>';
     }
