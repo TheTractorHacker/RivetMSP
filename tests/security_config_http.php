@@ -1,0 +1,95 @@
+<?php
+// Configuration management pages and handler over HTTP on a SCRATCH database: profiles, validate, publish, approval rule, scope, switch off.
+// Run: bash tests/lib/with_scratch_db.sh php tests/security_config_http.php
+if (getenv('RIVETMSP_TEST_DB') !== '1' || !preg_match('/scratch/i', (string) getenv('RIVETMSP_TEST_DB_NAME'))) { fwrite(STDERR, "scratch DB only\n"); exit(2); }
+require_once __DIR__ . '/lib/scratch_app.php';
+$fail = 0; $ok = function (string $n, bool $c) use (&$fail) { echo ($c ? 'ok   ' : 'FAIL ') . $n . "\n"; $fail += $c ? 0 : 1; };
+$app = scratchAppStart(false);
+register_shutdown_function(function () use (&$app) { scratchAppStop($app); });
+$m = $app['db']; $m->query("SET SESSION sql_mode=''");
+$pw = 'Correct-Horse-9-Battery';
+$m->query("INSERT INTO user_roles SET role_id = 3, role_name = 'Admin', role_is_admin = 1, role_description = ''");
+$m->query("INSERT INTO user_roles SET role_id = 4, role_name = 'ViewOnly', role_is_admin = 0, role_description = ''");
+$m->query("INSERT INTO user_roles SET role_id = 5, role_name = 'Lead', role_is_admin = 0, role_description = ''");
+$m->query("INSERT INTO modules SET module_name = 'module_rmm', module_description = 'RMM'"); $mod = (int) $m->insert_id;
+$m->query("INSERT INTO modules SET module_name = 'module_rmm_scripts', module_description = 'Scripts'"); $mods = (int) $m->insert_id;
+$m->query("INSERT INTO user_role_permissions SET user_role_id = 2, module_id = $mod, user_role_permission_level = 2");
+$m->query("INSERT INTO user_role_permissions SET user_role_id = 2, module_id = $mods, user_role_permission_level = 2");
+$m->query("INSERT INTO user_role_permissions SET user_role_id = 4, module_id = $mod, user_role_permission_level = 1");
+$m->query("INSERT INTO user_role_permissions SET user_role_id = 5, module_id = $mod, user_role_permission_level = 2");
+$m->query("INSERT INTO user_role_permissions SET user_role_id = 5, module_id = $mods, user_role_permission_level = 3");
+foreach ([[5, 'Alpha Co'], [6, 'Beta Co']] as [$id, $n]) { $m->query("INSERT INTO clients SET client_id = $id, client_name = '$n', client_created_at = NOW()"); }
+$admin = scratchMkUser($app, 'Ada', 'ada@scratch.test', $pw); $m->query("UPDATE users SET user_role_id = 3 WHERE user_id = $admin");
+$tech = scratchMkUser($app, 'Tess', 'tess@scratch.test', $pw);
+$view = scratchMkUser($app, 'Vic', 'vic@scratch.test', $pw); $m->query("UPDATE users SET user_role_id = 4 WHERE user_id = $view");
+$lead = scratchMkUser($app, 'Lee', 'lee@scratch.test', $pw); $m->query("UPDATE users SET user_role_id = 5 WHERE user_id = $lead");
+$m->query("INSERT INTO user_client_permissions (user_id, client_id) VALUES ($tech, 5), ($view, 5), ($lead, 5)");
+$m->query("UPDATE settings SET config_core_rmm_enabled = 1, config_rmm_approve_scripts_lvl3 = 1");
+$feat = fn (array $f) => $m->query("UPDATE endpoint_agent_settings SET enabled = 1, service_url = 'https://s.example.test', features_json = '" . $m->real_escape_string(json_encode($f)) . "' WHERE id = 1") && @unlink($app['dir'] . '/backups/rmm-state/rmm_state.json');
+$feat(['security_config' => true, 'security_providers' => true, 'config_management' => true, 'clamav' => true]);
+foreach (['ada', 'tess', 'vic', 'lee'] as $n) { scratchHttp($app, 'POST', '/login.php', ['login' => 1, 'email' => "$n@scratch.test", 'password' => $pw], $n); }
+$csrfOf = function (string $who) use (&$app) { [, , $pb] = scratchHttp($app, 'GET', '/agent/config_profiles.php?client_id=5', null, $who); preg_match('/name="csrf_token" value="([^"]+)"/', $pb, $cc); return $cc[1] ?? ''; };
+$act = function (string $who, array $f, string $page = 'config_profiles') use (&$app, $csrfOf) {
+    return scratchHttp($app, 'POST', '/agent/post/config.php', ['csrf_token' => $csrfOf($who), 'return' => "/agent/$page.php?client_id=5"] + $f, $who, '127.0.0.1', ['Referer: ' . $app['base'] . "/agent/$page.php", 'Accept: application/json']);
+};
+$good = '{"clamd.MaxThreads": 8}';
+
+[$st, , $b] = scratchHttp($app, 'GET', '/agent/config_profiles.php', null, 'tess');
+$ok("technician opens Profiles ($st)", $st === 200 && str_contains($b, 'No profiles yet') && str_contains($b, 'config_profile_create'));
+[$st, , $b] = scratchHttp($app, 'GET', '/agent/config_profiles.php', null, 'vic');
+$ok("viewer sees the page without the create form ($st)", $st === 200 && !str_contains($b, 'config_profile_create'));
+[, , $b] = $act('vic', ['action' => 'config_profile_create', 'client_id' => 5, 'name' => 'V', 'provider' => 'clamav', 'body' => $good]);
+$ok('viewer cannot create', str_contains($b, '"success":false'));
+[, , $b] = $act('tess', ['action' => 'config_profile_create', 'client_id' => 6, 'name' => 'X', 'provider' => 'clamav', 'body' => $good]);
+$ok('technician cannot create for a client out of scope', str_contains($b, '"success":false'));
+[, , $b] = $act('tess', ['action' => 'config_profile_create', 'client_id' => 5, 'name' => 'Base <b>', 'provider' => 'clamav', 'body' => $good]);
+$ok('technician creates a draft (' . trim(substr($b, 0, 120)) . ')', str_contains($b, '"success":true'));
+$pid = (int) ($m->query("SELECT id FROM security_config_profile WHERE client_id = 5 LIMIT 1")->fetch_row()[0] ?? 0);
+$ok('profile stored', $pid > 0);
+[, , $b] = scratchHttp($app, 'GET', '/agent/config_profiles.php', null, 'tess');
+$ok('list shows it, name escaped', str_contains($b, 'Base &lt;b&gt;') && !str_contains($b, 'Base <b>'));
+[, , $b] = scratchHttp($app, 'GET', "/agent/config_editor.php?client_id=5&profile_id=$pid", null, 'tess');
+$ok('editor shows the body and buttons', str_contains($b, 'clamd.MaxThreads') && str_contains($b, 'config_profile_publish'));
+[, , $b] = scratchHttp($app, 'GET', "/agent/config_editor.php?client_id=6&profile_id=$pid", null, 'tess');
+$ok('asking for Beta Co (out of scope) falls back to Alpha Co, never shows Beta', !str_contains($b, 'Beta Co'));
+[, , $b] = $act('tess', ['action' => 'config_profile_save', 'client_id' => 5, 'profile_id' => $pid, 'body' => '{"clamd.MaxThreads": 4}'], 'config_editor');
+$ok('save draft', str_contains($b, '"success":true'));
+[, , $b] = $act('tess', ['action' => 'config_profile_save', 'client_id' => 5, 'profile_id' => $pid, 'body' => 'not json'], 'config_editor');
+[, , $b] = $act('tess', ['action' => 'config_profile_validate', 'client_id' => 5, 'profile_id' => $pid], 'config_editor');
+$ok('invalid settings fail Validate and show the problem (' . trim(substr($b, 0, 120)) . ')', str_contains($b, '"success":false'));
+[, , $b] = $act('tess', ['action' => 'config_profile_publish', 'client_id' => 5, 'profile_id' => $pid], 'config_editor');
+$ok('an invalid draft cannot be published', str_contains($b, '"success":false'));
+[, , $b] = $act('tess', ['action' => 'config_profile_save', 'client_id' => 5, 'profile_id' => $pid, 'body' => '{"clamd.MaxThreads": 4}'], 'config_editor');
+[, , $b] = $act('tess', ['action' => 'config_profile_validate', 'client_id' => 5, 'profile_id' => $pid], 'config_editor');
+$ok('validate ok (' . trim(substr($b, 0, 120)) . ')', str_contains($b, '"success":true'));
+[, , $b] = $act('vic', ['action' => 'config_profile_publish', 'client_id' => 5, 'profile_id' => $pid], 'config_editor');
+$ok('viewer cannot publish', str_contains($b, '"success":false'));
+[, , $b] = $act('tess', ['action' => 'config_profile_publish', 'client_id' => 5, 'profile_id' => $pid], 'config_editor');
+$ok('technician publishes revision 1, waits for approval (' . trim(substr($b, 0, 140)) . ')', str_contains($b, '"success":true') && str_contains($b, 'waits for approval'));
+[, , $b] = scratchHttp($app, 'GET', "/agent/config_revisions.php?client_id=5&profile_id=$pid", null, 'tess');
+$ok('revisions list shows pending', str_contains($b, 'Waiting for approval'));
+[$st, , $b] = scratchHttp($app, 'GET', '/agent/config_approvals.php', null, 'tess');
+$ok("author sees own change but no buttons ($st)", str_contains($b, 'Your own change') && !str_contains($b, 'config_revision_approve'));
+$rid = (int) ($m->query("SELECT id FROM security_config_revision WHERE profile_id = $pid LIMIT 1")->fetch_row()[0] ?? 0);
+[, , $b] = $act('tess', ['action' => 'config_revision_approve', 'client_id' => 5, 'revision_id' => $rid], 'config_approvals');
+$ok('author cannot approve own', str_contains($b, '"success":false'));
+[, , $b] = $act('vic', ['action' => 'config_revision_approve', 'client_id' => 5, 'revision_id' => $rid], 'config_approvals');
+$ok('viewer cannot approve', str_contains($b, '"success":false'));
+[, , $b] = scratchHttp($app, 'GET', '/agent/config_approvals.php', null, 'lee');
+$ok('manager sees approve buttons', str_contains($b, 'config_revision_approve'));
+[, , $b] = $act('lee', ['action' => 'config_revision_approve', 'client_id' => 5, 'revision_id' => $rid], 'config_approvals');
+$ok('manager approves (' . trim(substr($b, 0, 120)) . ')', str_contains($b, '"success":true'));
+[, , $b] = scratchHttp($app, 'GET', "/agent/config_revisions.php?client_id=5&profile_id=$pid&revision_id=$rid", null, 'tess');
+$ok('revision approved, body shown', str_contains($b, 'Approved') && str_contains($b, 'MaxThreads'));
+[, , $b] = $act('ada', ['action' => 'config_profile_save', 'client_id' => 5, 'profile_id' => $pid, 'body' => '{"clamd.MaxThreads": 6}'], 'config_editor');
+$ok('admin edits', str_contains($b, '"success":true'));
+[, , $b] = $act('ada', ['action' => 'config_profile_publish', 'client_id' => 5, 'profile_id' => $pid], 'config_editor');
+$ok('super admin publish needs no approval', str_contains($b, '"success":true') && !str_contains($b, 'waits for approval'));
+[, , $b] = $act('tess', ['action' => 'nope', 'client_id' => 5]);
+$ok('unknown action refused', str_contains($b, '"success":false'));
+[, , $b] = $act('tess', ['action' => 'config_profile_delete', 'client_id' => 5, 'profile_id' => $pid]);
+$ok('technician deletes the profile (' . trim(substr($b, 0, 100)) . ')', str_contains($b, '"success":true'));
+$feat(['security_config' => true, 'security_providers' => true]);
+[$st, , $b] = scratchHttp($app, 'GET', '/agent/config_profiles.php', null, 'ada');
+$ok("config_management off: switched-off notice ($st)", str_contains($b, 'switched off'));
+echo $fail ? "FAILED $fail\n" : "ALL PASS\n"; exit($fail ? 1 : 0);
