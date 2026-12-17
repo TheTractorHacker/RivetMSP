@@ -24,7 +24,7 @@ const C = 'client_id=3';   // Granite Peak Manufacturing
     await login(page, 'admin');
 
     // The profile to open is found by name, because its id depends on how often the demo was built.
-    await goto(page, `/agent/config_profiles.php?${C}`);
+    await goto(page, `/admin/config_profiles.php?${C}`);
     const href = await page.locator('tbody tr', { hasText: 'Granite Peak scan limits' }).locator('a', { hasText: 'Edit' }).first().getAttribute('href');
     const pid = new URL(href, 'http://x').searchParams.get('profile_id');
 
@@ -36,14 +36,14 @@ const C = 'client_id=3';   // Granite Peak Manufacturing
     await clearCallouts(page);
 
     // 2: the editor
-    await goto(page, `/agent/config_editor.php?${C}&profile_id=${pid}`);
+    await goto(page, `/admin/config_editor.php?${C}&profile_id=${pid}`);
     await callout(page, [{ selector: '#cfg_body', n: 1, side: 'tl' }, { selector: 'button[value=config_profile_save]', n: 2, side: 'tl' }, { selector: 'button[value=config_profile_validate]', n: 3, side: 'tl' },
       { selector: 'button[value=config_profile_publish]', n: 4, side: 'tr' }]);
     await shot(page, `${G}/38e-02-editor`);
     await clearCallouts(page);
 
     // 3: revisions, with the body of the newest open
-    await goto(page, `/agent/config_revisions.php?${C}&profile_id=${pid}`);
+    await goto(page, `/admin/config_revisions.php?${C}&profile_id=${pid}`);
     const rev = await page.locator('tbody tr:first-child a', { hasText: 'View' }).first().getAttribute('href');
     await goto(page, rev);
     await callout(page, [{ selector: '#rp', n: 1, side: 'tl' }, { selector: 'tbody tr:first-child td:nth-child(4)', n: 2, side: 'tr' }, { selector: 'tbody tr:first-child td:nth-child(5)', n: 3, side: 'tr' },
@@ -52,14 +52,14 @@ const C = 'client_id=3';   // Granite Peak Manufacturing
     await clearCallouts(page);
 
     // 4: pending approvals
-    await goto(page, `/agent/config_approvals.php?${C}`);
+    await goto(page, `/admin/config_approvals.php?${C}`);
     await callout(page, [{ selector: 'tbody tr:first-child td:nth-child(3)', n: 1, side: 'tl' }, { selector: 'tbody tr:first-child input[name=reason]', n: 2, side: 'tl' },
       { selector: 'button[value=config_revision_approve]', n: 3, side: 'tl' }, { selector: 'button[value=config_revision_reject]', n: 4, side: 'tr' }]);
     await shot(page, `${G}/38e-04-approvals`);
     await clearCallouts(page);
 
     // 5: deployments: the list and the new-deployment form
-    await goto(page, `/agent/config_deployments.php?${C}`);
+    await goto(page, `/admin/config_deployments.php?${C}`);
     await callout(page, [{ selector: 'tbody tr:first-child td:nth-child(4)', n: 1, side: 'tl' }, { selector: await mark(page.locator('tbody tr:first-child a', { hasText: 'Open' })), n: 2, side: 'tr' },
       { selector: '#dp_rev', n: 3, side: 'tl' }, { selector: 'input[name="test_device_ids[]"]', n: 4, side: 'tr' }]);
     await shot(page, `${G}/38e-05-deployments`, { fullPage: true });
@@ -74,7 +74,7 @@ const C = 'client_id=3';   // Granite Peak Manufacturing
     await clearCallouts(page);
 
     // 7: the older deployment with a failed computer (Retry)
-    await goto(page, `/agent/config_deployments.php?${C}`);
+    await goto(page, `/admin/config_deployments.php?${C}`);
     const old = await page.locator('tbody tr:nth-child(2) a', { hasText: 'Open' }).first().getAttribute('href');
     await goto(page, old);
     await callout(page, [{ selector: await mark(page.locator('tbody tr', { hasText: 'Failed' }).locator('td:nth-child(4)')), n: 1, side: 'tl' }, { selector: await mark(page.locator('button, a', { hasText: 'Retry' })), n: 2, side: 'tr' }]);
@@ -82,7 +82,7 @@ const C = 'client_id=3';   // Granite Peak Manufacturing
     await clearCallouts(page);
 
     // 8: drift
-    await goto(page, `/agent/config_drift.php?${C}&status=all`);
+    await goto(page, `/admin/config_drift.php?${C}&status=all`);
     await callout(page, [{ selector: '.nav-pills', n: 1, side: 'tr' }, { selector: 'tbody tr:first-child td:nth-child(2)', n: 2, side: 'tl' }, { selector: 'tbody tr:first-child td:nth-child(3)', n: 3, side: 'tr' },
       { selector: await mark(page.locator('button', { hasText: /^Accept$/ })), n: 4, side: 'tl' }, { selector: await mark(page.locator('button', { hasText: /^Ignore$/ })), n: 5, side: 'tr' }]);
     await shot(page, `${G}/38e-08-drift`);

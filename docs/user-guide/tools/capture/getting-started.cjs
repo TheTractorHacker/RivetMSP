@@ -251,7 +251,7 @@ async function clean(page, label) {
     await clearCallouts(p);
     await goto(p, '/admin/users.php');
     await clean(p, 'admin sidebar');
-    await callout(p, [{ selector: 'aside.navbar-vertical a[href="/agent/config_profiles.php"]', n: 4, side: 'tl' }]);
+    await callout(p, [{ selector: 'aside.navbar-vertical a[href="/admin/config_profiles.php"]', n: 4, side: 'tl' }]);
     const admBuf = await p.locator('aside.navbar-vertical').screenshot();
     await ctx.close();
     const cmp = await context.newPage();

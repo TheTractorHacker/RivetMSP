@@ -123,7 +123,7 @@ Prefer **Not a threat** over **Restore** when the scanner was wrong, so the deci
 - **Nothing is immediate.** Every action waits for the computer's next check-in, and a job for an offline computer can expire.
 - **The Scan... form can be cut off.** It opens to the right of its button, inside the list. On a narrow window or a short list part of it can be hidden by the edge of the page. Widen the window or zoom out.
 - **Check now is not limited to writers.** The button is shown to anyone who can open the tab; it only reads.
-- The signature age limit (3 days) and the scan limits (20 folders, 1,024 characters, 200 findings, 60 minutes) are fixed here.
+- The signature age limit (3 days) and the scan limits (20 folders, 1,024 characters, 200 findings, 60 minutes) are the defaults (the maxima are 500 findings and 480 minutes).
 
 ## Troubleshooting
 

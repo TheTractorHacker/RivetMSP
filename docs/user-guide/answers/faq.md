@@ -23,7 +23,7 @@ The endpoint agent program is called the RivetIT agent: its Windows service is `
 
 ### Is 26.10.53 a stable release?
 
-**No, it is a beta. The current beta code is at database 2.6.151; the UI audit fixes add a 2.6.152 step once that branch is merged.**
+**No, it is a beta. The current beta code is at database 2.6.151; the UI audit fixes add one more database step once that branch is merged.**
 Keep a live system on the Production release channel and use Beta only when you want early features. After each deploy of a beta, run **Update Database**: the 2.6.151 step creates the Security module tables, and an install that skips it has Security and Configuration pages with no tables behind them. See [Upgrade and rollback](../operators/04-upgrade-and-rollback.md).
 
 ### Does RivetMSP send telemetry?
@@ -583,12 +583,12 @@ A technician with RMM level 2 can **Acknowledge**, **Resolve**, **Ignore** or re
 ### What are a configuration profile, a revision, a deployment and "Test first"?
 
 **A profile holds settings for a security tool. Publishing it makes a revision, which is fixed and needs approval before it can be deployed. A deployment sends an approved revision to chosen computers, and "Test first" computers get it before the rest.**
-Only ClamAV settings can be deployed so far. After the test computers verify, **Promote to the rest** sends it on; **Cancel**, a per-computer **Retry** and **Roll back** are on the deployment page. A computer counts as successful only when it reports the configuration hash the revision has and a healthy service. A deployment holds up to 1000 computers. Configuration management is in the Administration menu and shows only to administrators while its switch is on. Deploying needs RMM scripts level 3. See [the approval rule](../concepts/21-security-controls-overview.md#the-security-module-and-its-trust-model).
+Only ClamAV settings can be deployed so far. After the test computers verify, **Promote to the rest** sends it on; **Cancel**, a per-computer **Retry** and **Roll back** are on the deployment page. A computer counts as successful only when it reports the configuration hash the revision has and a healthy service. A deployment holds up to 1000 computers. Configuration management is **Administration** → **Configuration**, for administrators and managers (RMM scripts level 3 while the level 3 switch is on) while its switch is on; technicians and viewers are refused. Deploying needs RMM scripts level 3. See [the approval rule](../concepts/21-security-controls-overview.md#the-security-module-and-its-trust-model).
 
 ### Who approves a configuration revision?
 
-**An administrator always can; a technician's revision needs an administrator, or a user with Scripts level 3 while "RMM scripts level 3 users may approve" is on. Nobody approves their own revision.**
-An administrator's own revision needs no approval. See [Security controls overview](../concepts/21-security-controls-overview.md).
+**An administrator always can, and so can a manager (Scripts level 3 while "RMM scripts level 3 users may approve" is on). Nobody approves their own revision.**
+An administrator's own revision needs no approval; a manager's waits for an administrator or another manager. Technicians cannot open the Configuration pages, so they publish and approve nothing there. See [Security controls overview](../concepts/21-security-controls-overview.md).
 
 ### What is drift, and does RivetMSP fix it?
 

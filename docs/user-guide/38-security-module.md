@@ -4,7 +4,7 @@ The Security module lets RivetMSP watch, and in a few cases act on, the security
 
 | | |
 |---|---|
-| **Where to find it** | Sidebar → **Security**, a page with the tabs **Overview**, **Managed agents**, **Wazuh**, **ClamAV**, **Threat detections**, **Quarantine**, **Scan history** and **Findings**. The switches and the Wazuh connection form are under **Administration** → **Settings** → **Endpoint agent** → tab **Security module**. Configuration management is **Administration** → **Configuration management**. |
+| **Where to find it** | Sidebar → **Security**, a page with the tabs **Overview**, **Managed agents**, **Wazuh**, **ClamAV**, **Threat detections**, **Quarantine**, **Scan history** and **Findings**. The switches and the Wazuh connection form are under **Administration** → **Settings** → **Endpoint agent** → tab **Security module**. Configuration management is **Administration** → **Configuration** (administrators and managers only). |
 | **Who can use it** | Reading needs the permission module **RMM** at **Read** or higher. Acknowledging or resolving a finding, scanning and quarantine need **RMM** at **Write** or higher, or an administrator. Saving a connection, creating Wazuh groups and the switches are for administrators. Every action is checked again, per client, by RivetCore. The full table is in [Security controls overview](concepts/21-security-controls-overview.md#the-security-module-and-its-trust-model). |
 | **Turn it on** | **Administration** → **Settings** → **Endpoint agent** → **Security module**. There are five switches and all five are **off** by default. With them off there is no menu entry, page, scheduled work or database write. |
 
@@ -141,14 +141,14 @@ With **Provider connections and findings** on, two conditions raise an alert thr
 
 ## Manage a tool's configuration (optional)
 
-Switch on **Configuration management** to keep a security tool's settings as reviewed, numbered revisions instead of editing them on each computer. It adds **Administration** → **Configuration management** with six tabs. The full walk-through, with the approval rule, deployments and drift, is [Configuration management](38e-configuration-management.md).
+Switch on **Configuration management** to keep a security tool's settings as reviewed, numbered revisions instead of editing them on each computer. It adds **Administration** → **Configuration** with six tabs, for administrators and for managers (a role with RMM Scripts level 3 while the level 3 switch is on). Technicians and viewers are refused. The full walk-through, with the approval rule, deployments and drift, is [Configuration management](38e-configuration-management.md).
 
 | Tab | What it is for |
 |---|---|
 | **Profiles and templates** | A profile is one tool's configuration for one client, written as JSON (ClamAV settings look like `{"clamd.MaxThreads": 8}`). Passwords never go in a profile. |
 | **Editor** | Edit the draft, **Save draft**, **Validate**, then **Publish revision**. Validate and Publish use the saved draft, so save first. |
 | **Revisions** | Published revisions never change. Each shows who published it, a fingerprint and its approval state. |
-| **Pending approvals** | A technician's revision waits for a super administrator or a manager to **Approve** or **Reject** it, with an optional reason. Nobody decides their own change. An administrator's revision needs no approval. |
+| **Pending approvals** | A manager's revision waits for a super administrator or another manager to **Approve** or **Reject** it, with an optional reason. Nobody decides their own change. An administrator's revision needs no approval. Technicians cannot publish a revision from these pages. |
 | **Deployments** | Send one approved revision to chosen computers. Tick **Test first** on some computers to send to them first and wait until you click **Promote to the rest**. A deployment can be started, cancelled, retried per computer and rolled back per computer. Creating a draft deployment sends nothing; **Start** does. |
 | **Drift** | A computer drifts when the configuration it reports differs from the revision deployed to it. **Accept** keeps the change; **Ignore** leaves it. The next deployment puts the approved revision back. |
 

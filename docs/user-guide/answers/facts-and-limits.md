@@ -1,6 +1,6 @@
 # Facts and limits
 
-One page of exact numbers, defaults and rules for RivetMSP release 26.10.53 (database 2.6.151, a beta; 2.6.152 with the UI audit fixes). Use it to check an answer before you give it. Every row comes from a concept or operator page of this guide, and each of those pages cites the code it was read from, so a maintainer can re-check any row.
+One page of exact numbers, defaults and rules for RivetMSP release 26.10.53 (database 2.6.151, a beta; with the UI audit fixes). Use it to check an answer before you give it. Every row comes from a concept or operator page of this guide, and each of those pages cites the code it was read from, so a maintainer can re-check any row.
 
 How to read the tables:
 
@@ -341,7 +341,7 @@ Contents: [Sign-in and sessions](#sign-in-and-sessions), [Permissions](#permissi
 
 | Fact | Value | Where it can change | Source page |
 |---|---|---|---|
-| Release and database | Release 26.10.53, database 2.6.151 (a beta; RivetCore 1.0.0-rc.87). The UI audit fixes add a 2.6.152 step that renames the stored contract template type "Partialy Managed" to "Partially Managed". `LATEST_DATABASE_VERSION` decides whether `/health/ready.php` answers 503 | Updates | [Upgrade and rollback](../operators/04-upgrade-and-rollback.md) |
+| Release and database | Release 26.10.53, database 2.6.151 (a beta; RivetCore 1.0.0-rc.87). The UI audit fixes add a database step (numbered 2.6.150 on that branch; renumbered when merged) that renames the stored contract template type "Partialy Managed" to "Partially Managed". `LATEST_DATABASE_VERSION` decides whether `/health/ready.php` answers 503 | Updates | [Upgrade and rollback](../operators/04-upgrade-and-rollback.md) |
 | PHP | 8.5 or newer (`composer.json` says `>=8.5`). The README line "PHP 8.4" is out of date | Fixed | [Install on a server (bare metal)](../operators/02-install-baremetal.md) |
 | `install.sh` and PHP | `deploy/install.sh` still installs `php8.4-*` packages and points nginx at the PHP 8.4 socket, so on a stock server it gives a stack the code refuses to run on | Fixed | [Install on a server (bare metal)](../operators/02-install-baremetal.md) |
 | Docker image | `php:8.5-fpm`, MariaDB 11, Redis inside the app container (port 6380, saves nothing to disk). Not hardened, no HTTPS, no fail2ban or sign-in rate limit | `.env`, proxy | [Install with Docker Compose](../operators/01-install-docker.md), [Hardening and web routes](../operators/03-hardening-and-web-routes.md) |

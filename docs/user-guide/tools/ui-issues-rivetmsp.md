@@ -1,6 +1,6 @@
 # RivetMSP UI issues found while documenting beta 26.10.53
 
-Found by the writers who re-shot the user guide against the demo (beta 26.10.53, DB 2.6.149), and by reading the code behind each page.
+Found by the writers who re-shot the user guide against the demo (beta 26.10.53, DB 2.6.151 (audit run on 2.6.149)), and by reading the code behind each page.
 Nothing here was fixed; the app code was not changed. Severity: **functional** = something does not work or is wrong; **cosmetic** = layout, wording or label.
 
 "Seen" means the writer saw it in the demo. "Code" means it was read in the code and not reproduced.

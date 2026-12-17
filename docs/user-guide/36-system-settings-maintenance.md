@@ -255,7 +255,7 @@ Go to **Maintenance → Update**.
 
 ![The Update page](images/operations/36-20-update.png)
 
-*Figure 20 — Update (version 26.10.53, database 2.6.152, RivetCore 1.0.0-rc.87), on the demo, which is not a git checkout. The headline reads **Could not check for updates**; the tiles show **Running**, **Latest on Production**, **Database** and **RivetCore**; **Checks** lists what the updater needs. The **Back up first** switch and the update buttons appear only when an update is waiting, so they are not visible here.*
+*Figure 20 — Update (version 26.10.53, database 2.6.152 in the demo build that includes the unmerged UI audit branch, RivetCore 1.0.0-rc.87), on the demo, which is not a git checkout. The headline reads **Could not check for updates**; the tiles show **Running**, **Latest on Production**, **Database** and **RivetCore**; **Checks** lists what the updater needs. The **Back up first** switch and the update buttons appear only when an update is waiting, so they are not visible here.*
 
 The headline is one of **Up to date**, **Update available**, **Database update needed**, **Could not check for updates** or a mismatch warning. Buttons appear only when needed:
 

@@ -6,7 +6,7 @@ Every staff member has one **role**. A role sets a level for each module (Client
 
 Separately, you can limit a technician to a list of clients. With no list they see every client. With a list they see only those clients.
 
-Two further rules sit beside the levels. The Security pages ask a set of abilities (view, manage, edit, approve, deploy) that are worked out from the **RMM** and **RMM Scripts** levels, and a configuration change by a technician waits for a second person with an approval role. **My to-do** is private to its owner and shows only to people with **Support** (Tickets) access.
+Two further rules sit beside the levels. The Security pages ask a set of abilities (view, manage, edit, approve, deploy) that are worked out from the **RMM** and **RMM Scripts** levels, and a configuration change by a manager waits for a second person with an approval role. The Configuration management pages are for administrators and managers only. **My to-do** is private to its owner and shows only to people with **Support** (Tickets) access.
 
 Client contacts and guests are different: they have no role. A contact's three ticks (**Primary**, **Billing**, **Technical**) decide what they see in the portal, and a guest only has the private link they were given.
 
@@ -75,7 +75,7 @@ A role with **Admin Access: Yes** gets Full on every module and opens the Admini
 
 ### Security abilities
 
-The Security pages and the Configuration management pages (under **Endpoints** and **Administration** when the Security switches are on) do not read a "Security" module. They ask six abilities, and the edition answers each from the **RMM** and **RMM Scripts** levels. Every ability needs at least **RMM** Read. An administrator holds all six. A disabled or archived account and a client portal contact hold none.
+The Security pages (under **Security** when the Security switches are on) and the Configuration management pages (under **Administration** → **Configuration**, for administrators and managers only) do not read a "Security" module. They ask six abilities, and the edition answers each from the **RMM** and **RMM Scripts** levels. Every ability needs at least **RMM** Read. An administrator holds all six. A disabled or archived account and a client portal contact hold none.
 
 | Ability | What it covers | Administrator | RMM level | RMM Scripts level |
 |---|---|---|---|---|
@@ -101,7 +101,7 @@ A configuration change waits for approval or not, depending on the author's appr
 | **Manager** | A role with **RMM Scripts** Full, only while the level 3 switch is on | Needs approval |
 | **Technician** | Everyone else, including an unknown, disabled or archived account | Needs approval |
 
-A technician's revision, and a manager's, waits for a super admin or a manager. Nobody approves or rejects their own revision, whatever their role. With the level 3 switch off there is no manager, so only an administrator other than the author can approve. A role whose own changes need approval cannot edit the approval policy, because it could switch approval off for itself. Wazuh manager settings and the networks a Wazuh manager may live in are for the super admin role only.
+A manager's revision waits for a super admin or another manager. A technician's would too, but a technician cannot publish one: the Configuration management pages and their form handler are refused to technicians and viewers, so only a super admin or a manager reaches them. Nobody approves or rejects their own revision, whatever their role. With the level 3 switch off there is no manager, so only an administrator other than the author can approve. A role whose own changes need approval cannot edit the approval policy, because it could switch approval off for itself. Wazuh manager settings and the networks a Wazuh manager may live in are for the super admin role only.
 
 ### My to-do
 

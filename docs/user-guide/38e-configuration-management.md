@@ -4,8 +4,8 @@
 
 | | |
 |---|---|
-| **Where to find it** | **Administration** → **Configuration management**, with six tabs: **Profiles and templates**, **Editor**, **Revisions**, **Pending approvals**, **Deployments** and **Drift**. The entry exists only while its switch is on. |
-| **Who can use it** | Administrators. Under the hood each tab asks for an ability, answered from the **RMM** and **RMM Scripts** levels: reading needs **RMM** Read; writing profiles needs **Scripts** level 2; approving needs an administrator, or **Scripts** level 3 while "level 3 may approve" is on; deploying and deciding drift needs **Scripts** level 3. The **Pending approvals** and **Deployments** tabs show only to people who hold those abilities. See [Security abilities](concepts/02-permissions-who-can-do-what.md#security-abilities). |
+| **Where to find it** | The **Administration** sidebar entry **Configuration** (the user menu → **Administration**, last item under **Settings**; hover text "Security tool configuration: profiles, revisions, approvals, deployments and drift"). It opens six tabs: **Profiles and templates**, **Editor**, **Revisions**, **Pending approvals**, **Deployments** and **Drift**. The pages are `/admin/config_profiles.php` and five more `/admin/config_*.php` pages. The entry exists only while its switch is on. The **Endpoints** menu, under **Automation**, also lists an entry still named **Configuration management**; it opens the same pages. |
+| **Who can use it** | **Administrators**, and **managers**. A manager is a role with **RMM Scripts** at level 3 (and **RMM** Read) while **Technicians with RMM scripts level 3 may approve runs** is on. **Technicians and viewers are refused** on every page and on every button: the page answers "Tell your admin: Your role does not have admin access." with status 403, and the form handler answers "Configuration management is for administrators and managers (Administration > Configuration)." A manager sees a one-item **Administration** menu (**Configuration**, plus **Back to the app**) and every other Administration page refuses them. Inside the pages each tab still asks for an ability, answered from the **RMM** and **RMM Scripts** levels: reading needs **RMM** Read; writing profiles needs **Scripts** level 2; approving needs an administrator, or **Scripts** level 3 while the level 3 switch is on; deploying and deciding drift needs **Scripts** level 3. The **Pending approvals** and **Deployments** tabs show only to people who hold those abilities. See [Security abilities](concepts/02-permissions-who-can-do-what.md#security-abilities). |
 | **Turn it on** | An administrator switches on the RMM module, then under **Administration** → **Settings** → **Endpoint agent** → **Security module** the switches **Security** and **Configuration management**. **Provider connections and findings** is not needed. See the [settings reference](reference/08-endpoints-and-rmm-b.md#security-module-tab). |
 | **What it can change today** | Only **ClamAV** settings can be deployed so far. Wazuh is listed as a tool but its configuration file is not on the list of files the computer will write. |
 
@@ -25,7 +25,7 @@ All screens show example data for a fictional company, Lakeshore Managed IT. The
 |---|---|
 | **One client at a time** | Every tab has a **Client** list. A profile belongs to one client and applies to every computer of that client. |
 | **Revisions never change** | Publishing makes a new numbered revision with a fingerprint (the first 12 characters of its SHA-256 are shown). Publishing the same text again makes no new revision. |
-| **Approval rule** | A technician's revision waits for a super administrator or a manager. A super administrator's revision needs no approval. Nobody approves or rejects their own revision, and a decision is made once. |
+| **Approval rule** | A super administrator's revision needs no approval. A manager's revision waits for a super administrator or another manager. A revision whose author's role is technician also waits for a super administrator or a manager, but the screens no longer let a technician publish one (see [Who can write and approve](#who-can-write-and-approve)). Nobody approves or rejects their own revision, and a decision is made once. |
 | **Nothing is sent by accident** | Saving, validating and publishing send nothing. Creating a deployment sends nothing. Only **Start** and **Promote to the rest** ask computers to apply a revision. |
 | **The computer has the last word** | A computer counts as **Successful** only when it reports the exact fingerprint of the revision and a healthy service. If the write fails it restores its backup and reports **Rolled back**. |
 | **Drift check** | Every six hours, from the scheduled job, for computers with a verified earlier deployment. |
@@ -34,13 +34,13 @@ All screens show example data for a fictional company, Lakeshore Managed IT. The
 
 1. **Profile**: a draft of one tool's settings, written as JSON.
 2. **Revision**: a published, numbered copy of the profile.
-3. **Approval**: needed or not, depending on who published it.
+3. **Approval**: needed or not, depending on the role of whoever published it.
 4. **Deployment**: one approved revision sent to chosen computers, in a test wave and a main wave.
 5. **Drift**: a computer reports settings that are not the ones deployed.
 
 ## Profiles and templates
 
-1. Click **Administration** → **Configuration management**. The first tab is **Profiles and templates**.
+1. Open the user menu → **Administration**, then click **Configuration** (the last item). The first tab is **Profiles and templates**. An address from before the move, such as `/agent/config_profiles.php?client_id=3`, redirects (HTTP 302) to the same page under `/admin/`, with its query kept, so old bookmarks still work for the people who may open the page.
 2. Choose the client in the **Client** list. The page reloads at once.
 3. Read the list, or create a profile in the **New profile** card at the bottom.
 
@@ -103,7 +103,7 @@ Click **View** to read the text of a revision under the table. A revision can ne
 
 ## Pending approvals
 
-A revision waits here when its author's changes need approval.
+A revision waits here when its author's changes need approval. The page's own description still reads "A technician's revision needs a super administrator or manager. You can never approve or reject your own."
 
 1. Open **Pending approvals**. Each row shows the profile, the revision (with a **View** link to read it), the author's role and when it was published.
 2. Read the revision. Type a reason if you like (up to 200 characters).
@@ -113,16 +113,27 @@ A revision waits here when its author's changes need approval.
 
 *Figure 4 — **Pending approvals**. (1) The author's role. (2) The optional **Reason**. (3) **Approve**. (4) **Reject**. Example data, not a live connection.*
 
-| Author | Needs approval? | Who can decide |
-|---|---|---|
-| Super administrator (an administrator role) | No | not applicable |
-| Technician | Yes | a super administrator or a manager |
-| Manager | Yes | a super administrator or another manager |
+| Author's role when publishing | Needs approval? | Who can decide | Can publish from these screens? |
+|---|---|---|---|
+| Super administrator (an administrator role) | No | not applicable | Yes |
+| Manager | Yes | a super administrator or another manager | Yes |
+| Technician (every other role, an unknown or inactive account) | Yes | a super administrator or a manager | No: refused before the editor opens |
 
 - **Never your own.** On your own revision the buttons are replaced by "Your own change: someone else decides."
-- **Manager.** RivetMSP has no manager role of its own. A user counts as a manager only while **Technicians with RMM scripts level 3 may approve runs** is on and the role has **Scripts** at level 3. By default only administrators approve.
+- **Manager.** RivetMSP has no manager role of its own. A user counts as a manager only while **Technicians with RMM scripts level 3 may approve runs** is on and the role has **Scripts** at level 3. That switch is off by default, so by default only administrators can open these pages, and with a single administrator nobody can approve a manager's revision. Turning the switch off again takes the pages away from managers.
 - **Rejected or waiting revisions cannot be deployed.** Only revisions that are approved, or that needed no approval, appear in the deployment form.
 - With nothing to decide the page says "Nothing waiting."
+
+### Who can write and approve
+
+| Person | Opens the pages | Writes a profile and publishes | Approves or rejects | Deploys |
+|---|---|---|---|---|
+| Administrator | Yes | Yes, no approval needed | Yes, never their own | Yes |
+| Manager (**Scripts** level 3, level 3 switch on) | Yes, one-item **Administration** menu | Yes, the revision waits for an administrator or another manager | Yes, never their own | Yes |
+| Technician (including **Scripts** level 2) | No, refused (403) | No | No | No |
+| Viewer | No, refused (403) | No | No | No |
+
+A technician cannot author a revision through the screens. Every route to the pages (the **Administration** menu, the redirect from the old address, the **Endpoints** menu entry) ends at the administrator-or-manager check, and the form handler repeats it, so no technician can create a draft, publish a revision or approve one. The wording about a technician's revision on **Pending approvals** and the **technician** value in **Published by** come from RivetCore's approval rule, which the pages still show. The demo has one seeded revision published by "technician" so that **Approve** and **Reject** can be shown. RivetCore also still checks the client scope and the ability on every action as the signed-in user.
 
 ## Deployments
 
@@ -210,7 +221,10 @@ A computer **drifts** when the configuration it reports is not the one that was 
 
 | Problem | What it means and what to do |
 |---|---|
-| No **Configuration management** entry | The **Configuration management** or **Security** switch is off, or you hold none of its abilities. |
+| No **Configuration** entry in **Administration** | The **Configuration management** or **Security** switch is off, the RMM module is off, or you are not an administrator or manager. |
+| "Your role does not have admin access" (403) on a Configuration page, or on the buttons | You are a technician or viewer. Only administrators and managers (**Scripts** level 3 with the level 3 switch on) may open the pages. Ask an administrator. |
+| A manager lost access | **Technicians with RMM scripts level 3 may approve runs** was turned off, or the role's **Scripts** level fell below 3. |
+| **Configuration management** is in the **Endpoints** menu but the page is refused | The entry follows the abilities (**RMM** Read and **Scripts** level 2), the page follows the administrator-or-manager rule. A technician sees the entry and is refused after the redirect. |
 | A page says its switch is off | The notice names the switch and where to turn it on. |
 | No **Pending approvals** or **Deployments** tab | You lack the approve or deploy ability. Approving needs an administrator or **Scripts** level 3 with the level 3 switch on; deploying needs **Scripts** level 3. |
 | **Publish revision** says nothing changed | The saved draft is identical to the last revision. Edit and save first. |

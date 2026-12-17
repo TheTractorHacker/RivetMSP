@@ -88,11 +88,11 @@ const C = 'client_id=3';   // Granite Peak Manufacturing
     await clearCallouts(page);
 
     // 9: configuration management: profiles, then the editor
-    await goto(page, `/agent/config_profiles.php?${C}`);
+    await goto(page, `/admin/config_profiles.php?${C}`);
     await callout(page, [{ selector: 'tbody tr:first-child td:nth-child(5)', n: 1, side: 'tl' }, { selector: await mark(page.locator('tbody tr:first-child a', { hasText: 'Edit' })), n: 2, side: 'tl' }, { selector: '#np_prov', n: 3, side: 'tl' }]);
     await shot(page, `${G}/38-09-profiles`, { fullPage: true });
     await clearCallouts(page);
-    await goto(page, `/agent/config_editor.php?${C}&profile_id=1`);
+    await goto(page, `/admin/config_editor.php?${C}&profile_id=1`);
     await callout(page, [{ selector: '#cfg_body', n: 1, side: 'tl' }, { selector: 'button[value=config_profile_save]', n: 2, side: 'tl' }, { selector: 'button[value=config_profile_validate]', n: 3, side: 'tl' },
       { selector: 'button[value=config_profile_publish]', n: 4, side: 'tr' }]);
     await shot(page, `${G}/38-10-editor`);

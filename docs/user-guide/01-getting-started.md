@@ -103,12 +103,12 @@ Endpoints, Security and Work take part of their entries from switches, so they c
 
 - **Endpoints sub-headings.** A sub-heading folds and unfolds when you click it. The one that holds the page you are on is always open, **Overview** starts open, and the browser remembers the rest. A sub-heading with a single entry of the same name is drawn as that entry (**Logs** here), so there is no heading over it.
 - **Security.** It sits below the **Endpoints** group as its own entry and appears only while a Security switch is on.
-- **Configuration management.** Administrators find it in the **Administration** sidebar (user menu → **Administration**), below **Settings**, while Administration → **Settings** → **Endpoint agent** → **Security module** has the Configuration management switch on. The Endpoints → **Automation** sub-heading lists the same entry for anyone whose role passes its check; on the demo server a technician saw it there and could open the page.
+- **Configuration.** Administrators find it in the **Administration** sidebar (user menu → **Administration**), below **Settings**, labelled **Configuration**, while Administration → **Settings** → **Endpoint agent** → **Security module** has the Configuration management switch on. A manager (RMM Scripts level 3 while the level 3 switch is on) sees an Administration menu with this one item. The Endpoints → **Automation** sub-heading lists an entry still named **Configuration management** for anyone whose role passes its ability check; it redirects to the same pages, and on the demo server a technician who followed it was refused (403, "Your role does not have admin access").
 - **My to-do.** The badge on the entry is your count of overdue items.
 
-![The main sidebar of an administrator with Work and Endpoints open, and the Administration sidebar, with call-outs on My to-do, the Devices sub-heading, Security and Configuration management](images/getting-started/17-sidebar-switches.png)
+![The main sidebar of an administrator with Work and Endpoints open, and the Administration sidebar, with call-outs on My to-do, the Devices sub-heading, Security and Configuration](images/getting-started/17-sidebar-switches.png)
 
-*Figure 4 — The parts of the sidebar that depend on switches. (1) **My to-do**, with a count of 2 overdue items. (2) A sub-heading of the **Endpoints** group. (3) **Security**. (4) **Configuration management** in the **Administration** sidebar. Example data.*
+*Figure 4 — The parts of the sidebar that depend on switches. (1) **My to-do**, with a count of 2 overdue items. (2) A sub-heading of the **Endpoints** group. (3) **Security**. (4) **Configuration** in the **Administration** sidebar. Example data.*
 
 **Note.** On a technician's sidebar the **Finance** heading is drawn even when the role has no Financial permission; it then opens to nothing, because every entry under it needs Financial.
 

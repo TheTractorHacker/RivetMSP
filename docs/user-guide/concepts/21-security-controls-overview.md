@@ -84,7 +84,7 @@ The Security module (Administration, Endpoint agent, Security module) connects e
 | Author's role | Needs approval? | Who can approve |
 |---|---|---|
 | Super administrator (an administrator role) | No | not applicable |
-| Technician (every other active staff account, including an unknown, inactive or archived one) | Yes | a super administrator or a manager |
+| Technician (every other active staff account, including an unknown, inactive or archived one) | Yes | a super administrator or a manager. A technician cannot reach the pages that publish a revision, so this row applies to an existing revision only |
 | Manager | Yes: only the super administrator role is exempt, and a role that is not exempt needs approval | a super administrator or another manager |
 
 Nobody approves or rejects their own revision, whatever the rule says, and a decision is made once. RivetMSP has no separate manager role: a user counts as a manager only while the setting "RMM scripts level 3 users may approve" is on and the role has the Scripts permission at level 3 or higher. That setting is off by default, so by default only administrators can approve. Whether approval is required at all, and which roles approve, is configurable in Core per layer (a stricter rule for a client than for a device); a role whose own changes need approval cannot change that rule. An unapproved revision cannot be deployed.
