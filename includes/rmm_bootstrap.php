@@ -110,6 +110,12 @@ function rivetRmmModule($mysqli = null): RmmModule
     // RivetMSP has no metrics subsystem: Core's DatabaseMetricSink keeps the latest reading, the hourly rollups (RivetCore 1.0.0-rc.9, pruned by housekeeping; about 12 rows
     // an hour per typical device, see docs/rmm/CAPACITY.md) and, from rc.11, the daily tier that housekeeping builds from them (scale S5) and that reads over 7 days use.
     // It is the sink AND the RmmMetricReaderInterface that the Performance charts and the network bar read; the module detects the reader by itself.
+    // RivetCore 1.0.0-rc.86 (Security module, every switch off by default): the sealed-secret envelope over the settings key ring (only with a usable key file, else
+    // integrations and Wazuh answer 501 and ClamAV is unaffected) and the approval role resolver (super admin = administrator, manager = scripts level 3 while its switch is on).
+    if (\RivetMSP\Core\Adapter\Security\SecurityEnvelope::available()) {
+        $options['security_envelope'] = new \RivetMSP\Core\Adapter\Security\SecurityEnvelope();
+    }
+    $options['security_roles'] = new \RivetMSP\Core\Adapter\Security\SecurityRoles($db);
     $metrics = new \RivetCore\Rmm\Support\DatabaseMetricSink($db, new \RivetCore\Support\SystemClock());
     $sink = $metrics;
     $store = rivetRmmExternalStore($mysqli);

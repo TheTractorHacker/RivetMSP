@@ -7,6 +7,7 @@ namespace RivetMSP\Core\Adapter\Endpoint;
 use RivetCore\Contracts\AccessPolicyInterface;
 use RivetCore\Database\DatabaseInterface;
 use RivetCore\Rmm\Authz\RmmAbility;
+use RivetCore\Security\SecurityAbility;
 
 /**
  * Maps the rmm.* abilities onto RivetMSP's role model: the permission level of a role for a module (user_role_permissions joined to
@@ -44,6 +45,15 @@ use RivetCore\Rmm\Authz\RmmAbility;
  *   rmm.script.run_restricted (rc.80)        view + module_rmm_scripts >= 2 (a technician who runs saved scripts).
  *   rmm.script.run_current_user (rc.80)      view + module_rmm_scripts >= 3 (the context acts inside a user's session: the bar of an ad hoc script).
  *   rmm.script.approve_final, rmm.exec.suspend, rmm.audit.read (rc.80)   role_is_admin only. RivetMSP has no separate role module for them (RivetIT has two): a technician never holds them.
+ *
+ * Security module (rc.86), subject ('client', id); the client scope is Core's, this is the role bar:
+ *   security.view                            module_rmm >= 1 (like rmm.device.view)
+ *   security.manage                          role_is_admin, or module_rmm >= 2 (like rmm.alert.manage): integrations, finding status
+ *   config.edit                              module_rmm_scripts >= 2 (a technician who runs saved scripts): author drafts
+ *   config.approve                           role_is_admin; plus module_rmm_scripts >= 3 ONLY while "RMM scripts level 3 users may approve" is on (the "manager"). The author never approves
+ *                                            their own change: that rule is Core's ApprovalPolicy, not this map.
+ *   config.deploy                            module_rmm_scripts >= 3
+ *   wazuh.manager.edit                       role_is_admin only
  *
  * An administrator holds every module at full access (as lookupUserPermission() does). Only active agents (staff, users.user_type 1) hold
  * anything: a client-portal contact, a disabled or an archived account is denied every ability, whatever role row it carries. The client
@@ -94,7 +104,7 @@ final class EndpointAccessPolicy implements AccessPolicyInterface
 
     private function decide(?int $userId, string $ability): bool
     {
-        if ($userId === null || $userId <= 0 || !in_array($ability, RmmAbility::all(), true)) {
+        if ($userId === null || $userId <= 0 || !in_array($ability, [...RmmAbility::all(), ...SecurityAbility::all()], true)) {
             return false;
         }
         $u = $this->userRow($userId);
@@ -102,7 +112,7 @@ final class EndpointAccessPolicy implements AccessPolicyInterface
             return false;
         }
         $admin = (int) ($u['role_is_admin'] ?? 0) === 1;
-        if (RmmAbility::isAdministrative($ability)) {
+        if (RmmAbility::isAdministrative($ability) || $ability === SecurityAbility::WAZUH_MANAGER_EDIT) {
             return $admin;
         }
         if ($admin) {
@@ -141,6 +151,11 @@ final class EndpointAccessPolicy implements AccessPolicyInterface
             RmmAbility::HYPERVISOR_VIEW => $this->level($roleId, 'module_rmm') >= 1,
             RmmAbility::HYPERVISOR_MANAGE => $this->level($roleId, 'module_rmm') >= 2,
             RmmAbility::REMOTE_MANAGE => $this->level($roleId, 'module_rmm_scripts') >= 3 && $this->level($roleId, 'module_rmm_remote_connect') >= 1 && $this->level3MayManageRemote(),
+            SecurityAbility::VIEW => $this->level($roleId, 'module_rmm') >= 1,
+            SecurityAbility::MANAGE => $this->level($roleId, 'module_rmm') >= 2,
+            SecurityAbility::CONFIG_EDIT => $this->level($roleId, 'module_rmm_scripts') >= 2,
+            SecurityAbility::CONFIG_APPROVE => $this->level($roleId, 'module_rmm_scripts') >= 3 && $this->level3MayApprove(),
+            SecurityAbility::CONFIG_DEPLOY => $this->level($roleId, 'module_rmm_scripts') >= 3,
             RmmAbility::JOB_APPROVE => $this->level($roleId, 'module_rmm_scripts') >= 3 && $this->level3MayApprove(),
             default => false,
         };
