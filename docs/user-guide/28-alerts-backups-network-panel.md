@@ -1,16 +1,16 @@
 # Alerts, backups, network devices and RivetPanel
 
-This page covers the parts of the Endpoints area that look outward from single computers: the central **Alerts** list that merges every source, the **Backups** dashboard for Comet Backup, the **Network** page for firewalls, switches and access points (synced from UniFi and Sophos Central, or entered by hand), and **RivetPanel**, a small helper for the people at your clients' PCs. It also shows how to connect a vendor RMM, which feeds the **RMM Assets** and **RMM Alerts** pages. Everything here is optional, and each part has its own switch.
+This page covers the parts of the Endpoints area that look outward from single computers: the central **Alerts** list that merges every source, the **Backups** dashboard for Comet Backup, the **Network** page for firewalls, switches and access points (synced from UniFi and Sophos Central, or entered by hand), and **RivetPanel**, a small helper for the people at your clients' PCs. It also shows how to connect a vendor RMM, which feeds the **Open alerts** tab of **Alerts** and the vendor-RMM asset list (**Vendor RMM view**). Everything here is optional, and each part has its own switch.
 
 | | |
 |---|---|
-| **Where to find it** | Sidebar → **Alerts** (top level, red badge), **Endpoints** → **Assets**, **RMM Alerts**, **Network**, and **Backups** (top level). RivetPanel: open a client (**Organization** → **Clients**), then **SUPPORT** → **RivetPanel** in the client's sidebar. Settings: **Administration** → **Settings** → **Integrations** → **RMM**, **Backups**, **Firewalls**, **UniFi**. |
-| **Who can use it** | **RMM alerts** (module `module_rmm_alerts`) for **Alerts**; **RMM** (module `module_rmm`) for the rest of Endpoints and **Backups**. Acknowledging and resolving alerts is shown to administrators only in this build, even for roles that have **RMM alerts** at **Modify** (see the Note below). **Create ticket** is shown to everyone who can see the alert list. RivetPanel needs **Support** (**Read** to look, **Modify** to mint tokens). Integration settings are **administrator** only. |
+| **Where to find it** | Sidebar → **Alerts** (top level, red badge: the central list of every source). **Endpoints** → **Overview** → **Alerts** is a different entry: one entry with the tabs **Open alerts** (vendor RMM alerts), **Agent alerts**, **Maintenance windows**, **Escalation policies** and **Log rules**. There is no separate **RMM Alerts** item. **Endpoints** → **Devices** → **Assets**, whose **Vendor RMM view** button opens the vendor-RMM asset list (`/agent/rmm_assets.php`). **Endpoints** → **Devices** → **Network**, and **Backups** (top level). RivetPanel: open a client (**Organization** → **Clients**), then **SUPPORT** → **RivetPanel** in the client's sidebar. Settings: **Administration** → **Settings** → **Integrations** → **RMM**, **Backups**, **Firewalls**, **UniFi**. |
+| **Who can use it** | **RMM alerts** (module `module_rmm_alerts`) for the top-level **Alerts** list and the **Open alerts** tab; **RMM** (module `module_rmm`) for the rest of Endpoints, the other **Alerts** tabs and **Backups**. Acknowledging and resolving alerts is shown to administrators only in this build, even for roles that have **RMM alerts** at **Modify** (see the Note below). **Create ticket** is shown to people with **Support** at **Modify** or higher who can see the alert list. The **Vendor RMM view** button needs **RMM** at **Read** and the vendor RMM module switched on. RivetPanel needs **Support** (**Read** to look, **Modify** to mint tokens). Integration settings are **administrator** only. |
 | **Turn it on** | Vendor RMM: **Integrations** → **RMM** → **Enable RMM module**. Comet Backup: **Integrations** → **Backups** → **Comet Backup Module** card → **Enable Comet Backup integration** → **Save Module Settings** (its own card and Save button). UniFi: **Integrations** → **UniFi** → **Enable UniFi module**. Sophos Central: add a connection on **Integrations** → **Firewalls**. RivetPanel: an install setting that is **off by default** and has no switch in the interface (see below). |
 
 All screens in this guide show example data for a fictional company, Lakeshore Managed IT. Nothing on them is a live connection: there is no real Tactical RMM, Sophos, UniFi or Comet server behind them, and a small stand-in service supplied the backup figures when these pictures were taken. Syncing, test connections, webhooks and RivetPanel enrollment were **not verified on a live service**.
 
-**Note — acknowledge permission.** The acknowledge and resolve buttons check a permission name (`module_rmm_alerts_ack`) that is not one of the permission modules in the Modules list. A technician with **RMM alerts** at any level can therefore see the alerts and **Create ticket**, but only an administrator sees **Acknowledge**, **Resolve** and the bulk buttons.
+**Note — acknowledge permission.** The acknowledge and resolve buttons check a permission name (`module_rmm_alerts_ack`) that is not one of the permission modules in the Modules list. A technician with **RMM alerts** at any level can therefore see the alerts, and with **Support** at **Modify** also use **Create ticket**, but only an administrator sees **Acknowledge**, **Resolve** and the bulk buttons.
 
 ## What it's for
 
@@ -45,25 +45,27 @@ Each row has its severity, message, **Asset / Device**, **Client**, **Status** a
 
 Backup alerts that Comet raised can open a ticket for you too (one ticket per device, which resolves itself when the next backup works).
 
-### RMM Alerts and RMM Assets (vendor RMM)
+### Open alerts and the vendor-RMM asset list
 
-![The RMM Alerts page with new, acknowledged and resolved counts and the alert list](images/endpoints/28-04-rmm-alerts.png)
+![The Open alerts tab with the tab strip of the Alerts entry, new, acknowledged and resolved counts and the alert list](images/endpoints/28-04-rmm-alerts.png)
 
-*Figure 4 — Endpoints → RMM Alerts. Example data, not a live connection.*
+*Figure 4 — Endpoints → Alerts → Open alerts. 1 is the tab strip of the Alerts entry and 2 the active tab. Example data, not a live connection.*
 
-**RMM Alerts** is the same list restricted to RMM sources, with the counts of new (by severity), acknowledged and resolved alerts. Acknowledging or resolving here also updates the alert at the RMM vendor where supported (Tactical RMM). Level.io is view-only for alerts. Since 26.10.52, linking, unlinking, syncing and assigning a vendor RMM's assets or scripts need **RMM** at **Write** (they used to accept **Read**). Scripts run through Tactical RMM (from **Scripts** or a device's **Run command**) pass the execution gate described on [page 26](26-rmm-devices-jobs-policies.md#execution-control-and-execution-audit): a suspension stops them, and they are refused while the approval chain is enforced.
+Open alerts, Agent alerts, Maintenance windows, Escalation policies and Log rules are tabs of one **Alerts** entry (**Endpoints** → **Overview** → **Alerts**); a tab is drawn only when you may open its page and its feature is switched on (**Agent alerts**, **Maintenance windows** and **Escalation policies** need the alerting switch, **Log rules** the logs switch and the alert-management right). The **Agent alerts**, **Maintenance windows**, **Escalation policies** and **Log rules** tabs are described on [page 26](26-rmm-devices-jobs-policies.md#agent-alerts-maintenance-windows-and-escalation) and [page 27](27-rmm-patching-software-remote.md). The **Open alerts** tab keeps the page heading **RMM Alerts**: it is the same list as the central one restricted to vendor-RMM sources, with the counts of new (by severity), acknowledged and resolved alerts. Acknowledging or resolving here also updates the alert at the RMM vendor where supported (Tactical RMM). Level.io is view-only for alerts. Since 26.10.52, linking, unlinking, syncing and assigning a vendor RMM's assets or scripts need **RMM** at **Write** (they used to accept **Read**). Scripts run through Tactical RMM (from **Scripts** or a device's **Run command**) pass the execution gate described on [page 26](26-rmm-devices-jobs-policies.md#execution-control-and-execution-audit): a suspension stops them, and they are refused while the approval chain is enforced.
 
-![The RMM Assets list filtered by integration with last seen and last sync columns](images/endpoints/28-05-rmm-assets.png)
+![The RMM Assets list filtered by source with last seen and last sync columns](images/endpoints/28-05-rmm-assets.png)
 
-*Figure 5 — Endpoints → Assets (RMM Assets). Example data, not a live connection.*
+*Figure 5 — The vendor-RMM asset list, opened with the Vendor RMM view button on Endpoints → Assets. Example data, not a live connection.*
 
-1. Filter by **Integration** (for example Tactical RMM or Sophos Central), by status (**Online**, **Offline**, **Unknown**) or by client. The tiles count online, offline, unknown and total managed.
+The list is no longer a sidebar item of its own. It stays at `/agent/rmm_assets.php` and is reached with the **Vendor RMM view** button at the top of the global **Assets** list (shown while the vendor RMM module is on), or with **All Assets** on the RMM dashboard. While it is open the **Assets** entry stays highlighted in the sidebar.
+
+1. Filter by **Source** (**All sources**, the endpoint agent, **Any third-party RMM**, or one integration by name such as Tactical RMM or Sophos Central), by status (**Online**, **Offline**, **Unknown**) or by client. The tiles count online, offline, unknown and total managed.
 2. **Last seen** is when the device last reported to its RMM; **Last sync** is when RivetMSP last pulled it. A device with no client shows an **Assign client** menu.
 3. A pencil beside a device name sets a **custom name** (up to 100 characters). The list then shows the custom name in bold with the host name in small type under it; search and sorting use the name shown. It is display only (the computer is not renamed and no sync overwrites it), needs **RMM** at **Modify**, and clearing it brings back the host name. See [page 26](26-rmm-devices-jobs-policies.md#the-device-page).
 
 ![The RMM Assets list searched for Granite, three rows ticked and the Add to group row open, with two devices showing a custom name](images/endpoints/28-18-rmm-assets-bulk.png)
 
-*Figure 6 — Bulk actions on RMM Assets. 1 selects every row on the page, 2 is the Bulk Action bar and 3 marks a device with a custom name. Example data, not a live connection.*
+*Figure 6 — Bulk actions on the vendor-RMM asset list. 1 selects every row on the page, 2 is the Bulk Action bar and 3 marks a device with a custom name. Example data, not a live connection.*
 
 The list has a checkbox column. Tick rows (or the box in the header to tick the page) and a **Bulk Action** bar appears with **Add to group...**, **Remove from group...** and **Assign policy...**. **Add to group** takes an existing group or a new name (a new group is created); **Remove from group** removes members that were added by hand; **Assign policy** makes one device-level assignment per computer (priority 100, not enforced) and skips computers that already have it, and appears only when the policies feature is on. Each computer gets its own result line (done, skipped or failed). Computers with no RivetMSP agent are skipped, at most 200 are handled at a time, and nothing destructive is offered in bulk. Only administrators see the checkboxes. Groups are managed on [Device groups](25-endpoints-rmm-overview.md#group-devices).
 
@@ -178,8 +180,8 @@ RivetPanel is a desktop helper that lets someone at a client's PCs open a ticket
 
 ### Turn an alert into a ticket
 
-1. Open **Alerts**.
-2. Press **Create Ticket** on the row. The ticket links back to the alert and is created in the category chosen under **Integrations** → **RMM** → **Alert tickets**.
+1. Open **Alerts** (the top-level item, or **Endpoints** → **Alerts** → **Open alerts**).
+2. Press **Create Ticket** on the row (needs **Support** at **Modify**). The ticket links back to the alert and is created in the category chosen under **Integrations** → **RMM** → **Alert tickets**.
 3. Or tick severities under **Automatic Ticket Creation** so new alerts open tickets by themselves.
 
 ### Work a failed backup

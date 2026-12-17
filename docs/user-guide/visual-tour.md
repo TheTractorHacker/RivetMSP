@@ -30,9 +30,9 @@ Start with [Getting started](01-getting-started.md) if you want words as well. T
 
 *The sign-in page.*
 
-![The multi-factor authentication pop-up with a QR code, the secret, a code box and the Enable button](images/getting-started/08-mfa-setup.png)
+![The Account Security page with Update Password, Enable MFA and Sign out everywhere highlighted](images/getting-started/07-account-security.png)
 
-*The MFA pop-up.*
+*Account → Security.*
 
 ![The Roles page listing Administrator, Accountant, Technician and two custom roles with their members](images/getting-started/15-roles.png)
 
@@ -194,7 +194,7 @@ Start with [Getting started](01-getting-started.md) if you want words as well. T
 
 ![The Assets list for one client with numbered call-outs](images/documentation/11-01-assets-list.png)
 
-*The Assets list for Northshore Dental Group.*
+*The Assets list for Northshore Dental Group, with the **All Sources** filter (3).*
 
 ![An archived asset](images/documentation/11-11-assets-archived.png)
 
@@ -424,13 +424,13 @@ Start with [Getting started](01-getting-started.md) if you want words as well. T
 
 [Read the page: Endpoints and RMM: overview, fleet and adding devices](25-endpoints-rmm-overview.md)
 
-![The Endpoints sidebar group expanded, with call-outs on the group heading, the Devices sub-group, Device approvals and the Alerts entry](images/endpoints/25-01-sidebar.png)
+![The Endpoints sidebar group expanded, with call-outs on the group heading, Alerts, Assets, Automation, Linux fleet and Logs](images/endpoints/25-01-sidebar.png)
 
 *The Endpoints group of the sidebar with every sub-group open.*
 
-![The Add device page: client, ring and platform choices, then the Windows installer](images/endpoints/25-09-add-device.png)
+![The fleet device list with a filter row and status badges](images/endpoints/25-08-fleet-devices.png)
 
-*Add device.*
+*The device list at the bottom of Agent Fleet.*
 
 ![The Checks tab with disk space, restart and service options](images/endpoints/25-14-checks-tab.png)
 
@@ -444,25 +444,25 @@ Start with [Getting started](01-getting-started.md) if you want words as well. T
 
 *A device's asset page, RMM Overview tab.*
 
-![The Starter pack page with the installed counts and the script list](images/endpoints/26-11-starter-pack.png)
+![The Explain a device card with a device found by searching, and the start of its effective policy](images/endpoints/26-25-policy-explain.png)
 
-*Starter pack.*
+*Explain a device.*
 
 ![Check Policies, grouped by operating system, with a deploy count for each](images/endpoints/26-19-check-policies.png)
 
-*Endpoints → Check Policies.*
+*Endpoints → Automation → Check policies.*
 
 ### Patching, software, logs, hypervisors and remote access
 
 [Read the page: Patching, software, logs, hypervisors and remote access](27-rmm-patching-software-remote.md)
 
-![Patch compliance with a client filter, summary tiles and the By client table](images/endpoints/27-01-patch-compliance.png)
+![Patch compliance under the Compliance tab, with the tab strip, a client filter, summary tiles and the By client table](images/endpoints/27-01-patch-compliance.png)
 
-*Endpoints → Patch compliance.*
+*Endpoints → Patching and software → Compliance.*
 
 ![The Software report showing deployed against expected](images/endpoints/27-09-software-report.png)
 
-*Software report.*
+*Patching and software → Software report.*
 
 ![The Inventory and logs tab with software collection, history retention and extra health details](images/endpoints/27-18-settings-inventory-logs.png)
 
@@ -492,13 +492,57 @@ Start with [Getting started](01-getting-started.md) if you want words as well. T
 
 *The Agent updates tab with the Build a new version box and the choice between GitHub and your own build host*
 
-![The Policy and fields tab with the effective policy, the Update ring row and the Settings in force table](images/endpoints/26-06-device-policy-fields.png)
+![The Agent binaries card with Details open on version 1.4.0 and the older versions shown](images/endpoints/28b-02-binaries-details.png)
 
-*The Policy and fields tab with the effective policy, the Update ring row and the Settings in force table*
+*The Agent binaries card with Details open on version 1.4.0 and the older versions shown*
 
 ![An asset page with the agent line under the host name reading Agent 1.4.0 stable ring](images/endpoints/26-01-device-overview.png)
 
 *An asset page with the agent line under the host name reading Agent 1.4.0 stable ring*
+
+### Security overview
+
+[Read the page: Security overview](28c-security-overview.md)
+
+![The Security overview for all clients: client list, five tiles, and the lists of connections, devices, detections and out-of-date signatures](images/endpoints/28c-01-security-overview.png)
+
+*The Security overview for all clients: client list, five tiles, and the lists of connections, devices, detections and out-of-date signatures*
+
+![The Security overview for one client with a degraded connection](images/endpoints/28c-02-security-overview-one-client.png)
+
+*The Security overview for one client with a degraded connection*
+
+![The empty state of the Security overview](images/endpoints/28c-03-security-overview-empty.png)
+
+*The empty state of the Security overview*
+
+### Wazuh tab and Security connections
+
+[Read the page: Wazuh tab and Security connections](28d-wazuh-and-security-connections.md)
+
+![The Wazuh tab for a connected client: client list, manager address and API user, and the button Edit in Administration](images/endpoints/28d-02-wazuh-tab.png)
+
+*The Wazuh tab for a connected client: client list, manager address and API user, and the button Edit in Administration*
+
+![The Wazuh tab for a client that is not connected](images/endpoints/28d-03-wazuh-not-connected.png)
+
+*The Wazuh tab for a client that is not connected*
+
+![The Security connections form for one client](images/endpoints/28d-01-security-connections.png)
+
+*The Security connections form for one client*
+
+### Managed agents (Wazuh)
+
+[Read the page: Managed agents (Wazuh)](28e-managed-agents.md)
+
+![The Managed agents tab for a client whose manager does not answer](images/endpoints/28e-01-managed-agents-unreachable.png)
+
+*The Managed agents tab for a client whose manager does not answer*
+
+![Managed agents for a client with no Wazuh connection](images/endpoints/28e-02-managed-agents-no-connection.png)
+
+*Managed agents for a client with no Wazuh connection*
 
 ## Integrations, API and mobile
 
@@ -682,6 +726,82 @@ Start with [Getting started](01-getting-started.md) if you want words as well. T
 
 *Ticket settings.*
 
+### The Security module
+
+[Read the page: The Security module](38-security-module.md)
+
+![The Security module card with the five switches, the save button and the Security connections button](images/security-module/38-01-switches.png)
+
+*The **Security module** card.*
+
+![The Quarantine tab with a file in quarantine and a file marked as not a threat](images/security-module/38-06-quarantine.png)
+
+***Quarantine**.*
+
+![The profile editor with the settings text, Save draft, Validate and Publish revision](images/security-module/38-10-editor.png)
+
+*The **Editor**.*
+
+### Findings and Threat detections
+
+[Read the page: Findings and Threat detections](38b-findings-and-threat-detections.md)
+
+![The Findings tab for one client: filters, findings of two tools, the console link and the row buttons](images/security-module/38b-01-findings.png)
+
+*The **Findings** tab for Granite Peak Manufacturing.*
+
+![The Threat detections tab for a client whose detections come from Wazuh](images/security-module/38b-03-threats-wazuh.png)
+
+***Threat detections** for Lakeview Family Credit Union.*
+
+![The Threat detections tab for a client with a ClamAV detection and the Quarantine button](images/security-module/38b-04-threats-clamav.png)
+
+*A ClamAV detection.*
+
+### ClamAV scans and Quarantine
+
+[Read the page: ClamAV scans and Quarantine](38c-clamav-scans-and-quarantine.md)
+
+![The ClamAV tab with one row per computer, a Stale signature warning and the Check now and Scan buttons](images/security-module/38c-01-clamav-tab.png)
+
+*The **ClamAV** tab for Granite Peak Manufacturing.*
+
+![The Quarantine tab with a file in quarantine and a file marked as not a threat](images/security-module/38c-03-quarantine.png)
+
+***Quarantine**.*
+
+![The question Delete asks before it queues the job](images/security-module/38c-04-delete-question.png)
+
+*The confirmation for **Delete**: "Delete this file from the computer for good?*
+
+### Scan history
+
+[Read the page: Scan history](38d-scan-history.md)
+
+![The Scan history tab for one client with its filters and five requests](images/security-module/38d-01-scan-history.png)
+
+***Scan history** for Granite Peak Manufacturing.*
+
+![Scan history filtered to failed scans](images/security-module/38d-02-scan-history-filtered.png)
+
+***Kind** set to **Scan** and **Result** to **Failed**: one request, with its computer and time.*
+
+### Configuration management
+
+[Read the page: Configuration management](38e-configuration-management.md)
+
+![The Profiles and templates tab with two ClamAV profiles and the New profile form](images/security-module/38e-01-profiles.png)
+
+***Profiles and templates** for Granite Peak Manufacturing.*
+
+![The Deployments tab with two deployments and the New deployment form](images/security-module/38e-05-deployments.png)
+
+***Deployments**.*
+
+![The Drift tab with three computers in the states Open, Accepted and Ignored](images/security-module/38e-08-drift.png)
+
+***Drift** with the **All** filter.*
+
 ---
 
-This page is generated from the guide by `tools/build-visual-tour.py` (123 pictures). Do not edit it by hand.
+This page is generated from the guide by `tools/build-visual-tour.py` (145 pictures). Do not edit it by hand.

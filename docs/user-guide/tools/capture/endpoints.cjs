@@ -166,11 +166,14 @@ async function p25(page) {
     await page.evaluate(() => document.querySelectorAll('details.nav-subgroup').forEach((d) => { d.open = true; }));
     await settle(page, 300);
     const side = page.locator('a', { hasText: /^\s*Endpoints\s*$/ }).first();
+    const item = (t) => page.locator('#nav-group-endpoints a.dropdown-item', { hasText: new RegExp('^\\s*' + t + '\\s*$') }).first();
     await callout(page, [{ selector: await mark(side, 'sb-endpoints'), n: 1, side: 'tr' },
-      { selector: await mark(page.locator('details.nav-subgroup > summary', { hasText: /^\s*Devices\s*$/ }).first(), 'sb-devices'), n: 2, side: 'tr' },
-      { selector: await mark(page.locator('a', { hasText: /^\s*Device approvals\s*$/ }).first(), 'sb-approvals'), n: 3, side: 'tr' },
-      { selector: await mark(page.locator('a', { hasText: /^\s*Alerts/ }).first(), 'sb-alerts'), n: 4, side: 'tr' }]);
-    await snap(page, '25-01-sidebar', { clip: { x: 0, y: 0, width: 330, height: 1700 } });
+      { selector: await mark(item('Alerts'), 'sb-alerts'), n: 2, side: 'tr' },
+      { selector: await mark(item('Assets'), 'sb-assets'), n: 3, side: 'tr' },
+      { selector: await mark(item('Automation'), 'sb-automation'), n: 4, side: 'tr' },
+      { selector: await mark(item('Linux fleet'), 'sb-linux'), n: 5, side: 'tr' },
+      { selector: await mark(item('Logs'), 'sb-logs'), n: 6, side: 'tr' }]);
+    await snap(page, '25-01-sidebar', { clip: { x: 0, y: 0, width: 330, height: 1180 } });
     await clearCallouts(page);
     await page.setViewportSize({ width: 1440, height: 900 });
   });
@@ -331,6 +334,31 @@ async function p25(page) {
     await snap(page, '25-17-device-approvals');
     await clearCallouts(page);
   });
+  await step('25-18 automation tab strip', async () => {
+    await open(page, '/agent/rmm_scripts.php');
+    await callout(page, [
+      { selector: await mark(page.locator('ul.rmm-group-tabs').first(), 'ts-strip'), n: 1, side: 'tr' },
+      { selector: await mark(page.locator('ul.rmm-group-tabs a.active').first(), 'ts-active'), n: 2, side: 'br' }]);
+    await snap(page, '25-18-automation-tabs');
+    await clearCallouts(page);
+  });
+  await step('25-19 assets tabs', async () => {
+    await open(page, '/agent/assets.php');
+    await callout(page, [
+      { selector: await mark(page.locator('ul.rmm-group-tabs').first(), 'as-strip'), n: 1, side: 'tr' },
+      { selector: await mark(page.locator('select[name=source]').first(), 'as-source'), n: 2, side: 'tr' },
+      { selector: await mark(page.locator('a', { hasText: 'Vendor RMM view' }).first(), 'as-vendor'), n: 3, side: 'tr' }]);
+    await snap(page, '25-19-assets-tabs');
+    await clearCallouts(page);
+  });
+  await step('25-20 linux fleet', async () => {
+    await open(page, '/agent/rmm_linux_fleet.php', 'Linux fleet');
+    await callout(page, [
+      { selector: await mark(page.locator('form[action="/agent/rmm_linux_fleet.php"]').first(), 'lf-filter'), n: 1, side: 'tr' },
+      { selector: await mark(page.locator('.card').filter({ has: page.locator('table') }).first(), 'lf-card'), n: 2, side: 'tr' }]);
+    await snap(page, '25-20-linux-fleet', { fullPage: true });
+    await clearCallouts(page);
+  });
 }
 
 // ================================================================================================ page 26: devices, jobs, policies, scripts, schedules, alerts
@@ -360,6 +388,8 @@ async function p26(page) {
     await open(page, dev);
     const card = page.locator('.card', { hasText: 'Checks' }).filter({ hasText: 'LAST RESULT' }).last();
     await scrollTop(card, 90);
+    // the 24-hour history loads after the card is on screen ("Loading history"): wait until every placeholder is replaced
+    await page.waitForFunction(() => !document.querySelector('#rmm-checks .rmm-trend-slot'), null, { timeout: 15000 }).catch(() => {});
     await callout(page, [{ selector: await mark(card, 'ck-card'), n: 1, side: 'tr' }]);
     await snap(page, '26-03-device-checks');
     await clearCallouts(page);
@@ -397,8 +427,8 @@ async function p26(page) {
     await open(page, '/agent/rmm_policies.php', 'Policies');
     await callout(page, [
       { selector: await mark(page.locator('a, button', { hasText: 'New policy' }).first(), 'po-new'), n: 1 },
-      { selector: await mark(page.locator('tr', { hasText: 'Granite Peak plant floor' }).first().locator('td').nth(2), 'po-state'), n: 3 },
-      { selector: await mark(page.locator('tr', { hasText: 'Granite Peak plant floor' }).first().locator('td').nth(3), 'po-assigned'), n: 4 }]);
+      { selector: await mark(page.locator('tr', { hasText: 'Granite Peak plant floor' }).first().locator('td').nth(2), 'po-state'), n: 2 },
+      { selector: await mark(page.locator('tr', { hasText: 'Granite Peak plant floor' }).first().locator('td').nth(3), 'po-assigned'), n: 3 }]);
     await snap(page, '26-08-policies');
     await clearCallouts(page);
   });
@@ -411,15 +441,62 @@ async function p26(page) {
     await page.locator('tr', { hasText: 'Granite Peak plant floor' }).first().locator('a, button', { hasText: 'Edit' }).first().click();
     await page.waitForTimeout(900);
     await settle(page, 500);
+    await callout(page, [
+      { selector: await mark(page.locator('#pol-summary'), 'pe-summary'), n: 1, side: 'tr' },
+      { selector: await mark(page.locator('fieldset', { hasText: 'Reporting schedule' }).first(), 'pe-sched'), n: 2, side: 'tr' },
+      { selector: await mark(page.locator('.pol-src').first(), 'pe-badge'), n: 3, side: 'tr' },
+      { selector: await mark(page.locator('#pol-assignments'), 'pe-assign'), n: 4, side: 'tr' }]);
     await snap(page, '26-09-policy-edit', { fullPage: true });
+    await clearCallouts(page);
+  });
+  await step('26-24 policy assign (two steps)', async () => {
+    await open(page, '/agent/rmm_policies.php');
+    await page.locator('tr', { hasText: 'Granite Peak plant floor' }).first().locator('a, button', { hasText: 'Edit' }).first().click();
+    await page.waitForTimeout(900);
+    await page.locator('label[for=as_type_client]').click();
+    await page.fill('#as_q', 'gran');
+    await page.waitForFunction(() => document.querySelector('#as_sel') && document.querySelector('#as_sel').options.length > 0, null, { timeout: 10000 });
+    await page.waitForTimeout(500);
+    await page.locator('#as_sel option').first().evaluate((o) => { o.selected = true; });
+    const form = page.locator('form', { hasText: 'Assign this policy' }).first();
+    await scrollTop(form, 80);
+    await callout(page, [
+      { selector: await mark(page.locator('#as_type_label').first().locator('xpath=following-sibling::div[1]'), 'as-type'), n: 1, side: 'tr' },
+      { selector: await mark(page.locator('#as_q'), 'as-search'), n: 2, side: 'tr' },
+      { selector: await mark(page.locator('#as_sel'), 'as-list'), n: 3, side: 'tr' },
+      { selector: await mark(form.locator('button', { hasText: 'Assign' }).last(), 'as-go'), n: 4, side: 'tr' }]);
+    await snap(page, '26-24-policy-assign', { selector: await mark(page.locator('#pol-assignments'), 'as-card') });
+    await clearCallouts(page);
+  });
+  await step('26-25 policy explain a device', async () => {
+    await open(page, '/agent/rmm_policies.php');
+    await page.locator('tr', { hasText: 'Granite Peak plant floor' }).first().locator('a, button', { hasText: 'Edit' }).first().click();
+    await page.waitForTimeout(900);
+    await page.fill('#explain_q', 'WS-GPM-36');
+    await page.waitForFunction(() => { const s = document.querySelector('#explain_sel'); return s && s.options.length === 1 && s.options[0].text === 'WS-GPM-36'; }, null, { timeout: 10000 });
+    await page.waitForTimeout(400);
+    await page.locator('#explain_sel').evaluate((sel) => { sel.options[0].selected = true; });
+    await page.locator('#pol-explain-card button', { hasText: 'Show its effective policy' }).click();
+    await page.waitForTimeout(900);
+    await settle(page, 500);
+    const card = page.locator('#pol-explain-card');
+    // the full result is a long page of tables: show its top part only
+    await page.locator('#pol-explain').evaluate((el) => { el.style.maxHeight = '300px'; el.style.overflow = 'hidden'; });
+    await scrollTop(card, 80);
+    await callout(page, [
+      { selector: await mark(page.locator('#explain_q'), 'ex-search'), n: 1, side: 'tr' },
+      { selector: await mark(page.locator('#pol-explain'), 'ex-result'), n: 2, side: 'tr' }]);
+    await snap(page, '26-25-policy-explain', { selector: await mark(card, 'ex-card') });
+    await clearCallouts(page);
   });
   await step('26-10 scripts library', async () => {
     await open(page, '/agent/rmm_scripts.php', 'Scripts');
     await callout(page, [
       { selector: await mark(page.locator('a, button', { hasText: 'New script' }).first(), 'sc-new'), n: 1 },
-      { selector: await mark(page.locator('a, button', { hasText: 'Starter pack' }).first(), 'sc-starter'), n: 2 },
+      { selector: await mark(page.locator('a.btn, button', { hasText: 'Starter pack' }).first(), 'sc-starter'), n: 2 },
       { selector: await mark(page.locator('button', { hasText: 'Filter' }).first(), 'sc-filter'), n: 3 },
-      { selector: await mark(page.locator('th', { hasText: 'FLAGS' }).first(), 'sc-flags'), n: 4 }]);
+      { selector: await mark(page.locator('th', { hasText: 'FLAGS' }).first(), 'sc-flags'), n: 4 },
+      { selector: await mark(page.locator('ul.rmm-group-tabs').first(), 'sc-strip'), n: 5, side: 'tr' }]);
     await snap(page, '26-10-script-library');
     await clearCallouts(page);
   });
@@ -529,6 +606,16 @@ async function p26(page) {
     await snap(page, '26-23-execution-audit');
     await clearCallouts(page);
   });
+  await step('26-26 security tab', async () => {
+    await open(page, dev, 'LT-CPA-31');
+    await pane(page, 'security');
+    await scrollTop(page.locator('#rmm-pane-security'), 150);
+    await callout(page, [
+      { selector: await mark(page.locator('[data-bs-target="#rmm-pane-security"]').first(), 'sec-tab'), n: 1, side: 'tr' },
+      { selector: await mark(page.locator('#rmm-security a', { hasText: 'All findings of this client' }).first(), 'sec-link'), n: 2, side: 'tr' }]);
+    await snap(page, '26-26-device-security');
+    await clearCallouts(page);
+  });
 }
 
 // ================================================================================================ page 27: patching, software, logs, hypervisors, remote
@@ -536,9 +623,10 @@ async function p27(page) {
   await step('27-01 patch compliance', async () => {
     await open(page, '/agent/rmm_patch_compliance.php', 'Patch compliance');
     await callout(page, [
-      { selector: await mark(page.locator('select').first(), 'pc-client'), n: 1, side: 'tr' },
-      { selector: await mark(page.locator('.card, .info-box', { hasText: 'Compliant' }).first(), 'pc-tiles'), n: 2, side: 'tr' },
-      { selector: await mark(page.locator('th', { hasText: 'NEVER SCANNED' }).first(), 'pc-never'), n: 3, side: 'tr' }]);
+      { selector: await mark(page.locator('.rmm-group-tabs').first(), 'pc-tabs'), n: 1, side: 'tr' },
+      { selector: await mark(page.locator('select').first(), 'pc-client'), n: 2, side: 'tr' },
+      { selector: await mark(page.locator('.card, .info-box', { hasText: 'Compliant' }).first(), 'pc-tiles'), n: 3, side: 'tr' },
+      { selector: await mark(page.locator('th', { hasText: 'NEVER SCANNED' }).first(), 'pc-never'), n: 4, side: 'tr' }]);
     await snap(page, '27-01-patch-compliance');
     await clearCallouts(page);
   });
@@ -559,6 +647,16 @@ async function p27(page) {
     await open(page, '/admin/settings_endpoint_agent.php');
     await eaTab(page, 'patching');
     await snap(page, '27-04-settings-patching');
+  });
+  await step('27-19 linux fleet', async () => {
+    await open(page, '/agent/rmm_linux_fleet.php', 'Linux fleet');
+    await callout(page, [
+      { selector: await mark(page.locator('#lf_group').first(), 'lf-group'), n: 1, side: 'tr' },
+      { selector: await mark(page.locator('#lf_show').first(), 'lf-show'), n: 2, side: 'tr' },
+      { selector: await mark(page.locator('.row.g-2.mb-3').first(), 'lf-tiles'), n: 3, side: 'tr' },
+      { selector: await mark(page.locator('table.rmmx-table').first(), 'lf-table'), n: 4, side: 'tr' }]);
+    await snap(page, '27-19-linux-fleet', { fullPage: true });
+    await clearCallouts(page);
   });
   let dev;
   await step('27-05 find device', async () => { dev = await deviceUrl(page, 'WS-GPM-37'); });
@@ -618,7 +716,14 @@ async function p27(page) {
     await snap(page, '27-12-hypervisors');
     await clearCallouts(page);
   });
-  // 27-13 (a hypervisor host's own page) is not captured: with the sample data it prints "Nodes: Array, Array" and shows the Last backup cell as escaped <time> markup (see the guide Note).
+  await step('27-13 hypervisor host', async () => {
+    await open(page, '/agent/rmm_hypervisors.php', 'Hypervisors');
+    const href = await page.locator('a[href*="rmm_hypervisor_host.php"]', { hasText: 'PVE-IWL-01' }).first().getAttribute('href');
+    await open(page, href, 'PVE-IWL-01');
+    const text = await page.locator('body').innerText();
+    if (/Nodes: Array|&lt;time|<time/.test(text)) throw new Error('host page still prints the sample-data oddity');
+    await snap(page, '27-13-hypervisor-host', { fullPage: true });
+  });
   await step('27-14 settings remote tab', async () => {
     await open(page, '/admin/settings_endpoint_agent.php');
     await eaTab(page, 'remote');
@@ -656,7 +761,7 @@ async function p28(page) {
   await step('28-01 central alerts', async () => {
     await open(page, '/agent/alerts.php', 'New Alerts');
     await callout(page, [
-      { selector: await mark(page.locator('a, button', { hasText: /^\s*(RMM|Backup|Network)\s*$/ }).first(), 'al-source'), n: 1, side: 'tr' },
+      { selector: await mark(page.locator('form.d-flex .btn-group').first(), 'al-source'), n: 1, side: 'tr' },
       { selector: await mark(page.locator('a, button', { hasText: 'Ack All Shown' }).first(), 'al-ack'), n: 2, side: 'tr' },
       { selector: await mark(page.locator('th', { hasText: 'SOURCE' }).first(), 'al-src-col'), n: 3, side: 'tr' }]);
     await snap(page, '28-01-central-alerts');
@@ -679,10 +784,19 @@ async function p28(page) {
   });
   await step('28-04 rmm alerts', async () => {
     await open(page, '/agent/rmm_alerts.php', 'RMM Alerts');
+    await callout(page, [
+      { selector: await mark(page.locator('ul.rmm-group-tabs').first(), 'ra-strip'), n: 1, side: 'tr' },
+      { selector: await mark(page.locator('ul.rmm-group-tabs a.active').first(), 'ra-active'), n: 2, side: 'br' }]);
     await snap(page, '28-04-rmm-alerts');
+    await clearCallouts(page);
   });
   await step('28-05 rmm assets', async () => {
-    await open(page, '/agent/rmm_assets.php', 'RMM Assets');
+    // reached the way a person reaches it: the Vendor RMM view button on the global Assets list
+    await open(page, '/agent/assets.php', 'Vendor RMM view');
+    await Promise.all([page.waitForLoadState('domcontentloaded'), page.locator('a', { hasText: 'Vendor RMM view' }).first().click()]);
+    await settle(page, 500);
+    await clean(page, 'rmm assets');
+    if (!/rmm_assets\.php/.test(page.url())) throw new Error('Vendor RMM view did not open rmm_assets.php: ' + page.url());
     await callout(page, [
       { selector: await mark(page.locator('select').first(), 'ra-int'), n: 1, side: 'tr' },
       { selector: await mark(page.locator('th', { hasText: 'LAST SYNC' }).first(), 'ra-sync'), n: 2, side: 'tr' }]);
@@ -809,7 +923,7 @@ function refreshDevices() {
 
 (async () => {
   refreshDevices();
-  const mock = await startMock();
+  const mock = want(25) || want(28) ? await startMock() : null;   // only the Comet pages (25, 28) need it
   const { browser, page } = await launch();
   try {
     await login(page, 'admin');
@@ -819,7 +933,7 @@ function refreshDevices() {
     if (typeof p28 === 'function' && want(28)) await p28(page);
   } finally {
     await browser.close();
-    mock.close();
+    if (mock) mock.close();
   }
   if (failures.length) { console.log('\nFAILURES:\n' + failures.join('\n')); process.exitCode = 1; }
 })();

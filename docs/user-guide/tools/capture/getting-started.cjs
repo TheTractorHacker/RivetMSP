@@ -226,5 +226,42 @@ async function clean(page, label) {
   await shot(cmp, `${g}/16-sidebars-by-role`, { selector: '#wrap' });
   await cmp.close();
 
+  // 17 The sidebar parts that depend on switches: the main sidebar with Work and Endpoints open (My to-do with its overdue count, the
+  // Endpoints sub-groups, the Security entry) beside the Administration sidebar (Configuration management). Needs the "Show personal
+  // To-do list" switch on and an overdue item for the signed-in user, the Security switches and the Configuration management switch.
+  {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 1500 }, colorScheme: 'light' });
+    const p = await ctx.newPage();
+    p.setDefaultTimeout(20000);
+    await cachedLogin(p, 'admin');
+    await goto(p, '/agent/dashboard.php');
+    await clean(p, 'sidebar switches');
+    await p.evaluate(() => {
+      const t = document.querySelector('a[href="#nav-group-work"]'); if (t && t.getAttribute('aria-expanded') !== 'true') t.click();
+      const e = document.querySelector('a[href="#nav-group-endpoints"]'); if (e && e.getAttribute('aria-expanded') !== 'true') e.click();
+      document.querySelectorAll('details.nav-subgroup').forEach((d) => { d.open = true; });
+    });
+    await p.waitForTimeout(500);
+    await callout(p, [
+      { selector: 'aside.navbar-vertical a[href="/agent/todo.php"]', n: 1, side: 'tl' },
+      { selector: 'aside.navbar-vertical details[data-nav-group="endpoint-devices"] summary', n: 2, side: 'tl' },
+      { selector: 'aside.navbar-vertical a[href="/agent/security.php"]', n: 3, side: 'tl' },
+    ]);
+    const mainBuf = await p.locator('aside.navbar-vertical').screenshot();
+    await clearCallouts(p);
+    await goto(p, '/admin/users.php');
+    await clean(p, 'admin sidebar');
+    await callout(p, [{ selector: 'aside.navbar-vertical a[href="/agent/config_profiles.php"]', n: 4, side: 'tl' }]);
+    const admBuf = await p.locator('aside.navbar-vertical').screenshot();
+    await ctx.close();
+    const cmp = await context.newPage();
+    const cells = [['Main sidebar (administrator)', mainBuf], ['Administration sidebar', admBuf]].map(([l, b]) => `<figure style="margin:0;text-align:center"><div style="font:600 15px system-ui,sans-serif;margin-bottom:8px;color:#1f2d3d">${l}</div><img style="display:block;border:1px solid #c9d1d9" src="data:image/png;base64,${b.toString('base64')}"></figure>`).join('');
+    await cmp.setContent(`<body style="margin:0;background:#fff"><div id="wrap" style="display:flex;gap:24px;padding:16px;align-items:flex-start;width:max-content">${cells}</div></body>`);
+    await cmp.setViewportSize({ width: 1000, height: 800 });
+    await cmp.waitForTimeout(300);
+    await shot(cmp, `${g}/17-sidebar-switches`, { selector: '#wrap' });
+    await cmp.close();
+  }
+
   await browser.close();
 })().catch((e) => { console.error(e); process.exit(1); });

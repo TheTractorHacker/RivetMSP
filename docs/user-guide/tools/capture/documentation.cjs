@@ -29,12 +29,13 @@ async function assets(page) {
   await co(page, [
     { selector: '.btn-toolbar .btn-group > a:first-child', n: 1 },
     { selector: 'input[name=q]', n: 2 },
-    { selector: sel2('location'), n: 3 },
-    { selector: sel2('tags[]'), n: 4 },
-    { selector: sel2('show_column[]'), n: 5 },
-    { selector: 'button[data-modal-url*="asset_add"]', n: 6, side: 'tr' },
-    { selector: 'a[href*="archived="]', n: 7, side: 'tr' },
-    { selector: 'a[href*="asset_trash.php"]', n: 8, side: 'tr' },
+    { selector: sel2('source'), n: 3 },
+    { selector: sel2('location'), n: 4 },
+    { selector: sel2('tags[]'), n: 5 },
+    { selector: sel2('show_column[]'), n: 6 },
+    { selector: 'button[data-modal-url*="asset_add"]', n: 7, side: 'tr' },
+    { selector: 'a[href*="archived="]', n: 8, side: 'tr' },
+    { selector: 'a[href*="asset_trash.php"]', n: 9, side: 'tr' },
   ]);
   await shot(page, 'documentation/11-01-assets-list');
 
@@ -51,8 +52,11 @@ async function assets(page) {
   // 03 all clients list
   await goto(page, '/agent/assets.php');
   await co(page, [
-    { selector: sel2('client'), n: 1 },
-    { selector: 'thead th:has-text("Client")', n: 2 },
+    { selector: '.rmm-group-tabs', n: 1 },
+    { selector: sel2('source'), n: 2 },
+    { selector: sel2('client'), n: 3 },
+    { selector: 'a[href*="rmm_assets.php"].btn', n: 4, side: 'tr' },
+    { selector: 'thead th:has-text("Client")', n: 5 },
   ]);
   await shot(page, 'documentation/11-03-assets-all-clients');
 
@@ -107,6 +111,7 @@ async function assets(page) {
     { selector: '#trashBulkBar', n: 1 },
     { selector: 'thead th:has-text("Days left")', n: 2 },
     { selector: 'td[data-trash-status] .badge', n: 3 },
+    { selector: 'thead th:has-text("Client")', n: 5 },
     { selector: 'tbody tr:first-child td:last-child', n: 4, side: 'tr' },
   ]);
   await shot(page, 'documentation/11-18-asset-trash');

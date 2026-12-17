@@ -5,7 +5,7 @@ Money going out, and the accounts that hold it. This guide covers the **Finance*
 | | |
 |---|---|
 | **Where to find it** | Sidebar → **Finance** → **Vendors**, **Expenses**, **Recurring Expenses**, **Accounts**, **Transfers**, **Trips**. **Revenues** is under sidebar → **Billing** → **Revenues**. |
-| **Who can use it** | **Financial** (`module_financial`): Read to look, Modify to add and edit, Full to delete. Revenues follow the same levels: **Modify** adds and edits them, **Full** deletes them. The **Revenues** link sits in the **Billing** group, so a role with **Sales** but no **Financial** sees it and is refused when it opens. Vendors use **Support** (`module_support`). |
+| **Who can use it** | **Financial** (`module_financial`): Read to look, Modify to add and edit, Full to delete. Revenues follow the same levels: **Modify** adds and edits them, **Full** deletes them. The **Revenues** link sits in the **Billing** group, but it and the **Trips** link only show to roles with **Financial** at Read or higher; a role with **Sales** but no **Financial** does not see them. Vendors use **Support** (`module_support`). |
 | **Turn it on** | The invoicing module must be on (Administration → **Settings** → **Modules**), otherwise the whole **Finance** group is hidden. |
 
 > The demo company in the screenshots is invented. Names, amounts and vendors are examples.
@@ -138,7 +138,7 @@ Revenues have **Edit** and **Delete** in their row menu. A revenue is recorded i
    *Figure 12 — **Account Name** (1), **Opening Balance** (2, may be negative, for example a credit card) and **Currency** (3).*
 
 2. **Edit** a name, notes or currency from the row menu.
-3. **Archive** removes an account from the lists. It is only offered when the **Balance** is exactly zero. Archived accounts stay visible as `Archived - name` on old payments.
+3. **Archive** removes an account from the lists. It is only offered when the **Balance** is exactly zero and the account is not the deposit account of a payment provider (Stripe or another provider set up under payment providers, see [Payments](17-payments-autopay-stripe.md)). Change the provider's account first if you need to archive it. Archiving needs **Financial** at Modify. Archived accounts stay visible as `Archived - name` on old payments.
 
 Typical accounts for an MSP: **Business Checking**, **Savings**, **Company Credit Card**, **Cash**, and **Stripe** (money Stripe is holding for you).
 

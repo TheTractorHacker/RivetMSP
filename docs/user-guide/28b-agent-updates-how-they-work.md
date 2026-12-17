@@ -1,6 +1,6 @@
 # Agent updates: how they work and how to roll them out
 
-The endpoint agent on each enrolled computer updates itself from your own RivetMSP server. You put a new agent build on the server, offer it to a **ring** (pilot or stable) at a **Rollout %**, and each agent picks it up the next time it checks in. This page explains where builds come from, how a device decides whether it is offered one, what happens when an update fails, and a routine that keeps a bad build away from most of your clients. It was written against RivetMSP beta 26.10.53 and RivetCore 1.0.0-rc.80, the version in the `vendor` folder.
+The endpoint agent on each enrolled computer updates itself from your own RivetMSP server. You put a new agent build on the server, offer it to a **ring** (pilot or stable) at a **Rollout %**, and each agent picks it up the next time it checks in. This page explains where builds come from, how a device decides whether it is offered one, what happens when an update fails, and a routine that keeps a bad build away from most of your clients. It was written against RivetMSP beta 26.10.53 (database 2.6.151) and RivetCore 1.0.0-rc.87, the version in the `vendor` folder.
 
 | | |
 |---|---|
@@ -26,7 +26,7 @@ All screens in this guide show example data for a fictional company, Lakeshore M
 | **What controls who gets it** | The device's **ring** (**pilot** or **stable**, default stable), the release's **Rollout %**, the version rules, and an https **Service URL**. |
 | **Safe routine** | One Windows and one Linux pilot device at 100 percent, then stable at 10 percent, then 100 percent. |
 | **Stop a release** | Set its **Rollout** to 0 (or clear **Active**) and press **Save**. Devices that already updated keep the new version. |
-| **Limits** | No "why not offered" line, no push to one device, no button to clear one device's failed updates, no screen to change a device's ring after it enrolled. The Windows agent is unsigned and lightly tested. See [Limits in this release](#limits-in-this-release). |
+| **Limits** | No screen that says why a device is not offered an update and none that pushes one version to one device (RivetCore has both as technician API routes), no button to clear one device's failed updates, no screen to change a device's ring after it enrolled. The Windows agent is unsigned and lightly tested. See [Limits in this release](#limits-in-this-release). |
 
 ## Where agent builds come from
 
@@ -54,26 +54,42 @@ Four cards on the **Agent updates** tab matter here.
 
 **Agent updates** (GitHub releases). One row per release whose tag starts with `agent-v`, newest first, up to 40. Columns: **Version**, **Released**, **Files**, **Here**, **Devices**, **Publish**. **Here** shows what is already stored on this server: green chips such as `exe amd64`, `msi amd64` and **Linux links**, and blue chips such as `pilot 10% amd64` for each ring row that offers the release. **Devices** counts enrolled devices that report that version. The **Publish** box has a ring list (**No update offer**, **Pilot ring**, **Stable ring**), a percent box, **Make current** and the button **Publish** (**Publish again** once everything is stored). It starts on **Pilot ring**, 10 and **Make current** ticked.
 
-**Agent binaries.** One row per stored agent file, newest 40: **Version**, **Platform** (Windows or Linux, with the CPU under it), **Size**, **SHA-256**, **Uploaded**, **State**. The state is **Current**, **Available** or **Inactive**; a red **Wrong platform** marks a stored file that is not an executable of its row's platform (it is never served). The row buttons:
+**Agent binaries.** One row per **version**, not per file. Above the table a fleet line counts the enrolled devices by the agent version they report, oldest version first, for example "**14 devices:** 1.4.0 (14)". Retired and revoked devices and devices that have not reported a version are not counted. The columns are **Version**, **Builds**, **Uploaded** and the buttons.
+
+- **Version** shows a green **Current** badge when any build of that version is the one installers are made from, and a grey **Inactive** badge when every build of it is switched off.
+- **Builds** holds one chip per stored file: the platform (Windows or Linux), the CPU (`x64` for amd64, `arm64`) and the size, for example "Windows x64 4 KiB". A green chip is the current build, a blue chip an available one and a grey chip an inactive one (hold the pointer over a chip for the word). A red **Wrong platform** chip next to it marks a stored file that is not an executable of its platform; it is never served to a device.
+- **Uploaded** is the time of the newest upload among the builds of that version.
+
+The buttons of a row act on the whole version:
 
 | Button | What it does |
 |---|---|
-| **Make current** | New installers are built from this binary. Windows binaries only. It offers nothing as an update. |
-| **Offer as update** (with a ring list **pilot** / **stable** and a percent box that starts at **10**) | Creates or refreshes the update release for this binary at that ring and percent. It also clears this version from every device's failed-update list for that operating system. |
-| **Deactivate** | The binary is no longer used for installers and no longer offered. The file stays on the server and its release rows are switched off. |
-| **Reactivate** | Switches an inactive binary on again. It is not offered again until you press **Offer as update**. |
+| **Make current** | Shown only while no build of the version is current. The Windows builds of the version become the ones new installers are built from. Linux builds are left out. It offers nothing as an update. |
+| Ring list (**pilot** / **stable**) and percent box (starts at **10**) with **Offer as update** | Creates or refreshes the update release of every active build of the version (Windows and Linux, each CPU) at that ring and percent. For each build it also clears that version from every device's failed-update list for that operating system. |
+| **Deactivate** | Asks you to confirm. Every active build of the version stops being used for installers and is no longer offered; the files stay on the server and their release rows are switched off. |
+| **Reactivate** | Shown instead of the buttons above when every build of the version is inactive. It switches the inactive builds on again. Nothing is offered again until you press **Offer as update**. |
+
+The browser sends only the version, the action and, for **Offer as update**, the ring and percent. The server reads the builds of that version from its own list and runs the same per-build action on each one that a click on a single file runs, so the administrator's right to publish, the platform check and the audit entry (one **Binary Changed** per build) apply to every build. A build that an action does not apply to is skipped: **Reactivate** skips builds that are already active, the other three skip inactive builds, and **Make current** also skips Linux. The result is shown at the top of the page, for example "Version 1.4.0: 4 build(s) offered to the pilot ring." If some builds fail, the message names them and is a warning, for example "Version 1.4.0: 3 build(s) offered to the pilot ring, 1 failed. Linux arm64: ..." followed by the reason. "Version 1.4.0: nothing to change." appears when no build qualified.
+
+**Details** opens **Advanced: per build**: one line per build with its chip, its full **SHA-256** and the single-file buttons (**Make current** for a Windows build that is not current, a ring list, a percent box, **Offer as update** and **Deactivate**, or **Reactivate** for an inactive file). Use it when only one CPU or one platform should change, for example to offer the Linux arm64 file alone. These buttons do what the table above says, for that one file. When some builds of a version are inactive and others active, the row shows the buttons for the active ones and the inactive file is reactivated from **Details**.
+
+Not every version is shown. The table lists the versions newer than the current one, the current version and the version before it; when no version is current it lists the two newest. The rest are under **Older versions (n)**, a link below the table that opens them, and their rows have the same buttons. Versions are sorted from the highest number down. The card reads the 40 newest stored files; the whole-version buttons read up to 200.
 
 The upload box above the table has **Platform**, **Make current for installers** (ticked; it does not apply to Linux), **Offer as update** (**No**, **Pilot ring** or **Stable ring**; default **No**) and **Rollout %** (default 10).
 
-![The Agent binaries card with the upload box and the rows for versions 1.4.0 and 1.3.4](images/reference/endpoints/02-agent-updates.png)
+![The Agent binaries card with the fleet line, the version rows and their build chips](images/endpoints/28b-01-agent-binaries.png)
 
-*Figure 2: The Agent binaries card. 1 is **Offer as update** (the ring for a new upload) and 2 is **Rollout %**. In each table row the ring list, the percent box and **Offer as update** do the same for a file that is already stored. Version 1.3.4 shows **Make current** because it is **Available**, not **Current**. The text on this card in the demo says "per-department installers"; they are per-client installers. Example data, not a live connection.*
+*Figure 2: The lower part of the Agent binaries card. 1 is the fleet line, 2 the build chips of version 1.4.0 (two Windows and two Linux files; green is the current build and blue an available one), 3 the ring list that goes with **Offer as update** for the whole version and 4 **Details**. Version 1.4.0 has no **Make current** button because it is already current; version 1.3.4 has one. **Older versions (2)** is the link under the table. The text on this card in the demo says "per-department installers"; they are per-client installers. Example data, not a live connection.*
+
+![The Agent binaries card with Details open on version 1.4.0 and the older versions shown](images/endpoints/28b-02-binaries-details.png)
+
+*Figure 3: **Details** of version 1.4.0 and **Older versions (2)** both open. 1 is **Advanced: per build**, 2 the SHA-256 of one build and 3 the link that opened versions 1.3.2 and 1.3.0. Example data, not a live connection.*
 
 **Linux files hosted on this server.** It stores `install-linux.sh`, the two Linux agent programs and optional `.tar.gz` files that the Linux install command downloads from this server. Its upload form has **Linux files** (up to 5), **Version**, **Offer as update** (**No**, **Pilot ring**, **Stable ring**), **Rollout %** (10), **Make current** and **Upload**. The table has **File**, **Version**, **Size**, **SHA-256**, **From**, **Self-update**, **State**. A Linux agent program stored here is also published under **Agent binaries** as a Linux binary, so the ring and percent you choose offer it to Linux devices of that CPU. In **Self-update**, **Not an agent update** with the button **Add to agent binaries** marks a program that was hosted earlier and is not yet a Linux binary; **stored, not offered** means no ring was chosen. **install only** marks the script and tarballs.
 
 **Agent updates and rings.** The releases that devices can be offered (newest 30 rows): **Version** (with "hosted" under a hosted build), **Platform** (with the CPU), **Ring**, **Min version**, **Rollout**, **Active**, **Package SHA-256**. Only the **Rollout** box and the **Active** tick can be changed later; press **Save** on the row. **Rollout** 0 pauses a release and clearing **Active** withdraws it. The form above the table, **Publish release**, adds a package that is stored somewhere else (see [Limits in this release](#limits-in-this-release)).
 
-To move a version to another ring, press **Offer as update** on its binary again with the other ring. A release is unique by version, ring, CPU and platform, so this adds a second row; it does not move the first one.
+To move a version to another ring, press **Offer as update** on its row under **Agent binaries** again with the other ring. A release is unique by version, ring, CPU and platform, so this adds a second row for each build; it does not move the first one.
 
 ## Rings and how a device gets one
 
@@ -93,13 +109,13 @@ The most specific scope wins: everything, then client, site, group, tag, device 
 
 ![The Policy and fields tab with the effective policy, the Update ring row and the Settings in force table](images/endpoints/26-06-device-policy-fields.png)
 
-*Figure 3: Policy and fields for one device. The **Update ring** row of **Effective policy** and the first row of **Settings in force** show `stable`, set by the starter policy "Pack: Windows workstation baseline" at the scope Everything (global), with the reason "Only one policy sets it." Example data, not a live connection.*
+*Figure 4: Policy and fields for one device. The **Update ring** row of **Effective policy** and the first row of **Settings in force** show `stable`, set by the starter policy "Pack: Windows workstation baseline" at the scope Everything (global), with the reason "Only one policy sets it." Example data, not a live connection.*
 
-**Note.** A policy ring decides the offer made at check-in. The download itself is checked against the ring stored on the device. So a device enrolled as **Stable** and given **Pilot** by a policy can be offered a pilot-only build and then be refused the file. The other direction works: a policy may make a pilot device more careful (**Stable**), not less. Enroll pilot devices with the **Pilot** ring. When no policy sets a ring, **Update ring** reads "the instance default" and the device uses the ring it was enrolled with.
+**Note.** The ring that counts is the device's **effective ring**: the ring a policy gives it (the setting **Update ring**, only while the **Policies** switch is on) when one is set, otherwise the ring stored on the device when it enrolled. The check-in offer, the download of the file and the explanation of an offer (see [Find out why a device is not offered an update](#find-out-why-a-device-is-not-offered-an-update)) all use it, so a device that a policy puts on **Pilot** can download the pilot build it is offered (RivetCore 1.0.0-rc.83). The device page row **Agent version / ring** and the **Devices** table show the ring stored on the device; the row **Update ring** under **Policy and fields** shows the ring in force. When no policy sets a ring, **Update ring** reads "the instance default" and the device uses the ring it was enrolled with.
 
 ![The Add device page with the client list, the Update ring list, the platform buttons and the exe download](images/endpoints/25-09-add-device.png)
 
-*Figure 4: Add device. 1 is the client, 2 the **Update ring** (shown as **Stable**, the default), 3 the platform buttons and 4 the `.exe` download. Example data, not a live connection.*
+*Figure 5: Add device. 1 is the client, 2 the **Update ring** (shown as **Stable**, the default), 3 the platform buttons and 4 the `.exe` download. Example data, not a live connection.*
 
 ## When a device is offered a build
 
@@ -107,7 +123,7 @@ At each check-in the server looks at every active release and offers the highest
 
 1. The module is on, the device is enrolled and not revoked or retired, and it checks in.
 2. The release is **Active**.
-3. The release's ring matches the device's ring (a pilot device matches pilot and stable).
+3. The release's ring matches the device's effective ring (a pilot device matches pilot and stable).
 4. A build exists for the device's operating system and CPU.
 5. The release version is newer than the version the device runs. The same or an older version is never offered, so there is no downgrade.
 6. The device's version is at least the release's **Min version**. Releases made from a stored binary always have `0.0.0`.
@@ -157,11 +173,13 @@ To recover:
 2. Read the agent log on the device (see [Logs and audit events](#logs-and-audit-events)) to learn why.
 3. To stop others receiving the same build, set the release's **Rollout** to 0 and press **Save** under **Agent updates and rings**. Devices that already updated keep the new version, because an older version is never offered.
 4. If the build is bad, publish a corrected build with a higher version. Devices on the failed version are offered it, because they are not on the list for the new number.
-5. If the build was fine and the cause was local (disk full, antivirus), fix it on the device and press **Offer as update** on the same binary. This clears that version from the lists of every device of that operating system and sets the ring and percent you give. It needs an https **Service URL**; without one the button answers "Set an https service URL first" and changes nothing. If a row for the same version, ring, CPU and platform exists, the button also resets that row's **Rollout** to the percent in the box (10 unless you change it) and sets it **Active** again. On a stable row you had raised to 100, type 100 in the box first. To retry on one computer, work out its bucket (see the previous section) and choose a percent one above it; other devices below that bucket are offered it too.
+5. If the build was fine and the cause was local (disk full, antivirus), fix it on the device and press **Offer as update** on the same version under **Agent binaries** (or on one build under **Details**). This clears that version from the lists of every device of the operating system of each build offered and sets the ring and percent you give. It needs an https **Service URL**; without one the button answers "Set an https service URL first" and changes nothing. If a row for the same version, ring, CPU and platform exists, the button also resets that row's **Rollout** to the percent in the box (10 unless you change it) and sets it **Active** again. On a stable row you had raised to 100, type 100 in the box first. To retry on one computer, work out its bucket (see the previous section) and choose a percent one above it; other devices below that bucket are offered it too.
 
 ## Find out why a device is not offered an update
 
-This release has no line that explains it on the asset or device page (see [Limits in this release](#limits-in-this-release)). Work through the conditions above using these screens.
+RivetCore can answer this in words. The technician API route `GET /api/v1/endpoint_devices/{id}/agent_update` (it needs a user API token and the right to view the device) returns whether the device is offered an update, the version, a `reason` code, a plain-English `message`, the device's rollout bucket (0 to 99), the release's rollout percent and one verdict for every active release. It uses the same checks as the check-in. No screen of this release shows that answer, and it was not called against a live server while this page was written. The `reason` codes are `ok`, `updates_feature_off`, `no_build_for_os_arch`, `wrong_ring`, `not_newer`, `below_min_version`, `version_marked_failed`, `outside_rollout`, `no_https_service_url` and `no_binary_stored`; they match the conditions in the [table below](#conditions-for-being-offered-a-build).
+
+Without the API, work through the conditions above using these screens.
 
 | Where to look | What it shows |
 |---|---|
@@ -172,13 +190,13 @@ This release has no line that explains it on the asset or device page (see [Limi
 | Asset → RMM panel → **Policy and fields** | The **Update ring** in force and which policy set it. |
 | **Agent updates and rings** | The release's **Platform**, CPU, **Ring**, **Min version**, **Rollout** and **Active**. |
 | **Service and defaults** | **Service URL agents connect to** starts with `https://`. |
-| **Agent binaries** | The binary is **Current** or **Available**, not **Inactive**, and has no **Wrong platform** mark. |
+| **Agent binaries** | The version row has the build for the device's platform and CPU (a chip such as "Linux arm64"), that chip is not grey (inactive) and has no red **Wrong platform** chip. The fleet line above the table shows how many devices run each version. |
 
 Compare the device's row with the release's row: ring, platform and CPU, version, minimum version. Then work out the bucket and compare it with the **Rollout** value. The asset page header also shows the same version and ring in one line, for example "Agent 1.4.0 stable ring".
 
 ![An asset page with the agent line under the host name reading Agent 1.4.0 stable ring](images/endpoints/26-01-device-overview.png)
 
-*Figure 5: The header of an asset's RMM panel. Under the host name the line reads "Windows 11 Pro 23H2 (10.0.22631) amd64 • Last seen 3 min ago • Agent 1.4.0 stable ring". The red call-outs 1 to 4 on the picture belong to [Devices, jobs, scripts, policies and alerting](26-rmm-devices-jobs-policies.md) and are not used here. Example data, not a live connection.*
+*Figure 6: The header of an asset's RMM panel. Under the host name the line reads "Windows 11 Pro 23H2 (10.0.22631) amd64 • Last seen 3 min ago • Agent 1.4.0 stable ring". The red call-outs 1 to 4 on the picture belong to [Devices, jobs, scripts, policies and alerting](26-rmm-devices-jobs-policies.md) and are not used here. Example data, not a live connection.*
 
 ## Logs and audit events
 
@@ -198,9 +216,9 @@ Build, release and binary changes made from the screens are written as **Endpoin
 2. Build or upload the new version. Offer it to **Pilot ring** at **100** percent: with only two pilot devices a lower percent may skip them. In **Publish** or **Build a new version** the percent starts at 10, so change it. Untick **Make current** for now so new installers keep the old version.
 3. Wait one check-in interval (**Check-in interval (s)**, default 300 seconds), then reload the device page. **Agent version / ring** must show the new version and **Last agent update** must show `ok`. In the **Audit log** look for **Agent Update Downloaded** and for no **Agent Update Failed**.
 4. If a pilot device fails, set **Rollout** of that release to 0 and press **Save**, then read the agent log (see [Logs and audit events](#logs-and-audit-events)).
-5. If both pilots are healthy, press **Offer as update** on the same binary with ring **stable** (the list in the row starts on pilot, so change it) and percent **10**. This adds a second row; the pilot row stays. The button needs an https **Service URL** and answers "Set an https service URL first" without one.
+5. If both pilots are healthy, press **Offer as update** on the same version row with ring **stable** (the list in the row starts on pilot, so change it) and percent **10**. This offers every active build of the version, Windows and Linux, and adds a second row for each; the pilot rows stay. The button needs an https **Service URL** and answers "Set an https service URL first" without one.
 6. Wait a day. Check the **Devices** count of the version and the audit log.
-7. Raise **Rollout** of the stable row to **100** and press **Save**. Do not press **Offer as update** again on that row: it resets **Rollout** to the percent in the box, 10 by default. Then press **Make current** on the Windows binary so new installers carry it.
+7. Raise **Rollout** of the stable row to **100** and press **Save**. Do not press **Offer as update** again on that row: it resets **Rollout** to the percent in the box, 10 by default. Then press **Make current** on the version row (it has no button once a build of the version is current) so new installers carry it; the Windows builds become current and Linux builds are left alone.
 
 **Warning.** Run the Windows pilot on a computer you can reach. The Windows agent is not code-signed (SmartScreen may warn) and has had little testing on real machines.
 
@@ -219,9 +237,9 @@ Checklist before you start:
 
 These are things you cannot do from the screens of this release, and what to do instead.
 
-- **No "why was this device not offered the update" line.** The device and asset pages show the agent version, the ring and the last update result, but not whether an update is offered or why not. Use [Find out why a device is not offered an update](#find-out-why-a-device-is-not-offered-an-update) and work out the bucket by hand.
-- **No push of one version to one device.** You cannot send a build to a single computer and skip the ring and the percent. Instead put the device on the **Pilot** ring when it enrolls, offer the release to **Pilot ring** at 100 percent, or choose a percent one above the device's bucket. If you must, run the installer again on that computer.
-- **No screen to clear one device's failed updates.** Pressing **Offer as update** on the same binary clears the version for every device of that operating system. To retry only one computer, use the bucket method in [Failed updates and recovery](#failed-updates-and-recovery).
+- **No screen that says why a device was not offered an update.** The device and asset pages show the agent version, the ring and the last update result, but not whether an update is offered or why not. The reason is available from the technician API (see [Find out why a device is not offered an update](#find-out-why-a-device-is-not-offered-an-update)); otherwise work out the bucket by hand.
+- **No screen to push one version to one device.** RivetCore can offer one active release to one device whatever its ring and rollout bucket (technician API `POST /api/v1/endpoint_devices/{id}/agent_update_push` with `{"version":"1.4.0"}`, which needs the right to manage the device and an https **Service URL**, and clears that version from the device's failed-update list). No button in this release calls it. From the screens, put the device on the **Pilot** ring when it enrolls, offer the release to **Pilot ring** at 100 percent, or choose a percent one above the device's bucket. If you must, run the installer again on that computer.
+- **No screen to clear one device's failed updates.** Pressing **Offer as update** on the same version (or build) clears the version for every device of that operating system. To retry only one computer, use the bucket method in [Failed updates and recovery](#failed-updates-and-recovery).
 - **No screen to change a device's ring after it enrolled.** The **Devices** table shows the ring but has no control for it. A policy can set a ring, but see the note under [Rings and how a device gets one](#rings-and-how-a-device-gets-one): enroll pilot devices as **Pilot**.
 - **No release signature field.** If your agents were built to trust an offline release key, such an agent refuses any update that has no release signature, and these screens cannot store one. Leave that kind of build to your build process; do not turn on updates for those agents from here.
 - **Minimum version.** A release made from a stored binary always has **Min version** `0.0.0`. Only the **Publish release** form sets a minimum, and it takes a package from an https address on the same host as the service URL, with its SHA-256 typed in.
@@ -236,7 +254,7 @@ These are things you cannot do from the screens of this release, and what to do 
 |---|---|---|
 | 1 | Module on; device enrolled, not revoked or retired | **Endpoint agent** → **Overview** tab, **RMM module** card and **Devices** table |
 | 2 | Release is **Active** | **Agent updates and rings**, **Active** |
-| 3 | Release ring matches the device ring (pilot devices also match stable) | **Agent updates and rings**, **Ring**; device page, **Agent version / ring** |
+| 3 | Release ring matches the device's effective ring (pilot devices also match stable) | **Agent updates and rings**, **Ring**; asset page, **Policy and fields**, row **Update ring**; device page, **Agent version / ring** (the ring stored on the device) |
 | 4 | A build exists for the device's operating system and CPU | **Agent updates and rings**, **Platform** and CPU; device page, card **Inventory**, row **OS** (architecture in brackets, not the row **CPU**) |
 | 5 | Release version is newer than the device's version | **Agent updates and rings**, **Version**; device page, **Agent version / ring** |
 | 6 | Device version is at least **Min version** | **Agent updates and rings**, **Min version** |
@@ -271,7 +289,7 @@ These appear in **Administration** → **Maintenance** → **Audit log** with **
 | **Agent Build Token Tested** | The GitHub token for building was tested. |
 | **Agent Build Host Enabled**, **Agent Build Host Disabled** | A build host was switched on or off. |
 
-The event **Agent Update Pushed** does not exist in this release (see [Limits in this release](#limits-in-this-release)).
+The event **Agent Update Pushed** is written when the technician API pushes a version to one device (device number, version and the person's name). No screen of this release does that.
 
 ### Defaults at a glance
 

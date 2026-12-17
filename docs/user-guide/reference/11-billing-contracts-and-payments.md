@@ -123,7 +123,7 @@ Only Stripe is offered, and only one provider of each name can be added ("alread
 | **Publishable key** <!--f:modals/payment_provider/payment_provider_add.php#public_key--> <!--f:modals/payment_provider/payment_provider_edit.php#public_key--> | empty | The `pk_...` key from the Stripe dashboard, used by the card form in the browser. Not secret. |
 | **Secret key** <!--f:modals/payment_provider/payment_provider_add.php#private_key--> <!--f:modals/payment_provider/payment_provider_edit.php#private_key--> | empty | The `sk_...` key the server uses to charge cards. Stored encrypted. On edit, blank keeps the stored key. [Details](#stripe-keys-and-webhook) |
 | **Webhook signing secret** <!--f:modals/payment_provider/payment_provider_edit.php#webhook_secret--> | empty | The `whsec_...` value from Stripe's webhook page. Edit pop-up only. [Details](#stripe-keys-and-webhook) |
-| **Income / Expense Account** <!--f:modals/payment_provider/payment_provider_add.php#account--> <!--f:modals/payment_provider/payment_provider_edit.php#account--> | account named "Stripe" if present | The account that receives online payments and pays the fee expense. Required. |
+| **Income / Expense Account** <!--f:modals/payment_provider/payment_provider_add.php#account--> <!--f:modals/payment_provider/payment_provider_edit.php#account--> | account named "Stripe" if present | The account that receives online payments and pays the fee expense. Required. An account chosen here cannot be archived: the Archive entry in its row menu on the Accounts page is hidden while any payment provider points at it (it was checked against a removed Stripe setting before database 2.6.152, which raised a warning on every zero-balance account). |
 | **Threshold** <!--f:modals/payment_provider/payment_provider_add.php#threshold--> <!--f:modals/payment_provider/payment_provider_edit.php#threshold--> | empty (0 = no limit) | Largest invoice amount for which the **Pay** button is offered. Above it, the client does not see card payment. [Details](#threshold) |
 | **Enable Expense** <!--f:modals/payment_provider/payment_provider_add.php#enable_expense--> | On | Shown on the Add pop-up only. The save step does not read this switch; whether fees are booked is decided by the vendor box below. |
 | **Payment Provider Vendor** <!--f:modals/payment_provider/payment_provider_add.php#expense_vendor--> <!--f:modals/payment_provider/payment_provider_edit.php#expense_vendor--> | Vendor named "Stripe" if present | Vendor the fee expense is booked against. "Expense Disabled" (0) turns fee booking off. Only company-level vendors are listed on Add. |
@@ -178,7 +178,11 @@ Only Stripe is offered, and only one provider of each name can be added ("alread
 
 ![The Contract Templates list with its New Template button](../images/billing/35-contract-templates.png)
 
-*Figure 8: Contract Templates (from the main guide). The demo for this chapter has none yet.*
+*Figure 8: Contract Templates (from the main guide). The demo holds three: Break/Fix, Fully Managed and Partially Managed.*
+
+The list shows, per template: name (click it to open Edit) with its description underneath, **Type**, **Update Frequency**, **SLA response, minutes (L/M/H)**, **SLA resolution, minutes (L/M/H)**, **Hourly Rate**, **After Hours Rate**, **Support Hours**, **Net Terms**, **Created**, **Updated** and a row menu with Edit, Apply to Clients and Delete. The two SLA columns print the low, medium and high values as `8 / 4 / 1`; a priority left blank prints as nothing (`/ /` for a template with no SLA). Type and the two SLA columns stay on one line each. The rate columns read the template's Standard Hourly Rate and After Hours Hourly Rate. Before database 2.6.152 the SLA and rate columns read the wrong column names and always showed blank (and logged PHP warnings); the list now shows the stored values.
+
+**Unit mismatch:** the two column headings say "minutes", but the New and Edit pop-up labels the boxes "(hrs)" and the ticket screen turns the stored number into a due time in hours (`+N hours`). Treat the numbers as hours, as the pop-up and the ticket code do; the heading is wrong. Not verified beyond the code: no live ticket was created for this check.
 
 | Setting | Default | What it does, and when to change it |
 |---|---|---|
@@ -194,7 +198,7 @@ Only Stripe is offered, and only one provider of each name can be added ("alread
 |---|---|---|
 | **Contract Template Name** <!--f:modals/contract_template/contract_template_add.php#name--> <!--f:modals/contract_template/contract_template_edit.php#name--> | empty | Name shown on the list and copied as the contract's name. Required. |
 | **Contract Template Description** <!--f:modals/contract_template/contract_template_add.php#description--> <!--f:modals/contract_template/contract_template_edit.php#description--> | empty | One-line summary for your team. Marked required on screen. |
-| **Contract Type** <!--f:modals/contract_template/contract_template_add.php#type--> <!--f:modals/contract_template/contract_template_edit.php#type--> | none (required) | One of Fully Managed, Partialy Managed (spelled this way in the app) or Break/Fix. |
+| **Contract Type** <!--f:modals/contract_template/contract_template_add.php#type--> <!--f:modals/contract_template/contract_template_edit.php#type--> | none (required) | One of Fully Managed, Partially Managed or Break/Fix. Before database 2.6.152 the option was spelled "Partialy Managed"; **Administration → Updates → Update Database** renames stored templates to the new spelling. |
 | **Renewal Frequency** <!--f:modals/contract_template/contract_template_add.php#renewal_frequency--> <!--f:modals/contract_template/contract_template_edit.php#renewal_frequency--> | none | Manual, Annually, 2 Year, 3 Year, 5 Year or 7 Year. Copied to the contract; shown as "Update Frequency" in the list. |
 | **Low Priority Response (hrs)** <!--f:modals/contract_template/contract_template_add.php#sla_low_response_time--> <!--f:modals/contract_template/contract_template_edit.php#sla_low_response_time--> | blank (0) | Hours to first response for low-priority tickets. Whole hours. [Details](#contract-sla-hours) |
 | **Low Priority Resolution (hrs)** <!--f:modals/contract_template/contract_template_add.php#sla_low_resolution_time--> <!--f:modals/contract_template/contract_template_edit.php#sla_low_resolution_time--> | blank (0) | Hours to resolve low-priority tickets. [Details](#contract-sla-hours) |
@@ -210,7 +214,7 @@ Only Stripe is offered, and only one provider of each name can be added ("alread
 
 ![New Contract Template, SLA tab](../images/reference/billing/09-template-sla.png)
 
-*Figure 10: SLA tab. Six boxes, in hours.*
+*Figure 10: SLA tab. Six boxes labelled "(hrs)"; the list headings call the same numbers minutes (see the note under Figure 8).*
 
 ![New Contract Template, Rates and Support tab](../images/reference/billing/10-template-rates.png)
 
@@ -218,7 +222,7 @@ Only Stripe is offered, and only one provider of each name can be added ("alread
 
 #### Contract SLA hours
 - **What it affects:** the response and resolution targets copied onto each contract made from the template, which the ticket screens can compare against.
-- **Default:** a blank box is saved as `0`, meaning "no target" (not verified how each screen treats 0; see the contracts guide).
+- **Default:** a blank box is saved as `0`, meaning "no target". On a new ticket linked to a contract, a value of 0 sets no due time; a value above 0 sets the due time that many hours ahead (`agent/post/ticket.php`).
 - **Example:** High response `1`, High resolution `4`, Medium `12` / `24`, Low `24` / `48` (the grey examples on screen).
 - **If set badly:** a template is a **copy source**. Editing a template later does not change contracts already made from it; fix those one by one.
 - **See also:** [Contracts and recurring invoices](../16-contracts-and-recurring-invoices.md).
@@ -458,6 +462,6 @@ Each Pax8 product row on **Billing Rules** has its own small form:
 ## Notes from checking the code
 
 - **Note:** the Add Payment Provider pop-up has an **Enable Expense** switch that the save step ignores; only the vendor box (0 = "Expense Disabled") controls fee booking.
-- **Note:** the contract type list contains the spelling "Partialy Managed".
+- **Note:** the contract template list headings say "minutes" for the SLA columns, while the pop-up labels and the ticket code use hours (see Figure 8).
 - **Note:** Pay period job hours need a ticket; the box looks optional but the save step refuses entries without one.
 - **Related guide pages that could link here:** 15 (numbering, footer, late fees), 16 (templates), 17 (providers), 18 (taxes, fee expenses), 19 (payroll settings), 20 (accounting, Pax8).

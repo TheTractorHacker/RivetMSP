@@ -39,11 +39,14 @@ WHERE NOT EXISTS (SELECT 1 FROM contracts k WHERE k.contract_client_id = c.clien
 
 -- ---- Contract templates (Administration > Templates > Contract templates) ----------------------------------------------
 INSERT INTO contract_templates (contract_template_name, contract_template_description, contract_template_type, contract_template_net_terms,
-                                contract_template_support_hours, contract_template_renewal_frequency, contract_template_details, contract_template_created_at)
-SELECT x.n, x.d, x.t, x.nt, x.h, x.f, x.det, NOW() - INTERVAL 320 DAY
+                                contract_template_support_hours, contract_template_renewal_frequency, contract_template_details, contract_template_created_at,
+                                contract_template_rate_standard, contract_template_rate_after_hours,
+                                contract_template_sla_low_response_time, contract_template_sla_medium_response_time, contract_template_sla_high_response_time,
+                                contract_template_sla_low_resolution_time, contract_template_sla_medium_resolution_time, contract_template_sla_high_resolution_time)
+SELECT x.n, x.d, x.t, x.nt, x.h, x.f, x.det, NOW() - INTERVAL 320 DAY, x.r1, x.r2, x.s1, x.s2, x.s3, x.s4, x.s5, x.s6
 FROM (
-  SELECT 'Break/Fix - Pay As You Go' AS n, 'No monthly fee. Time and materials with a one-hour minimum.' AS d, 'Break/Fix' AS t, 'Net 15' AS nt, 'Mon-Fri 8am-5pm' AS h, 'Manual' AS f, 'Work is billed at the standard hourly rate. Parts are billed at cost plus handling.' AS det
-  UNION ALL SELECT 'Fully Managed - Standard', 'Our standard all-inclusive agreement for offices of 10 to 50 users.', 'Fully Managed', 'Net 30', 'Mon-Fri 7am-6pm', 'Annually', 'Monitoring, patching, endpoint protection, backup checks, help desk and on-site visits for every covered device.'
-  UNION ALL SELECT 'Partially Managed - Standard', 'Managed workstations and Microsoft 365 for clients that keep some vendors in-house.', 'Partially Managed', 'Net 30', 'Mon-Fri 8am-5pm', 'Annually', 'Covers the listed workstations and the Microsoft 365 tenant. Line-of-business servers stay with their vendor.'
+  SELECT 'Break/Fix - Pay As You Go' AS n, 'No monthly fee. Time and materials with a one-hour minimum.' AS d, 'Break/Fix' AS t, 'Net 15' AS nt, 'Mon-Fri 8am-5pm' AS h, 'Manual' AS f, 'Work is billed at the standard hourly rate. Parts are billed at cost plus handling.' AS det, 150.00 AS r1, 225.00 AS r2, 0 AS s1, 0 AS s2, 0 AS s3, 0 AS s4, 0 AS s5, 0 AS s6
+  UNION ALL SELECT 'Fully Managed - Standard', 'Our standard all-inclusive agreement for offices of 10 to 50 users.', 'Fully Managed', 'Net 30', 'Mon-Fri 7am-6pm', 'Annually', 'Monitoring, patching, endpoint protection, backup checks, help desk and on-site visits for every covered device.', 125.00, 187.50, 8, 4, 1, 48, 24, 4
+  UNION ALL SELECT 'Partially Managed - Standard', 'Managed workstations and Microsoft 365 for clients that keep some vendors in-house.', 'Partially Managed', 'Net 30', 'Mon-Fri 8am-5pm', 'Annually', 'Covers the listed workstations and the Microsoft 365 tenant. Line-of-business servers stay with their vendor.', 135.00, 202.50, 12, 8, 2, 72, 48, 8
 ) x
 WHERE NOT EXISTS (SELECT 1 FROM contract_templates t WHERE t.contract_template_name = x.n);

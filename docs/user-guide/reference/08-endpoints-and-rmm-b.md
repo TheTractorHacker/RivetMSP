@@ -1,11 +1,12 @@
 # Endpoints, RMM and device integrations: settings reference (part 2)
 
-Part 2 of the Endpoint agent settings reference: the **Inventory and logs**, **Patching**, **Software deployment**, **Hypervisors** and **Security and policy** tabs of Administration → Settings → Connections & data → **Endpoint agent**. [Part 1](08-endpoints-and-rmm-a.md) covers the module switch, service defaults, Agent updates, Checks, Remote and Mesh and the MeshCentral wizard, including the rules that apply to the whole page (permission, clamped numbers, audit). How to read the tables is explained there: one row per setting, a detailed block for the ones that touch security, data, updates or outside systems.
+Part 2 of the Endpoint agent settings reference: the **Inventory and logs**, **Patching**, **Software deployment**, **Hypervisors**, **Security module** and **Security and policy** tabs of Administration → Settings → Connections & data → **Endpoint agent**. [Part 1](08-endpoints-and-rmm-a.md) covers the module switch, service defaults, Agent updates, Checks, Remote and Mesh and the MeshCentral wizard, including the rules that apply to the whole page (permission, clamped numbers, audit). How to read the tables is explained there: one row per setting, a detailed block for the ones that touch security, data, updates or outside systems.
 
 - [Inventory and logs tab](#inventory-and-logs-tab)
 - [Patching tab](#patching-tab)
 - [Software deployment tab](#software-deployment-tab)
 - [Hypervisors tab](#hypervisors-tab)
+- [Security module tab](#security-module-tab)
 - [Security and policy tab](#security-and-policy-tab)
 
 ---
@@ -238,13 +239,109 @@ With this on, an agent on a Proxmox VE or Hyper-V host also reports its guests, 
 
 ---
 
+## Security module tab
+
+**Where:** Administration → Settings → Connections & data → **Endpoint agent**, tab **Security module** (between Hypervisors and Security and policy). **Permission:** administrator role (`rmm.admin`); a save is audited under the module RMM as "Settings Changed". **Turn on:** the RMM module. Everything on this tab is **off by default**. With the parent switch off there is no menu entry, no page, no scheduled work and no database write for the Security module.
+
+![Security module tab](../images/reference/endpoints/09a-security-module.png)
+
+*Figure 10: The Security module card. (1) Security, (2) Provider connections and findings, (3) Wazuh, (4) ClamAV, (5) Configuration management, (6) the Security connections button (a Wazuh form per client).*
+
+The task walk-through of everything these switches turn on is [The Security module](../38-security-module.md); how it works inside is [How the Security module works](../concepts/22-security-module-how-it-works.md). Working the findings those switches produce, with their filters and status buttons, is in [Findings and Threat detections](../38b-findings-and-threat-detections.md), and the ClamAV and Quarantine tabs those switches add are in [ClamAV scans and Quarantine](../38c-clamav-scans-and-quarantine.md).
+
+The tab is one card with five switches and one **Save Security module settings** button, then a **Connections** block with the **Security connections (Wazuh)** button. The switches nest as the card shows them. A child counts only while its parent is on, and the form enforces that when you save: a parent that is off turns its children off in the same save, so the stored value never says on under an off parent. RivetCore checks the same rule again on every save. The audit line lists the switches that end up on.
+
+### The five switches
+
+| Setting | Default | What it does, and when to change it |
+|---|---|---|
+| **Security (`security_config`)** <!--f:settings_endpoint_agent.php#feature_security_config--> | Off | The parent switch. Turning it on shows the Security section in the menu to technicians whose role allows it, and adds a **Security** tab to a computer's page. Turning it off turns the other four switches off. |
+| **Provider connections and findings (`security_providers`)** <!--f:settings_endpoint_agent.php#feature_security_providers--> | Off | Needs Security. Cost: a health check of each connection and a pass over findings about every five minutes; findings and device state are kept in the database. Adds the Overview, Endpoint security, Managed agents, Threat detections, Findings and Reports tabs to the Security menu. Turning it off turns Wazuh and ClamAV off. |
+| **Wazuh (`wazuh`)** <!--f:settings_endpoint_agent.php#feature_wazuh--> | Off | Needs Security and Provider connections. Connects each client to its own Wazuh manager (the Manager API, optionally the Indexer): health, agents linked to your devices by host name, groups, and vulnerability, configuration-assessment and file-integrity counts as findings. Needs Wazuh 5.x. It reads; the only thing it changes is Wazuh groups, and only for administrators (see [Managed agents](../28e-managed-agents.md)). The card states that it has not been run against a real Wazuh manager yet: try one client first. [Details](#wazuh-and-clamav-switches). |
+| **ClamAV (`clamav`)** <!--f:settings_endpoint_agent.php#feature_clamav--> | Off | Needs Security and Provider connections. Scans on demand or on a schedule through the endpoint agent, with quarantine (restore, false positive, delete) and signature age. Needs an agent built with the ClamAV jobs and ClamAV installed on the computer. The card states that it has not been run on a real machine yet: try one pilot computer first. [Details](#wazuh-and-clamav-switches). |
+| **Configuration management (`config_management`)** <!--f:settings_endpoint_agent.php#feature_config_management--> | Off | Needs Security only (not Provider connections). Profiles, revisions, approvals and staged deployments of a security tool's configuration, with a drift check every six hours. A technician's change waits for a super admin or a manager (a role with scripts level 3 while **Technicians with RMM scripts level 3 may approve runs** is on); nobody approves their own change. Adds Administration → Configuration management. The card states that the agent-side apply has not run on a real machine yet. |
+| **Save Security module settings** (button) <!--x:settings_endpoint_agent.php#save_security_module--> | - | Saves the five switches together. When nothing differs from the stored state it answers "No change to save." and writes nothing. |
+
+#### Wazuh and ClamAV switches
+- **What it affects:** whether the Security menu shows Wazuh and ClamAV pages, whether the five-minute health and findings pass runs for them, and whether the Security connections page opens.
+- **Default:** off.
+- **Example:** turn on Security, Provider connections and Wazuh, then connect one pilot client on the Security connections page before any other client.
+- **If set badly:** a switch left on without a working connection only shows "Not connected" or a down health pill; nothing is deleted when you turn a switch off. ClamAV on a computer without ClamAV, or with an agent built without the ClamAV jobs, queues jobs the computer cannot answer.
+- **See also:** [Endpoints and RMM overview](../25-endpoints-rmm-overview.md), [Managed agents (Wazuh)](../28e-managed-agents.md), [ClamAV scans and Quarantine](../38c-clamav-scans-and-quarantine.md).
+
+### Security connections (Wazuh)
+
+Opened by the **Security connections (Wazuh)** button, or at `/admin/settings_security_connections.php`. The button is greyed out, with the hint "Turn on Security, Provider connections and Wazuh first.", until the three switches are on. A direct visit while the module or one of the three switches is off shows a notice that names the switch and points back to this tab. The page is for administrators; technicians see a read-only status on Security → Wazuh with an **Edit in Administration** link for administrators. Every call also goes through RivetCore as the signed-in user, which checks the switches, the client scope and the abilities `security.manage` and `wazuh.manager.edit`.
+
+![Security connections: Wazuh](../images/reference/endpoints/09b-security-connections.png)
+
+*Figure 11: The connection form for one client, not yet connected (demo; there is no Wazuh manager behind the demo). (1) Manager API URL, (2) Manager API password, (3) Pinned CA certificate, (4) Internal networks.*
+
+A **Client** box at the top chooses whose connection you edit; each client has its own manager. The card header shows **Not connected**, **Enabled** or **Disabled**. If the install has no encryption key file, the page shows "Connections are stored sealed, and this install has no encryption key file yet, so Wazuh cannot be connected" and no form; create the key under Administration → Security → Encryption keys first.
+
+| Setting | Default | What it does, and when to change it |
+|---|---|---|
+| **Client** (box at the top) | first client you may see | Switches the form to another client. It submits when you pick one. |
+| **Manager API URL (https, port 55000)** <!--x:settings_security_connections.php#manager_url--> | empty, required | The address of the Wazuh Manager API. Must be `https://`, without a user name or password in it; at most 2,048 characters. |
+| **Manager API user** <!--x:settings_security_connections.php#api_user--> | empty, required | The Wazuh API account Rivet logs in with. |
+| **Manager API password** <!--x:settings_security_connections.php#secret_api_password--> | Not set, required for a new connection | Stored sealed and never shown again. Once set, the box says "Set. Leave empty to keep it." and a tick box **Remove the stored value** appears. At most 1,024 characters. |
+| **Indexer URL (https, port 9200)** <!--x:settings_security_connections.php#indexer_url--> | empty | Optional. The Wazuh Indexer. Same address rules as the manager URL. When it is set, an Indexer user and password are required. |
+| **Indexer user** <!--x:settings_security_connections.php#indexer_user--> | empty | Required only when an Indexer URL is set. |
+| **Indexer password** <!--x:settings_security_connections.php#secret_indexer_password--> | Not set | Stored sealed, same handling as the manager password. Required only when an Indexer URL is set. |
+| **Dashboard URL (for links)** <!--x:settings_security_connections.php#dashboard_url--> | empty | Optional `https://` address of the Wazuh dashboard, used to link from a finding or agent to it. |
+| **Dashboard link template ({agent_id}, {kind})** <!--x:settings_security_connections.php#dashboard_link_template--> | empty | Optional `https://` address pattern in which `{agent_id}` and `{kind}` are replaced when a link is built. A value that is not an `https://` address once the placeholders are filled in is refused. |
+| **Pinned CA certificate (PEM); empty uses the system store** <!--x:settings_security_connections.php#ca_pem--> | empty | Paste the PEM of the CA that signed the manager's certificate when it is private or self-signed. Must be a valid certificate (`-----BEGIN CERTIFICATE-----`). Leave empty to trust the server's system certificate store. [Details](#wazuh-connection-security). |
+| **Internal networks the manager may live in (CIDR)** <!--x:settings_security_connections.php#allowed_networks--> | empty | One address or CIDR per line (up to 50), for example `10.0.0.0/24`. An internal manager needs its network listed here. Only a super administrator can change it; for other administrators the box is read-only and the stored list is kept. [Details](#wazuh-connection-security). |
+| **Connection enabled** <!--x:settings_security_connections.php#enabled--> | On | Switch for this client's connection. Off keeps the saved settings and stops reading from the manager. |
+| **Connect** / **Save** (button) | - | **Connect** creates the connection ("Connected. Use Test connection to check it."); **Save** changes an existing one ("Connection saved."). A refused value comes back as "The settings are not valid:" with the first reasons. |
+| **Test connection** (button) | - | Shown once a connection exists. Asks the manager for its health now. The message is "The manager answered and looks healthy." or "The manager reports:" with the status and a reason. A manager that answers but is not healthy is shown as information, not as a failed request. |
+| **Remove connection** (button) | - | Shown once a connection exists; asks for confirmation. Deletes the stored passwords and the connection. Linked agents and findings stay. |
+
+#### Wazuh connection security
+- **What it affects:** which addresses Rivet will call and whom it trusts when it does.
+- **Default:** no connection; no network listed; the system certificate store.
+- **Example:** `https://wazuh.birchwood.example:55000` as the manager URL, a read-only API user, the PEM of the client's internal CA, and `10.20.0.0/24` under Internal networks (example data).
+- **If set badly:** a manager outside the listed networks is refused; loopback, link-local and cloud-metadata addresses are never allowed whatever you list. A wrong pinned CA makes every call fail the certificate check. Passwords are never read back, so a wrong one is replaced, not corrected. Which Wazuh role the API user needs has not been verified; a 403 from the manager is reported as "the API user is not allowed".
+- **See also:** [Endpoints and RMM overview](../25-endpoints-rmm-overview.md).
+
+### Configuration management pages
+
+Opened at **Administration** → **Configuration management** (`/agent/config_profiles.php` and the five pages beside it) while the **Configuration management** switch is on. These pages have no settings of their own to save; the boxes below are the fields you fill in. Every action goes through RivetCore as the signed-in user, which checks the switch, the client and the ability again. The walk-through is [Configuration management](../38e-configuration-management.md).
+
+![Profiles and templates](../images/security-module/38e-01-profiles.png)
+
+*Figure 11b: The Profiles and templates tab with its New profile form. Example data.*
+
+| Field | Default | What it does, and when to change it |
+|---|---|---|
+| **Client** (list on every tab) <!--x:config_profiles.php#client_id--> | first client you may see | Chooses whose profiles, revisions, deployments and drift you see. It submits when you pick one. |
+| **Name** (New profile) <!--x:config_profiles.php#name--> | empty, required | The profile's name, up to 120 characters. |
+| **Tool** <!--x:config_profiles.php#provider--> | first tool whose switch is on | **ClamAV** or **Wazuh**. Only ClamAV settings can be deployed so far. |
+| **Format** <!--x:config_profiles.php#format--> | JSON | JSON is the only choice. ClamAV settings are one object such as `{"clamd.MaxThreads": 8}`. |
+| **Settings** (New profile and Editor) <!--x:config_editor.php#body--> | `{}` | The settings text, up to 1 MiB. No password or other secret is accepted. In the Editor, **Save draft**, **Validate** and **Publish revision** all work on the saved text. |
+| **Profile** (Revisions tab) <!--x:config_revisions.php#profile_id--> | none | Chooses whose revisions to list. It submits when you pick one. |
+| **Reason (optional)** (Pending approvals) <!--x:config_approvals.php#reason--> | empty | Up to 200 characters, kept with the decision and shown in the **Approval** column of **Revisions**. Used by **Approve** and **Reject**. |
+| **Revision** (New deployment) <!--x:config_deployments.php#revision_id--> | first approved revision | Only revisions that are approved or needed no approval are offered. |
+| **Computers** and **Test first** (New deployment) <!--x:config_deployments.php#device_ids--> | none ticked | The linked computers of the client. A ticked computer receives the revision; one that also has **Test first** ticked is in the test wave and goes first. A deployment holds 1 to 1000 computers. |
+| **Open, Accepted, Ignored, Resolved, All** (Drift) <!--x:config_drift.php#status--> | Open | Filters the drift list. |
+
+#### Configuration management pages: buttons
+- **What it affects:** the profiles, revisions, approvals and deployments of one client, and through a deployment the ClamAV files on that client's computers.
+- **Default:** nothing exists until you create it; no button sends anything to a computer except **Start**, **Promote to the rest**, **Retry** and **Roll back**.
+- **Example:** write `{"clamd.MaxThreads": 8}`, **Save draft**, **Validate**, **Publish revision**. As an administrator it needs no approval, so create a deployment with one computer ticked **Test first**, **Start**, wait for **Successful**, then **Promote to the rest**.
+- **If set badly:** a setting the tool does not accept is refused when you validate or publish. A setting that makes ClamAV fail to start makes the computer report **Failed** and restore its previous file. Publishing a revision a manager or administrator must approve blocks deployment until they decide.
+- **See also:** [Configuration management](../38e-configuration-management.md), [The Security module](../38-security-module.md), [Security abilities](../concepts/02-permissions-who-can-do-what.md#security-abilities).
+
+
+---
+
 ## Security and policy tab
 
 **Where:** Administration → Settings → Connections & data → **Endpoint agent**, tab **Security and policy**. **Permission:** administrator role (`rmm.admin`). **Turn on:** the RMM module. The three feature switches here take effect only while the module is on. The tab shows an amber dot when an attention item exists.
 
 ![Security and policy tab](../images/reference/endpoints/09-security-and-policy.png)
 
-*Figure 10: Certificate and policy, and the first of the Policies, scripts and alerting switches. Approvals, alerting, the signing key and enrollment tokens follow below.*
+*Figure 12: Certificate and policy, and the first of the Policies, scripts and alerting switches. Approvals, alerting, the signing key and enrollment tokens follow below.*
 
 ### Certificate and policy
 
@@ -278,6 +375,19 @@ Three optional parts of the endpoint agent, each off until you switch it on. Rol
 | **Storm control: alerts per client** <!--f:settings_endpoint_agent.php#storm_client_max--> | 100 | Most alerts one client may open in 10 minutes; the rest wait and one summary alert says so. 0 turns the limit off. [Details](#escalation-contact-and-storm-control). |
 | **Storm control: alerts in total** <!--f:settings_endpoint_agent.php#storm_global_max--> | 500 | Across all clients in 10 minutes. 0 turns it off. |
 | Storm control windows (fixed 600 seconds, hidden) <!--x:settings_endpoint_agent.php#storm_global_window_s--><!--x:settings_endpoint_agent.php#storm_client_window_s--> | 600 | Posted with the form but not editable on screen. |
+
+#### Policy editor (Endpoints → Automation → Policies)
+Not part of the Endpoint agent page. The fields of a policy are grouped under four headings, and each setting carries a badge saying where its value comes from: **Inherited** (Not set), **Set by this policy**, or **Not used by this policy** (the interval choice "Do not use"). A **What this policy does** card above the editor sums the stored settings up in sentences.
+
+| Group | Fields | What they do |
+|---|---|---|
+| (top) | **Name**, **Description**, **Policy is on** | A policy that is off keeps its assignments but reaches no device. |
+| **Reporting schedule** | **Check-in interval** and **Reading interval**: *Not set (inherit)*, *Set a value* or *Do not use*, then seconds | Check-in 60 to 3600, reading 30 to 3600. The help text names the global setting that applies when the field is not set. |
+| **Features** | **Software inventory**, **Script checks**, **Checks**: *Not set (inherit)*, *On*, *Off* | A policy only narrows what an administrator allowed on the Endpoint agent page; On does not switch on a feature that is off there. |
+| **Update ring** | **Ring**: *Not set (inherit)*, *Stable*, *Pilot* | Which group of devices gets new agent releases first. |
+| **Checks** | check rows | A check with the same key as one in the global list replaces it. Whole numbers only. |
+
+The **Assignments** card chooses the place with a row of buttons (Everything, Client, Site, Group, Tag, Device), then a search box whose list fills while you type; **Priority** (0 to 1000000, higher wins in the same place) and **Enforce** follow. **Explain a device** uses the same search box.
 
 #### Scripts: library, schedules and approvals
 - **What it affects:** whether technicians can run code on managed devices.

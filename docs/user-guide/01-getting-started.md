@@ -84,11 +84,12 @@ Entries appear only when the feature is switched on (Administration → **Settin
 | **Organization** | Clients (count of active clients), Client compliance, Onboarding & Offboarding | Client: Read or higher. |
 | **CRM** | Pipeline, Opportunities, Campaigns, Segments | Sales: Read or higher. |
 | **Service Desk** | Tickets, Recurring Tickets, Request service, CSAT Ratings, Requests, Problems, Changes (and **AI actions** when the AI assistant is allowed to propose changes) | **Show Ticketing** is on and Support: Read or higher. CSAT Ratings needs CSAT turned on. |
-| **Work** | Projects, Calendar | Calendar for everyone; Projects needs ticketing on and Support: Read or higher. |
+| **Work** | Projects, **My to-do**, Calendar | Calendar for everyone. Projects needs ticketing on and Support: Read or higher. **My to-do** needs **Show personal To-do list** (Administration → **Settings** → **Modules**, off on a new install) and Support: Read or higher; a red badge counts your overdue items and is left out when there are none. The list is private to the signed-in user. |
 | **Knowledge Base** | Knowledge Base (one entry, not a group) | **Show Knowledge Base** is on and the knowledge-base permission is Read or higher. |
-| **Billing** | Quotes, Invoices, Recurring Invoices, Revenues, Products | **Show Invoicing / Accounting** is on and Sales: Read or higher. If only **Show Ticket Charges (Billing)** is on, only **Products** appears. |
-| **Finance** | Payments, Vendors, Expenses, Recurring Expenses, Accounts, Transfers, Trips; **Payroll** for administrators when payroll is on | **Show Invoicing / Accounting** is on. All but **Trips** need Financial: Read or higher. |
-| **Endpoints** | Sub-groups for Overview, Devices, Automation, Patching & software, and Settings & logs | The endpoint (RMM) module is on and your role has the endpoints permission. See the [endpoints guide](25-endpoints-rmm-overview.md). |
+| **Billing** | Quotes, Invoices, Recurring Invoices, Revenues, Products | **Show Invoicing / Accounting** is on and Sales: Read or higher. **Revenues** also needs Financial: Read or higher, because that page does. If only **Show Ticket Charges (Billing)** is on, only **Products** appears. |
+| **Finance** | Payments, Vendors, Expenses, Recurring Expenses, Accounts, Transfers, Trips; **Payroll** for administrators when payroll is on | **Show Invoicing / Accounting** is on. Every entry, **Trips** included, needs Financial: Read or higher. |
+| **Endpoints** | Four folding sub-headings (**Overview**, **Devices**, **Automation**, **Patching and software**) and a plain **Logs** link. Each page family is one entry: **Alerts**, **Assets**, **Automation** and **Patching and software** open the first tab and show the others as tabs across the top of the page | The endpoint (RMM) module is on and your role has the endpoints permission. See the [endpoints guide](25-endpoints-rmm-overview.md). |
+| **Security** | One entry with no sub-menu; it opens the first Security tab you may see | The built-in endpoint agent is on, at least one Security switch is on (Administration → **Settings** → **Endpoint agent** → **Security module**) and your role has the endpoints permission. With every Security switch off the entry is not drawn. |
 | **Backups** | Backup status from Comet | Comet backup is on and your role has the endpoints permission. |
 | **Client Overview** | Opens the company-wide lists (contacts, locations, assets and so on) | Client: Read or higher. |
 | **Reports** | Opens the reports | Reporting: Read or higher. |
@@ -96,7 +97,20 @@ Entries appear only when the feature is switched on (Administration → **Settin
 
 ![Three sidebars side by side for an administrator, a technician and a billing clerk](images/getting-started/16-sidebars-by-role.png)
 
-*Figure 3 — The same sidebar for three roles on this guide's demo server. The billing clerk has no endpoint or alert permissions, so **Alerts**, **Endpoints** and **Backups** are not shown. Example roles.*
+*Figure 3 — The same sidebar for three roles on this guide's demo server. The billing clerk has no endpoint or alert permissions, so **Alerts**, **Endpoints**, **Security** and **Backups** are not shown. Example roles.*
+
+Endpoints, Security and Work take part of their entries from switches, so they change more than the other groups:
+
+- **Endpoints sub-headings.** A sub-heading folds and unfolds when you click it. The one that holds the page you are on is always open, **Overview** starts open, and the browser remembers the rest. A sub-heading with a single entry of the same name is drawn as that entry (**Logs** here), so there is no heading over it.
+- **Security.** It sits below the **Endpoints** group as its own entry and appears only while a Security switch is on.
+- **Configuration management.** Administrators find it in the **Administration** sidebar (user menu → **Administration**), below **Settings**, while Administration → **Settings** → **Endpoint agent** → **Security module** has the Configuration management switch on. The Endpoints → **Automation** sub-heading lists the same entry for anyone whose role passes its check; on the demo server a technician saw it there and could open the page.
+- **My to-do.** The badge on the entry is your count of overdue items.
+
+![The main sidebar of an administrator with Work and Endpoints open, and the Administration sidebar, with call-outs on My to-do, the Devices sub-heading, Security and Configuration management](images/getting-started/17-sidebar-switches.png)
+
+*Figure 4 — The parts of the sidebar that depend on switches. (1) **My to-do**, with a count of 2 overdue items. (2) A sub-heading of the **Endpoints** group. (3) **Security**. (4) **Configuration management** in the **Administration** sidebar. Example data.*
+
+**Note.** On a technician's sidebar the **Finance** heading is drawn even when the role has no Financial permission; it then opens to nothing, because every entry under it needs Financial.
 
 On a record you can open from a list (a ticket, a contact, an asset), a breadcrumb or heading shows where you are. Administration pages that sit under **Settings**, **Tags & Categories**, **Billing**, **Ticketing**, **Templates** or **Maintenance** show a back link at the top.
 
@@ -105,12 +119,12 @@ On a record you can open from a list (a ticket, a contact, an asset), a breadcru
 The sidebar changes depending on how wide a view you are in. The page you open decides the scope.
 
 - **Global sidebar.** All clients together. It is shown on the Dashboard, the Clients list, and on lists you open from a group such as **Service Desk → Tickets** or **Billing → Invoices**.
-- **Client workspace.** When a page is opened for one client (you click a client, or open a ticket that belongs to it), the sidebar is replaced by that client's own rail. Figure 4 shows it.
-- **Company-wide.** Choosing **Client Overview** in the global sidebar opens a rail that says **Company-wide**. Its lists (Contacts, Locations, Assets and so on) span every client you may see. Figure 5 shows it.
+- **Client workspace.** When a page is opened for one client (you click a client, or open a ticket that belongs to it), the sidebar is replaced by that client's own rail. Figure 5 shows it.
+- **Company-wide.** Choosing **Client Overview** in the global sidebar opens a rail that says **Company-wide**. Its lists (Contacts, Locations, Assets and so on) span every client you may see. Figure 6 shows it.
 
 ![A client's Overview page with its own sidebar; call-outs on All Clients, the client name block and the SUPPORT heading](images/getting-started/03-client-workspace.png)
 
-*Figure 4 — The client workspace for an example client. (1) **All Clients** is the way back. (2) The client's name and type. (3) Section headings: **SUPPORT**, **DOCUMENTATION** and **BILLING**.*
+*Figure 5 — The client workspace for an example client. (1) **All Clients** is the way back. (2) The client's name and type. (3) Section headings: **SUPPORT**, **DOCUMENTATION** and **BILLING**.*
 
 The client rail starts with **Overview**, **Compliance**, **Contacts** and **Locations**, then three sections:
 
@@ -124,7 +138,7 @@ Each section follows the same switches and permissions as the global sidebar (fo
 
 ![The company-wide Contacts list with its own sidebar headed Company-wide](images/getting-started/04-company-wide.png)
 
-*Figure 5 — The company-wide rail. (1) **All Clients** returns to the Clients list. (2) The **Company-wide** label tells you the lists span every client you may see.*
+*Figure 6 — The company-wide rail. (1) **All Clients** returns to the Clients list. (2) The **Company-wide** label tells you the lists span every client you may see.*
 
 To get back, click **All Clients** at the top of either rail. If you cannot tell where you are, look at the top of the sidebar: it names the client or says **Company-wide**. The same list can look different in each scope: **Assets** in the company-wide rail shows every client's assets, **Assets** in a client rail only that client's.
 
@@ -134,7 +148,7 @@ Click a client in the **Clients** list and you land on its **Overview**.
 
 ![A client's Overview page with call-outs on Overview, Open Tickets, Key Contacts and Expiring](images/getting-started/05-client-overview.png)
 
-*Figure 6 — A client's Overview. (1) **Overview** in the client rail. (2) **Open Tickets**. (3) **Key Contacts**. (4) **Expiring (45 days)**. Example data.*
+*Figure 7 — A client's Overview. (1) **Overview** in the client rail. (2) **Open Tickets**. (3) **Key Contacts**. (4) **Expiring (45 days)**. Example data.*
 
 The top cards show the primary location, primary contact, billing figures (hourly rate, paid, balance, monthly recurring, net terms, tax ID) and support counts. The strip below counts open tickets, contacts, assets, credentials, patches needed and items expiring within 45 days. Further down are **Open Tickets**, **Key Contacts**, **Quick Notes**, **Locations**, **Recent Activity**, favourite assets and credentials, items that are expiring or expired, and **Open Opportunities**. The client area is covered in [Clients, contacts and locations](03-clients-contacts-locations.md).
 
@@ -146,7 +160,7 @@ Open user menu → **Account**. A small sidebar replaces the main one and offers
 
 ![The Account Details page with Name, Email, Role, Job Title, Direct Phone and the signature editor](images/getting-started/06-account-details.png)
 
-*Figure 7 — Account → Details. (1) **Name**. (2) **Upload** a photo. (3) **Role** is read-only.*
+*Figure 8 — Account → Details. (1) **Name**. (2) **Upload** a photo. (3) **Role** is read-only.*
 
 1. Open **Account → Details**.
 2. Change your **Name**, **Email**, **Job Title** or **Direct Phone**. **Role** is read-only; an administrator changes it. Your email address is also your sign-in name, so changing it needs your **Current password** (the box under **Email**; leave it empty if you do not change the address).
@@ -160,7 +174,7 @@ The signature is added to ticket replies and emails you send from RivetMSP.
 
 ![The Account Security page with Update Password, Enable MFA and Sign out everywhere highlighted](images/getting-started/07-account-security.png)
 
-*Figure 8 — Account → Security. (1) **Update Password**. (2) **Enable MFA**. (3) **Sign out everywhere**. The sessions in the list are example data from the demo server.*
+*Figure 9 — Account → Security. (1) **Update Password**. (2) **Enable MFA**. (3) **Sign out everywhere**. The sessions in the list are example data from the demo server.*
 
 **Change your password**
 
@@ -174,7 +188,7 @@ You are signed out straight away, on every browser, and must sign in with the ne
 
 ![The multi-factor authentication pop-up with a QR code, the secret, a code box and the Enable button](images/getting-started/08-mfa-setup.png)
 
-*Figure 9 — The MFA pop-up. The QR code and secret are an example that was never activated.*
+*Figure 10 — The MFA pop-up. The QR code and secret are an example that was never activated.*
 
 1. Click **Enable MFA (2)**.
 2. Scan the QR code with an authenticator app, or copy the **Secret** shown under it.
@@ -193,7 +207,7 @@ The pop-up also asks for **Your current password**. The card then shows **Enable
 
 ![The Preferences card with Theme, Calendar starts on and Records per page, and the in-app notification switches](images/getting-started/09-account-preferences.png)
 
-*Figure 10 — Account → Preferences. (1) **Theme**. (2) **Calendar starts on**. (3) **Records per page**. (4) **Save Preferences**.*
+*Figure 11 — Account → Preferences. (1) **Theme**. (2) **Calendar starts on**. (3) **Records per page**. (4) **Save Preferences**.*
 
 | Setting | What it does |
 |---|---|
@@ -211,7 +225,7 @@ Click **Save Preferences (4)** for changes to take effect.
 
 ![The notifications pop-up listing a notification with Dismiss all and Close buttons](images/getting-started/10-notifications.png)
 
-*Figure 11 — The bell. The pop-up lists notifications you have not dismissed.*
+*Figure 12 — The bell. The pop-up lists notifications you have not dismissed.*
 
 Click the bell. Each entry shows its type, time and text; click it to go to the related page. **Dismiss all** clears the list, and the grey button beside it, **See all Notifications**, opens the full page, where you can search, filter, dismiss one at a time and open **Dismissed**. The pop-up shows eight at a time, with arrows to page through them. Notifications are yours alone: dismissing one does not remove it for anyone else. A notification about a client reaches only administrators, users who have no client restriction, and users whose client list includes that client, so a restricted technician does not see alerts about clients they cannot open.
 
@@ -219,13 +233,13 @@ Click the bell. Each entry shows its type, time and text; click it to go to the 
 
 ![The live search drop-down for the word northshore showing grouped results](images/getting-started/11-search-dropdown.png)
 
-*Figure 12 — Search everywhere. (1) Type two or more characters. (2) Results are grouped by type.*
+*Figure 13 — Search everywhere. (1) Type two or more characters. (2) Results are grouped by type.*
 
 Results are grouped by type (**Clients**, **Contacts**, **Tickets**, **Quotes**, **Invoices**, **Assets**, **Software**, **Networks**, **Services**, **Linked records** and, for administrators, **Settings**) and show only what your role may see. **Clients** and **Contacts** come only to roles that have the **Client** module, and clients outside a restricted user's client list are left out. Archived records are not included. Click a result to open it, or choose **See all results** at the bottom of the list.
 
 ![The full Global Search page with Clients, Contacts, Domains and Linked records cards](images/getting-started/12-search-results.png)
 
-*Figure 13 — The Global Search page. It adds more groups, such as Domains, Documents, Files, Credentials and Ticket Replies.*
+*Figure 14 — The Global Search page. It adds more groups, such as Domains, Documents, Files, Credentials and Ticket Replies.*
 
 On a narrow window only a magnifier icon is shown, and it opens the full search page.
 
@@ -235,7 +249,7 @@ Most list pages share the same controls. The **Clients** list shows them.
 
 ![The Clients list with the search box, filter button, advanced filter, and select-all checkbox highlighted and the bulk Action button showing](images/getting-started/13-list-controls.png)
 
-*Figure 14 — List controls on **Clients**. (1) Search box. (2) Filter button. (3) The advanced filter that opens. (4) Select-all checkbox. One row is ticked, so **Action (1)** appeared.*
+*Figure 15 — List controls on **Clients**. (1) Search box. (2) Filter button. (3) The advanced filter that opens. (4) Select-all checkbox. One row is ticked, so **Action (1)** appeared.*
 
 1. **Search.** Type in the search box **(1)** and press Enter or the magnifier.
 2. **Filter.** The funnel **(2)** opens an advanced filter **(3)**. On **Clients** it has **Date range**, **Tag**, **Industry** and **Referral**. Other lists have their own filters. A list that is filtered opens the panel by itself so you can see why rows are missing.
@@ -245,7 +259,7 @@ Most list pages share the same controls. The **Clients** list shows them.
 
 ![The list footer with a records-per-page drop-down, the Showing 1 to 9 of 9 records text and the page button](images/getting-started/14-list-footer.png)
 
-*Figure 15 — The list footer. It appears when a list has more than five rows.*
+*Figure 16 — The list footer. It appears when a list has more than five rows.*
 
 The drop-down on the left sets **how many rows per page** (5, 10, 20, 50, 100 or 500) and saves it for you; it is the same setting as **Records per page** in your account preferences. The middle shows **Showing 1 to 9 of 9 records**. The right shows page numbers.
 
@@ -257,7 +271,7 @@ A **role** is a set of permission levels, one per **permission module**. The lev
 
 ![The Roles page listing Administrator, Accountant, Technician and two custom roles with their members](images/getting-started/15-roles.png)
 
-*Figure 16 — Administration → Roles. The last two roles are custom examples created for this guide's demo server.*
+*Figure 17 — Administration → Roles. The last two roles are custom examples created for this guide's demo server.*
 
 A new install has three built-in roles and six permission modules:
 

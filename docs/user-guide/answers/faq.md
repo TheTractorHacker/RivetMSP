@@ -2,7 +2,7 @@
 
 Short answers to the questions people, and AI assistants, most often get wrong about RivetMSP release 26.10.53. Each answer is in bold, followed by the detail and a link to the page that explains it. Numbers and limits are collected in [Facts and limits](facts-and-limits.md); messages and symptoms are in [Troubleshooting](troubleshooting.md); terms are in the [Glossary](glossary.md).
 
-Groups: [Which product and which version](#which-product-and-which-version), [Sign-in, sessions and people](#sign-in-sessions-and-people), [Permissions and clients](#permissions-and-clients), [Keys, vault and audit log](#keys-vault-and-audit-log), [API, MCP, webhooks and rules](#api-mcp-webhooks-and-rules), [Mail](#mail), [Tickets, SLA and time](#tickets-sla-and-time), [Quotes, invoices, payments and late fees](#quotes-invoices-payments-and-late-fees), [AutoPay, Stripe and accounting](#autopay-stripe-and-accounting), [Payroll and CRM](#payroll-and-crm), [Archive, Trash and Delete](#archive-trash-and-delete), [Cron, Redis and what needs a paid service](#cron-redis-and-what-needs-a-paid-service), [Servers, backups and updates](#servers-backups-and-updates), [Endpoint agent](#endpoint-agent), [Docs that changed or disagree](#docs-that-changed-or-disagree).
+Groups: [Which product and which version](#which-product-and-which-version), [Sign-in, sessions and people](#sign-in-sessions-and-people), [Permissions and clients](#permissions-and-clients), [Keys, vault and audit log](#keys-vault-and-audit-log), [API, MCP, webhooks and rules](#api-mcp-webhooks-and-rules), [Mail](#mail), [Tickets, SLA and time](#tickets-sla-and-time), [Quotes, invoices, payments and late fees](#quotes-invoices-payments-and-late-fees), [AutoPay, Stripe and accounting](#autopay-stripe-and-accounting), [Payroll and CRM](#payroll-and-crm), [Archive, Trash and Delete](#archive-trash-and-delete), [Cron, Redis and what needs a paid service](#cron-redis-and-what-needs-a-paid-service), [Servers, backups and updates](#servers-backups-and-updates), [Endpoint agent](#endpoint-agent), [Security, configuration and My to-do](#security-configuration-and-my-to-do), [Docs that changed or disagree](#docs-that-changed-or-disagree).
 
 ## Which product and which version
 
@@ -14,7 +14,7 @@ RivetMSP has billing, quotes, invoices, payments, AutoPay, recurring invoices, p
 ### Why do I still see "RivetIT" or "ITFlow" in RivetMSP?
 
 **They are leftover names in a few places, not a second product.**
-The endpoint agent program is called the RivetIT agent: its Windows service is `RivetITAgent` and the program is `rivetit-agent.exe`. Mail moved by the mail reader goes to a mailbox folder named `ITFlow` (failures to `ITFlow-Quarantine`). Server files and the backup passphrase folder use the older `itflow` name (`/etc/itflow/`, `/etc/cron.d/itflow-<domain>`, `/var/log/itflow-*.log`), and webhooks still send an `X-ITFlow-Signature` header for existing receivers. A dashboard widget "Waiting on employee" is RivetIT wording and always shows 0 on a fresh install. The Setup menu and installer sidebar still show the ITFlow wordmark. All of this is cosmetic. See [Agent build and rings](../operators/11-agent-build-and-rings.md) and [Webhooks and event rules](../concepts/09-webhooks-and-event-rules.md).
+The endpoint agent program is called the RivetIT agent: its Windows service is `RivetITAgent` and the program is `rivetit-agent.exe`. Mail moved by the mail reader goes to a mailbox folder named `ITFlow` (failures to `ITFlow-Quarantine`). Server files and the backup passphrase folder use the older `itflow` name (`/etc/itflow/`, `/etc/cron.d/itflow-<domain>`, `/var/log/itflow-*.log`), and webhooks still send an `X-ITFlow-Signature` header for existing receivers. With the UI audit fixes the dashboard widget reads "Waiting on customer" and counts open tickets whose status pauses the SLA clock (on a fresh install that is **On Hold**) plus any status named Waiting on Customer or Waiting on Employee; before them it was RivetIT wording and showed 0 on a fresh install. The same fixes make the installer sidebar show the product name and the Update page error ask you to contact RivetMSP support instead of the ITFlow forum; the Setup menu was not changed by them. All of this is cosmetic. See [Agent build and rings](../operators/11-agent-build-and-rings.md) and [Webhooks and event rules](../concepts/09-webhooks-and-event-rules.md).
 
 ### Which PHP version does RivetMSP need?
 
@@ -23,8 +23,8 @@ The endpoint agent program is called the RivetIT agent: its Windows service is `
 
 ### Is 26.10.53 a stable release?
 
-**No, it is a beta (database 2.6.149).**
-Keep a live system on the Production release channel and use Beta only when you want early features. See [Upgrade and rollback](../operators/04-upgrade-and-rollback.md).
+**No, it is a beta. The current beta code is at database 2.6.151; the UI audit fixes add a 2.6.152 step once that branch is merged.**
+Keep a live system on the Production release channel and use Beta only when you want early features. After each deploy of a beta, run **Update Database**: the 2.6.151 step creates the Security module tables, and an install that skips it has Security and Configuration pages with no tables behind them. See [Upgrade and rollback](../operators/04-upgrade-and-rollback.md).
 
 ### Does RivetMSP send telemetry?
 
@@ -71,7 +71,7 @@ A user without an authenticator can be restored with no second step. The cookie 
 ### Do archived or disabled people keep their sessions?
 
 **No. Their session ends on the next request.**
-Archiving also replaces the password with a random one, clears the stored personal encryption key, ends API tokens and remember-me cookies, and reassigns open tickets. Restoring needs an administrator and a role, and a new password. See [Architecture](../concepts/01-architecture-and-request-lifecycle.md) and [Data retention](../concepts/18-data-retention-archive-trash-delete.md).
+Archiving also replaces the password with a random one, clears the stored personal encryption key, ends API tokens and remember-me cookies, and reassigns open tickets. Restoring needs an administrator and a role, and a new password. On the Users list an archived person shows **Restore** only: the **Activate** button no longer shows for them (it used to leave them archived). See [Architecture](../concepts/01-architecture-and-request-lifecycle.md) and [Data retention](../concepts/18-data-retention-archive-trash-delete.md).
 
 ### Does changing a password sign the person out everywhere?
 
@@ -239,6 +239,7 @@ That includes `Auto-Submitted` headers, `Precedence: bulk` and similar, an empty
 ### What does Sender verification do by default?
 
 **It warns only. Mail is filed as before, Cc watchers are dropped unless the sender is Verified, and a note is left on the ticket for Not verified mail.**
+The red badge on a request or ticket reads **Unverified sender** in lists and pop-ups.
 Set it to **Hold unverified mail for review** to send unproven mail to Requests. Microsoft 365 and Google mailboxes are trusted automatically; Standard IMAP needs the server name under **Trusted authserv-id(s)**. See [Mail in and out](../concepts/10-mail-in-and-out.md).
 
 ### Does a reply to a closed ticket reopen it?
@@ -264,7 +265,7 @@ See [Scheduled jobs and cron](../concepts/19-scheduled-jobs-and-cron.md).
 ### Is the virus scan on?
 
 **No, it is off by default and needs ClamAV (`clamdscan` and a running `clamd`).**
-If the scanner is missing or fails, the file is let through so intake never stops. See [Mail in and out](../concepts/10-mail-in-and-out.md).
+If the scanner is missing or fails, the file is let through so intake never stops. This is the mail attachment scan on the server. The ClamAV pages of the Security module scan computers that run the endpoint agent and are a separate switch; see [What do Wazuh and ClamAV do in the Security module?](#what-do-wazuh-and-clamav-do-in-the-security-module).
 
 ## Tickets, SLA and time
 
@@ -302,6 +303,11 @@ See [Ticket lifecycle, SLA and billing](../concepts/11-ticket-lifecycle-sla-and-
 
 **An outtake form is unsigned, a required worksheet is not finalized, or (for the Resolve, Close and bulk resolve buttons) a task is open.**
 The message reads "Cannot resolve ticket - ..." followed by the reason. See [Ticket lifecycle, SLA and billing](../concepts/11-ticket-lifecycle-sla-and-billing.md).
+
+### Can I change a worksheet the customer has signed?
+
+**No. A signed worksheet is read-only: Save, Finalize and the bin no longer show, and Unfinalize is refused.**
+Unfinalize answers "This worksheet was signed by the customer and cannot be unfinalized." See [Ticket billing and worksheets](../06-ticket-billing-and-worksheets.md).
 
 ### Where do I manage templates, and are email templates in the same place?
 
@@ -419,7 +425,7 @@ Restoring a deleted record means restoring a whole backup. Always check you have
 ### What happens when I delete an asset?
 
 **It moves to the Trash and is deleted for good after 30 days, after its agent device is revoked.**
-**Restore from Trash** brings the asset back but not a retired or revoked device. If remote management is off the Trash page shows "waiting". Deleting a whole client removes its assets directly without the Trash. See [Data retention](../concepts/18-data-retention-archive-trash-delete.md#the-asset-trash).
+**Restore from Trash** brings the asset back but not a retired or revoked device. The Trash is a tab of the single **Assets** entry under Endpoints (shown to people with full Tickets, assets and docs access), and its client column is labelled **Client**. If remote management is off the Trash page shows "waiting". Deleting a whole client removes its assets directly without the Trash. See [Data retention](../concepts/18-data-retention-archive-trash-delete.md#the-asset-trash).
 
 ### If I archive a client by mistake and restore it, is everything back?
 
@@ -557,6 +563,58 @@ The remote tools and file transfer are separate switches that are off by default
 **No. Enforce the approval chain for System scripts is off by default.**
 While it is off a System run waits for one other approver only when the script is flagged as needing approval or the run reaches more devices than the bulk threshold (default 0 means never). See [The endpoint agent lifecycle](../concepts/20-endpoint-agent-lifecycle.md).
 
+## Security, configuration and My to-do
+
+### What is the Security module and is it on?
+
+**It is a set of pages that connect each client to its security tools (Wazuh and ClamAV) and manage their configuration. Every part is off until an administrator turns it on.**
+The five switches (Security, Provider connections and findings, Wazuh, ClamAV, Configuration management) are under Administration, Endpoint agent, **Security module**. A child switch does nothing while its parent is off, and turning a parent off turns its children off. With the switches off there is no menu entry, page, scheduled work or database write. The tables come from **Update Database** 2.6.151. See [The Security module and its trust model](../concepts/21-security-controls-overview.md#the-security-module-and-its-trust-model).
+
+### What do Wazuh and ClamAV do in the Security module?
+
+**Wazuh is a tool you already run: RivetMSP reads its manager and shows agents, findings and detections. ClamAV is a virus scanner that the endpoint agent runs on a computer when you ask or on a schedule.**
+Each client has its own Wazuh connection (manager address, optional indexer, credentials that are write-only) under Administration, Endpoint agent, Security module, **Security connections**; the Security, Wazuh page only shows its status. ClamAV needs the ClamAV and Jobs switches and an agent build with ClamAV support. Both were read from code and not run against a real Wazuh manager or a real computer. See [Security controls overview](../concepts/21-security-controls-overview.md).
+
+### What is a finding, and what does Quarantine do?
+
+**A finding is one issue a security tool reported, such as a detection or a weak setting. Quarantine moves the file a ClamAV finding names into quarantine on the computer.**
+A technician with RMM level 2 can **Acknowledge**, **Resolve**, **Ignore** or reopen a finding; each change is audited. The **Quarantine** button on a ClamAV finding sends only the finding and the client, never a path, and the finding resolves when the computer confirms. On the Quarantine tab **Restore**, **Not a threat** and **Delete** each ask first and take effect when the computer next checks in. See [Security controls overview](../concepts/21-security-controls-overview.md).
+
+### What are a configuration profile, a revision, a deployment and "Test first"?
+
+**A profile holds settings for a security tool. Publishing it makes a revision, which is fixed and needs approval before it can be deployed. A deployment sends an approved revision to chosen computers, and "Test first" computers get it before the rest.**
+Only ClamAV settings can be deployed so far. After the test computers verify, **Promote to the rest** sends it on; **Cancel**, a per-computer **Retry** and **Roll back** are on the deployment page. A computer counts as successful only when it reports the configuration hash the revision has and a healthy service. A deployment holds up to 1000 computers. Configuration management is in the Administration menu and shows only to administrators while its switch is on. Deploying needs RMM scripts level 3. See [the approval rule](../concepts/21-security-controls-overview.md#the-security-module-and-its-trust-model).
+
+### Who approves a configuration revision?
+
+**An administrator always can; a technician's revision needs an administrator, or a user with Scripts level 3 while "RMM scripts level 3 users may approve" is on. Nobody approves their own revision.**
+An administrator's own revision needs no approval. See [Security controls overview](../concepts/21-security-controls-overview.md).
+
+### What is drift, and does RivetMSP fix it?
+
+**Drift means a computer reports a configuration that differs from the revision last verified on it. RivetMSP never redeploys by itself.**
+The **Drift** page lists the computers with **Accept** and **Ignore** and an Open, Accepted, Ignored or Resolved filter. A drift you accepted or ignored stays decided while the computer reports the same hash. The check runs at most every 6 hours while Configuration management is on, and only for computers with a verified earlier deployment. Correcting drift is a new deployment. See [Scheduled jobs and cron](../concepts/19-scheduled-jobs-and-cron.md#security-module-work-in-the-main-job).
+
+### Who can see my to-do items?
+
+**Only you. Administrators cannot see them, and they appear in no report, search or audit text.**
+**My to-do** (under Work) is off by default: an administrator turns on **Show personal To-do list** under Administration, Modules, then runs **Update Database**. It shows to administrators and to roles with Tickets access. You can keep up to 2000 open items (a subtask counts), a title of 500 characters, notes of 5000 and a list name of 100. The message "You have too many open items; finish or delete some first." means the 2000 limit. See [Permissions: who can do what](../concepts/02-permissions-who-can-do-what.md#my-to-do).
+
+### Why is Linux fleet missing from the menu?
+
+**It needs the endpoint agent module and the Patch management switch, and the right to view patches.**
+The page is read-only: one card per RMM group with up or down, patch state, failing checks, PostgreSQL state and restart pending. See [Endpoints and RMM overview](../25-endpoints-rmm-overview.md#linux-fleet).
+
+### Why do I not see Revenues or Trips in the menu?
+
+**They need the Financial module. With the UI audit fixes the links show only to roles that can open the pages; before them Revenues showed with Sales access and the page then refused.**
+See [Permissions: who can do what](../concepts/02-permissions-who-can-do-what.md).
+
+### Where did the agent binaries page change?
+
+**It now lists one row per version with its builds as chips, and the buttons act on a whole version.**
+**Make current**, **Offer as update**, **Deactivate** and **Reactivate** apply to every build of the version, each build still checked and audited on its own; **Advanced: per build** keeps single-file control. Only the two newest versions are shown, the rest are under **Older versions**. See [Agent updates](../28b-agent-updates-how-they-work.md).
+
 ## Docs that changed or disagree
 
 ### The older docs say 300 requests per minute. Which is right?
@@ -590,8 +648,8 @@ See [Remote MCP](../concepts/08-remote-mcp.md).
 
 ### The compliance page says clean-up runs hourly. Does it?
 
-**The two screens disagree: the Compliance page says hourly and the Security card says nightly. The clean-up itself runs inside the main cron job.**
-Read [Data retention](../concepts/18-data-retention-archive-trash-delete.md#automatic-clean-up) for what is kept and for how long.
+**With the UI audit fixes both screens say hourly. The clean-up itself runs inside the main cron job, on every pass of that job (about every 5 minutes), not on an hourly or nightly timer.**
+Before those fixes the Compliance page said hourly and the Security card said nightly. The code in `cron/cron.php` runs the log and audit deletes without a time-of-day check, so the word "hourly" on both screens describes the intent loosely. Read [Data retention](../concepts/18-data-retention-archive-trash-delete.md#automatic-clean-up) for what is kept and for how long.
 
 ## Related guides
 

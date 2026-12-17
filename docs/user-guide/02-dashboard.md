@@ -159,7 +159,7 @@ There are 39 widgets. A widget is offered when you can read **any** of the modul
 | Customer satisfaction (30 days) | Average rating out of 5 and the number of ratings | Shows "Customer satisfaction surveys are turned off." when surveys are off |
 | Tickets opened today | Tickets created today | |
 | Tickets resolved this week | Tickets closed in the last 7 days | |
-| Waiting on employee | Open tickets in a status named **Waiting on Employee** or **Waiting on Customer** | Shows 0 when no such status exists. See the note below |
+| Waiting on customer | Open tickets whose status pauses the SLA clock, or whose status is named **Waiting on Customer** or **Waiting on Employee**. The caption reads "open tickets waiting on the customer" | A fresh install counts tickets in the built-in **On Hold** status. See the note below |
 | Tickets opened vs resolved (this year) | Opened and closed per month | **Year**. Bar, Line |
 | Open tickets by category | Open tickets per category (top 8) | List, Bar, Pie |
 | Open tickets by technician | Open assigned tickets per technician (top 8) | List, Bar, Pie |
@@ -220,7 +220,7 @@ There are 39 widgets. A widget is offered when you can read **any** of the modul
 |---|---|---|
 | Needs attention | Unassigned open tickets, domains expiring in 30 days, certificates expiring in 30 days | Needs Support |
 
-> **Note.** The title **Waiting on employee** is wording carried over from the IT-department edition. In RivetMSP it means tickets waiting on the client. It counts a status with exactly that name or **Waiting on Customer**; a fresh RivetMSP install has neither status, so the widget shows 0 until you create one under the ticket settings.
+> **Note.** Earlier releases titled this widget **Waiting on employee** and counted only statuses with that exact name or **Waiting on Customer**, so it showed 0 on a fresh install. The widget is now titled **Waiting on customer**. It counts every open ticket in a status that has **Pauses the SLA clock** ticked (the built-in **On Hold** status does) plus any status named **Waiting on Customer** or **Waiting on Employee**. To make a status count, tick **Pauses the SLA clock** when you add or edit it under the ticket status settings.
 
 ### Customise buttons
 

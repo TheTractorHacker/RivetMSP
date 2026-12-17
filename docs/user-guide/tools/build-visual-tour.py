@@ -24,10 +24,10 @@ SECTIONS = [
     ('Billing and money', ['15', '16', '17', '18', '19', '20']),
     ('CRM', ['21', '22']),
     ('Reports', ['23']),
-    ('Endpoints and RMM', ['25', '26', '27', '28', '28b']),
+    ('Endpoints and RMM', ['25', '26', '27', '28', '28b', '28c', '28d', '28e']),
     ('Integrations, API and mobile', ['29', '30', '30b', '30c', '31']),
     ('Portals and guest links', ['32', '33']),
-    ('Administration', ['34', '35', '36', '37']),
+    ('Administration', ['34', '35', '36', '37', '38', '38b', '38c', '38d', '38e']),
 ]
 
 
@@ -71,7 +71,7 @@ def main():
     pages = {}
     for path in sorted(glob.glob(os.path.join(GUIDE, '[0-9][0-9]*.md'))):
         name = os.path.basename(path)
-        key = re.match(r'^(\d+b?c?)-', name).group(1)
+        key = re.match(r'^(\d+[a-z]?)-', name).group(1)
         pages[key] = (name,) + read_page(path)
 
     out = [

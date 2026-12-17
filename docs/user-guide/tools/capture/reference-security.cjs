@@ -61,5 +61,31 @@ async function closeModal(page) {
     console.log('no archived user in the demo: restore pop-up not captured');
   }
 
+
+  // Role editor, Permissions tab: module rows carry readable names (Knowledge Base, RMM Scripts, ...)
+  await goto(page, '/admin/roles.php');
+  await page.setViewportSize({ width: 1440, height: 1900 });
+  await page.locator('tr', { hasText: 'Billing clerk' }).first().locator('a.ajax-modal').first().click();
+  await page.waitForSelector('.modal.show .modal-content');
+  await page.waitForTimeout(900);
+  await page.locator('.modal.show a:has-text("Permissions")').first().click();
+  await page.waitForTimeout(500);
+  await check(page, ['Knowledge Base', 'RMM Scripts', 'RMM Remote Connect']);
+  await shot(page, `${G}/06-role-permissions`, { selector: '.modal.show .modal-content' });
+  await closeModal(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
+
+  // Users list, archived view: the row menu offers Restore only (no Activate)
+  await goto(page, '/admin/users.php?archived=1');
+  const arow = page.locator('tr', { hasText: 'Casey' }).first();
+  if (await arow.count()) {
+    await arow.locator('.dropdown button').click();
+    await page.waitForTimeout(400);
+    const menu = await page.locator('.dropdown-menu.show').innerText();
+    if (/Activate/.test(menu) || !/Restore/.test(menu)) fail('archived row menu is not Restore only: ' + menu);
+    await shot(page, `${G}/07-archived-user-menu`, { keepHover: true });
+    await page.keyboard.press('Escape');
+  }
+
   await browser.close();
 })().catch((e) => { console.error(e); process.exit(1); });

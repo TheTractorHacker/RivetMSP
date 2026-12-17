@@ -121,7 +121,7 @@ The **Client** list holds active clients only (leads and archived clients are le
 
 ![The Assignment tab with Asset, Location, Vendor and Vendor Ticket Number](images/service-desk/11-new-ticket-assignment.png)
 
-*Figure 11 — **Assignment**. The line "To-do: project, etc." at the top is unfinished placeholder text in the form.*
+*Figure 11 — **Assignment**. **Asset**, **Location**, **Vendor** and **Vendor Ticket Number** are all optional.*
 
 The number comes from the **Ticket Prefix** and **Next Number** in Ticket Settings. A ticket created without a technician starts as **New**. When you pick a technician it starts as **Open** (the app looks for a status named **Assigned** first and falls back to **Open**), unless an administrator set a **Default Status**. The category you choose sets the **delivery method**: the categories named **Remote** and **Maintenance** mean Remote work, **On-Site** and **Project** mean On-site work. If you leave the category empty, a category called **Remote** is used when it exists. The contact and any watchers get a "Ticket created" email only when a mail server is set up and the company's general notifications are on. A ticket that came from a category flagged **Non-billable** ignores the **Mark Billable** switch, and one in an **SLA exempt** category gets no SLA due dates.
 

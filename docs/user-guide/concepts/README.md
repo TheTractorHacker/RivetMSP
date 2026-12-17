@@ -26,6 +26,7 @@ Plain explanations of how RivetMSP works and how it keeps data safe, each with a
 | [The endpoint agent: enrolling, checking in, jobs and updates](20-endpoint-agent-lifecycle.md) | The endpoint agent is a small program that runs on a computer you manage. |
 | [Security controls overview](21-security-controls-overview.md) | CSRF (cross-site request forgery) is an attack where a hostile web page makes your browser send a request to RivetMSP while you are signed in, so the request carries your session cookie. |
 | [Security headers and the content security policy](21-security-headers-and-csp.md) | Every page RivetMSP sends carries a few instructions for the browser that limit what the page may do. |
+| [How the Security module works](22-security-module-how-it-works.md) | Rivet orchestrates and records; the tool detects. |
 
 ## Flow charts
 
@@ -43,9 +44,13 @@ Every chart, in one place. Each links to the page that explains it step by step.
 
 ![Calendar feed: how a link is checked](diagrams/calendar-feed-link-check.png)
 
+Explained in [04-portal-and-guest-access.md](04-portal-and-guest-access.md).
+
 ### Compliance status: how the backup check reaches its result
 
 ![Compliance status: how the backup check reaches its result](diagrams/compliance-backup-check.png)
+
+Explained in [21-security-controls-overview.md](21-security-controls-overview.md).
 
 ### One request through RivetMSP: who may get in, and what is checked on the way
 
@@ -259,6 +264,12 @@ Explained in [18-data-retention-archive-trash-delete.md](18-data-retention-archi
 
 Explained in [21-security-headers-and-csp.md](21-security-headers-and-csp.md).
 
+### The Security module: from a switch to a finding to an action
+
+![The Security module: from a switch to a finding to an action](diagrams/d22-security-module-flow.png)
+
+Explained in [22-security-module-how-it-works.md](22-security-module-how-it-works.md).
+
 ### What the app container does at start
 
 ![What the app container does at start](diagrams/docker-container-start.png)
@@ -285,4 +296,4 @@ Explained in [09-webhooks-and-event-rules.md](09-webhooks-and-event-rules.md).
 
 ---
 
-This page is generated from the pages in this folder by `tools/build-section-indexes.py` (22 pages). Do not edit it by hand.
+This page is generated from the pages in this folder by `tools/build-section-indexes.py` (23 pages). Do not edit it by hand.

@@ -2,7 +2,7 @@
 
 Find the symptom, read the likely cause, check the thing named, then apply the fix. Messages are quoted exactly as the code shows them (some include a name or number where `...` appears). Each group ends with where to read more. If a symptom is not here, search the [FAQ](faq.md) and [Facts and limits](facts-and-limits.md).
 
-Contents: [Sign-in and sessions](#sign-in-and-sessions), [Permissions and access](#permissions-and-access), [Keys, vault and audit log](#keys-vault-and-audit-log), [API](#api), [Remote MCP](#remote-mcp), [Webhooks and event rules](#webhooks-and-event-rules), [Mail](#mail), [Tickets, SLA and automation](#tickets-sla-and-automation), [Quotes, invoices and payments](#quotes-invoices-and-payments), [AutoPay and Stripe](#autopay-and-stripe), [Accounting, Pax8 and payroll](#accounting-pax8-and-payroll), [Portal and guest links](#portal-and-guest-links), [Cron and Redis](#cron-and-redis), [Install, update and web server](#install-update-and-web-server), [Backup and restore](#backup-and-restore), [Endpoint agent](#endpoint-agent), [Data and deletion](#data-and-deletion).
+Contents: [Sign-in and sessions](#sign-in-and-sessions), [Permissions and access](#permissions-and-access), [Keys, vault and audit log](#keys-vault-and-audit-log), [API](#api), [Remote MCP](#remote-mcp), [Webhooks and event rules](#webhooks-and-event-rules), [Mail](#mail), [Tickets, SLA and automation](#tickets-sla-and-automation), [Quotes, invoices and payments](#quotes-invoices-and-payments), [AutoPay and Stripe](#autopay-and-stripe), [Accounting, Pax8 and payroll](#accounting-pax8-and-payroll), [Portal and guest links](#portal-and-guest-links), [Cron and Redis](#cron-and-redis), [Install, update and web server](#install-update-and-web-server), [Backup and restore](#backup-and-restore), [Endpoint agent](#endpoint-agent), [Security, configuration and My to-do](#security-configuration-and-my-to-do), [Data and deletion](#data-and-deletion).
 
 ## Sign-in and sessions
 
@@ -37,6 +37,8 @@ More: [Sign-in and sessions](../concepts/03-sign-in-and-sessions.md), [Hardening
 | "CSRF token verification failed. Try again, or log out to refresh your token." | The form token is stale or missing (a long-open page, another tab, or a changed session) | Whether the session timed out | Reload the page and retry, or sign out and in |
 | "A user with the email ... already exists" | The email already belongs to another user, staff or portal (the Users form checks every user type) | **Users** (include archived) | Use another address or restore the old user |
 | "Role must not in use to archive it" | People still have that role | Users on the role | Move them to another role first |
+| An archived person shows **Restore** and no **Activate** | Activate would have left the person archived, so the fixed Users list offers only Restore | **Users** with archived shown | Use **Restore** (needs an administrator, a role and a new password) |
+| Revenues or Trips missing from the Finance menu | Both pages need the Financial module; the fixed menu hides the link from roles that cannot open them | The role editor, **Financial** | Raise the role if that person should see them |
 | "That technician is restricted to other clients" | The chosen assignee cannot see this ticket's client | The assignee's **Access** tab | Pick someone allowed |
 
 More: [Permissions](../concepts/02-permissions-who-can-do-what.md), [Architecture](../concepts/01-architecture-and-request-lifecycle.md).
@@ -128,6 +130,7 @@ More: [Mail in and out](../concepts/10-mail-in-and-out.md).
 | Symptom | Likely cause | What to check | Fix |
 |---|---|---|---|
 | "Cannot resolve ticket - ..." or "Cannot close ticket - ..." | An unsigned outtake form, an unfinalized required worksheet, or (for the buttons) an open task | The reason after the dash | Get the signature, finalize the worksheet, finish the task |
+| "This worksheet was signed by the customer and cannot be unfinalized." | The customer signed it; a signed worksheet is read-only (its Save, Finalize and bin controls no longer show) | The worksheet on the ticket | None: the lock is deliberate |
 | "Cannot merge into the same ticket." or "Cannot merge into that ticket." | Source and target are the same ticket, or the target ticket number was not found | The ticket numbers | Pick another target |
 | An email, portal, API or recurring ticket shows no due dates | Due dates are set at creation only for agent-created, MCP and (when RMM tickets count toward SLA) monitoring tickets. Other tickets get them when an agent edit, status or flag change triggers an SLA recalculation | The ticket's SLA fields | Change the status or edit the ticket as an agent |
 | Calendar hours look wrong by some hours | The calculation uses the application's time zone, not the calendar's | **Timezone** | Set the application time zone |
@@ -295,9 +298,33 @@ More: [Backup and disaster recovery](../operators/05-backup-and-disaster-recover
 | Update download answers 404 | A policy ring differs from the device's stored ring | Both rings | Set them to the same ring |
 | Update download answers 503 | The stored file is missing, damaged or wrong-platform; the server switches it off and audits "Agent Binary Invalid" | The Agent binaries card | Upload it again |
 | Many 429 answers on download | 10 downloads an hour per device, version and CPU | Redis (the limit needs it) | Wait |
-| Trash page shows "waiting" for an asset | The agent device could not be revoked, usually because remote management is off | The Trash page | Turn remote management on, or restore the asset |
+| Trash tab shows "waiting" for an asset | The agent device could not be revoked, usually because remote management is off | The Trash tab of **Assets** | Turn remote management on, or restore the asset |
 
 More: [The endpoint agent lifecycle](../concepts/20-endpoint-agent-lifecycle.md), [Agent build and rings](../operators/11-agent-build-and-rings.md).
+
+## Security, configuration and My to-do
+
+| Symptom | Likely cause | What to check | Fix |
+|---|---|---|---|
+| Security or Configuration pages show no tables, or "Security data is not available. Run Update Database (the Security tables come from RivetCore migrations 0066 to 0072)." | The database is still below 2.6.151. An install that was at 2.6.150 never received the Security tables before that step | **Update** page: **Database** should read **Matches the code**; the version should be 2.6.151 or higher | Run **Update Database** (or `php scripts/update_cli.php --update_db`). The step is skipped and retried if the RivetCore package is not installed |
+| ClamAV page: "ClamAV data could not be read. Run Update Database (the ClamAV tables come from RivetCore migration 0068)." | The ClamAV tables are missing | Same as above | Run **Update Database** |
+| Security > Wazuh or Managed agents: "The Wazuh manager did not answer." or "The Wazuh server could not be reached." | The manager or indexer address is wrong or blocked, or the manager is down. Nothing is cached, so the page shows the failure at once | **Test connection** on Administration, Endpoint agent, Security module, **Security connections** | Fix the address or the firewall. A manager on a private network also needs its network in **Internal networks the manager may live in (CIDR)**, which only a super administrator can change |
+| "TLS verification failed: the certificate is not trusted or does not match the host." | The Wazuh certificate is not signed by a trusted authority or the host name does not match. There is no setting that turns the check off | The connection's address and pinned CA | Use the host name on the certificate, or paste the CA certificate (PEM) as the pinned CA |
+| Wazuh pages say a connection is needed, or "Connections are set up by an administrator under Administration > Endpoint agent > Security module." | The client has no connection, or you saved from the read-only Wazuh page | Security connections, client selector | An administrator adds the connection there |
+| "Connections are stored sealed, and this install has no encryption key file yet, so Wazuh cannot be connected." | No key file | Administration, Security, Encryption keys | Create the key file |
+| ClamAV shows "Not checked yet", "Not installed" or no signature age | The computer has not answered a check. A check or scan is a signed job that the computer answers at its next check-in, and it needs the Jobs switch and an agent built with ClamAV support. ClamAV itself is a separate program on the computer | **Check now**, then look again after the next check-in; **Scan history** shows the job as Queued, Running or Failed | Install ClamAV on the computer, use an agent build with ClamAV support, switch Jobs on. This path was not run on a real machine, so the exact failure text a real computer returns is not documented here |
+| A computer shows **Stale** under Signatures | ClamAV signatures older than 3 days | The Overview card Stale signatures | Update the signatures on the computer (for example `freshclam`) |
+| A Quarantine action seems to do nothing | It is a job; the computer confirms at its next check-in, and the finding resolves only then | **Scan history** | Wait for the check-in; Restore, Not a threat and Delete need RMM level 2 |
+| Configuration or deployment buttons missing | Configuration management is off, or you lack the ability: editing needs Scripts level 2, approving an administrator (or Scripts level 3 with "level 3 users may approve" on), deploying Scripts level 3 | Administration, Endpoint agent, Security module; your role | Turn the switch on or raise the role |
+| A revision shows as waiting for approval and the author cannot approve it | Nobody approves their own revision | **Pending approvals** | Another administrator (or a Scripts level 3 user, if allowed) approves |
+| Drift page is empty although computers differ | Drift is recorded only for computers with a verified earlier deployment, and the check runs at most every 6 hours while Configuration management is on and the main cron job runs | **Enable Cron Job**, the switches | Wait for the next check, or deploy first |
+| "You have too many open items; finish or delete some first." | 2000 open to-do items (subtasks count) | **My to-do** | Finish or delete items |
+| "The to-do list could not be loaded." followed by a hint to run Update Database first | The switch is on but the 2.6.150 step has not run | The Update page | Run **Update Database** |
+| "To-do is turned off" | **Show personal To-do list** is off | Administration, Modules | An administrator turns it on |
+| Linux fleet not in the menu | The Patch management switch is off, or you lack the right to view patches | Administration, Endpoint agent | Turn **Patch management** on |
+| Contract template list shows blank SLA and rate columns | An old build read the wrong column names | The page after the UI audit fixes: SLA columns read "SLA response, minutes (L/M/H)" | Update to a build with the fixes |
+
+More: [Security controls overview](../concepts/21-security-controls-overview.md), [Scheduled jobs and cron](../concepts/19-scheduled-jobs-and-cron.md#security-module-work-in-the-main-job), [Upgrade and rollback](../operators/04-upgrade-and-rollback.md).
 
 ## Data and deletion
 

@@ -126,13 +126,15 @@ A template holds the standard terms of an agreement so you do not retype them fo
 
 *Figure 8 — Contract Templates. **New Template** (1), **Type** (2), **Update Frequency** (3), **Net Terms** (4) and **Apply to Clients** (5).*
 
+Besides those, each row shows the **SLA response, minutes (L/M/H)** and **SLA resolution, minutes (L/M/H)** values for Low, Medium and High priority separated by slashes, the **Hourly Rate**, the **After Hours Rate** and the **Support Hours** text. A template with no SLA values shows `/ /` in the two SLA columns. The **Type** and SLA cells stay on one line.
+
 1. Click **New Template**. The pop-up has four tabs: **General Info**, **SLA**, **Rates & Support** and **Details**.
 
    ![The New Contract Template pop-up on the General Info tab](images/billing/37-contract-template-new.png)
 
    *Figure 9 — General Info. The four tabs (1 to 4), **Contract Type** (5) and **Renewal Frequency** (6).*
 
-   **General Info** takes the name, a description, the type (**Fully Managed**, **Partially Managed** or **Break/Fix**) and a renewal frequency (**Manual**, **Annually**, **2 Year**, **3 Year**, **5 Year** or **7 Year**). **SLA** takes the six response and resolution hours. **Details** holds the contract text.
+   **General Info** takes the name, a description, the type (**Fully Managed**, **Partially Managed** or **Break/Fix**) and a renewal frequency (**Manual**, **Annually**, **2 Year**, **3 Year**, **5 Year** or **7 Year**). **SLA** takes the six response and resolution times; the form labels them in hours (**hrs**). **Details** holds the contract text.
 
    ![The Rates and Support tab with standard rate, after hours rate, support hours and net terms](images/billing/38-contract-template-rates.png)
 
@@ -148,7 +150,7 @@ A template holds the standard terms of an agreement so you do not retype them fo
 
 Each ticked client gets its own contract with the template's name, type, SLA hours, details and frequency. Applying twice makes two contracts. The new contracts have no **Billing Value**, **End Date** or **Renewal Date**; add them afterwards with **Edit**.
 
-> **Note.** The template's **Renewal Frequency** choices (such as **Annually**) are not the same as a contract's **Billing Frequency** choices, and the text is copied across as it is. The list's **SLA** and **Hourly Rate** columns also show empty even when a template has values; open the template with **Edit** to see them. The applied hourly rates, support-hours text and net terms are stored on the contract, but no contract screen displays them in this release. The type list in the template pop-up spells one choice "Partialy Managed".
+> **Note.** The template's **Renewal Frequency** choices (such as **Annually**) are not the same as a contract's **Billing Frequency** choices, and the text is copied across as it is. The applied hourly rates, support-hours text and net terms are stored on the contract, but no contract screen displays them in this release. The template list's two SLA column headers say **minutes**, while the template form labels the same boxes **hrs** and a ticket adds the contract's SLA numbers to its creation time as hours. Enter hours, as the form says; the list header does not match.
 
 ### Create a recurring invoice
 

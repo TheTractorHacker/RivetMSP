@@ -61,6 +61,7 @@ A tile that does not apply is hidden. Invoice, quote, accounting and payroll set
 | **Show Knowledge Base** | The Knowledge Base for technicians and clients: per-client articles plus a company-wide library. |
 | **Show Live Chat on Tickets** | A real-time chat panel on tickets. |
 | **Show Payroll** | Gross-pay-only payroll runs. No tax withholding is calculated. |
+| **Show personal To-do list** | A private to-do list for each technician under **Work**. Nobody else, administrators included, can see another person's items. Off by default. The switch is saved only once the database has the `config_core_todo_enabled` column (database step 2.6.150, see [Update RivetMSP](#update-rivetmsp)). |
 | **Enable Client Portal** | The client portal, its branding and identity-provider tiles. |
 
 A switch hides pages; it does not delete data. Switching it back on restores everything. Even with a switch on, a person still needs the matching role permission to see an entry.
@@ -166,7 +167,7 @@ Outgoing email is queued first and sent by `cron/mail_queue.php`. **Maintenance 
 | **Failed** | Could not be sent. The app retries after 5, 15, 60 and 240 minutes; after the fifth failed attempt it stops and a green send button appears to try again. |
 | **Sent** | Accepted by the mail server. |
 
-On a narrow window the **Queued** label wraps onto two lines ("Queue d"); this is a layout quirk of the page, not a different status. The eye button shows the message. The red bin cancels it: the message is marked **Failed** and never sent (the row stays). **Bulk Action** offers **Cancel** and **Delete**. The scheduler deletes queue rows older than 90 days. The **Email log** lists what the mailbox reader did with each incoming message (outcomes such as Ticket Created, Reply Added, Queued as Request, Bounce (NDR) or Ignored), and the **App log** records application events with **Type** and **Category** filters; both are described with mail intake in [Mail intake and sending](30-mail-intake-and-sending.md), [Webhooks, event rules and jobs](30b-webhooks-event-rules-and-jobs.md) and [AI and the MCP server](30c-ai-and-remote-mcp.md). The scheduler removes old audit, app and sign-in log rows after the log retention period; a compliance preset under **Settings → Compliance** sets a minimum that is never undercut.
+The status is coloured text, not a pill, so the pill fix that keeps short labels on one line elsewhere does not apply here: in a narrow table column **Queued** can still wrap onto two lines ("Queue d", as in Figure 11). This is a layout quirk, not a different status. The eye button shows the message. The red bin cancels it: the message is marked **Failed** and never sent (the row stays). **Bulk Action** offers **Cancel** and **Delete**. The scheduler deletes queue rows older than 90 days. The **Email log** lists what the mailbox reader did with each incoming message (outcomes such as Ticket Created, Reply Added, Queued as Request, Bounce (NDR) or Ignored), and the **App log** records application events with **Type** and **Category** filters; both are described with mail intake in [Mail intake and sending](30-mail-intake-and-sending.md), [Webhooks, event rules and jobs](30b-webhooks-event-rules-and-jobs.md) and [AI and the MCP server](30c-ai-and-remote-mcp.md). The scheduler removes old audit, app and sign-in log rows after the log retention period; a compliance preset under **Settings → Compliance** sets a minimum that is never undercut.
 
 ### Check server status and Redis
 
@@ -254,12 +255,12 @@ Go to **Maintenance → Update**.
 
 ![The Update page](images/operations/36-20-update.png)
 
-*Figure 20 — Update (version 26.10.53, database 2.6.149, RivetCore 1.0.0-rc.80), on the demo, which is not a git checkout. The headline reads **Could not check for updates**; the tiles show **Running**, **Latest on Production**, **Database** and **RivetCore**; **Checks** lists what the updater needs. The **Back up first** switch and the update buttons appear only when an update is waiting, so they are not visible here.*
+*Figure 20 — Update (version 26.10.53, database 2.6.152, RivetCore 1.0.0-rc.87), on the demo, which is not a git checkout. The headline reads **Could not check for updates**; the tiles show **Running**, **Latest on Production**, **Database** and **RivetCore**; **Checks** lists what the updater needs. The **Back up first** switch and the update buttons appear only when an update is waiting, so they are not visible here.*
 
 The headline is one of **Up to date**, **Update available**, **Database update needed**, **Could not check for updates** or a mismatch warning. Buttons appear only when needed:
 
 - **Update App** first checks that the channel's branch can be fast-forwarded and then pulls it. A checkout that has diverged from the channel is refused with nothing changed (use **FORCE Update App** only if you accept losing local changes). It is rate limited: after a few clicks within a minute the page asks you to wait a minute. **FORCE Update App** hard-resets to the channel and discards files changed by hand on the server.
-- **Update Database** applies the database steps from the installed version to the latest, in order, once the new code is in place.
+- **Update Database** applies the database steps from the installed version to the latest, in order, once the new code is in place. Steps worth knowing: database 2.6.150 adds the column behind the **Show personal To-do list** switch; database 2.6.151 runs the RivetCore migrations 0066 to 0072 (the Security module tables) on installs that are already at 2.6.150, which before only a fresh install received. That step is skipped, and the version is not advanced, while the RivetCore package is not installed yet, so it retries on the next **Update Database**. Every run also finishes with an idempotent RivetCore migration catch-up.
 
 The **Back up first** switch above the buttons is on by default (badge **Recommended**). With it on, **Update App** and **Update Database** first save a full backup to the server's `backups` folder (and to remote storage if that is set up); if the backup fails, the update does not run. The line under it shows how old the last backup on this server is, with a link to **Manage backups**. The confirmation pop-up says whether a backup will be taken. Turn the switch off only if you have your own snapshot. The **Checks** panel tests, without contacting the update source, that git is installed, the folder is a git checkout, the web user can write to it, the update source is set, and the database matches the code. Each failed check shows a **Fix**.
 
@@ -269,7 +270,7 @@ The **Back up first** switch above the buttons is on by default (badge **Recomme
 
 On the command line the same steps are `scripts/update_cli.php --update`, `--force_update`, `--update_db` and `--rewrap_secrets`, and `deploy/update.sh` wraps them with a mandatory backup. If your server has the root update helper installed (`deploy/install-web-update.sh`, one sudo rule), **Update App** runs through it: it takes its own backup, updates as the owner of the files, runs composer and the database steps and reloads PHP-FPM; **FORCE Update App** is then not offered in the page. Without the helper, the page only updates a checkout owned by the web server user and otherwise tells you how to install the helper. Not verified in the demo. Updating by git could not be exercised in the demo and is not verified on a live server.
 
-**Note.** When the update source cannot be reached, the red box reads "Could not find execute 'git fetch'." That wording is the application's own.
+**Note.** When the update source cannot be reached, the red box reads "Could not find execute 'git fetch'." That wording is the application's own. Under it the page lists the error details, points to the **Checks** panel and asks you to contact RivetMSP support if the problem persists, with the PHP error logs and the details shown.
 
 ### Disaster recovery and moving to a new server
 

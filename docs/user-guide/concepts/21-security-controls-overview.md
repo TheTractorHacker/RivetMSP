@@ -1,6 +1,6 @@
 # Security controls overview
 
-This page explains the controls that protect every request, starting with the CSRF token. Other controls have their own pages: [Sign-in and sessions](03-sign-in-and-sessions.md), [Permissions](02-permissions-who-can-do-what.md), [Portal and guest access](04-portal-and-guest-access.md), [API authentication and rate limits](07-api-authentication-and-rate-limits.md), [Encryption keys and the vault](05-encryption-keys-and-the-vault.md) and [Audit log and chain](06-audit-log-and-chain.md).
+This page explains the controls that protect every request, starting with the CSRF token, and ends with the trust model of the Security module ([The Security module and its trust model](#the-security-module-and-its-trust-model)). Other controls have their own pages: [Sign-in and sessions](03-sign-in-and-sessions.md), [Permissions](02-permissions-who-can-do-what.md), [Portal and guest access](04-portal-and-guest-access.md), [API authentication and rate limits](07-api-authentication-and-rate-limits.md), [Encryption keys and the vault](05-encryption-keys-and-the-vault.md) and [Audit log and chain](06-audit-log-and-chain.md).
 
 ## In one minute
 
@@ -67,6 +67,43 @@ The token protects browser sessions only. Programs that identify themselves with
 
 **What goes wrong.** A form left open past the session's end, a second tab signed in as someone else, or a stale page after signing in again sends an old token and gets the warning above. Reload the page. A proxy that strips the Sec-Fetch-Site and Origin headers does not break normal pages, which use the token, but can matter for the editor upload and sign-in checks.
 
+## The Security module and its trust model
+
+The Security module (Administration, Endpoint agent, Security module) connects each client to its own security tools: Wazuh today, ClamAV scans on the endpoint agent, and configuration management for a security tool's settings. Because it holds credentials for other systems and can change what runs on managed computers, it follows a fixed set of rules. The rules below are read from the code, not from a run against a real Wazuh manager or a real ClamAV computer.
+
+**1. Everything is off until an administrator turns it on.** There are five switches and all five default to off: Security (`security_config`, the parent), Provider connections and findings (`security_providers`), Wazuh (`wazuh`), ClamAV (`clamav`) and Configuration management (`config_management`). A child switch has no effect while its parent is off. Wazuh and ClamAV need both Security and Provider connections and findings; Configuration management needs Security. Turning a parent off turns its children off in the same save, so a stored child switch never outlives its parent. The endpoint agent (RMM) module must be on as well. While a switch is off, its pages show a "switched off" notice, its scheduled work runs no query on a security table, and the actions refuse.
+
+**2. Secrets are sealed and write-only.** A connection's secrets (for Wazuh, the Manager API password and the Indexer password) are sealed together in one encrypted envelope that is bound to the client and the provider, using the same key ring as the other encrypted settings ([Encryption keys and the vault](05-encryption-keys-and-the-vault.md)). They are never stored in clear, never returned by any read, and never written to the audit log: the log keeps only the names of the secrets and whether they were replaced. A page shows "set" and a Replace box, never the value. To remove a stored secret you tick its clear box. When the install has no usable key file, the module answers "not configured" for connections and Wazuh instead of storing a secret under a weaker key.
+
+**3. TLS is always on.** Every Wazuh address (manager, Indexer, dashboard) must be an `https://` address without a user name or password in it. The connection verifies the certificate and the host name, never follows a redirect, caps the answer at 8 MiB, and has no setting that turns verification off. A pinned CA certificate (PEM) can replace the system store for that connection. A certificate that does not verify gives "TLS verification failed: the certificate is not trusted or does not match the host." Error messages never include the address's query, headers or body.
+
+**4. The manager-address guard.** The manager address is checked before each call so that RivetMSP cannot be pointed at its own network by mistake or on purpose. The host must resolve only to public addresses, and the connection is pinned to the addresses that were checked, which stops DNS rebinding. Loopback, link-local (including the cloud metadata address), multicast and reserved ranges are refused even if listed. A manager on a private network is accepted only when that network is listed in the connection's "Internal networks the manager may live in (CIDR)" field. Only a super administrator can change that list: when anyone else saves the connection, the stored list is kept unchanged. A refused address gives "The Wazuh address is not allowed (https is required and the host must resolve to a permitted address)."
+
+**5. The approval rule for configuration changes.** With Configuration management on, a published revision of a configuration profile is opened for approval according to its author's role:
+
+| Author's role | Needs approval? | Who can approve |
+|---|---|---|
+| Super administrator (an administrator role) | No | not applicable |
+| Technician (every other active staff account, including an unknown, inactive or archived one) | Yes | a super administrator or a manager |
+| Manager | Yes: only the super administrator role is exempt, and a role that is not exempt needs approval | a super administrator or another manager |
+
+Nobody approves or rejects their own revision, whatever the rule says, and a decision is made once. RivetMSP has no separate manager role: a user counts as a manager only while the setting "RMM scripts level 3 users may approve" is on and the role has the Scripts permission at level 3 or higher. That setting is off by default, so by default only administrators can approve. Whether approval is required at all, and which roles approve, is configurable in Core per layer (a stricter rule for a client than for a device); a role whose own changes need approval cannot change that rule. An unapproved revision cannot be deployed.
+
+**6. RivetCore decides every action, per client.** The Security pages decide nothing themselves. Each read and each write is a call into RivetCore as the signed-in user, and Core checks in this order: the switch, the right to view devices, the client scope (the user's allowed clients), and then the specific ability. The abilities and what RivetMSP grants for them:
+
+| Ability | What it covers | Granted to |
+|---|---|---|
+| `security.view` | Read connections (never secrets), findings and device state | Endpoint agent permission at read or higher |
+| `security.manage` | Create, change, test and delete a client's connection; change a finding's status; queue ClamAV scans and quarantine actions; Wazuh sync | Administrators, or endpoint agent permission at write or higher |
+| `config.edit` | Author configuration drafts | Scripts permission at level 2 or higher |
+| `config.approve` | Approve a published revision | Administrators; Scripts level 3 only while "level 3 users may approve" is on; never the author |
+| `config.deploy` | Deploy an approved revision | Scripts permission at level 3 or higher |
+| `wazuh.manager.edit` | Create Wazuh groups | Administrators only |
+
+An ability Core does not know is denied. Client-portal contacts, disabled accounts and archived accounts hold none of them. Saving, testing or removing a connection needs an administrator on top of these checks. Connection creation, change and removal, and the approval steps, are written to the audit trail ([Audit log and chain](06-audit-log-and-chain.md)). A request that fails because the Security tables are missing answers "Security data is not available. Run Update Database" rather than an error page.
+
+**Not verified:** no real Wazuh manager or ClamAV computer was available, so the connection test, sync, scan and the agent-side apply of configuration have been read in code only. The scheduled work is described in [Scheduled jobs and cron](19-scheduled-jobs-and-cron.md#security-module-work-in-the-main-job).
+
 ### Compliance status: how the backup check reaches its result
 
 ![Compliance status: how the backup check reaches its result](diagrams/compliance-backup-check.png)
@@ -97,3 +134,5 @@ The token protects browser sessions only. Programs that identify themselves with
 - [Portal and guest access](04-portal-and-guest-access.md): the doors that do not use a session.
 - [API authentication and rate limits](07-api-authentication-and-rate-limits.md) and [Remote MCP](08-remote-mcp.md).
 - [Users, roles and security](../34-users-roles-security.md).
+- [Scheduled jobs and cron](19-scheduled-jobs-and-cron.md#security-module-work-in-the-main-job): the Security module's scheduled work.
+- [Endpoint agent overview](../25-endpoints-rmm-overview.md): where the Security module tab sits.

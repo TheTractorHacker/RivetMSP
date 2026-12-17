@@ -187,7 +187,7 @@ A switched-off module disappears from the menus and its hub tiles; its data stay
 
 ![Modules page](../images/reference/general/03-modules.png)
 
-*Figure 3: Modules. The demo has all eight switches on.*
+*Figure 3: Modules. The demo has eight of the nine switches on; Show personal To-do list is off.*
 
 | Setting | Default | What it does, and when to change it |
 |---|---|---|
@@ -198,6 +198,7 @@ A switched-off module disappears from the menus and its hub tiles; its data stay
 | **Show Knowledge Base** <!--f:settings_module.php#config_module_enable_kb--> | off | Adds the Knowledge Base for agents and clients: per-client articles plus a company-wide Central library. Same switch as on Settings → Knowledge Base. |
 | **Show Live Chat on Tickets** <!--f:settings_module.php#config_module_enable_live_chat--> | off | Adds a real-time chat panel on tickets for agents and clients, next to normal replies. When off, posting a chat message is refused. |
 | **Show Payroll** <!--f:settings_module.php#config_module_enable_payroll--> | off | Shows gross-pay payroll runs for your own staff. No tax is calculated. **RivetMSP only.** [Details](#show-payroll) |
+| **Show personal To-do list** <!--f:settings_module.php#config_core_todo_enabled--> | off | Adds a private to-do list for each technician as **My to-do** in the sidebar's Work menu. [Details](#show-personal-to-do-list) |
 | **Enable Client Portal** <!--f:settings_module.php#config_client_portal_enable--> | on | Lets client contacts sign in to the portal. [Details](#enable-client-portal) |
 
 #### Show Ticketing
@@ -220,6 +221,13 @@ A switched-off module disappears from the menus and its hub tiles; its data stay
 - **Example:** On for an MSP that wants hours times rate for its own technicians.
 - **If set badly:** Gross pay only. It calculates no withholding, so never treat its totals as net pay.
 - **See also:** [Payroll](../19-payroll.md).
+
+#### Show personal To-do list
+- **What it affects:** The **My to-do** entry in the Work menu (next to Projects and Calendar) and the page behind it, `agent/todo.php`. The entry and the page are offered only to users whose role has Tickets access (`module_support`); other roles get a 403 on the page even with the switch on. While any item is overdue the menu entry carries a red count. Each technician sees only their own items: the owner is always the signed-in user, and administrators cannot see another person's list.
+- **Default:** off (schema default 0).
+- **Example:** On for a team that wants a personal checklist beside tickets; each technician keeps their own list.
+- **If set badly:** Switching it off hides the menu entry and the page shows that the module is off; the items stay in the database and return when the switch is turned on again. The switch does not depend on **Show Ticketing**, only on the user's Tickets permission.
+- **See also:** [Dashboard](../02-dashboard.md).
 
 #### Enable Client Portal
 - **What it affects:** Whether clients can sign in, and whether the portal tiles (Client Portal Branding, Identity provider) are offered. The Knowledge Base is visible to clients only while both this and the Knowledge Base module are on.

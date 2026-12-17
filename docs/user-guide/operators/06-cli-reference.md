@@ -98,13 +98,13 @@ Purpose: update the code and database. Must run as the **owner** of the file (it
 |---|---|
 | `--update` (default) | Runs `git fetch fork` (60 second timeout), moves onto the release channel branch (forward only), then runs a plain `git pull fork <branch>` (no `--ff-only`, so it merges or fails; the in-page Update App without the helper pulls fast-forward only). A refused branch switch exits 1 with `Update stopped:`; a failed pull exits 1. |
 | `--force_update` | `git fetch --all`, then `git reset --hard fork/<channel branch>`. **Discards local changes.** (Older repository notes say `origin/master`; the code uses the channel branch on the `fork` remote.) |
-| `--update_db` | Applies every pending database step, in order, to the latest version. Prints the old and new version, or that it is already current. A refused step exits 1 with the reason; a held migration lock exits 1. |
+| `--update_db` | Applies every pending database step, in order, to the latest version. Prints the old and new version, or that it is already current. A refused step exits 1 with the reason; a held migration lock exits 1. The step for database 2.6.151 (RivetCore migrations 0066 to 0072, the Security module tables) skips itself and leaves the version at 2.6.150 when `rivet/rivet-core` is not installed; the command then still prints `Database updated from version 2.6.150 to 2.6.150.` and exits 0, so compare the printed new version with `The latest database version is ...`. |
 | `--rewrap_secrets` | Wraps secrets still stored in plain text with the settings key. Safe to repeat. Exits 1 if the key is missing. |
 | `--help` | Usage. |
 
 Git runs with repository hooks and `core.fsmonitor` switched off, so commands configured inside `.git` are not run. The script does not set git's `safe.directory`: if git reports "dubious ownership", see [Git ownership and the shared group](04-upgrade-and-rollback.md#git-ownership-and-the-shared-group-update-page-without-the-helper).
 
-Example: `cd <app-dir>/scripts && sudo -u www-data php update_cli.php --update_db`. Use `deploy/update.sh` instead of `--update` on a server, so a backup happens first.
+Example: `cd <app-dir>/scripts && sudo -u www-data php update_cli.php --update_db`. An install already at database 2.6.150 runs this after deploying the new code to get the Security tables (see [Database steps to know about](04-upgrade-and-rollback.md#database-steps-to-know-about)); the Update page's **Update Database** does the same. Use `deploy/update.sh` instead of `--update` on a server, so a backup happens first.
 
 ### `keys_cli.php`
 

@@ -80,8 +80,6 @@ Open **Edit** and choose **History**. Each change to the name, description, URL,
 
 *Figure 7 — History tab.*
 
-**Note (app behavior).** In this release the history table shows the text `hidden">hidden` in the Old and New columns of a Password row. It is a display glitch; the passwords themselves are not shown.
-
 ### Organize with folders and tags
 
 Use **New Folder** from the arrow menu, **Move** from the row menu or **Bulk Action** → **Move**. **Bulk Action** also offers **Favorite**, **Unfavorite**, **Assign Tags**, **Archive**, and on the archived view **Restore** and **Delete**.

@@ -38,7 +38,7 @@ Before you start the browser installer you need:
 
 The left menu reads **1 - Welcome**, **2 - Checks**, **3 - Database**, **4 - User**, **5 - Company**, **6 - Localization** and **7 - Telemetry**. Under **Utilities**, **Restore Backup** is for moving an existing installation onto this server (see [Restore a backup instead](#restore-a-backup-instead)).
 
-> **Note.** The menu numbers and the headings on each page do not agree. The page headings run **Step 1 - Setup Checks** to **Step 6 - Privacy**, and the menu entry for the last page is called **7 - Telemetry** although the page says RivetMSP collects no telemetry. This guide uses the page headings. The top of the menu also still shows the wordmark "ITFlow", a leftover from the software RivetMSP is built on.
+> **Note.** The menu numbers and the headings on each page do not agree. The page headings run **Step 1 - Setup Checks** to **Step 6 - Privacy**, and the menu entry for the last page is called **7 - Telemetry** although the page says RivetMSP collects no telemetry. This guide uses the page headings. The brand at the top of the menu shows the application name (RivetMSP) and no longer links anywhere. The welcome page and the Privacy step (and the warning shown when the web-root folder is not writable) still link to the upstream ITFlow documentation (`docs.itflow.org`) and forum (`forum.itflow.org`).
 
 You can leave the installer and come back. A step saves its answers when you press its **Next** button. The database step and the first-user step refuse to run a second time, so a finished install cannot be overwritten by mistake.
 

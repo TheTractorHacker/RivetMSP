@@ -165,8 +165,7 @@ Columns: **From**, **Subject**, **Mailbox**, **Received**, **Attachments** and *
 
 | Badge | Meaning |
 |---|---|
-| **Unverified sender** (red) | Held because the mail provider did not verify (SPF, DKIM or DMARC) that the message came from the address it claims. Only the **Hold unverified mail for review** mode puts mail here for that reason. The **View** and **Convert to Ticket** pop-ups show the same result as **Not verified**. |
-| **Not verified** (red) | The message waits here for another reason, but the provider's check failed. Confirm by another channel before acting on it. |
+| **Unverified sender** (red) | The mail provider did not verify (SPF, DKIM or DMARC) that the message came from the address it claims. In the list it shows when the message was held for that reason (only the **Hold unverified mail for review** mode does that) and, for a message that waits for another reason, whenever the provider's check failed. The **View** and **Convert to Ticket** pop-ups use the same words. Confirm by another channel before acting on it. |
 | **Not checked** (amber) | The provider gave no usable verdict (for example Standard IMAP with no trusted server name set), so the sender could not be checked. Treat requests about accounts, payments or access with care. |
 | **Rate limited** (red) | The sender went over the hourly message cap. |
 | **Not the ticket contact** (amber) | A reply to a ticket by someone who is not its contact. |
@@ -175,7 +174,7 @@ A grey **Verification not recorded** shows only in the **View** and **Convert to
 
 ![The View Request pop-up showing sender, received time, mailbox, subject and message](images/service-desk/43-request-view.png)
 
-*Figure 15 — **View**. The message is shown sanitised; attachments and the original email are linked. The verification result (1) sits under the sender's address: here **Not verified**, which is how the pop-up words the **Unverified sender** badge of the list.*
+*Figure 15 — **View**. The message is shown sanitised; attachments and the original email are linked. The verification result (1) sits under the sender's address and reads **Unverified sender**, the same wording as the list.*
 
 ### Sender verification
 

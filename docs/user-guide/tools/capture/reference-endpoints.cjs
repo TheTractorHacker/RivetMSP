@@ -11,7 +11,7 @@ const G = 'reference/endpoints';
 const TABS = [
   ['overview', '01-overview'], ['updates', '02-agent-updates'], ['checks', '03-checks'], ['remote', '04-remote-and-mesh'],
   ['inventory', '05-inventory-and-logs'], ['patching', '06-patching'], ['software', '07-software-deployment'],
-  ['hypervisor', '08-hypervisors'], ['security', '09-security-and-policy'],
+  ['hypervisor', '08-hypervisors'], ['secmodule', '09a-security-module'], ['security', '09-security-and-policy'],
 ];
 
 (async () => {
@@ -31,12 +31,20 @@ const TABS = [
         await shot(page, `${G}/${name}`);
         continue;
       }
+      if (key === 'secmodule') {
+        await callout(page, [{ selector: '#ea_sw_security_config', n: 1, side: 'tl' }, { selector: '#ea_sw_security_providers', n: 2, side: 'tl' }, { selector: '#ea_sw_wazuh', n: 3, side: 'tl' },
+          { selector: '#ea_sw_clamav', n: 4, side: 'tl' }, { selector: '#ea_sw_config_management', n: 5, side: 'tl' }, { selector: 'a[href="/admin/settings_security_connections.php"]', n: 6, side: 'tr' }]);
+      }
       await page.evaluate(() => document.getElementById('ea-tabs').scrollIntoView());
       await shot(page, `${G}/${name}`);
       await page.evaluate(() => window.scrollTo(0, 0));
     }
     await goto(page, '/admin/rmm_mesh_wizard.php');
     await shot(page, `${G}/10-mesh-wizard`);
+    // The per-client Wazuh connection form (nothing is saved; the demo has no Wazuh manager, so the form shows its Connect state).
+    await goto(page, '/admin/settings_security_connections.php');
+    await callout(page, [{ selector: '#sec_f_manager_url', n: 1, side: 'tl' }, { selector: '#sec_f_api_password', n: 2, side: 'tl' }, { selector: '#sec_f_ca_pem', n: 3, side: 'tl' }, { selector: '#sec_f_allowed_networks', n: 4, side: 'tr' }]);
+    await shot(page, `${G}/09b-security-connections`);
   } finally {
     await browser.close();
   }

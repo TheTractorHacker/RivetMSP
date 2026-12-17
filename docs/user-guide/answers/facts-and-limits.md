@@ -1,6 +1,6 @@
 # Facts and limits
 
-One page of exact numbers, defaults and rules for RivetMSP release 26.10.53 (database 2.6.149, a beta). Use it to check an answer before you give it. Every row comes from a concept or operator page of this guide, and each of those pages cites the code it was read from, so a maintainer can re-check any row.
+One page of exact numbers, defaults and rules for RivetMSP release 26.10.53 (database 2.6.151, a beta; 2.6.152 with the UI audit fixes). Use it to check an answer before you give it. Every row comes from a concept or operator page of this guide, and each of those pages cites the code it was read from, so a maintainer can re-check any row.
 
 How to read the tables:
 
@@ -9,7 +9,7 @@ How to read the tables:
 - **At the limit** is written into the Value cell where it matters (what the person sees or what stops).
 - A value marked "not verified" was read from code but not tried on a live system (for example anything that needs Stripe, QuickBooks, Xero, Pax8, Microsoft or a real mail server).
 
-Contents: [Sign-in and sessions](#sign-in-and-sessions), [Permissions](#permissions), [API and rate limits](#api-and-rate-limits), [Remote MCP](#remote-mcp), [Webhooks and event rules](#webhooks-and-event-rules), [Mail](#mail), [Tickets and SLA](#tickets-and-sla), [Files and uploads](#files-and-uploads), [Backups and keys](#backups-and-keys), [Audit log](#audit-log), [Agent and updates](#agent-and-updates), [Money](#money-invoices-payments-autopay-late-fees-payroll-accounting-sync), [CRM](#crm), [Portal and guest links](#portal-and-guest-links), [Retention and deletion](#retention-and-deletion), [Servers, versions and requirements](#servers-versions-and-requirements), [What is NOT in this edition](#what-is-not-in-this-edition).
+Contents: [Sign-in and sessions](#sign-in-and-sessions), [Permissions](#permissions), [API and rate limits](#api-and-rate-limits), [Remote MCP](#remote-mcp), [Webhooks and event rules](#webhooks-and-event-rules), [Mail](#mail), [Tickets and SLA](#tickets-and-sla), [Files and uploads](#files-and-uploads), [Backups and keys](#backups-and-keys), [Audit log](#audit-log), [Agent and updates](#agent-and-updates), [Security, configuration and My to-do](#security-configuration-and-my-to-do), [Money](#money-invoices-payments-autopay-late-fees-payroll-accounting-sync), [CRM](#crm), [Portal and guest links](#portal-and-guest-links), [Retention and deletion](#retention-and-deletion), [Servers, versions and requirements](#servers-versions-and-requirements), [What is NOT in this edition](#what-is-not-in-this-edition).
 
 ## Sign-in and sessions
 
@@ -210,6 +210,7 @@ Contents: [Sign-in and sessions](#sign-in-and-sessions), [Permissions](#permissi
 |---|---|---|---|
 | Audit trail retention | 365 days by default; 0 keeps forever; any positive value is held to at least 90 days, and a compliance preset can raise the floor | **Audit trail retention** (Compliance) | [The audit log and its chain](../concepts/06-audit-log-and-chain.md), [Data retention: archive, trash, delete](../concepts/18-data-retention-archive-trash-delete.md) |
 | Log retention | 90 days on a new install, 2555 on installs that crossed an old database update (not every upgrade); 0 keeps everything | **Log retention** | [Data retention: archive, trash, delete](../concepts/18-data-retention-archive-trash-delete.md) |
+| Retention clean-up timing | The log and audit deletes run on every pass of the main cron job (about every 5 minutes) with no time-of-day check. The Compliance page and the Security card both say "hourly" after the UI audit fixes (one said "nightly" before) | Fixed | [Data retention: archive, trash, delete](../concepts/18-data-retention-archive-trash-delete.md#automatic-clean-up) |
 | Chain modes | With a settings key: keyed HMAC-SHA256. Without: plain SHA-256 (catches casual edits only) | `$config_settings_enc_key` | [The audit log and its chain](../concepts/06-audit-log-and-chain.md) |
 | Anchor file | `config/audit_chain_head.json` (mode 0600) plus `.era`. Missing: new entries are not sealed (`seal_blocked`) | `$config_audit_anchor_file` | [The audit log and its chain](../concepts/06-audit-log-and-chain.md) |
 | Daily check | First cron run of each UTC day. Alerts: "Audit trail anchor file missing" or "Audit trail tampering suspected" | Fixed | [The audit log and its chain](../concepts/06-audit-log-and-chain.md) |
@@ -236,10 +237,30 @@ Contents: [Sign-in and sessions](#sign-in-and-sessions), [Permissions](#permissi
 | Failed versions remembered | Up to 20 per device | Fixed | [Agent build and rings](../operators/11-agent-build-and-rings.md) |
 | Build host rules | Version higher than every hosted and GitHub version; one open build per version; at most 3 open builds; at most 20 build hosts; source refs `main`, `vX.Y.Z` or `agent-vX.Y.Z` | Fixed | [Agent build and rings](../operators/11-agent-build-and-rings.md) |
 | Build host call limits (Redis) | 300 per minute per address, 120 per minute per host (600 for uploads), 20 failed tokens per minute per address | Fixed | [Agent build and rings](../operators/11-agent-build-and-rings.md) |
-| Asset Trash | 30 days, built in, up to 100 assets per pass per step | Fixed | [Data retention: archive, trash, delete](../concepts/18-data-retention-archive-trash-delete.md) |
+| Asset Trash | 30 days, built in, up to 100 assets per pass per step. A tab of the single Assets entry; its client column is labelled Client | Fixed | [Data retention: archive, trash, delete](../concepts/18-data-retention-archive-trash-delete.md) |
 | Update check | Daily, first cron run at or after 03:00 in the application time zone; one in-app notice if behind | Fixed | [Upgrade and rollback](../operators/04-upgrade-and-rollback.md), [Scheduled jobs and cron](../concepts/19-scheduled-jobs-and-cron.md) |
 | Update page presses | Without the update helper, at most 3 **Update App** presses per minute (needs Redis) | Install the helper | [Upgrade and rollback](../operators/04-upgrade-and-rollback.md) |
 | Release channels | **Production** (branch `master`) or **Beta** (branch `beta`). A server never moves backwards | **Release channel** | [Upgrade and rollback](../operators/04-upgrade-and-rollback.md) |
+
+## Security, configuration and My to-do
+
+| Fact | Value | Where it can change | Source page |
+|---|---|---|---|
+| Switches | Five, all off by default: Security, Provider connections and findings, Wazuh, ClamAV, Configuration management. A child has no effect while its parent is off; turning a parent off turns its children off | Administration, Endpoint agent, **Security module** | [Security controls overview](../concepts/21-security-controls-overview.md) |
+| Security tables | Created by the 2.6.151 **Update Database** step (RivetCore migrations 0066 to 0072). Until then the Security pages show no tables | Run Update Database | [Upgrade and rollback](../operators/04-upgrade-and-rollback.md) |
+| Stale signatures | A ClamAV signature older than **3 days** (259200 s) is marked Stale and counted on the Overview. Rules older than 7 days are stale rule sets | Fixed (the page does not expose it) | [Security controls overview](../concepts/21-security-controls-overview.md) |
+| Provider health snapshot | Flagged out of date after 6 hours. Health check about every 300 s, Wazuh sync about every 900 s, each at the pace of the main cron job (about 5 minutes) | Fixed | [Scheduled jobs and cron](../concepts/19-scheduled-jobs-and-cron.md#security-module-work-in-the-main-job) |
+| Drift check | Every **6 hours** (21600 s) at most, only while Configuration management is on, for computers with a verified earlier deployment. A drift you accepted or ignored stays decided while the same hash is reported | Fixed | [Scheduled jobs and cron](../concepts/19-scheduled-jobs-and-cron.md#security-module-work-in-the-main-job) |
+| Deployment size | Up to 1000 computers in one deployment | Fixed | [Security controls overview](../concepts/21-security-controls-overview.md) |
+| What can be deployed | ClamAV settings only | Fixed | [Security controls overview](../concepts/21-security-controls-overview.md) |
+| Abilities | View: RMM Read. Manage (findings, scans, quarantine, Wazuh sync): RMM level 2 or an administrator. Edit configuration: Scripts level 2. Deploy: Scripts level 3. Approve: administrator, or Scripts level 3 only while "level 3 users may approve" is on; never the author. Wazuh groups: administrators only | Role editor; the "level 3 users may approve" setting | [Security controls overview](../concepts/21-security-controls-overview.md) |
+| Wazuh connection | One per client; manager and indexer addresses must be `https://`, TLS always verified, answers over 8 MiB refused, a private manager address needs its network in the connection's CIDR list (super administrator only). A list shows up to 500 agents | Security connections | [Security controls overview](../concepts/21-security-controls-overview.md) |
+| ClamAV scans | A check or scan is a signed job the computer answers at its next check-in; needs the ClamAV and Jobs switches and an agent build with ClamAV support. The computers list shows the first 200 per client. Not run on a real computer (not verified) | ClamAV tab | [Security controls overview](../concepts/21-security-controls-overview.md) |
+| My to-do: open items | Up to **2000** open items per person; a subtask counts. Set in RivetCore's `TodoRules` | Fixed | [Permissions: who can do what](../concepts/02-permissions-who-can-do-what.md#my-to-do) |
+| My to-do: text | Title 500 characters, notes 5000, list name 100. One level of subtasks only. Finishing a task finishes its open subtasks; deleting it deletes them | Fixed | [Permissions: who can do what](../concepts/02-permissions-who-can-do-what.md#my-to-do) |
+| My to-do: access | Off by default (**Show personal To-do list**, needs Update Database 2.6.150). Shown to administrators and roles with Tickets access. Nobody else sees an item | Administration, Modules | [Permissions: who can do what](../concepts/02-permissions-who-can-do-what.md#my-to-do) |
+| Linux fleet | Read-only. Needs the endpoint agent module, the **Patch management** (`patching`) switch and the right to view patches | Administration, Endpoint agent | [Endpoints and RMM overview](../25-endpoints-rmm-overview.md#linux-fleet) |
+| Agent binaries list | One row per version; only the two newest versions are shown, older ones sit under Older versions | Fixed | [Agent updates](../28b-agent-updates-how-they-work.md) |
 
 ## Money (invoices, payments, AutoPay, late fees, payroll, accounting sync)
 
@@ -320,7 +341,7 @@ Contents: [Sign-in and sessions](#sign-in-and-sessions), [Permissions](#permissi
 
 | Fact | Value | Where it can change | Source page |
 |---|---|---|---|
-| Release and database | Release 26.10.53, database 2.6.149 (a beta). `LATEST_DATABASE_VERSION` decides whether `/health/ready.php` answers 503 | Updates | [Upgrade and rollback](../operators/04-upgrade-and-rollback.md) |
+| Release and database | Release 26.10.53, database 2.6.151 (a beta; RivetCore 1.0.0-rc.87). The UI audit fixes add a 2.6.152 step that renames the stored contract template type "Partialy Managed" to "Partially Managed". `LATEST_DATABASE_VERSION` decides whether `/health/ready.php` answers 503 | Updates | [Upgrade and rollback](../operators/04-upgrade-and-rollback.md) |
 | PHP | 8.5 or newer (`composer.json` says `>=8.5`). The README line "PHP 8.4" is out of date | Fixed | [Install on a server (bare metal)](../operators/02-install-baremetal.md) |
 | `install.sh` and PHP | `deploy/install.sh` still installs `php8.4-*` packages and points nginx at the PHP 8.4 socket, so on a stock server it gives a stack the code refuses to run on | Fixed | [Install on a server (bare metal)](../operators/02-install-baremetal.md) |
 | Docker image | `php:8.5-fpm`, MariaDB 11, Redis inside the app container (port 6380, saves nothing to disk). Not hardened, no HTTPS, no fail2ban or sign-in rate limit | `.env`, proxy | [Install with Docker Compose](../operators/01-install-docker.md), [Hardening and web routes](../operators/03-hardening-and-web-routes.md) |

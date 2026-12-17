@@ -223,6 +223,8 @@ The ticket events carry: `{event}`, `{ticket_id}`, `{ticket_number}`, `{ticket_s
 |---|---|
 | Tickets | `ticket.created`, `ticket.replied`, `ticket.assigned`, `ticket.status_changed`, `ticket.resolved` |
 | Security | `auth.login_failed`, `auth.login_blocked`, `vault.credential_revealed` |
+| Endpoint security | `rmm.security.alert_opened` (fields `kind`, `provider`, `severity`, `alert_id`, `dedupe_key`, `title`), `rmm.security.alert_resolved` (fields `kind`, `provider`, `alert_id`, `dedupe_key`) |
+| Document templates | `document.template_published`, `document.template_archived` |
 | Workflows | `workflow.onboarding_started`, `workflow.offboarding_started`, `workflow.completed`, `workflow.action_failed` |
 | Problems and changes | `problem.created`, `change.created` |
 

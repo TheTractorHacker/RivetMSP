@@ -113,7 +113,7 @@ Task fields: **Title** (required, up to 255 characters), **Category** (free text
 
 The table lists clients that have at least one standard chosen. Archived clients and leads are left out.
 
-1. **Standards (1).** The first word of each chosen standard: ISO/IEC, SOC 2, PCI, HIPAA, NIST.
+1. **Standards (1).** The short name of each chosen standard, in full: ISO 27001, SOC 2, PCI DSS, HIPAA, NIST 800-171. A client with several standards shows them comma-separated (for example ISO 27001, SOC 2, PCI DSS).
 2. **Score (2).** Green at 80% or more, amber at 50% or more, red below. A dash means nothing to score.
 3. **Current**, **Due soon (3)** and **Overdue / never**. Counts of checklist items in each state.
 4. **Last snapshot** and **Shared (4).** **Shared** appears when a snapshot is published to the client's portal users.

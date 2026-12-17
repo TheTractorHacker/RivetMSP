@@ -57,6 +57,7 @@ This is the root update path (deploy/update.sh, also used by the page when the u
   - **The Update page** (Administration, Maintenance, Update). Works without the helper when the web user owns the program files, or when a shared-group setup passes the Checks (git, repository and `.git` writable, files writable). Otherwise it refuses and points to the helper. The reliable setup is the **update helper** (below).
   - **`deploy/update.sh`** as root, from the root-owned tooling copy.
   - **Docker:** see [Install with Docker Compose](01-install-docker.md#update).
+- If the server already runs an earlier beta, read [Database steps to know about](#database-steps-to-know-about) first: an install at database 2.6.150 needs **Update Database** to receive the Security module tables.
 - The release channel you want. Administration, Maintenance, Update, **Release channel**: **Production** (branch `master`, tested) or **Beta** (branch `beta`, early access, may carry unfinished work). Keep a live system on Production. See [Reference: Release channel](../reference/10-operations-and-maintenance.md#release-channel) and [Release channels and cutovers](#release-channels-and-cutovers).
 - A server that can reach the update source. The updater fetches a git remote named `fork`; `install.sh` creates it from `origin`.
 
@@ -172,10 +173,28 @@ Update App refuses to start, and says why, when `exec`, git, the repository, `.g
 ## Check that it worked
 
 - Administration, Maintenance, Update: headline **Up to date**, **Database** equals the latest version, no failed **Checks**.
-- The version is shown on the page and in `includes/app_version.php`.
+- The version is shown on the page and in `includes/app_version.php`. The **RivetCore** tile shows the package version that came with the code (1.0.0-rc.87 in this release, pinned in `composer.json` and `composer.lock`).
+- When you ran the database steps from the command line, the last lines read `Database updated from version <old> to <new>.` and `The latest database version is <latest>.`. If `<new>` is lower than `<latest>`, a step was skipped: see [Database steps to know about](#database-steps-to-know-about).
 - `curl -s https://msp.example.com/health/ready.php` answers `{"status":"ready",...}` with HTTP 200; 503 `not_ready` if the database schema is behind the code; 404 `disabled` while readiness checks are off ([Monitoring](10-monitoring-redis-and-cron.md)).
 - Open a client and a ticket. Run **Run drill now** on the backup page after the next backup.
 - Look at the cron log for new errors.
+
+## Database steps to know about
+
+One run of **Update Database** applies every pending step in order, so a server several versions behind needs only one run. These steps are the ones that change what you must do or see:
+
+| Step | What it does | What you do |
+|---|---|---|
+| 2.6.150 | Adds the column behind **Show personal To-do list** (Administration, Modules). The switch is off by default. Creates the to-do table through RivetCore (rc.83 and later). | Nothing. Turn the list on when you want it. |
+| 2.6.151 | Runs RivetCore's migrations 0066 to 0072: the Security module tables (provider connections and findings, device state, ClamAV, configuration profiles, approvals, deployments, drift). The module's switches stay off (Administration, Endpoint agent, Security module). | An install that was already at 2.6.150 **must run Update Database** (the Update page button, or `php scripts/update_cli.php --update_db` as the file owner) after the new code is in place. Before this step only a fresh install (`db.sql`) had these tables; an install at 2.6.150 reported "already at the latest version" and never created them. |
+
+The 2.6.151 step is skipped, and the version is not advanced, when the RivetCore package is not installed. The next **Update Database** retries it. Every run also ends with a RivetCore migration catch-up, which is idempotent and keeps its own record (`rivet_core_migrations`); it likewise does nothing when the package is missing.
+
+After the step, confirm that the Update page shows **Database** as **Matches the code**.
+
+**RivetCore from rc.80 to rc.87.** The release moves the pinned package from 1.0.0-rc.80 to 1.0.0-rc.87. The package arrives with the pull because `vendor/` is tracked; `update.sh` and the helper also run composer. Update Database applies the Core migrations the newer package brings (0058 to 0065, which include the to-do list and its subtasks, and 0066 to 0072 for Security). The changelog lists the user-visible parts; the rc.87 change makes the Approvals queue, the Deployments list and the revision picker read RivetCore's `security_config/revisions` and `security_config/deployments` routes, and the ClamAV tab read `security_state/devices`. It changes no database structure.
+
+**UI audit fixes (branch `fix/ui-audit-2026-12`, not merged into `beta` when this page was written).** If your server follows a build that includes it, the latest database version is 2.6.152. That step changes the stored contract template type "Partialy Managed" to "Partially Managed" and does nothing else. The branch also changes screens only (status pills, menus by permission level, read-only signed worksheets, wording on the installer and Update page), not the update process.
 
 ## Roll back
 
@@ -201,6 +220,7 @@ If you only need to undo something small, restore from the backup without changi
 | The Update page says "Git refuses to work here because the folder is owned by a different user" (git's "dubious ownership") | Run `git config --system --add safe.directory <app>` as root, then set up the shared group. See [Git ownership and the shared group](#git-ownership-and-the-shared-group-update-page-without-the-helper). Or use the update helper instead. |
 | The Update page says the app files are not owned by the web user | Install the update helper, or use `update.sh`. |
 | "Database update stopped: ..." | A step refused because data needs your decision. Nothing of that step was applied. Read the message, fix the data, run `--update_db` again. |
+| The database stays at 2.6.150 after **Update Database**, the headline still says **Database update needed**, and `update_cli.php --update_db` prints `Database updated from version 2.6.150 to 2.6.150.` | The 2.6.151 step skipped itself because the RivetCore package (`rivet/rivet-core`) is not installed or not loadable, so the Security tables were not created. The command still exits 0. Bring the package back (`composer install --no-dev --optimize-autoloader` as the file owner; `update.sh` runs composer for you), then run **Update Database** again. |
 | "Another database update is running" | The RivetCore migration lock is held. Wait and run again. |
 | A hand-edited tracked file such as `.htaccess` | It shows as a warning on the Checks panel (No hand-edited files). git refuses the pull only if the new release changes that same file; then commit or stash the edit. |
 | Old behaviour after the update | PHP-FPM was not reloaded. `sudo systemctl reload php<version>-fpm`. (Not for Docker: see [Install with Docker Compose](01-install-docker.md#update).) |
@@ -208,7 +228,7 @@ If you only need to undo something small, restore from the backup without changi
 ## Details
 
 - **Release process.** See [Release channels and cutovers](#release-channels-and-cutovers).
-- **Database version.** `LATEST_DATABASE_VERSION` in `includes/database_version.php` (2.6.149 in this release). One run of `update_cli.php --update_db`, or one press of **Update Database**, applies every pending step in order. `db.sql` is the schema for new installs, not an exact snapshot of an upgraded database, which is why upgrades go through the steps.
+- **Database version.** `LATEST_DATABASE_VERSION` in `includes/database_version.php` (2.6.151 in this release, application version 26.10.53, RivetCore 1.0.0-rc.87). One run of `update_cli.php --update_db`, or one press of **Update Database**, applies every pending step in order. `db.sql` is the schema for new installs, not an exact snapshot of an upgraded database, which is why upgrades go through the steps.
 - **Daily check.** The first cron run at or after 03:00 in the app's time zone fetches the update source and sends an in-app notice to technicians when the server's commit differs from the head of the channel branch. That is also true when the server is ahead of or diverged from it, and the notice repeats on each daily check while it stays true. The check does nothing if the settings column `config_update_check_last_at` is missing (code newer than the database), so a server whose database has not been updated gets no daily notices. Opening the Update page checks on demand.
 - **`config.php` branch line.** `config.php` still contains `$repo_branch = 'master';`. The Update page ignores it and follows the release channel.
 - **Docker** updates are `git pull`, rebuild, then the database step.

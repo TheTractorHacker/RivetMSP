@@ -74,7 +74,7 @@ async function assertClean(page, label) {
   await go(page, '/setup/?checks');
   await assertClean(page, 'checks');
   // show a neutral web-root path instead of this sandbox's scratch directory
-  await page.evaluate(() => { document.querySelectorAll('td').forEach((td) => { if (/\/w1wiz\/app$|\/g1-wizard\/app$/.test(td.textContent.trim())) td.textContent = '/var/www/rivetmsp'; }); });
+  await page.evaluate(() => { document.querySelectorAll('td').forEach((td) => { if (/\/app$/.test(td.textContent.trim())) td.textContent = '/var/www/rivetmsp'; }); });
   await callout(page, [{ selector: 'a[href="?database"].btn', n: 1, side: 'tr' }]);
   await shot(page, `${g}/02-checks`, { fullPage: true });
   await clearCallouts(page);

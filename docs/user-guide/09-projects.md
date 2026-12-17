@@ -100,7 +100,7 @@ Templates are made by an administrator under Administration → **Templates** �
 
 ![A project template with its ticket templates and tasks](images/field-work/09-15-project-template-details.png)
 
-*Figure 6 — A project template's ticket templates and task templates.*
+*Figure 6 — A project template's ticket templates and task templates. **Add Ticket Template** at the top right adds a ticket template; the ⋮ menu beside it has **Edit Template** and **Delete**.*
 
 ### Add milestones and tasks
 

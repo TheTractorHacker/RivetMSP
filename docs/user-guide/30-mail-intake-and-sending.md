@@ -76,7 +76,7 @@ Without a connected Microsoft 365 mailbox, **Check Shared Mailbox Access** only 
 
 The **From** address of an e-mail is written by the sender and can be forged: someone can write "Dr. Park" and an address of one of your clients. RivetMSP therefore also reads the verdict your own mail provider recorded when the message arrived, in the `Authentication-Results` header (SPF, DKIM and DMARC checks). Only the **topmost** such header counts, and only when the name at its start (its **authserv-id**) is one you trust: Microsoft 365 and Google mailboxes are trusted automatically; a Standard IMAP mailbox needs its server's id listed. A message is **verified** when the provider reports a DMARC pass, or an SPF or DKIM pass for the sender's own domain. Look-alike (non-ASCII) sender domains are never verified.
 
-Each message then has one of three results: **verified**, **not verified** (a trusted provider header is present but shows no passing check for the sender's own domain, or it cannot be read) or **not checked** (no usable header: IMAP behind a forwarder, an id you did not list, no header at all).
+Each message then has one of three results: **verified**, **not verified** (a trusted provider header is present but shows no passing check for the sender's own domain, or it cannot be read) or **not checked** (no usable header: IMAP behind a forwarder, an id you did not list, no header at all). On screen a **not verified** message carries the red badge **Unverified sender** and a **not checked** one the yellow badge **Not checked**.
 
 Set what happens with the **Sender verification (default)** list in **Mail intake settings** on the Mailboxes page:
 
@@ -97,7 +97,7 @@ Set what happens with the **Sender verification (default)** list in **Mail intak
 
 A bad mode or name refuses the whole edit ("nothing was saved") and the change is written to the audit log.
 
-**In Requests.** A held message shows a red **Unverified sender** badge next to its subject; a message that failed but was held for another reason (for example the hourly limit) shows a red **Not verified** badge; a message with no usable verdict shows a yellow **Not checked** badge. The **View** and **Convert to Ticket** pop-ups show the same badges, plus a grey **Verification not recorded** when the result of the check was not kept; the list stays quiet about that last one.
+**In Requests.** A message held for the reason **Unverified sender** shows a red **Unverified sender** badge next to its subject; a message that failed but was held for another reason (for example the hourly limit) shows the same red **Unverified sender** badge; a message with no usable verdict shows a yellow **Not checked** badge. The **View** and **Convert to Ticket** pop-ups show the same badges, plus a grey **Verification not recorded** when the result of the check was not kept; the list stays quiet about that last one.
 
 ![The Requests list with an Unverified sender badge on one message and a Not checked badge on another](images/integrations/70-requests-sender-badges.png)
 
@@ -122,7 +122,7 @@ Open **Maintenance** → **Email Log**. It lists every message the poller touche
 |---|---|
 | **Ticket Created** | A new ticket from a known contact or domain. |
 | **Reply Added** | Added to an existing ticket (matched by the e-mail's thread headers, then by the `[TCK-123]` number in the subject, then by a close subject match for the same client). |
-| **Queued as Request** | Held for review: unknown sender, a sender who is not the ticket's contact, a sender the provider did not verify (see above; the detail starts "unproven:" and says "Sender not verified ... held for review"), or over the hourly limit. |
+| **Queued as Request** | Held for review: unknown sender, a sender who is not the ticket's contact, a sender the provider did not verify (see above; the detail starts "unproven:" and says "Sender not verified ... held for review", and the Requests list shows the red **Unverified sender** badge), or over the hourly limit. |
 | **Bounce (NDR)** | A delivery-failure notice. An administrator is told and the original ticket gets a system note. |
 | **Ignored** | No contact or domain matched and the mailbox does not queue unknown senders. |
 | **Suppressed (auto-reply)** | Machine-generated mail: out-of-office replies, `Auto-Submitted`, bulk or list mail, a null return path, or RivetMSP's own mail coming back. Never becomes a ticket. |
@@ -152,13 +152,13 @@ A message that makes processing fail is retried; after the **Failures before qua
 | Sender verification (default) | Warn only | **Off**, **Warn only (default)** or **Hold unverified mail for review**; a mailbox can override it in its Edit dialog. |
 | Trusted authserv-id(s) | blank | Added to the built-in Google and Microsoft names. Needed for Standard IMAP mailboxes to be verified at all. |
 
-All values in this form are checked first and saved together: if one is refused the answer is "Nothing was saved." and none of them changes. A sender that is not verified (or not checked) is counted in its own hourly bucket, so someone forging a client's address cannot use up that client's own allowance.
+All values in this form are checked first and saved together: if one is refused the answer is "Nothing was saved." and none of them changes. A sender that is not verified (badge **Unverified sender**) or not checked is counted in its own hourly bucket, so someone forging a client's address cannot use up that client's own allowance.
 
 Replies keep only the new text: the quoted history (`On … wrote:`, `-----Original Message-----`, quoted blocks) is removed. If that would leave nothing, the original is kept. New tickets are never trimmed.
 
 ### Watch the outbound queue
 
-**Maintenance** → **Mail Queue** lists what RivetMSP has to send: **Queued**, **From**, **To**, **Subject**, **Status** and **Attempts**. Statuses are **Queued**, **Sending**, **Failed** and **Sent**. The eye icon shows the message; the red button cancels it. The ten messages in Figure 8 are a campaign from the CRM guide waiting for the scheduled sender.
+**Maintenance** → **Mail Queue** lists what RivetMSP has to send: **Queued**, **From**, **To**, **Subject**, **Status** and **Attempts**. Statuses are **Queued**, **Sending**, **Failed** and **Sent**. The eye icon shows the message; the red button cancels it. **Note.** The status is coloured text, not a pill, so the pill fix for wrapping badges does not reach it: at about 1440 to 1500 px wide the Status column is narrow and **Queued** can break into "Queue" and "d", as in Figure 8. It is cosmetic. The ten messages in Figure 8 are a campaign from the CRM guide waiting for the scheduled sender.
 
 ![The Mail Queue list showing queued messages](images/integrations/15-mail-queue.png)
 
@@ -175,7 +175,7 @@ Open **Settings** → **Email templates**. Seven e-mails can be edited: **Ticket
 *Figure 9 — Settings → Email templates. Click a template to open it.*
 
 1. A template card; click it to expand.
-2. The **Enabled** or **Disabled** badge (and **Customized** once you have changed it).
+2. The **Enabled** or **Disabled** badge (and **Customized** once you have changed it). Badges here and elsewhere stay on one line; one too long for its cell is cut off with an ellipsis.
 3. **Shared header and footer**: optional HTML added above and below every template, for a disclaimer or address. No placeholders here.
 
 ![An open template with the Send this email switch, the subject and its placeholder buttons, the block editor and the live preview](images/integrations/17-email-template-open.png)

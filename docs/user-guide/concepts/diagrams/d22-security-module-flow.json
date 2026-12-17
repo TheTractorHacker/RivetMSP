@@ -1,0 +1,29 @@
+{
+ "title": "The Security module: from a switch to a finding to an action",
+ "direction": "TB",
+ "nodes": [
+  {"id": "a", "kind": "start", "who": "Administrator", "text": "Turn on Security, then Provider connections and findings, then Wazuh or ClamAV (Endpoint agent, Security module)"},
+  {"id": "b", "kind": "decision", "who": "RivetMSP", "text": "Is the parent switch on, and the tool's own switch too?", "decision": true},
+  {"id": "c", "kind": "fail", "who": "RivetMSP", "text": "Nothing runs: no menu entry, no page, no scheduled work, no database write"},
+  {"id": "d", "kind": "action", "who": "Administrator", "text": "Save the client's Wazuh connection (password sealed); enrolled computers need the agent with ClamAV jobs and ClamAV installed"},
+  {"id": "e", "kind": "external", "who": "Tool", "text": "Wazuh manager answers health and counts; ClamAV on the computer answers a signed job at its next check-in"},
+  {"id": "f", "kind": "store", "who": "RivetMSP", "text": "Keep health, device state, one summary finding per Wazuh agent and kind, ClamAV findings, quarantine records and job history"},
+  {"id": "g", "kind": "action", "who": "Technician", "text": "Read Overview, Findings, Threat detections, Quarantine, Scan history or a computer's Security tab (stored rows, no call to the tool)"},
+  {"id": "h", "kind": "security", "who": "RivetMSP", "text": "Acknowledge, resolve, ignore, quarantine or scan: does RivetCore allow it (switch, device view, client scope, security.manage)?", "decision": true},
+  {"id": "i", "kind": "fail", "who": "RivetMSP", "text": "Refused with a sentence; nothing changes"},
+  {"id": "j", "kind": "ok", "who": "RivetMSP", "text": "A status changes at once; a scan or quarantine action is queued as a signed job and the record updates when the computer confirms"},
+  {"id": "k", "kind": "action", "who": "RivetMSP", "text": "An open high or critical finding, or an unhealthy connection, raises one alert; it resolves when the condition clears"}
+ ],
+ "edges": [
+  {"from": "a", "to": "b"},
+  {"from": "b", "to": "c", "label": "no"},
+  {"from": "b", "to": "d", "label": "yes"},
+  {"from": "d", "to": "e"},
+  {"from": "e", "to": "f"},
+  {"from": "f", "to": "g"},
+  {"from": "g", "to": "h"},
+  {"from": "h", "to": "i", "label": "no"},
+  {"from": "h", "to": "j", "label": "yes"},
+  {"from": "f", "to": "k"}
+ ]
+}

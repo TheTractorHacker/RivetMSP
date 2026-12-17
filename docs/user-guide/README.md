@@ -1,6 +1,6 @@
 # RivetMSP user guide
 
-How each part of RivetMSP works, one page per area, with screenshots. RivetMSP is the managed-service-provider edition: a service desk, billing, a CRM and endpoint management in one application. This guide covers release 26.10.53 (database 2.6.149), which is a beta.
+How each part of RivetMSP works, one page per area, with screenshots. RivetMSP is the managed-service-provider edition: a service desk, billing, a CRM and endpoint management in one application. This guide covers release 26.10.53 (database 2.6.151), which is a beta. It describes the beta branch with the user-interface audit fixes applied; those fixes are not in the beta branch yet, so a few labels and rules on screen differ until they are merged (the list is in [UI issues found while writing the guide](tools/ui-issues-rivetmsp.md)).
 
 Every page has the same shape: what the area is for, where to find it, who can use it, a screenshot tour with numbered call-outs, step-by-step tasks, a reference section and tips. A figure with a number is a screenshot you can match to the explanation beside it.
 
@@ -38,7 +38,7 @@ Every page has the same shape: what the area is for, where to find it, who can u
 | Page | What it covers |
 |---|---|
 | [First-time setup](00-first-time-setup.md) | The ways to install, the browser installer step by step, the command-line setup, and what to do straight afterwards. |
-| [Getting started](01-getting-started.md) | Signing in, the sidebar and its three navigation scopes, your account, notifications, search, roles and the list controls every page shares. |
+| [Getting started](01-getting-started.md) | Signing in, the sidebar and its three navigation scopes (including My to-do and the entries that depend on switches), your account, notifications, search, roles and the list controls every page shares. |
 | [Dashboard](02-dashboard.md) | The widget dashboard, the money band and how to customise it. |
 
 ### Clients
@@ -97,12 +97,14 @@ Every page has the same shape: what the area is for, where to find it, who can u
 
 | Page | What it covers |
 |---|---|
-| [Endpoints overview](25-endpoints-rmm-overview.md) | Choosing a vendor RMM or the built-in agent, the dashboard, fleet and adding devices. |
-| [Devices, jobs and policies](26-rmm-devices-jobs-policies.md) | The device page, scripts, checks, policies, schedules and approvals. |
-| [Patching, software and remote access](27-rmm-patching-software-remote.md) | Patches, software, logs and remote connections. |
+| [Endpoints overview](25-endpoints-rmm-overview.md) | Choosing a vendor RMM or the built-in agent, the Endpoints menu, the dashboard, fleet, Linux fleet, the Security and Configuration management switches and adding devices. |
+| [Devices, jobs and policies](26-rmm-devices-jobs-policies.md) | The device page, scripts, checks, policies (assigning them and explaining a device), schedules and approvals. |
+| [Patching, software and remote access](27-rmm-patching-software-remote.md) | Patches, the Linux fleet, software, logs, hypervisors and remote connections. |
 | [Alerts, backups, network and RivetPanel](28-alerts-backups-network-panel.md) | The central alerts page, Comet backups, firewalls and the RivetPanel. |
 | [Agent updates: how they work](28b-agent-updates-how-they-work.md) | Where agent builds come from, rings and rollout percent, failed updates, why a device is not offered a build, and a safe rollout routine. |
-| [Agent updates: how they work](28b-agent-updates-how-they-work.md) | Where agent builds come from, rings, rollout percent, failed updates and a safe rollout routine. |
+| [Security overview](28c-security-overview.md) | The first Security tab: connection health, devices covered, critical and open findings, stale signatures, devices with the most findings and recent detections, for one client or all. |
+| [Wazuh tab and Security connections](28d-wazuh-and-security-connections.md) | The read-only Wazuh tab, and the administrator's form that connects each client to its own Wazuh manager: API and indexer, sealed passwords, pinned CA, internal networks, Test connection and Remove connection. |
+| [Managed agents (Wazuh)](28e-managed-agents.md) | The Managed agents tab: a client's Wazuh agents and groups read live from its manager, Link agents to computers by unique host name, and (administrators only) creating a group and adding an agent to it. |
 
 ### Connections
 
@@ -127,6 +129,11 @@ Every page has the same shape: what the area is for, where to find it, who can u
 | [Compliance administration](35-compliance-admin.md) | Compliance settings, frameworks, status and the auditor export. |
 | [System settings and maintenance](36-system-settings-maintenance.md) | Modules, company details, mail, notifications, cron, backup and restore, updates. |
 | [Ticketing setup and templates](37-ticketing-setup-and-templates.md) | Statuses, labor types, SLA, automation, categories, tags and templates. |
+| [The Security module](38-security-module.md) | Turning on the five Security switches, connecting Wazuh, the Security tabs, ClamAV scans and quarantine, findings, alerts and configuration management. |
+| [Findings and Threat detections](38b-findings-and-threat-detections.md) | Working the Findings and Threat detections tabs: filter by status, severity and tool, Acknowledge, Resolve, Ignore and Reopen (RMM write), Quarantine a ClamAV detection, and open the finding in the tool's console. |
+| [ClamAV scans and Quarantine](38c-clamav-scans-and-quarantine.md) | The ClamAV tab (version, state, signature age that turns stale after 3 days, Check now, Scan... folders) and the Quarantine tab (Restore, Not a threat, Delete as signed jobs the computer confirms at its next check-in); needs the ClamAV and Jobs switches and an agent built with ClamAV support. |
+| [Scan history](38d-scan-history.md) | The Scan history tab: every ClamAV scan, status check and quarantine job for a client, newest first, with Kind and Result filters, Manual or Scheduled source, files scanned and infected, and paging. No file or threat names. |
+| [Configuration management](38e-configuration-management.md) | Profiles and templates, the Editor (Save draft, Validate, Publish revision), Revisions, Pending approvals (the author never approves their own), Deployments (Test first, Start, Promote to the rest, Cancel, Retry, Roll back) and Drift (Accept, Ignore). Only ClamAV settings can be deployed so far. |
 
 ## Conventions
 

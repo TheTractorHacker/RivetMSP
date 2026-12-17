@@ -6,6 +6,8 @@ Every staff member has one **role**. A role sets a level for each module (Client
 
 Separately, you can limit a technician to a list of clients. With no list they see every client. With a list they see only those clients.
 
+Two further rules sit beside the levels. The Security pages ask a set of abilities (view, manage, edit, approve, deploy) that are worked out from the **RMM** and **RMM Scripts** levels, and a configuration change by a technician waits for a second person with an approval role. **My to-do** is private to its owner and shows only to people with **Support** (Tickets) access.
+
 Client contacts and guests are different: they have no role. A contact's three ticks (**Primary**, **Billing**, **Technical**) decide what they see in the portal, and a guest only has the private link they were given.
 
 ## How it works
@@ -22,6 +24,10 @@ Client contacts and guests are different: they have no role. A contact's three t
 | 7 to 10 | includes/load_user_session.php (reads user_client_permissions); functions.php, functions enforceClientAccess and clientScopeSql |
 | Note on two modules | agent/post/payment.php, delete_payment (module_sales 3 and module_financial 3) |
 | Note on the API and MCP | src/Mcp/McpAccess.php; api/v1/includes/api_permissions.php, function api_client_scope_sql |
+| Security abilities | src/Core/Adapter/Endpoint/EndpointAccessPolicy.php (match on SecurityAbility); vendor/rivet/rivet-core/src/Security/SecurityAbility.php |
+| Approval roles | src/Core/Adapter/Security/SecurityRoles.php; vendor/rivet/rivet-core/src/Security/Config/ApprovalPolicy.php and ConfigApprovalService.php |
+| My to-do | agent/todo.php; includes/todo_functions.php; vendor/rivet/rivet-core/src/Todo/TodoService.php |
+| Role editor module names, Revenues and Trips menu entries, asset row menu | functions.php, function moduleDisplayName; agent/includes/side_nav.php; agent/assets.php (UI audit fixes) |
 
 </details>
 
@@ -53,9 +59,11 @@ Client contacts and guests are different: they have no role. A contact's three t
 | 2 | Modify | Read, edit, archive (many delete actions inside a record also need only this level) |
 | 3 | Full | Read, edit, archive, delete |
 
-Each level includes the one below it. Full is needed to delete main records such as clients and payments. Deleting items inside a record often needs only Modify (for example invoice items, asset interfaces, ticket watchers, KB articles). Each page or button states its own level. The role editor offers exactly these four choices, so levels 0 to 3 are the whole scale in practice. The database column is a plain integer and the save handler stores any positive whole number, so a value above 3 would act as Full, but nothing in the screens produces one. The code comments call level 2 "write" and the denial message says "write access" and names the internal module key (for example "Tell your admin: write access to module_support is not permitted for your role."); on screen it is **Modify**. Page loads get a 403 page; modals, ajax and save handlers get a plain text message.
+Each level includes the one below it. Full is needed to delete main records such as clients and payments. Deleting items inside a record often needs only Modify (for example invoice items, asset interfaces, ticket watchers, KB articles). Each page or button states its own level. The role editor shows each module by a readable name (for example **RMM Remote Connect** and **Knowledge Base**, not the internal key) and offers exactly these four choices, so levels 0 to 3 are the whole scale in practice. The database column is a plain integer and the save handler stores any positive whole number, so a value above 3 would act as Full, but nothing in the screens produces one. The code comments call level 2 "write" and the denial message says "write access" and names the internal module key (for example "Tell your admin: write access to module_support is not permitted for your role."); on screen it is **Modify**. Page loads get a 403 page; modals, ajax and save handlers get a plain text message.
 
 A page or button that needs a level says so in its code, and some need two modules. Examples: archiving a client needs **Client** Modify; deleting a client needs **Client**, **Sales** and **Financial** all at Full; deleting a payment needs **Sales** and **Financial** at Full. A client with invoices or payments is archived instead of deleted unless an administrator confirms the extra step.
+
+A menu entry is shown only to a role that can open its page. **Revenues** and **Trips** in the Billing menu need **Financial** Read, not only **Sales**. In the Assets list row menu, **Archive** and **Restore** need **Support** Modify and **Move to Trash** needs **Support** Full, the same levels as the bulk menu and the handlers; before the UI audit fixes the row menu showed these only to administrators.
 
 The modules and what each unlocks are listed in [What each module unlocks](../34-users-roles-security.md#what-each-module-unlocks). Create and edit roles under [Create or edit a role](../34-users-roles-security.md#create-or-edit-a-role); the matching settings are in [reference chapter 04, Roles](../reference/04-users-roles-and-security.md#roles).
 
@@ -64,6 +72,45 @@ A role change applies on the person's next click, because the role is re-read on
 ### Administrators
 
 A role with **Admin Access: Yes** gets Full on every module and opens the Administration area. Its Permissions tab is not used. Creating an administrator role, or turning a role into one, asks for your own password. Payroll and all settings are for administrators only, whatever the other levels are.
+
+### Security abilities
+
+The Security pages and the Configuration management pages (under **Endpoints** and **Administration** when the Security switches are on) do not read a "Security" module. They ask six abilities, and the edition answers each from the **RMM** and **RMM Scripts** levels. Every ability needs at least **RMM** Read. An administrator holds all six. A disabled or archived account and a client portal contact hold none.
+
+| Ability | What it covers | Administrator | RMM level | RMM Scripts level |
+|---|---|---|---|---|
+| **View** | Connections (never their secrets), findings, computers, profiles, revisions, deployments, drift | Yes | Read or higher | Not needed |
+| **Manage** | Create, change, test and delete a client's connection; change a finding's status; sync Wazuh; ClamAV scans and quarantine actions; the approval policy | Yes | Modify or higher | Not needed |
+| **Edit configuration** | Write profile drafts | Yes | Read or higher | Modify or higher |
+| **Approve** | Approve or reject a published revision | Yes | Read or higher | Full, and only while the level 3 switch is on |
+| **Deploy** | Start and manage a deployment of an approved revision to devices | Yes | Read or higher | Full |
+| **Wazuh manager settings** | Create a Wazuh group, add a computer to one | Yes | No | No |
+
+- The level 3 switch is **Technicians with RMM scripts level 3 may approve runs** (**Administration** > **Settings** > **Endpoint agent** > **Security and policy** > **Approvals**, off by default). It is the same switch that lets level 3 users approve script runs.
+- The client list on the **Access** tab limits which clients a person can open on these pages. Administrators are not limited by it here.
+- Connection details (address, user, secrets, CA, removal) are further limited to administrators on the screen, on top of the ability. A technician with Modify on **RMM** can change a finding's status and sync Wazuh but cannot open the connection form.
+- Each page also needs its switch on (Security, Provider connections, Wazuh, ClamAV, Configuration management); with a switch off the page shows a notice instead.
+
+### Approval roles
+
+A configuration change waits for approval or not, depending on the author's approval role. RivetMSP has three, worked out from the account each time:
+
+| Approval role | Who | Own change |
+|---|---|---|
+| **Super admin** | A role with **Admin Access** | Needs no approval |
+| **Manager** | A role with **RMM Scripts** Full, only while the level 3 switch is on | Needs approval |
+| **Technician** | Everyone else, including an unknown, disabled or archived account | Needs approval |
+
+A technician's revision, and a manager's, waits for a super admin or a manager. Nobody approves or rejects their own revision, whatever their role. With the level 3 switch off there is no manager, so only an administrator other than the author can approve. A role whose own changes need approval cannot edit the approval policy, because it could switch approval off for itself. Wazuh manager settings and the networks a Wazuh manager may live in are for the super admin role only.
+
+### My to-do
+
+**My to-do** (under **Work**) is a personal list with List and Board views, priority, list names and one level of subtasks.
+
+- It shows for administrators and for roles with **Support** (Tickets) Read or higher, and only while **Show personal To-do list** is on under **Administration** > **Settings** > **Modules** (off by default). A role with **Support** None gets a 403 page and no menu entry.
+- Every item belongs to the signed-in person. The owner is never taken from the request, and another person's item answers like a missing one.
+- Administrators have no extra view: no all-items page, no report, no search result. Turning the list on, or being an administrator, does not show anyone else's items.
+- The client list on the **Access** tab does not apply, because items are not tied to clients.
 
 ### Limiting a technician to some clients
 
@@ -99,7 +146,8 @@ The list lives on the user's **Access** tab. See [Limit a person to some clients
 ## Related guides
 
 - [Architecture and the life of a request](01-architecture-and-request-lifecycle.md)
-- [Users, roles and sign-in security](../34-users-roles-security.md)
+- [Users, roles and sign-in security](../34-users-roles-security.md), including [Endpoint security abilities](../34-users-roles-security.md#endpoint-security-abilities)
+- [Endpoints and RMM overview](../25-endpoints-rmm-overview.md)
 - [Reference: users, roles and security](../reference/04-users-roles-and-security.md)
 - [Client portal](../32-client-portal.md)
 - [Guest links](../33-guest-links.md)

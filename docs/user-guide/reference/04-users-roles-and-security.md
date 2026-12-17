@@ -35,15 +35,21 @@ This chapter lists every setting on the pages where administrators manage people
 | **Your password** (Restore) <!--f:modals/user/user_restore.php#admin_current_password--> | empty | Required when the restored person gets an administrator role or a new password. |
 | **Enter your account password to continue** <!--f:modals/user/user_all_reset_password.php#admin_password--> | empty | Confirms it is you before the incident-response reset. [Details](#reset-all-agent-passwords). |
 
+In the **Archived** view the row menu (the three dots) offers only **Restore**. **Activate** and **Disable** are not shown for an archived person, because Activate would leave the account archived; use **Restore** to bring the person back.
+
+![The row menu of an archived user showing only Restore](../images/reference/security/07-archived-user-menu.png)
+
+*Figure 3: The Archived view. The row menu of an archived user holds **Restore** only. Example data.*
+
 The Edit pop-up also has the **Access** tab (the clients this person may see; no tick means every client) and **Security** actions (disable two-factor, revoke remember-me tokens, delete passkeys). They are described in [the user guide](../34-users-roles-security.md#limit-a-person-to-some-clients).
 
 ![The Archive user pop-up with the ticket hand-over choice](../images/access/07-archive-user.png)
 
-*Figure 3: Archiving a user. The ticket hand-over list defaults to **No one**.*
+*Figure 4: Archiving a user. The ticket hand-over list defaults to **No one**.*
 
 ![The Restore user pop-up](../images/reference/security/05-restore-user.png)
 
-*Figure 4: Restoring an archived user: optional new password, the role, and Your password (needed for an administrator role or a new password). Example data.*
+*Figure 5: Restoring an archived user: optional new password, the role, and Your password (needed for an administrator role or a new password). Example data.*
 
 #### Archiving a user
 
@@ -71,7 +77,7 @@ The Edit pop-up also has the **Access** tab (the clients this person may see; no
 
 ![The incident response password reset pop-up](../images/access/09-ir-reset.png)
 
-*Figure 5: The IR pop-up.*
+*Figure 6: The IR pop-up.*
 
 ## Roles
 
@@ -79,11 +85,11 @@ The Edit pop-up also has the **Access** tab (the clients this person may see; no
 
 ![The Roles list](../images/access/10-roles-list.png)
 
-*Figure 6: Administration → Roles. A role cannot be archived while an active user has it.*
+*Figure 7: Administration → Roles. A role cannot be archived while an active user has it.*
 
 ![The role pop-up, Details tab](../images/access/11-role-details.png)
 
-*Figure 7: New Role / Edit role, Details tab. The Permissions tab has one None / Read / Modify / Full choice per module.*
+*Figure 8: New Role / Edit role, Details tab. The Permissions tab has one None / Read / Modify / Full choice per module (Figure 9).*
 
 | Setting | Default | What it does, and when to change it |
 |---|---|---|
@@ -94,7 +100,30 @@ The Edit pop-up also has the **Access** tab (the clients this person may see; no
 | **Your password** (New Role) <!--f:modals/role/role_add.php#admin_current_password--> | empty | Your own password, beside **Create**. Required when **Admin Access** is Yes. |
 | **Your password** (Edit role) <!--f:modals/role/role_edit.php#admin_current_password--> | empty | Your own password, beside **Save**. Required when the role goes from not administrator to administrator, because everyone in it is promoted. Not asked for other edits. |
 
-The **Permissions** tab (shown only when Admin Access is No) sets, for each module: **None** (menu hidden), **Read** (view only), **Modify** (read, edit, archive) or **Delete** (read, edit, archive, delete). A new role starts with **None** everywhere. Each module is listed in [What each module unlocks](../34-users-roles-security.md#what-each-module-unlocks).
+The **Permissions** tab (shown only when Admin Access is No) sets, for each module: **None** (menu hidden), **Read** (view only), **Modify** (read, edit, archive) or **Full** (read, edit, archive, delete). A new role starts with **None** everywhere. Each module is listed in [What each module unlocks](../34-users-roles-security.md#what-each-module-unlocks).
+
+![The Permissions tab of the role editor with readable module names](../images/reference/security/06-role-permissions.png)
+
+*Figure 9: The Permissions tab for the Billing clerk role. Rows read **Client**, **Support**, **Credential**, **Sales**, **Financial**, **Reporting**, **Knowledge Base**, **RMM**, **RMM Scripts**, **RMM Remote Connect** and **RMM Alerts**. Example data.*
+
+The module rows show readable names, not the stored names. Older versions showed `Kb`, `Rmm`, `Rmm_scripts` and `Rmm_remote_connect`. Only the label changed: the stored names (`module_kb`, `module_rmm` and so on) are the same rows, so existing roles keep their levels.
+
+#### Security abilities come from the RMM rows
+
+- **What it affects:** The Security pages under Endpoint management (Overview, Agents, Wazuh, ClamAV, Threats, Quarantine, Scans, Findings) and the configuration-management screens have no module row of their own. Their abilities are decided from the **RMM** and **RMM Scripts** rows. For a role without Admin Access, the table below shows what each ability needs. A role with **RMM** set to None is denied every ability in this table. Administrators hold all of them. A disabled or archived account, and a client-portal contact, is denied every one of them whatever role it carries.
+- **Default:** A new role has **None** on every row, so it has no security access.
+- **Example:** A technician role with **RMM** Modify and **RMM Scripts** Modify can see security data, manage findings and write configuration drafts, but cannot approve or deploy anything.
+- **If set badly:** Giving a role **RMM** Modify to let it acknowledge alerts also lets it manage security integrations and finding status. **Not verified:** how each Security page looks to a role that holds only Read.
+- **See also:** [What each module unlocks](../34-users-roles-security.md#what-each-module-unlocks).
+
+| Ability | What it allows | Role needs |
+|---|---|---|
+| `security.view` | See security data for the clients the person may open. | **RMM** Read or higher |
+| `security.manage` | Manage integrations and set a finding's status. | **RMM** Modify or higher |
+| `config.edit` | Write configuration drafts. | **RMM Scripts** Modify or higher |
+| `config.deploy` | Deploy an approved configuration. | **RMM Scripts** Full |
+| `config.approve` | Approve a change (never your own). | **RMM Scripts** Full, and only while **RMM scripts level 3 users may approve** is on in Administration → Endpoint agent |
+| `wazuh.manager.edit` | Change the Wazuh manager settings. | Admin Access only |
 
 #### Admin Access on a role
 
@@ -110,11 +139,11 @@ The **Permissions** tab (shown only when Admin Access is No) sets, for each modu
 
 ![The Security card](../images/access/15-security-card.png)
 
-*Figure 8: The Security card (login message, login key, remember-me, maximum session length, log retention).*
+*Figure 10: The Security card (login message, login key, remember-me, maximum session length, log retention).*
 
 ![The Sign-in policy card](../images/access/16-signin-policy.png)
 
-*Figure 9: The Sign-in policy card with its default values.*
+*Figure 11: The Sign-in policy card with its default values.*
 
 ### Security card
 
@@ -125,7 +154,7 @@ The **Permissions** tab (shown only when Admin Access is No) sets, for each modu
 | **Login key secret value** <!--f:settings_security.php#config_login_key_secret--> | empty | The secret for the key above: 16 to 99 letters, digits or underscores (a shorter or different secret is refused and the Security card is not saved). Stored encrypted. [Details](#login-key). |
 | **2FA Remember Me Expire** <!--f:settings_security.php#config_login_remember_me_expire--> | 3 days | How long a "remember this device" token lasts. Administrators and vault users still need their second factor unless you [allow otherwise](#allow-remember-me-to-skip-two-factor). Shorter is safer. |
 | **Maximum session length** <!--f:settings_security.php#config_login_session_lifetime--> | 10080 minutes (7 days) | Hard limit after which a sign-in always ends. [Details](#maximum-session-length). |
-| **Log retention** <!--f:settings_security.php#config_log_retention--> | 90 days on a new install (2555 on installs upgraded from older versions); 0 keeps everything | Days before the activity, app and sign-in logs are deleted. Same value as the Activity log retention on Compliance; a compliance preset raises a shorter number. [Details](#preset-and-retention). |
+| **Log retention** <!--f:settings_security.php#config_log_retention--> | 90 days on a new install (2555 on installs upgraded from older versions); 0 keeps everything | Days before the activity, app and sign-in logs are deleted by the regular cleanup (the label says "hourly"). Same value as the Activity log retention on Compliance; a compliance preset raises a shorter number. [Details](#preset-and-retention). |
 
 ### Legacy calendar feed links card
 
@@ -222,7 +251,7 @@ The **Vault Encryption** and **Encryption keys** cards have buttons rather than 
 
 ![The Compliance retention settings](../images/access/31-compliance-settings.png)
 
-*Figure 10: Compliance: preset, audit recording and retention.*
+*Figure 12: Compliance: preset, audit recording and retention.*
 
 | Setting | Default | What it does, and when to change it |
 |---|---|---|
@@ -237,7 +266,7 @@ The **Vault Encryption** and **Encryption keys** cards have buttons rather than 
 - **Default:** No preset, audit trail 365 days, audit recording on.
 - **Example:** Choose HIPAA and type 365: it is saved as 2190 days. The "In effect now" table shows "raised from 365 days by the preset".
 - **If set badly:** Deleting is permanent: lowering the number removes older records at the next cleanup, and you cannot get them back. A preset helps with a retention requirement; it does not make you compliant and the figures are starting points, not legal advice.
-- **Note:** the Compliance and Security pages call the cleanup "nightly" in one place and "hourly" in another; those labels disagree, so rely on this note. Activity logs are cleaned on every main cron run (every 5 minutes by default); the audit trail at most once a day and never to less than 90 days. Both need **Enable Cron Job** (Settings → Notifications) and `cron/cron.php` scheduled. The audit trail is not cleaned while the hash chain fails to verify (BROKEN, key changed or missing anchor); **Entries not covered** does not stop it.
+- **Note:** the Compliance page and the Security card's **Log retention** label both say the cleanup is "hourly" (older versions said "nightly" in one place and "hourly" in another). The code does not run it on an hourly timer: the activity, app and sign-in logs, webhook delivery log and finished jobs are cleaned on every main cron run (every 5 minutes by default), and the audit trail at most once a day and never to less than 90 days. Read "hourly" as "by the regular cron job". Both need **Enable Cron Job** (Settings → Notifications) and `cron/cron.php` scheduled. The audit trail is not cleaned while the hash chain fails to verify (BROKEN, key changed or missing anchor); **Entries not covered** does not stop it. The Audit trail page still says the first integrity check runs "with the next nightly cron".
 - **See also:** [Choose a retention preset](../35-compliance-admin.md#choose-a-retention-preset).
 
 ## Compliance status
@@ -246,7 +275,7 @@ The **Vault Encryption** and **Encryption keys** cards have buttons rather than 
 
 ![The manual checklist with Record review](../images/access/34-manual-checklist.png)
 
-*Figure 11: The manual checklist. Record review opens the four fields below.*
+*Figure 13: The manual checklist. Record review opens the four fields below.*
 
 | Setting | Default | What it does, and when to change it |
 |---|---|---|
@@ -263,7 +292,7 @@ The automatic checks above the checklist have no settings of their own; their re
 
 ![The Identity provider page](../images/reference/security/03-identity-provider.png)
 
-*Figure 12: Identity provider: the Microsoft Entra card above, the OpenID Connect card below. Nothing here is configured in the demo.*
+*Figure 14: Identity provider: the Microsoft Entra card above, the OpenID Connect card below. Nothing here is configured in the demo.*
 
 | Setting | Default | What it does, and when to change it |
 |---|---|---|
@@ -303,11 +332,11 @@ The **Bound directories** line under the Entra fields lists each directory with 
 
 ![The API Keys page](../images/reference/security/01-api-keys.png)
 
-*Figure 13: API Keys: the rate limit card above and the key list (empty in the demo).*
+*Figure 15: API Keys: the rate limit card above and the key list (empty in the demo).*
 
 ![The New Key pop-up](../images/reference/security/02-new-api-key.png)
 
-*Figure 14: New Key, Details tab. The Keys tab shows the generated key and decryption password once.*
+*Figure 16: New Key, Details tab. The Keys tab shows the generated key and decryption password once.*
 
 | Setting | Default | What it does, and when to change it |
 |---|---|---|
@@ -344,7 +373,7 @@ The list shows **Name**, **Client**, **Secret** (masked), **Permission**, **Crea
 
 ![The Credential Restore page](../images/reference/security/04-credential-restore.png)
 
-*Figure 15: Credential Restore before any backup is loaded; the master key box is disabled until one is.*
+*Figure 17: Credential Restore before any backup is loaded; the master key box is disabled until one is.*
 
 | Setting | Default | What it does, and when to change it |
 |---|---|---|
@@ -366,7 +395,7 @@ The list shows **Name**, **Client**, **Secret** (masked), **Permission**, **Crea
 
 ![The Audit log with filters](../images/access/18-audit-log.png)
 
-*Figure 16: The Audit log (the plain activity log), newest first.*
+*Figure 18: The Audit log (the plain activity log), newest first.*
 
 | Setting | Default | What it does, and when to change it |
 |---|---|---|
@@ -383,7 +412,7 @@ The date range is under the filter button and defaults to the page's standard ra
 
 ![The Audit trail with hash chain and copy settings](../images/access/19-audit-trail.png)
 
-*Figure 17: The Audit trail: integrity check, file and syslog copy, and filters.*
+*Figure 19: The Audit trail: integrity check, file and syslog copy, and filters.*
 
 | Setting | Default | What it does, and when to change it |
 |---|---|---|

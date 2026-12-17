@@ -148,7 +148,7 @@ Nothing deletes a user. Archive people who have left: their tickets, notes and h
 
 *Figure 9 — The archived view (1). **Restore** (2) brings the person back under their original name.*
 
-**Note.** An archived person's row menu also offers **Activate**. Do not use it: it sets the status to Active but leaves the person archived and unable to sign in. Use **Restore**.
+An archived person's row menu offers only **Restore** (and **Revoke N Remember Tokens** when the person has any). **Activate** is shown only for a disabled person who is not archived.
 
 ### Export users, and the IR reset
 
@@ -187,14 +187,14 @@ Then give the role to people with **Users → Edit → Role**.
 
 ![The Permissions tab of the role editor with levels for each module](images/access/12-role-permissions.png)
 
-*Figure 13 — Permissions for the Billing clerk role. (1) One row of level buttons per module. (2) The description of the module. (3) Another module row. The rows are named after the module, for example **Kb** and **Rmm_scripts**.*
+*Figure 13 — Permissions for the Billing clerk role. (1) One row of level buttons per module. (2) The description of the module. (3) Another module row. The rows carry readable names such as **Knowledge Base**, **RMM** and **RMM Remote Connect**.*
 
 Notes on the editor:
 
 - The levels mean **Read** (viewing only), **Modify** (read, edit, archive) and **Full** (read, edit, archive, delete). Each level includes the one before it. Administrators always have full access everywhere.
 - Edit changes what everyone in the role can do from their next click. The audit trail records which levels changed.
 - **Archive** only appears for roles with no active members. An archived role vanishes from the lists and role pickers, and the screens have no way to bring it back.
-- Role names are shown for the module as stored, so the Knowledge Base row is **Kb** and the endpoint rows are **Rmm**, **Rmm_scripts**, **Rmm_remote_connect** and **Rmm_alerts**.
+- Module rows are shown under readable names: **Knowledge Base**, **RMM**, **RMM Scripts**, **RMM Remote Connect** and **RMM Alerts**. The stored names (`module_kb`, `module_rmm`, `module_rmm_scripts` and so on) are the same rows; only the label changed, so existing roles keep their levels.
 
 ### What each module unlocks
 
@@ -206,17 +206,32 @@ Notes on the editor:
 | **Sales** | Billing: products, quotes, invoices and recurring invoices, and the CRM opportunities, campaigns, segments and pipeline. |
 | **Financial** | Finance: payments, accounts, expenses, recurring expenses, revenues, transfers and trips. |
 | **Reporting** | The Reports menu and scheduled reports. Each report also needs the module it reports on. |
-| **Kb** | The Knowledge Base, when the Knowledge Base feature is on. |
-| **Rmm** | The Endpoints menu (dashboard, fleet, devices, checks, policies, patching, software, logs), Backups, and the Network page. |
-| **Rmm_scripts** | Running scripts on devices. |
-| **Rmm_remote_connect** | Opening remote sessions to devices. |
-| **Rmm_alerts** | The central Alerts page and the alert badge. |
+| **Knowledge Base** | The Knowledge Base, when the Knowledge Base feature is on. |
+| **RMM** | The Endpoints menu (dashboard, fleet, devices, checks, policies, patching, software, logs), Backups, the Network page, and the endpoint Security pages (see [Endpoint security abilities](#endpoint-security-abilities)). |
+| **RMM Scripts** | Running scripts on devices, and the edit, approve and deploy steps of security configuration (see [Endpoint security abilities](#endpoint-security-abilities)). |
+| **RMM Remote Connect** | Opening remote sessions to devices. |
+| **RMM Alerts** | The central Alerts page and the alert badge. |
 
 Payroll, the Administration area and all settings are open to administrators only, whatever the role. The Billing and Finance menus also need their features on; see [System settings](36-system-settings-maintenance.md). A person with **None** for a module does not see its menu, and a page opened by address shows "You are not permitted to do that!" with the module name.
 
+### Endpoint security abilities
+
+The endpoint Security pages (the **Security** entry below the **Endpoints** group, shown when the Security switches are on; see [Endpoints and RMM overview](25-endpoints-rmm-overview.md)) check the role of the signed-in person with the **RMM** and **RMM Scripts** levels. Each ability below also needs at least **Read** on **RMM**, and the person's client list (the **Access** tab) still limits which clients they can open.
+
+| Ability | Who holds it |
+|---|---|
+| **View** security data (connections, findings, computers) | **RMM** Read or higher |
+| **Manage** (security tool connections, finding status) | An administrator, or **RMM** Modify or higher |
+| **Edit configuration** (write a draft of a security tool's configuration) | **RMM Scripts** Modify or higher |
+| **Approve** a configuration change | An administrator. A role with **RMM Scripts** Full also holds it, but only while **Technicians with RMM scripts level 3 may approve runs** is on (**Administration → Settings → Endpoint agent → Security and policy → Approvals**; off by default). Nobody approves a change they made themselves. |
+| **Deploy** a configuration | **RMM Scripts** Full |
+| **Wazuh manager settings** (for example creating a Wazuh group or adding a computer's agent to one) | Administrators only, whatever the role |
+
+The RMM Scripts levels are the same Modify and Full levels as elsewhere (Modify is level 2, Full is level 3). A disabled or archived account, and a client portal contact, holds none of these abilities. The same "level 3 may approve" switch also decides who can approve script runs, so the two never disagree.
+
 ### The roles in the demo
 
-| Role | Client | Support | Credential | Sales | Financial | Reporting | Kb | Rmm | Scripts | Remote | Alerts |
+| Role | Client | Support | Credential | Sales | Financial | Reporting | Knowledge Base | RMM | RMM Scripts | RMM Remote Connect | RMM Alerts |
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | Administrator | all | all | all | all | all | all | all | all | all | all | all |
 | Technician | Modify | Modify | Modify | Modify | None | Read | Modify | Modify | Modify | Modify | Modify |
@@ -263,7 +278,7 @@ Every technician has **Account → Security** (your name → **Account**, then *
 
 - **Login key:** when on, the technician sign-in page only works with `/login.php?key=<your secret>`. Without the key a technician's sign-in is sent back to the sign-in page and does not go through (the email box then reads "Client Email"). The switch is turned off when the secret is empty.
 - **Maximum session length:** default 10080 minutes (7 days), from 60 to 129600 (90 days). A sign-in ends then however active it is.
-- **Log retention:** days before the activity, app and sign-in logs are deleted by the nightly job. A retention preset under [Compliance](35-compliance-admin.md) is a minimum and raises a shorter value.
+- **Log retention:** days before the activity, app and sign-in logs are deleted by the hourly cleanup. A retention preset under [Compliance](35-compliance-admin.md) is a minimum and raises a shorter value.
 
 #### Sign-in policy
 

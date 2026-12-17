@@ -199,11 +199,11 @@ A worksheet added with **Is Required** works as a sign-off:
 
 - **Resolve** is refused with "there is an unfinalized outtake worksheet" until it is finalized.
 - Its full page shows **Customer Sign Link**, a private web address you can send to the customer. They fill in or check the answers, type their name, draw a signature and press **Submit & Sign Outtake Form**. That finalizes the worksheet and records who signed and when.
-- A required worksheet stays editable after the technician finalizes it, until the customer signs. Once signed it shows **Signed by** with the customer's name, **Unfinalize** is no longer offered, and it can no longer be edited or deleted: **Save**, **Finalize** and the bin are refused with "This worksheet was signed by the customer and can no longer be edited" (or "...cannot be deleted"). The buttons can still be visible; the refusal happens when you press them.
+- A required worksheet stays editable after the technician finalizes it, until the customer signs. Once signed it shows **Signed by** with the customer's name and becomes read-only: the fields are disabled and **Save**, **Finalize**, **Unfinalize** and the bin are not shown, on the ticket card and on the full page (**Save Worksheet** and **Save & Mark Complete** are gone too). The server enforces the same rule if a request arrives another way: saving is refused with "This worksheet was signed by the customer and can no longer be edited", and unfinalizing or deleting with "...cannot be unfinalized" or "...cannot be deleted".
 
 ![A signed, required worksheet showing a Signed by badge](images/field-work/06-18-worksheet-signed.png)
 
-*Figure 18 — A signed worksheet. (1) **Signed by** badge.*
+*Figure 18 — A signed worksheet. (1) **Signed by** badge. The fields are disabled and the card has no buttons.*
 
 ### Hand over with an outtake form
 
