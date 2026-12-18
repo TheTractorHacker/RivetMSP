@@ -41,6 +41,28 @@ if ($action === 'finding_quarantine') {
     $r = rivetSecApi($ctx, 'POST', ['clamav', 'findings', $fid, 'quarantine'], [], ['client_id' => $client]);
     rivetRmmAutoDone($r, 'Quarantine requested. The computer answers at its next check-in; the finding is resolved when it confirms.', $ret);
 }
+if ($action === 'clamav_status_all') {
+    // "Check all": one status read per enrolled computer of the client, each through Core's route (switch, client scope and abilities apply per computer; a computer already waiting is skipped by Core).
+    if ($client < 1) {
+        rivetRmmAutoDone(['ok' => false, 'status' => 422, 'error' => 'Choose a client first.'], '', $ret);
+    }
+    $res = mysqli_query($mysqli, 'SELECT device_id FROM endpoint_agent_devices WHERE client_id = ' . $client . ' AND revoked_at IS NULL AND retired_at IS NULL ORDER BY hostname LIMIT 200');
+    $n = 0;
+    $skipped = 0;
+    $first = null;
+    while ($res && ($row = mysqli_fetch_row($res))) {
+        $r = rivetSecApi($ctx, 'POST', ['clamav', 'devices', (int) $row[0], 'status']);
+        if (!$r['ok']) {
+            $first ??= $r;
+            continue;
+        }
+        empty($r['data']['skipped']) ? ++$n : ++$skipped;
+    }
+    if ($n + $skipped === 0 && $first !== null) {
+        rivetRmmAutoDone($first, '', $ret);
+    }
+    rivetRmmAutoDone(['ok' => true, 'status' => 200, 'data' => []], 'Asked ' . $n . ' computer' . ($n === 1 ? '' : 's') . ' for ClamAV status' . ($skipped > 0 ? ' (' . $skipped . ' already waiting)' : '') . '. They answer at their next check-in.', $ret);
+}
 if (in_array($action, ['clamav_status', 'clamav_scan', 'quarantine_restore', 'quarantine_false_positive', 'quarantine_delete'], true)) {
     // ClamAV (RivetCore rc.86): signed jobs queued through Core's routes, which check the clamav switch, the device's own client, the scope and security.manage.
     $queued = static fn (array $r): string => !empty($r['data']['skipped']) ? 'A job for this computer is already waiting. Its answer arrives at the next check-in.' : 'Requested. The computer answers at its next check-in.';
