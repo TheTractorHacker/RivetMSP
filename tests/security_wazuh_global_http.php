@@ -37,8 +37,6 @@ $proc = proc_open(['python3', '-I', __DIR__ . '/support/wazuh_stub.py', $ip, (st
 register_shutdown_function(function () use ($proc, $dir) { proc_terminate($proc); proc_close($proc); array_map('unlink', glob("$dir/*")); @rmdir($dir); });
 for ($i = 0; $i < 50 && !@fsockopen($ip, $port, $e1, $e2, 0.2); $i++) { usleep(100000); }
 $pem = (string) file_get_contents("$dir/c.pem"); $url = "https://$ip:$port"; $net = preg_replace('/\.\d+$/', '.0/24', $ip);
-// This install hands Core ONE URL policy (the webhook one), so an internal manager must be inside the administrator's allowed internal networks as well as listed on its own connection.
-$m->query("UPDATE settings SET config_webhook_allowed_networks = '" . $m->real_escape_string($net) . "'");
 
 $csrfOf = function (string $who) use (&$app, $page) { [, , $pb] = scratchHttp($app, 'GET', $page, null, $who); preg_match('/name="csrf_token" value="([^"]+)"/', $pb, $cc); return $cc[1] ?? ''; };
 $post = fn (string $who, array $f) => scratchHttp($app, 'POST', '/agent/post/security.php', ['csrf_token' => $csrfOf($who), 'return' => $GLOBALS['page'] . '?client_id=' . ($f['client_id'] ?? 0)] + $f, $who, '127.0.0.1', ['Referer: ' . $app['base'] . $GLOBALS['page']]);
