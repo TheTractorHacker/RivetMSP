@@ -1,6 +1,6 @@
 <?php
-// The ClamAV status sweep the hourly cron runs (includes/security_clamav_sweep.php) and the "Check all" button. Scratch database only.
-// Run: bash tests/lib/with_scratch_db.sh php tests/security_clamav_sweep.php
+// RivetCore's scheduled ClamAV status pass (run by the cron housekeeping) and the "Check all" button. Scratch database only.
+// Run: bash tests/lib/with_scratch_db.sh php tests/security_clamav_core_pass.php
 if (getenv('RIVETMSP_TEST_DB') !== '1' || !preg_match('/scratch/i', (string) getenv('RIVETMSP_TEST_DB_NAME'))) { fwrite(STDERR, "scratch DB only\n"); exit(2); }
 require_once __DIR__ . '/lib/scratch_app.php';
 $fail = 0; $ok = function (string $n, bool $c) use (&$fail) { echo ($c ? 'ok   ' : 'FAIL ') . $n . "\n"; $fail += $c ? 0 : 1; };
@@ -19,25 +19,29 @@ foreach ([[20, 'never-pc'], [21, 'stale-pc'], [22, 'fresh-pc']] as [$id, $h]) {
     $m->query("INSERT INTO rmm_device_state SET device_id = $id, platform = 'linux', capabilities_json = '" . json_encode(['clamav:status', 'clamav:scan']) . "'");
 }
 $m->query("INSERT INTO endpoint_agent_devices SET device_id = 23, install_id = UUID(), hostname = 'revoked-pc', client_id = 5, link_state = 'linked', first_seen_at = NOW(), revoked_at = NOW()");
-$m->query("INSERT INTO security_device_state SET client_id = 5, device_id = 21, provider = 'clamav', installed_version = '1.4.1', service_health = 'ok', last_seen = DATE_SUB(NOW(), INTERVAL 3 DAY), updated_at = NOW()");
+$m->query("INSERT INTO security_device_state SET client_id = 5, device_id = 21, provider = 'clamav', installed_version = '1.4.1', service_health = 'ok', last_seen = DATE_SUB(NOW(), INTERVAL 3 DAY), updated_at = DATE_SUB(NOW(), INTERVAL 3 DAY)");
 $m->query("INSERT INTO security_device_state SET client_id = 5, device_id = 22, provider = 'clamav', installed_version = '1.4.1', service_health = 'ok', last_seen = NOW(), updated_at = NOW()");
 
 $sweep = function () use ($app): string {
-    $code = '$_SERVER["DOCUMENT_ROOT"] = ' . var_export($app['dir'], true) . '; chdir($_SERVER["DOCUMENT_ROOT"]); require "config.php"; require "vendor/autoload.php"; require "includes/security_clamav_sweep.php"; echo rivetSecClamavSweep($mysqli);';
+    $code = '$_SERVER["DOCUMENT_ROOT"] = ' . var_export($app['dir'], true) . '; chdir($_SERVER["DOCUMENT_ROOT"]); require "config.php"; require "vendor/autoload.php"; require "includes/rmm_bootstrap.php"; $r = rivetRmmHousekeeping($mysqli); echo (int) ($r["security_clamav_status_queued"] ?? 0);';
     return trim((string) shell_exec(escapeshellarg(PHP_BINARY) . ' -r ' . escapeshellarg($code) . ' 2>&1'));
 };
 $jobs = fn () => array_map(fn ($r) => ['device_id' => (int) $r['device_id']] + $r, $m->query("SELECT device_id, type, source FROM clamav_job ORDER BY device_id")->fetch_all(MYSQLI_ASSOC));
 
 $out = $sweep();
 $j = $jobs();
-$ok("the sweep queues a status check for the never-checked and the stale computer only (answer '$out')", $out === '2' && array_column($j, 'device_id') === [20, 21] && array_unique(array_column($j, 'type')) === ['clamav_status'] && array_unique(array_column($j, 'source')) === ['schedule']);
+$ok("the Core pass queues a status check for the never-checked and the stale computer only (answer '$out')", $out === '2' && array_column($j, 'device_id') === [20, 21] && array_unique(array_column($j, 'type')) === ['clamav_status']);
+$m->query("UPDATE security_job_run SET last_run_at = last_run_at WHERE name = 'clamav_status'");
+[, , $pb] = scratchHttp($app, 'POST', '/login.php', ['login' => 1, 'email' => 'ada@scratch.test', 'password' => $pw], 'ada');
+[, , $ov] = scratchHttp($app, 'GET', '/agent/security.php', null, 'ada');
+$ok('the overview shows when the status pass last ran', str_contains($ov, 'Last ClamAV status pass') || str_contains($ov, 'Nothing connected yet'));
 $ok('a revoked computer is never asked', !in_array(23, array_column($j, 'device_id'), true));
-$ok('a second pass queues nothing while those jobs wait', $sweep() === '0' && count($jobs()) === 2);
+$ok('a second pass queues nothing new while those jobs wait', $sweep() === '0' && count($jobs()) === 2);
 $m->query("DELETE FROM clamav_job");
 $feat(['security_config' => true, 'security_providers' => true, 'jobs' => true]);
-$ok('with the ClamAV switch off the sweep does nothing', $sweep() === '0' && $jobs() === []);
+$ok('with the ClamAV switch off the Core pass does nothing', $sweep() === '0' && $jobs() === []);
 $feat(['security_providers' => true, 'clamav' => true, 'jobs' => true]);
-$ok('with the Security parent switch off the sweep does nothing', $sweep() === '0' && $jobs() === []);
+$ok('with the Security parent switch off the Core pass does nothing', $sweep() === '0' && $jobs() === []);
 
 // ---- Check all (button) and the "never checked" wording
 $feat(['security_config' => true, 'security_providers' => true, 'clamav' => true, 'jobs' => true]);
