@@ -427,6 +427,31 @@ function rivetSecAge(?int $seconds): string
     return $seconds < 3600 ? intdiv($seconds, 60) . ' min' : ($seconds < 172800 ? intdiv($seconds, 3600) . ' h' : intdiv($seconds, 86400) . ' d');
 }
 
+/** Open findings by severity as one proportional bar with a legend (CSS only; an empty set says so). @param array<string,mixed> $sev */
+function rivetSecSeverityBar(array $sev): string
+{
+    $levels = ['critical' => ['Critical', 'rmmx-sev-critical'], 'high' => ['High', 'rmmx-sev-high'], 'medium' => ['Medium', 'rmmx-sev-medium'], 'low' => ['Low', 'rmmx-sev-low']];
+    $total = 0;
+    foreach ($levels as $k => $_) {
+        $total += max(0, (int) ($sev[$k] ?? 0));
+    }
+    $o = '<div class="card mb-3"><div class="card-header"><h4 class="card-title mb-0">Open findings by severity</h4></div><div class="card-body">';
+    if ($total === 0) {
+        return $o . '<div class="text-muted"><i class="fas fa-check-circle text-success me-2" aria-hidden="true"></i>No open findings.</div></div></div>';
+    }
+    $bar = '';
+    $legend = '';
+    foreach ($levels as $k => [$label, $cls]) {
+        $n = max(0, (int) ($sev[$k] ?? 0));
+        if ($n > 0) {
+            $bar .= '<span class="' . $cls . '" style="width:' . round($n * 100 / $total, 2) . '%" title="' . rmmH($label . ': ' . $n) . '"></span>';
+        }
+        $legend .= '<span class="rmmx-sev-key"><i class="' . $cls . '" aria-hidden="true"></i>' . rmmH($label) . ' <strong>' . $n . '</strong></span>';
+    }
+
+    return $o . '<div class="rmmx-sev-bar" role="img" aria-label="Open findings by severity">' . $bar . '</div><div class="rmmx-sev-legend">' . $legend . '</div></div></div>';
+}
+
 function rivetSecOverviewPage(array $vm, array $ctx, array $clients): string
 {
     $page = '/agent/security.php';
@@ -457,6 +482,7 @@ function rivetSecOverviewPage(array $vm, array $ctx, array $clients): string
         ['icon' => 'fa-hourglass-half', 'value' => (string) (int) ($stale['signatures_count'] ?? 0), 'label' => 'Stale signatures', 'tone' => (int) ($stale['signatures_count'] ?? 0) > 0 ? 'warn' : 'neutral',
             'sub' => (int) ($stale['rules_count'] ?? 0) . ' stale rule sets'],
     ]);
+    $o .= rivetSecSeverityBar($sev);
     $ids = [];
     foreach (['top_devices', 'recent_threats'] as $k) {
         foreach (is_array($d[$k] ?? null) ? $d[$k] : [] as $x) {
@@ -981,8 +1007,15 @@ function rivetSecCfgProfilesPage(array $ctx, array $clients, int $clientId): str
     }
     $edit = rivetSecCan($ctx, 'config.edit', $clientId);
     $return = $page . '?client_id=' . $clientId;
+    $by = static fn (string $st): int => count(array_filter($v['items'], static fn (array $p): bool => (string) ($p['status'] ?? '') === $st));
+    $o .= rmmxKpiGrid([
+        ['icon' => 'fa-file-code', 'label' => 'Profiles', 'value' => count($v['items']), 'tone' => 'info'],
+        ['icon' => 'fa-pencil-alt', 'label' => 'Drafts', 'value' => $by('draft'), 'sub' => 'Not validated yet', 'tone' => 'neutral'],
+        ['icon' => 'fa-check-circle', 'label' => 'Validated', 'value' => $by('validated'), 'sub' => 'Ready to publish', 'tone' => 'ok'],
+        ['icon' => 'fa-rocket', 'label' => 'Published', 'value' => $by('published'), 'sub' => 'A numbered revision exists', 'tone' => 'ok'],
+    ]);
     if ($v['items'] === []) {
-        $o .= rmmxEmpty('file-code', 'No profiles yet', 'Create the first one below.');
+        $o .= rmmxEmpty('file-code', 'No profiles yet', $edit ? 'A profile holds the settings of a security tool for this client. Create the first one below.' : 'Nobody has written a profile for this client yet.', $edit ? '<a class="btn btn-primary" href="#np_name" onclick="document.getElementById(\'np_name\').focus()"><i class="fas fa-plus me-1" aria-hidden="true"></i>New profile</a>' : '');
     } else {
         $o .= '<div class="card mb-3"><div class="table-responsive"><table class="table table-vcenter card-table rmmx-tbl"><thead><tr><th>Name</th><th>Tool</th><th>Applies to</th><th>Format</th><th>State</th><th>Changed</th><th></th></tr></thead><tbody>';
         foreach ($v['items'] as $p) {

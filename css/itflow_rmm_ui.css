@@ -245,3 +245,13 @@ tr[hidden] { display: none; }
 .rmmx-pop > summary::-webkit-details-marker { display: none; }
 .rmmx-pop[open] { display: block; }
 .rmmx-pop-body { margin-top: .4rem; width: 20rem; max-width: 100%; white-space: normal; }
+
+/* Security overview: severity bar */
+.rmmx-sev-bar { display: flex; height: .9rem; border-radius: 999px; overflow: hidden; background: var(--bs-tertiary-bg, rgba(100, 116, 139, .2)); }
+.rmmx-sev-bar > span { display: block; height: 100%; }
+.rmmx-sev-legend { display: flex; flex-wrap: wrap; gap: .4rem 1.25rem; margin-top: .7rem; font-size: .85rem; }
+.rmmx-sev-key i { display: inline-block; width: .7rem; height: .7rem; border-radius: 50%; margin-right: .35rem; vertical-align: -.05rem; }
+.rmmx-sev-critical { background: #b42318; }
+.rmmx-sev-high { background: #e8590c; }
+.rmmx-sev-medium { background: #f2b01e; }
+.rmmx-sev-low { background: #5b8def; }
