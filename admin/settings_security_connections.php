@@ -1,7 +1,7 @@
 <?php
 
 /*
- * Administration > Endpoint agent > Security module > Connections: everything an administrator sets up to connect a security tool, per client: the Wazuh manager and indexer
+ * Administration > Endpoint agent > Security module > Connections: everything an administrator sets up to connect a security tool, per client or company-wide (a super administrator; a client's own connection overrides it): the Wazuh manager and indexer
  * URLs, the API credentials (stored sealed, never shown again), the CA or pin, the networks a manager may live in, "Test connection" and "Remove connection".
  * The Security menu pages only show what these connections report. Every call goes through RivetCore's technician API as the signed-in user (includes/security_ui.php), which applies the
  * switches, the client scope and security.manage / wazuh.manager.edit; agent/post/security.php additionally requires an administrator. Secrets are only sent, never read back.
@@ -35,6 +35,10 @@ foreach (['security_config' => 'Security', 'security_providers' => 'Provider con
 $ctx = ['uid' => (int) $session_user_id, 'name' => (string) $session_name, 'csrf' => (string) ($_SESSION['csrf_token'] ?? ''), 'perm' => rivetRmmAutoPerm($mysqli, (int) $session_user_id), 'mysqli' => $mysqli];
 echo $secBack;
 $sel = rivetSecClient($ctx, $_GET);
+// Company-wide is the default scope for a super administrator (RivetCore rc.88): no client chosen, or client_id=0. Anyone else works per client.
+if (rivetSecIsSuperAdmin($mysqli, (int) $session_user_id) && (!isset($_GET['client_id']) || $_GET['client_id'] === '0')) {
+    $sel['id'] = 0;
+}
 echo rivetSecWazuhAdminPage(rivetSecWazuhView($ctx, $sel['id']), $ctx, $sel['clients']);
 
 require_once "../includes/footer.php";

@@ -88,15 +88,21 @@ function rivetSecDefaultClient(\mysqli $mysqli, array $clients): int
     return (int) array_key_first($clients);
 }
 
+/** The query of a connection call: one client's own row, or (client 0) the company-wide one (RivetCore rc.88: scope=global). */
+function rivetSecScopeQuery(int $clientId): array
+{
+    return $clientId === 0 ? ['scope' => 'global'] : ['client_id' => (string) $clientId];
+}
+
 /** A client chooser (a GET form back to the same page). */
-function rivetSecClientPicker(string $page, array $clients, int $selected, bool $withAll = false): string
+function rivetSecClientPicker(string $page, array $clients, int $selected, bool $withAll = false, string $allLabel = 'All clients'): string
 {
     if (count($clients) < 2 && !$withAll) {
         return $clients === [] ? '' : '<p class="text-muted small mb-3">Client: <strong>' . rmmH(trim((string) reset($clients)) !== '' ? (string) reset($clients) : 'Unnamed client') . '</strong></p>';
     }
     $o = '<form method="get" action="' . rmmH($page) . '" class="rmmx-client-picker"><label for="sec-client" class="mb-0">Client</label>'
         . '<select id="sec-client" name="client_id" class="form-select form-select-sm w-auto" data-sec-autosubmit>'
-        . ($withAll ? '<option value="0"' . ($selected === 0 ? ' selected' : '') . '>All clients</option>' : '');
+        . ($withAll ? '<option value="0"' . ($selected === 0 ? ' selected' : '') . '>' . rmmH($allLabel) . '</option>' : '');
     foreach ($clients as $id => $name) {
         $o .= '<option value="' . (int) $id . '"' . ($id === $selected ? ' selected' : '') . '>' . rmmH(trim($name) !== '' ? $name : 'Unnamed client #' . (int) $id) . '</option>';
     }
@@ -129,7 +135,7 @@ function rivetSecHealthPill(string $status): string
  */
 function rivetSecWazuhView(array $ctx, int $clientId): array
 {
-    $vm = ['error' => '', 'client_id' => $clientId, 'schema' => [], 'integration' => null, 'super' => rivetSecIsSuperAdmin($ctx['mysqli'], $ctx['uid']), 'ready' => false, 'note' => ''];
+    $vm = ['error' => '', 'client_id' => $clientId, 'schema' => [], 'integration' => null, 'super' => rivetSecIsSuperAdmin($ctx['mysqli'], $ctx['uid']), 'ready' => false, 'note' => '', 'inherited' => null];
     $provider = null;
     try {
         $provider = rivetRmmModule($ctx['mysqli'])->securityProviders()->get('wazuh');
@@ -145,14 +151,20 @@ function rivetSecWazuhView(array $ctx, int $clientId): array
     }
     $vm['ready'] = true;
     $vm['schema'] = $provider->configSchema();
-    if ($clientId < 1) {
+    if ($clientId < 0 || ($clientId === 0 && !$vm['super'])) {
         return $vm;
     }
-    $r = rivetSecApi($ctx, 'GET', ['security_integrations', 'wazuh'], ['client_id' => (string) $clientId]);
+    $r = rivetSecApi($ctx, 'GET', ['security_integrations', 'wazuh'], rivetSecScopeQuery($clientId));
     if ($r['ok']) {
         $vm['integration'] = $r['data'];
     } elseif ($r['status'] !== 404) {
         $vm['error'] = $r['error'] !== '' ? $r['error'] : 'Could not read the connection.';
+    } elseif ($clientId > 0) {
+        // No row of its own: say when the company-wide connection serves this client (Core rc.88, effective=1).
+        $e = rivetSecApi($ctx, 'GET', ['security_integrations', 'wazuh'], ['client_id' => (string) $clientId, 'effective' => '1']);
+        if ($e['ok'] && ($e['data']['scope'] ?? '') === 'global') {
+            $vm['inherited'] = $e['data'];
+        }
     }
 
     return $vm;
@@ -165,12 +177,13 @@ const RIVET_SEC_ADMIN_CONNECTIONS = '/admin/settings_security_connections.php';
 function rivetSecWazuhAdminPage(array $vm, array $ctx, array $clients): string
 {
     $page = RIVET_SEC_ADMIN_CONNECTIONS;
-    $o = rmmxHead('shield-alt', 'Security connections: Wazuh', 'Each client brings its own Wazuh manager. Rivet reads its health, agents and findings; it does not copy the Wazuh index and does not change anything on the manager except groups (administrators only). The Security menu only shows what these connections report.');
-    $o .= rivetSecClientPicker($page, $clients, $vm['client_id']);
+    $global = $vm['client_id'] === 0;
+    $o = rmmxHead('shield-alt', 'Security connections: Wazuh', 'One Wazuh manager can serve every client (Company-wide), or a client can bring its own, which then replaces the company-wide one for that client. Rivet reads its health, agents and findings; it does not copy the Wazuh index and does not change anything on the manager except groups (administrators only). The Security menu only shows what these connections report.');
+    $o .= rivetSecClientPicker($page, $clients, $vm['client_id'], $vm['super'], 'Company-wide (every client without its own)');
     if ($vm['note'] !== '') {
         return $o . '<div class="alert alert-warning" role="alert">' . rmmH($vm['note']) . '</div>';
     }
-    if ($vm['client_id'] < 1) {
+    if ($vm['client_id'] < 0 || ($vm['client_id'] === 0 && !$vm['super'])) {
         return $o . rmmxEmpty('building', 'No client to show', 'You do not have access to any client.');
     }
     if ($vm['error'] !== '') {
@@ -181,10 +194,17 @@ function rivetSecWazuhAdminPage(array $vm, array $ctx, array $clients): string
     $return = $page . '?client_id=' . $vm['client_id'];
     $settings = is_array($cur['settings'] ?? null) ? $cur['settings'] : [];
     $secretNames = is_array($cur['secret_names'] ?? null) ? $cur['secret_names'] : [];
-    $o .= '<div class="card mb-3"><div class="card-header d-flex align-items-center"><h4 class="card-title mb-0 me-auto">Connection for ' . rmmH($ctx['client_name'] ?? ($clients[$vm['client_id']] ?? 'this client')) . '</h4>'
+    $who = $global ? 'every client without its own' : rmmH($ctx['client_name'] ?? ($clients[$vm['client_id']] ?? 'this client'));
+    if ($global) {
+        $o .= '<div class="alert alert-info" role="alert"><i class="fas fa-globe me-2" aria-hidden="true"></i>This one connection serves every client that has no Wazuh connection of its own. A client\'s own connection (even a disabled one) always wins, so a client can opt out. Only a super administrator can change it.</div>';
+    } elseif ($cur === null && is_array($vm['inherited'])) {
+        $o .= '<div class="alert alert-info" role="alert"><i class="fas fa-globe me-2" aria-hidden="true"></i>This client has no connection of its own: it uses the company-wide Wazuh connection'
+            . (empty($vm['inherited']['enabled']) ? ' (currently disabled)' : '') . '. Save a connection here to give it its own manager instead.' . ($vm['super'] ? ' <a href="' . $page . '?client_id=0">Open the company-wide connection</a>.' : '') . '</div>';
+    }
+    $o .= '<div class="card mb-3"><div class="card-header d-flex align-items-center"><h4 class="card-title mb-0 me-auto">' . ($global ? 'Company-wide connection' : 'Connection for ' . $who) . '</h4>'
         . ($cur === null ? rivetRmmUiPill('off', 'Not connected') : (!empty($cur['enabled']) ? rivetRmmUiPill('ok', 'Enabled') : rivetRmmUiPill('warn', 'Disabled'))) . '</div><div class="card-body">';
     $o .= '<form method="post" action="/agent/post/security.php" autocomplete="off">' . rivetRmmAutoHidden($ctx['csrf'], $return)
-        . '<input type="hidden" name="action" value="save_integration"><input type="hidden" name="provider" value="wazuh"><input type="hidden" name="client_id" value="' . (int) $vm['client_id'] . '"><div class="row g-3">';
+        . '<input type="hidden" name="action" value="save_integration"><input type="hidden" name="provider" value="wazuh"><input type="hidden" name="client_id" value="' . (int) $vm['client_id'] . '">' . ($global ? '<input type="hidden" name="scope" value="global">' : '') . '<div class="row g-3">';
     foreach ($vm['schema'] as $name => $f) {
         $label = (string) ($f['label'] ?? $name);
         $req = !empty($f['required']) && $cur === null ? ' required' : '';
@@ -213,8 +233,8 @@ function rivetSecWazuhAdminPage(array $vm, array $ctx, array $clients): string
     $o .= '<div class="mt-3 d-flex flex-wrap" style="gap:8px"><button type="submit" class="btn btn-primary"' . ($canManage ? '' : ' disabled') . '><i class="fas fa-save me-1" aria-hidden="true"></i>' . ($cur === null ? 'Connect' : 'Save') . '</button></div></form>';
     if ($cur !== null) {
         $o .= '<hr><div class="d-flex flex-wrap" style="gap:8px">'
-            . rivetRmmAutoActionForm('security', 'test_integration', ['provider' => 'wazuh', 'client_id' => $vm['client_id']], $ctx['csrf'], $return, '<i class="fas fa-plug me-1" aria-hidden="true"></i>Test connection', 'btn btn-outline-secondary', '', 'Asks the manager for its health now')
-            . rivetRmmAutoActionForm('security', 'delete_integration', ['provider' => 'wazuh', 'client_id' => $vm['client_id']], $ctx['csrf'], $return, '<i class="fas fa-trash me-1" aria-hidden="true"></i>Remove connection', 'btn btn-outline-danger', 'Remove this client\'s Wazuh connection? Stored passwords are deleted. Linked agents and findings stay.')
+            . rivetRmmAutoActionForm('security', 'test_integration', ['provider' => 'wazuh', 'client_id' => $vm['client_id']] + ($global ? ['scope' => 'global'] : []), $ctx['csrf'], $return, '<i class="fas fa-plug me-1" aria-hidden="true"></i>Test connection', 'btn btn-outline-secondary', '', 'Asks the manager for its health now')
+            . rivetRmmAutoActionForm('security', 'delete_integration', ['provider' => 'wazuh', 'client_id' => $vm['client_id']] + ($global ? ['scope' => 'global'] : []), $ctx['csrf'], $return, '<i class="fas fa-trash me-1" aria-hidden="true"></i>Remove connection', 'btn btn-outline-danger', $global ? 'Remove the company-wide Wazuh connection? Stored passwords are deleted. Clients with no connection of their own lose their Wazuh data feed; linked agents and findings stay.' : 'Remove this client\'s Wazuh connection? Stored passwords are deleted. Linked agents and findings stay.')
             . '</div>' . rivetRmmAutoConfirmModal();
     }
 
@@ -237,15 +257,18 @@ function rivetSecWazuhPage(array $vm, array $ctx, array $clients): string
     if ($vm['error'] !== '') {
         return $o . rivetSecError($vm['error']);
     }
-    $cur = $vm['integration'];
+    $own = $vm['integration'];
+    $cur = $own ?? $vm['inherited'];   // a client without its own row uses the company-wide connection (RivetCore rc.88)
+    $shared = $own === null && $cur !== null;
     $isAdmin = !empty($GLOBALS['session_is_admin']);
-    $adminLink = $isAdmin ? '<a class="btn btn-primary" href="' . RIVET_SEC_ADMIN_CONNECTIONS . '?client_id=' . $vm['client_id'] . '"><i class="fas fa-cog me-1" aria-hidden="true"></i>' . ($cur === null ? 'Set up in Administration' : 'Edit in Administration') . '</a>' : '';
+    $adminLink = $isAdmin ? '<a class="btn btn-primary" href="' . RIVET_SEC_ADMIN_CONNECTIONS . '?client_id=' . ($shared && $vm['super'] ? 0 : $vm['client_id']) . '"><i class="fas fa-cog me-1" aria-hidden="true"></i>' . ($cur === null ? 'Set up in Administration' : 'Edit in Administration') . '</a>' : '';
     if ($cur === null) {
         return $o . rmmxEmpty('plug', 'Not connected', $isAdmin ? 'This client is not connected to a Wazuh manager yet.' : 'This client is not connected to a Wazuh manager yet. An administrator sets connections up under Administration > Endpoint agent > Security module.', $adminLink);
     }
     $settings = is_array($cur['settings'] ?? null) ? $cur['settings'] : [];
-    $o .= '<div class="card mb-3"><div class="card-header d-flex align-items-center"><h4 class="card-title mb-0 me-auto">Connection for ' . rmmH((string) ($clients[$vm['client_id']] ?? 'this client')) . '</h4>'
+    $o .= '<div class="card mb-3"><div class="card-header d-flex align-items-center"><h4 class="card-title mb-0 me-auto">' . ($shared ? 'Company-wide connection' : 'Connection for ' . rmmH((string) ($clients[$vm['client_id']] ?? 'this client'))) . '</h4>'
         . (!empty($cur['enabled']) ? rivetRmmUiPill('ok', 'Enabled') : rivetRmmUiPill('warn', 'Disabled')) . '</div><div class="card-body">'
+        . ($shared ? '<p class="small text-muted">This client has no connection of its own, so it uses the company-wide one.</p>' : '')
         . '<dl class="row mb-3"><dt class="col-sm-3">Manager</dt><dd class="col-sm-9">' . rmmH((string) ($settings['manager_url'] ?? '-')) . '</dd>'
         . '<dt class="col-sm-3">API user</dt><dd class="col-sm-9">' . rmmH((string) ($settings['api_user'] ?? '-')) . '</dd></dl>'
         . ($adminLink !== '' ? $adminLink : '<p class="small text-muted mb-0">Changing or testing the connection is done by an administrator under Administration > Endpoint agent > Security module.</p>')
@@ -729,7 +752,7 @@ function rivetSecAgentsView(array $ctx, int $clientId): array
     if ($clientId < 1) {
         return $vm;
     }
-    $conn = rivetSecApi($ctx, 'GET', ['security_integrations', 'wazuh'], ['client_id' => (string) $clientId]);   // no connection is an empty state, not a manager error
+    $conn = rivetSecApi($ctx, 'GET', ['security_integrations', 'wazuh'], ['client_id' => (string) $clientId, 'effective' => '1']);   // own row, else the company-wide one; no connection is an empty state, not a manager error
     if ($conn['status'] === 404) {
         $vm['none'] = true;
 
