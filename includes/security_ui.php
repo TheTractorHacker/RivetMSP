@@ -634,12 +634,15 @@ function rivetSecClamavPage(array $vm, array $ctx, array $clients): string
     }
     $manage = rivetSecCan($ctx, 'security.manage', $vm['client_id']);
     $return = $page . '?client_id=' . $vm['client_id'];
+    $never = count(array_filter($vm['devices'], static fn (array $d): bool => !$d['reported']));
+    $o .= '<div class="d-flex align-items-center flex-wrap mb-3" style="gap:8px"><span class="text-muted small me-auto">' . count($vm['devices']) . ' computer' . (count($vm['devices']) === 1 ? '' : 's') . ($never > 0 ? ', ' . $never . ' never checked' : ', all have reported') . '</span>'
+        . rivetRmmAutoActionForm('security', 'clamav_status_all', ['client_id' => $vm['client_id']], $ctx['csrf'], $return, '<i class="fas fa-sync me-1" aria-hidden="true"></i>Check all', 'btn btn-sm btn-primary', '', 'Ask every computer of this client what ClamAV version and signatures it has') . '</div>';
     $t = '<div class="card"><div class="table-responsive"><table class="table table-vcenter card-table rmmx-tbl"><thead><tr><th>Computer</th><th>ClamAV</th><th>State</th><th>Signatures</th><th>Last reported</th><th></th></tr></thead><tbody>';
     foreach ($vm['devices'] as $d) {
         $name = rmmH($d['hostname'] !== '' ? $d['hostname'] : 'Device ' . $d['device_id']);
         $host = $d['asset_id'] > 0 ? '<a href="/agent/asset_details.php?asset_id=' . $d['asset_id'] . '">' . $name . '</a>' : $name;
         if (!$d['reported']) {
-            $state = rivetRmmUiPill('off', 'Not checked yet');
+            $state = rivetRmmUiPill('off', 'Never checked');
             $ver = '<span class="text-muted">-</span>';
             $sig = '<span class="text-muted">-</span>';
         } else {
@@ -665,7 +668,7 @@ function rivetSecClamavPage(array $vm, array $ctx, array $clients): string
     }
 
     return $o . $t . '</tbody></table></div></div>' . ($vm['capped'] ? '<p class="small text-muted mt-2">Showing the first 200 computers.</p>' : '')
-        . '<p class="small text-muted mt-2">A check or a scan is a signed job; the computer answers at its next check-in and the result appears here and under Threat detections. Needs the Jobs switch and an agent built with ClamAV support.</p>';
+        . '<p class="small text-muted mt-2">A check or a scan is a signed job; the computer answers at its next check-in and the result appears here and under Threat detections. Every computer is also asked about once a day by the hourly cron. Needs the Jobs switch and an agent built with ClamAV support.</p>';
 }
 
 /**
