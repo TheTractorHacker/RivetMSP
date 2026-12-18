@@ -44,7 +44,7 @@ $grow = fn () => $m->query("SELECT * FROM security_integration WHERE client_id =
 
 // ---- the page: Company-wide is the default for a super administrator
 [$st, , $b] = scratchHttp($app, 'GET', $page, null, 'ada');
-$ok("super admin: opens on the company-wide connection ($st)", $st === 200 && str_contains($b, 'Company-wide connection') && str_contains($b, 'name="scope" value="global"') && str_contains($b, 'Not connected'));
+$ok("super admin: opens on the company-wide connection ($st)", $st === 200 && str_contains($b, 'Serves every client without its own') && str_contains($b, 'name="scope" value="global"') && str_contains($b, 'Not connected'));
 $ok('the chooser offers Company-wide and the clients', str_contains($b, 'Company-wide (every client without its own)') && str_contains($b, 'Alpha Co') && str_contains($b, 'Beta Co'));
 
 // ---- save the company-wide connection
@@ -60,7 +60,7 @@ $ok('the page shows it, says the password is set, never prints it', str_contains
 
 // ---- a client without its own row uses it
 [, , $b] = scratchHttp($app, 'GET', $page . '?client_id=5', null, 'ada');
-$ok('client page: no own connection, the company-wide one is named and linked', str_contains($b, 'uses the company-wide Wazuh connection') && str_contains($b, 'client_id=0') && str_contains($b, 'Not connected'));
+$ok('client page: no own connection, the company-wide one is named and linked', str_contains($b, 'uses the company-wide Wazuh connection') && str_contains($b, 'client_id=0') && str_contains($b, 'This client has no connection of its own'));
 [, , $b] = scratchHttp($app, 'GET', '/agent/security_wazuh.php?client_id=5', null, 'tess');
 $ok('technician: the Wazuh tab shows the company-wide connection (no secrets, no form)', str_contains($b, 'Company-wide connection') && str_contains($b, $ip) && !str_contains($b, 'name="manager_url"') && !str_contains($b, 'Gl0bal-PW'));
 [, , $b] = scratchHttp($app, 'GET', '/agent/security_agents.php?client_id=5', null, 'ada');
