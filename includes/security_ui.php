@@ -170,15 +170,53 @@ function rivetSecWazuhView(array $ctx, int $clientId): array
     return $vm;
 }
 
+/** The latest health answer of Wazuh for one client, or (company-wide) for any client it serves: ['status','message','checked_at'] or null. */
+function rivetSecWazuhLastHealth(\mysqli $mysqli, int $clientId): ?array
+{
+    $where = $clientId > 0 ? ' AND client_id = ' . $clientId : '';
+    $r = @mysqli_query($mysqli, "SELECT status, message, checked_at FROM security_provider_health WHERE provider = 'wazuh'" . $where . ' ORDER BY checked_at DESC LIMIT 1');
+    $row = $r ? mysqli_fetch_assoc($r) : null;
+
+    return is_array($row) ? $row : null;
+}
+
 /** Where the connection settings live (Administration > Endpoint agent > Security module). */
 const RIVET_SEC_ADMIN_CONNECTIONS = '/admin/settings_security_connections.php';
+
+/** The input of one connection field (secrets are password boxes that never hold a value). */
+function rivetSecConnField(string $name, array $f, ?array $cur, array $settings, array $secretNames, bool $super, string $help): string
+{
+    $id = 'sec_f_' . $name;
+    $req = !empty($f['required']) && $cur === null ? ' required' : '';
+    $o = '<label class="form-label" for="' . rmmH($id) . '">' . rmmH((string) ($f['label'] ?? $name)) . (!empty($f['required']) ? ' <span class="text-danger" aria-hidden="true">*</span>' : '') . '</label>';
+    if (!empty($f['secret'])) {
+        $isSet = in_array($name, $secretNames, true);
+        $o .= '<input type="password" class="form-control" id="' . rmmH($id) . '" name="secret_' . rmmH($name) . '" autocomplete="new-password" maxlength="1024"' . ($isSet ? '' : $req) . ' placeholder="' . ($isSet ? 'Set. Leave empty to keep it.' : 'Not set') . '">';
+        if ($isSet) {
+            $o .= '<div class="form-check mt-1"><input type="checkbox" class="form-check-input" id="' . rmmH($id) . '_clear" name="clear_' . rmmH($name) . '" value="1"><label class="form-check-label small" for="' . rmmH($id) . '_clear">Remove the stored value</label></div>';
+        }
+    } elseif (($f['type'] ?? 'string') === 'list') {
+        $val = implode("\n", array_map('strval', is_array($settings[$name] ?? null) ? $settings[$name] : []));
+        $locked = !$super;
+        $o .= '<textarea class="form-control" rows="3" id="' . rmmH($id) . '" name="' . rmmH($name) . '"' . ($locked ? ' readonly' : '') . ' placeholder="10.0.0.0/24">' . rmmH($val) . '</textarea>';
+        $help .= ($locked ? ' Only a super administrator can change this.' : '');
+    } elseif ($name === 'ca_pem') {
+        $o .= '<textarea class="form-control font-monospace" rows="4" id="' . rmmH($id) . '" name="' . rmmH($name) . '" placeholder="-----BEGIN CERTIFICATE-----">' . rmmH((string) ($settings[$name] ?? '')) . '</textarea>';
+    } else {
+        $o .= '<input type="text" class="form-control" id="' . rmmH($id) . '" name="' . rmmH($name) . '" value="' . rmmH((string) ($settings[$name] ?? '')) . '" maxlength="2048"' . $req . '>';
+    }
+
+    return $o . ($help !== '' ? '<div class="form-text">' . rmmH(trim($help)) . '</div>' : '');
+}
 
 /** The connection form and its actions: the Administration page (administrators only; agent/post/security.php checks again). */
 function rivetSecWazuhAdminPage(array $vm, array $ctx, array $clients): string
 {
     $page = RIVET_SEC_ADMIN_CONNECTIONS;
     $global = $vm['client_id'] === 0;
-    $o = rmmxHead('shield-alt', 'Security connections: Wazuh', 'One Wazuh manager can serve every client (Company-wide), or a client can bring its own, which then replaces the company-wide one for that client. Rivet reads its health, agents and findings; it does not copy the Wazuh index and does not change anything on the manager except groups (administrators only). The Security menu only shows what these connections report.');
+    $cur = $vm['integration'];
+    $inh = $cur === null && is_array($vm['inherited']) ? $vm['inherited'] : null;
+    $o = rmmxHead('shield-alt', 'Security connections: Wazuh', 'Connect Wazuh once for every client, or give a client its own manager. Rivet reads the manager\'s health, agents and findings; it does not copy the Wazuh index and changes nothing on the manager except groups.');
     $o .= rivetSecClientPicker($page, $clients, $vm['client_id'], $vm['super'], 'Company-wide (every client without its own)');
     if ($vm['note'] !== '') {
         return $o . '<div class="alert alert-warning" role="alert">' . rmmH($vm['note']) . '</div>';
@@ -189,56 +227,72 @@ function rivetSecWazuhAdminPage(array $vm, array $ctx, array $clients): string
     if ($vm['error'] !== '') {
         return $o . rivetSecError($vm['error']);
     }
-    $cur = $vm['integration'];
-    $canManage = true;   // the form is always shown; Core refuses a role without security.manage with its own sentence
     $return = $page . '?client_id=' . $vm['client_id'];
     $settings = is_array($cur['settings'] ?? null) ? $cur['settings'] : [];
     $secretNames = is_array($cur['secret_names'] ?? null) ? $cur['secret_names'] : [];
     $who = $global ? 'every client without its own' : rmmH($ctx['client_name'] ?? ($clients[$vm['client_id']] ?? 'this client'));
+    $scopeField = $global ? ['scope' => 'global'] : [];
+
+    // ---- status summary
+    $h = $cur !== null ? rivetSecWazuhLastHealth($ctx['mysqli'], $vm['client_id']) : null;
+    $connTone = $cur === null ? ($inh !== null ? 'info' : 'neutral') : (!empty($cur['enabled']) ? 'ok' : 'warn');
+    $connWord = $cur === null ? ($inh !== null ? 'Company-wide' : 'Not connected') : (!empty($cur['enabled']) ? 'Enabled' : 'Disabled');
+    $healthWord = $h === null ? 'Not tested yet' : ['ok' => 'Healthy', 'degraded' => 'Degraded', 'down' => 'Down'][(string) $h['status']] ?? 'Unknown';
+    $healthTone = $h === null ? 'neutral' : ['ok' => 'ok', 'degraded' => 'warn', 'down' => 'danger'][(string) $h['status']] ?? 'neutral';
+    $o .= '<div class="rmmx-text-kpis">' . rmmxKpiGrid([
+        ['icon' => $global ? 'fa-globe' : 'fa-building', 'label' => 'Scope', 'value' => $global ? 'Company-wide' : 'This client', 'sub' => $global ? 'Serves every client without its own' : 'Replaces the company-wide connection', 'tone' => 'info'],
+        ['icon' => 'fa-plug', 'label' => 'Connection', 'value' => $connWord, 'sub' => $cur === null && $inh === null ? 'Fill in step 1 to connect' : ($inh !== null ? 'This client has no connection of its own' : (string) ($settings['manager_url'] ?? '')), 'tone' => $connTone],
+        ['icon' => 'fa-heartbeat', 'label' => 'Manager health', 'value' => $healthWord, 'sub' => $h === null ? 'Press Test connection' : trim((string) $h['message']) . ' ' . (string) ($h['checked_at'] ?? ''), 'tone' => $healthTone],
+    ]) . '</div>';
     if ($global) {
         $o .= '<div class="alert alert-info" role="alert"><i class="fas fa-globe me-2" aria-hidden="true"></i>This one connection serves every client that has no Wazuh connection of its own. A client\'s own connection (even a disabled one) always wins, so a client can opt out. Only a super administrator can change it.</div>';
-    } elseif ($cur === null && is_array($vm['inherited'])) {
-        $o .= '<div class="alert alert-info" role="alert"><i class="fas fa-globe me-2" aria-hidden="true"></i>This client has no connection of its own: it uses the company-wide Wazuh connection'
-            . (empty($vm['inherited']['enabled']) ? ' (currently disabled)' : '') . '. Save a connection here to give it its own manager instead.' . ($vm['super'] ? ' <a href="' . $page . '?client_id=0">Open the company-wide connection</a>.' : '') . '</div>';
-    }
-    $o .= '<div class="card mb-3"><div class="card-header d-flex align-items-center"><h4 class="card-title mb-0 me-auto">' . ($global ? 'Company-wide connection' : 'Connection for ' . $who) . '</h4>'
-        . ($cur === null ? rivetRmmUiPill('off', 'Not connected') : (!empty($cur['enabled']) ? rivetRmmUiPill('ok', 'Enabled') : rivetRmmUiPill('warn', 'Disabled'))) . '</div><div class="card-body">';
-    $o .= '<form method="post" action="/agent/post/security.php" autocomplete="off">' . rivetRmmAutoHidden($ctx['csrf'], $return)
-        . '<input type="hidden" name="action" value="save_integration"><input type="hidden" name="provider" value="wazuh"><input type="hidden" name="client_id" value="' . (int) $vm['client_id'] . '">' . ($global ? '<input type="hidden" name="scope" value="global">' : '') . '<div class="row g-3">';
-    foreach ($vm['schema'] as $name => $f) {
-        $label = (string) ($f['label'] ?? $name);
-        $req = !empty($f['required']) && $cur === null ? ' required' : '';
-        $id = 'sec_f_' . $name;
-        $o .= '<div class="col-md-6"><label class="form-label" for="' . rmmH($id) . '">' . rmmH($label) . (!empty($f['required']) ? ' <span class="text-danger" aria-hidden="true">*</span>' : '') . '</label>';
-        if (!empty($f['secret'])) {
-            $isSet = in_array($name, $secretNames, true);
-            $o .= '<input type="password" class="form-control" id="' . rmmH($id) . '" name="secret_' . rmmH($name) . '" autocomplete="new-password" maxlength="1024"' . ($isSet ? '' : $req)
-                . ' placeholder="' . ($isSet ? 'Set. Leave empty to keep it.' : 'Not set') . '">';
-            if ($isSet) {
-                $o .= '<div class="form-check mt-1"><input type="checkbox" class="form-check-input" id="' . rmmH($id) . '_clear" name="clear_' . rmmH($name) . '" value="1"><label class="form-check-label small" for="' . rmmH($id) . '_clear">Remove the stored value</label></div>';
-            }
-        } elseif (($f['type'] ?? 'string') === 'list') {
-            $val = implode("\n", array_map('strval', is_array($settings[$name] ?? null) ? $settings[$name] : []));
-            $locked = !$vm['super'];
-            $o .= '<textarea class="form-control" rows="3" id="' . rmmH($id) . '" name="' . rmmH($name) . '"' . ($locked ? ' readonly' : '') . ' placeholder="10.0.0.0/24">' . rmmH($val) . '</textarea>'
-                . '<div class="form-text">One per line.' . ($locked ? ' Only a super administrator can change this.' : '') . '</div>';
-        } elseif ($name === 'ca_pem') {
-            $o .= '<textarea class="form-control font-monospace" rows="4" id="' . rmmH($id) . '" name="' . rmmH($name) . '" placeholder="-----BEGIN CERTIFICATE-----">' . rmmH((string) ($settings[$name] ?? '')) . '</textarea>';
-        } else {
-            $o .= '<input type="text" class="form-control" id="' . rmmH($id) . '" name="' . rmmH($name) . '" value="' . rmmH((string) ($settings[$name] ?? '')) . '" maxlength="2048"' . $req . '>';
-        }
-        $o .= '</div>';
-    }
-    $o .= '</div><div class="form-check form-switch mt-3"><input type="checkbox" class="form-check-input" id="sec_enabled" name="enabled" value="1"' . ($cur === null || !empty($cur['enabled']) ? ' checked' : '') . '><label class="form-check-label" for="sec_enabled">Connection enabled</label></div>';
-    $o .= '<div class="mt-3 d-flex flex-wrap" style="gap:8px"><button type="submit" class="btn btn-primary"' . ($canManage ? '' : ' disabled') . '><i class="fas fa-save me-1" aria-hidden="true"></i>' . ($cur === null ? 'Connect' : 'Save') . '</button></div></form>';
-    if ($cur !== null) {
-        $o .= '<hr><div class="d-flex flex-wrap" style="gap:8px">'
-            . rivetRmmAutoActionForm('security', 'test_integration', ['provider' => 'wazuh', 'client_id' => $vm['client_id']] + ($global ? ['scope' => 'global'] : []), $ctx['csrf'], $return, '<i class="fas fa-plug me-1" aria-hidden="true"></i>Test connection', 'btn btn-outline-secondary', '', 'Asks the manager for its health now')
-            . rivetRmmAutoActionForm('security', 'delete_integration', ['provider' => 'wazuh', 'client_id' => $vm['client_id']] + ($global ? ['scope' => 'global'] : []), $ctx['csrf'], $return, '<i class="fas fa-trash me-1" aria-hidden="true"></i>Remove connection', 'btn btn-outline-danger', $global ? 'Remove the company-wide Wazuh connection? Stored passwords are deleted. Clients with no connection of their own lose their Wazuh data feed; linked agents and findings stay.' : 'Remove this client\'s Wazuh connection? Stored passwords are deleted. Linked agents and findings stay.')
-            . '</div>' . rivetRmmAutoConfirmModal();
+    } elseif ($inh !== null) {
+        $o .= '<div class="alert alert-info" role="alert"><i class="fas fa-globe me-2" aria-hidden="true"></i>This client has no connection of its own: it uses the company-wide Wazuh connection' . (empty($inh['enabled']) ? ' (currently disabled)' : '') . '. Save a connection below to give it its own manager instead.' . ($vm['super'] ? ' <a href="' . $page . '?client_id=0">Open the company-wide connection</a>.' : '') . '</div>';
     }
 
-    return $o . '<p class="small text-muted mt-3 mb-0">Passwords are stored sealed and never shown again. An internal manager (the usual case) needs its network listed under "Internal networks"; loopback, link-local and cloud-metadata addresses are never allowed.</p></div></div>';
+    // ---- the form, in four steps
+    $help = [
+        'manager_url' => 'The Wazuh server API, usually https://host:55000.',
+        'api_user' => 'An API user with read access (and group edit only if Rivet should manage groups).',
+        'api_password' => 'Stored sealed; never shown again.',
+        'indexer_url' => 'Optional. Needed for findings (vulnerabilities and alerts). Usually https://host:9200.',
+        'indexer_user' => 'A read-only indexer user.',
+        'indexer_password' => 'Stored sealed; never shown again.',
+        'dashboard_url' => 'Optional. Adds "Open in Wazuh" links.',
+        'dashboard_link_template' => 'Optional. Placeholders: {agent_id}, {kind}.',
+        'ca_pem' => 'Paste the manager\'s CA certificate if it is not signed by a public CA. Empty uses the system store. TLS is always verified.',
+        'allowed_networks' => 'One per line. An internal manager must sit inside one of these; loopback, link-local and cloud-metadata addresses are never allowed.',
+    ];
+    $steps = [
+        ['1', 'Manager API', 'Where Rivet reaches the Wazuh manager.', ['manager_url', 'api_user', 'api_password']],
+        ['2', 'Indexer (optional)', 'Findings come from the Wazuh indexer.', ['indexer_url', 'indexer_user', 'indexer_password']],
+        ['3', 'Dashboard links (optional)', 'Lets a finding open in the Wazuh dashboard.', ['dashboard_url', 'dashboard_link_template']],
+        ['4', 'Network and certificate', 'How the connection is allowed to leave this server.', ['ca_pem', 'allowed_networks']],
+    ];
+    $o .= '<form method="post" action="/agent/post/security.php" autocomplete="off">' . rivetRmmAutoHidden($ctx['csrf'], $return)
+        . '<input type="hidden" name="action" value="save_integration"><input type="hidden" name="provider" value="wazuh"><input type="hidden" name="client_id" value="' . (int) $vm['client_id'] . '">' . ($global ? '<input type="hidden" name="scope" value="global">' : '');
+    foreach ($steps as [$n, $title, $sub, $names]) {
+        $o .= '<div class="card mb-3 rmmx-step"><div class="card-header"><span class="rmmx-step-n" aria-hidden="true">' . $n . '</span><div><h4 class="card-title mb-0">' . rmmH($title) . '</h4><div class="small text-muted">' . rmmH($sub) . '</div></div></div><div class="card-body"><div class="row g-3">';
+        foreach ($names as $name) {
+            if (!isset($vm['schema'][$name])) {
+                continue;
+            }
+            $wide = in_array($name, ['ca_pem', 'allowed_networks'], true) ? 'col-md-6' : 'col-md-' . (count($names) === 3 ? '4' : '6');
+            $o .= '<div class="' . $wide . '">' . rivetSecConnField($name, $vm['schema'][$name], $cur, $settings, $secretNames, $vm['super'], $help[$name] ?? '') . '</div>';
+        }
+        $o .= '</div></div></div>';
+    }
+    $o .= '<div class="card mb-3 rmmx-step"><div class="card-body d-flex flex-wrap align-items-center" style="gap:1rem"><div class="form-check form-switch mb-0"><input type="checkbox" class="form-check-input" id="sec_enabled" name="enabled" value="1"' . ($cur === null || !empty($cur['enabled']) ? ' checked' : '') . '><label class="form-check-label" for="sec_enabled">Connection enabled</label></div>'
+        . '<button type="submit" class="btn btn-primary ms-auto"><i class="fas fa-save me-1" aria-hidden="true"></i>' . ($cur === null ? 'Connect' : 'Save changes') . '</button></div></div></form>';
+    // ---- test and remove
+    if ($cur !== null) {
+        $o .= '<div class="card mb-3"><div class="card-header"><h4 class="card-title mb-0">Test and remove</h4></div><div class="card-body"><p class="small text-muted mb-3">Test asks the manager for its health right now and shows the answer at the top of the page. ' . ($global ? 'The company-wide test goes through a client it serves.' : '') . '</p><div class="d-flex flex-wrap" style="gap:8px">'
+            . rivetRmmAutoActionForm('security', 'test_integration', ['provider' => 'wazuh', 'client_id' => $vm['client_id']] + $scopeField, $ctx['csrf'], $return, '<i class="fas fa-plug me-1" aria-hidden="true"></i>Test connection', 'btn btn-outline-primary', '', 'Asks the manager for its health now')
+            . rivetRmmAutoActionForm('security', 'delete_integration', ['provider' => 'wazuh', 'client_id' => $vm['client_id']] + $scopeField, $ctx['csrf'], $return, '<i class="fas fa-trash me-1" aria-hidden="true"></i>Remove connection', 'btn btn-outline-danger', $global ? 'Remove the company-wide Wazuh connection? Stored passwords are deleted. Clients with no connection of their own lose their Wazuh data feed; linked agents and findings stay.' : 'Remove this client\'s Wazuh connection? Stored passwords are deleted. Linked agents and findings stay.')
+            . '</div></div></div>' . rivetRmmAutoConfirmModal();
+    }
+
+    return $o;
 }
 
 
@@ -630,12 +684,20 @@ function rivetSecClamavPage(array $vm, array $ctx, array $clients): string
         return $o . rivetSecError($vm['error']);
     }
     if ($vm['devices'] === []) {
-        return $o . rmmxEmpty('desktop', 'No enrolled computers', 'Enrol a computer with the endpoint agent first.');
+        return $o . rmmxEmpty('desktop', 'No enrolled computers', 'ClamAV is checked through the endpoint agent. Enrol a computer for this client first.', '<a class="btn btn-primary" href="/agent/rmm_fleet.php">Open the agent fleet</a>');
     }
     $manage = rivetSecCan($ctx, 'security.manage', $vm['client_id']);
     $return = $page . '?client_id=' . $vm['client_id'];
     $never = count(array_filter($vm['devices'], static fn (array $d): bool => !$d['reported']));
-    $o .= '<div class="d-flex align-items-center flex-wrap mb-3" style="gap:8px"><span class="text-muted small me-auto">' . count($vm['devices']) . ' computer' . (count($vm['devices']) === 1 ? '' : 's') . ($never > 0 ? ', ' . $never . ' never checked' : ', all have reported') . '</span>'
+    $healthy = count(array_filter($vm['devices'], static fn (array $d): bool => $d['reported'] && $d['health'] === 'ok' && !($d['sig_age'] !== null && $d['sig_age'] > 259200)));
+    $attention = count($vm['devices']) - $never - $healthy;
+    $o .= rmmxKpiGrid([
+        ['icon' => 'fa-desktop', 'label' => 'Computers', 'value' => count($vm['devices']), 'tone' => 'info'],
+        ['icon' => 'fa-check-circle', 'label' => 'Healthy', 'value' => $healthy, 'sub' => 'Running, signatures current', 'tone' => 'ok'],
+        ['icon' => 'fa-exclamation-triangle', 'label' => 'Needs attention', 'value' => $attention, 'sub' => 'Degraded, down or stale signatures', 'tone' => 'warn'],
+        ['icon' => 'fa-question-circle', 'label' => 'Never checked', 'value' => $never, 'sub' => 'Asked hourly by the cron', 'tone' => 'neutral'],
+    ]);
+    $o .= '<div class="d-flex align-items-center flex-wrap mb-3" style="gap:8px"><h4 class="mb-0 me-auto">Computers</h4>'
         . rivetRmmAutoActionForm('security', 'clamav_status_all', ['client_id' => $vm['client_id']], $ctx['csrf'], $return, '<i class="fas fa-sync me-1" aria-hidden="true"></i>Check all', 'btn btn-sm btn-primary', '', 'Ask every computer of this client what ClamAV version and signatures it has') . '</div>';
     $t = '<div class="card"><div class="table-responsive"><table class="table table-vcenter card-table rmmx-tbl"><thead><tr><th>Computer</th><th>ClamAV</th><th>State</th><th>Signatures</th><th>Last reported</th><th></th></tr></thead><tbody>';
     foreach ($vm['devices'] as $d) {
@@ -655,8 +717,8 @@ function rivetSecClamavPage(array $vm, array $ctx, array $clients): string
         $check = rivetRmmAutoActionForm('security', 'clamav_status', ['client_id' => $vm['client_id'], 'device_id' => $d['device_id']], $ctx['csrf'], $return, 'Check now', 'btn btn-sm btn-outline-secondary', '', 'Ask the computer what ClamAV version and signatures it has');
         $scan = '';
         if ($manage) {
-            $scan = '<details class="d-inline-block align-top"><summary class="btn btn-sm btn-outline-secondary">Scan...</summary>'
-                . '<form method="post" action="/agent/post/security.php" class="card card-body mt-1 position-absolute shadow" style="z-index:5;min-width:300px">' . rivetRmmAutoHidden($ctx['csrf'], $return)
+            $scan = '<details class="rmmx-pop"><summary class="btn btn-sm btn-outline-secondary">Scan...</summary>'
+                . '<form method="post" action="/agent/post/security.php" class="card card-body shadow rmmx-pop-body">' . rivetRmmAutoHidden($ctx['csrf'], $return)
                 . '<input type="hidden" name="action" value="clamav_scan"><input type="hidden" name="client_id" value="' . $vm['client_id'] . '"><input type="hidden" name="device_id" value="' . $d['device_id'] . '">'
                 . '<label class="form-label small" for="sp' . $d['device_id'] . '">Folders to scan (one full path per line)</label>'
                 . '<textarea class="form-control form-control-sm" rows="3" id="sp' . $d['device_id'] . '" name="paths" required placeholder="' . ($d['os'] === 'windows' ? 'C:\\Users' : '/home') . '"></textarea>'

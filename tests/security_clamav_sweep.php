@@ -44,7 +44,7 @@ $feat(['security_config' => true, 'security_providers' => true, 'clamav' => true
 scratchHttp($app, 'POST', '/login.php', ['login' => 1, 'email' => 'ada@scratch.test', 'password' => $pw], 'ada');
 [, , $b] = scratchHttp($app, 'GET', '/agent/security_clamav.php?client_id=5', null, 'ada');
 preg_match('/name="csrf_token" value="([^"]+)"/', $b, $c); $csrf = $c[1] ?? '';
-$ok('the ClamAV page says Never checked, counts them (one), and offers Check all and Check now', str_contains($b, 'Never checked') && str_contains($b, '1 never checked') && str_contains($b, 'value="clamav_status_all"') && str_contains($b, 'value="clamav_status"'));
+$ok('the ClamAV page says Never checked, counts them (one), and offers Check all and Check now', str_contains($b, 'Never checked') && (bool) preg_match('#rmmx-kpi-value[^>]*>1</span><span class="rmmx-kpi-label[^>]*>Never checked#', $b) && str_contains($b, 'value="clamav_status_all"') && str_contains($b, 'value="clamav_status"'));
 scratchHttp($app, 'POST', '/agent/post/security.php', ['csrf_token' => $csrf, 'return' => '/agent/security_clamav.php?client_id=5', 'action' => 'clamav_status_all', 'client_id' => 5], 'ada', '127.0.0.1', ['Referer: ' . $app['base'] . '/agent/security_clamav.php']);
 $ok('Check all queues one status job per enrolled computer (three), none for the revoked one', array_column($jobs(), 'device_id') === [20, 21, 22]);
 echo $fail ? "FAILED $fail\n" : "ALL PASS\n"; exit($fail ? 1 : 0);
