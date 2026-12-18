@@ -95,13 +95,22 @@ if (in_array($action, ['wazuh_sync', 'wazuh_group_create', 'wazuh_group_assign']
     $r = rivetSecApi($ctx, 'POST', ['wazuh', 'groups', $group, 'assign'], [], ['client_id' => $client, 'device_id' => $dev]);
     rivetRmmAutoDone($r, 'Added to the group in Wazuh.', $ret);
 }
-if ($client < 1 || $provider !== 'wazuh') {
+// Company-wide connection (RivetCore rc.88): scope=global, no client. Only a super administrator may touch it; Core checks the same rule again.
+$global = rivetRmmAutoStr('scope', 10) === 'global';
+if ($global) {
+    $client = 0;
+}
+if (($client < 1 && !$global) || $provider !== 'wazuh') {
     rivetRmmAutoDone(['ok' => false, 'status' => 422, 'error' => 'Choose a client first.'], '', $ret);
 }
 $segments = ['security_integrations', $provider];
+$scopeQuery = rivetSecScopeQuery($client);
 // Connection settings (URL, credentials, CA, test, remove) are Administration settings: administrators only, on top of Core's own checks (the switch, the client scope, security.manage / wazuh.manager.edit).
 if (empty($session_is_admin)) {
     rivetRmmAutoDone(['ok' => false, 'status' => 403, 'error' => 'Connections are set up by an administrator under Administration > Endpoint agent > Security module.'], '', $ret);
+}
+if ($global && !rivetSecIsSuperAdmin($mysqli, $ctx['uid'])) {
+    rivetRmmAutoDone(['ok' => false, 'status' => 403, 'error' => 'The company-wide connection can only be changed by a super administrator.'], '', $ret);
 }
 
 switch ($action) {
@@ -110,7 +119,7 @@ switch ($action) {
         if ($schema === null) {
             rivetRmmAutoDone(['ok' => false, 'status' => 404, 'error' => 'That provider is not available.'], '', $ret);
         }
-        $cur = rivetSecApi($ctx, 'GET', $segments, ['client_id' => (string) $client]);
+        $cur = rivetSecApi($ctx, 'GET', $segments, $scopeQuery);
         $exists = $cur['ok'];
         if (!$exists && $cur['status'] !== 404) {
             rivetRmmAutoDone($cur, '', $ret);
@@ -150,14 +159,14 @@ switch ($action) {
                 }
             }
         }
-        $body = ['client_id' => $client, 'enabled' => !empty($_POST['enabled']), 'settings' => $settings];
+        $body = ($global ? [] : ['client_id' => $client]) + ['enabled' => !empty($_POST['enabled']), 'settings' => $settings];
         if ($secrets !== []) {
             $body['secrets'] = $secrets;
         }
         if ($exists) {
-            $r = rivetSecApi($ctx, 'PUT', $segments, [], $body);
+            $r = rivetSecApi($ctx, 'PUT', $segments, $global ? $scopeQuery : [], $body);
         } else {
-            $r = rivetSecApi($ctx, 'POST', ['security_integrations'], [], $body + ['provider' => $provider]);
+            $r = rivetSecApi($ctx, 'POST', ['security_integrations'], $global ? $scopeQuery : [], $body + ['provider' => $provider]);
         }
         if (!$r['ok'] && !empty($r['data']['problems']) && is_array($r['data']['problems'])) {
             $r['error'] = 'The settings are not valid: ' . implode(' ', array_map('strval', array_slice($r['data']['problems'], 0, 5)));
@@ -165,11 +174,11 @@ switch ($action) {
         rivetRmmAutoDone($r, $exists ? 'Connection saved.' : 'Connected. Use Test connection to check it.', $ret);
 
     case 'delete_integration':
-        $r = rivetSecApi($ctx, 'DELETE', $segments, ['client_id' => (string) $client]);
+        $r = rivetSecApi($ctx, 'DELETE', $segments, $scopeQuery);
         rivetRmmAutoDone($r, 'Connection removed.', $ret);
 
     case 'test_integration':
-        $r = rivetSecApi($ctx, 'POST', array_merge($segments, ['test']), [], ['client_id' => $client]);
+        $r = rivetSecApi($ctx, 'POST', array_merge($segments, ['test']), $global ? $scopeQuery : [], $global ? [] : ['client_id' => $client]);
         $st = (string) ($r['data']['status'] ?? '');
         $msg = $st === 'ok' ? 'The manager answered and looks healthy.' : ('The manager reports: ' . ($st !== '' ? $st : 'no answer') . ((string) ($r['data']['message'] ?? '') !== '' ? ' (' . (string) $r['data']['message'] . ')' : '') . '.');
         // A connection that answers but is not healthy is information, not a failed request.

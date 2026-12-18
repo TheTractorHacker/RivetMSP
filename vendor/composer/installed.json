@@ -990,17 +990,17 @@
         },
         {
             "name": "rivet/rivet-core",
-            "version": "v1.0.0-rc.87",
-            "version_normalized": "1.0.0.0-RC87",
+            "version": "v1.0.0-rc.88",
+            "version_normalized": "1.0.0.0-RC88",
             "source": {
                 "type": "git",
                 "url": "https://github.com/TheTractorHacker/rivet-core",
-                "reference": "3e0851d671cc96aeb56764ae1b7dfabafbe3c960"
+                "reference": "fe2ab5b9aa19f1bd8b4f43b7af7f7f8a6f29bf6f"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/TheTractorHacker/rivet-core/zipball/3e0851d671cc96aeb56764ae1b7dfabafbe3c960",
-                "reference": "3e0851d671cc96aeb56764ae1b7dfabafbe3c960",
+                "url": "https://api.github.com/repos/TheTractorHacker/rivet-core/zipball/fe2ab5b9aa19f1bd8b4f43b7af7f7f8a6f29bf6f",
+                "reference": "fe2ab5b9aa19f1bd8b4f43b7af7f7f8a6f29bf6f",
                 "shasum": ""
             },
             "require": {
@@ -1019,7 +1019,7 @@
             "suggest": {
                 "ext-pdo_pgsql": "Only for the optional PostgreSQL RMM data store (docs/rmm/POSTGRES.md); MariaDB and MySQL installs never need it."
             },
-            "time": "2026-12-17T10:54:56+00:00",
+            "time": "2026-12-18T03:55:49+00:00",
             "type": "library",
             "installation-source": "dist",
             "autoload": {
