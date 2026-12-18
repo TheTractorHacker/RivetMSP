@@ -1973,14 +1973,6 @@ try {
     if (array_sum($ea_stats) > 0) {
         logApp("Cron", "info", "Endpoint agent housekeeping: " . json_encode($ea_stats));
     }
-    // ClamAV: ask the computers nobody has checked (or not for a day) for their status; a no-op unless the Security module and its ClamAV switch are on.
-    if ($ea_stats !== []) {
-        require_once dirname(__DIR__) . '/includes/security_clamav_sweep.php';
-        $ea_clamav = rivetSecClamavSweep($mysqli);
-        if ($ea_clamav > 0) {
-            logApp("Cron", "info", "ClamAV status checks queued: " . $ea_clamav);
-        }
-    }
 } catch (\Throwable $e) {
     logApp("Cron", "error", "Endpoint agent housekeeping failed: " . $e->getMessage());
 }

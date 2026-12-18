@@ -427,6 +427,19 @@ function rivetSecAge(?int $seconds): string
     return $seconds < 3600 ? intdiv($seconds, 60) . ' min' : ($seconds < 172800 ? intdiv($seconds, 3600) . ' h' : intdiv($seconds, 86400) . ' d');
 }
 
+/** "Last ClamAV status pass": when RivetCore's scheduled status read last ran (security_job_run 'clamav_status'); nothing while ClamAV is off or it never ran. */
+function rivetSecStatusPassNote(\mysqli $mysqli): string
+{
+    if (!rivetRmmFeatureOn('clamav', $mysqli)) {
+        return '';
+    }
+    $r = @mysqli_query($mysqli, "SELECT last_run_at FROM security_job_run WHERE name = 'clamav_status' LIMIT 1");
+    $row = $r ? mysqli_fetch_row($r) : null;
+    $when = is_array($row) && !empty($row[0]) ? rmmxWhen((string) $row[0]) : null;
+
+    return '<p class="small text-muted mb-3"><i class="fas fa-sync me-1" aria-hidden="true"></i>Last ClamAV status pass: ' . ($when ?? 'not run yet (it runs with the cron housekeeping)') . '</p>';
+}
+
 /** Open findings by severity as one proportional bar with a legend (CSS only; an empty set says so). @param array<string,mixed> $sev */
 function rivetSecSeverityBar(array $sev): string
 {
@@ -483,6 +496,7 @@ function rivetSecOverviewPage(array $vm, array $ctx, array $clients): string
             'sub' => (int) ($stale['rules_count'] ?? 0) . ' stale rule sets'],
     ]);
     $o .= rivetSecSeverityBar($sev);
+    $o .= rivetSecStatusPassNote($ctx['mysqli']);
     $ids = [];
     foreach (['top_devices', 'recent_threats'] as $k) {
         foreach (is_array($d[$k] ?? null) ? $d[$k] : [] as $x) {
@@ -721,7 +735,7 @@ function rivetSecClamavPage(array $vm, array $ctx, array $clients): string
         ['icon' => 'fa-desktop', 'label' => 'Computers', 'value' => count($vm['devices']), 'tone' => 'info'],
         ['icon' => 'fa-check-circle', 'label' => 'Healthy', 'value' => $healthy, 'sub' => 'Running, signatures current', 'tone' => 'ok'],
         ['icon' => 'fa-exclamation-triangle', 'label' => 'Needs attention', 'value' => $attention, 'sub' => 'Degraded, down or stale signatures', 'tone' => 'warn'],
-        ['icon' => 'fa-question-circle', 'label' => 'Never checked', 'value' => $never, 'sub' => 'Asked hourly by the cron', 'tone' => 'neutral'],
+        ['icon' => 'fa-question-circle', 'label' => 'Never checked', 'value' => $never, 'sub' => 'Asked automatically (RivetCore pass)', 'tone' => 'neutral'],
     ]);
     $o .= '<div class="d-flex align-items-center flex-wrap mb-3" style="gap:8px"><h4 class="mb-0 me-auto">Computers</h4>'
         . rivetRmmAutoActionForm('security', 'clamav_status_all', ['client_id' => $vm['client_id']], $ctx['csrf'], $return, '<i class="fas fa-sync me-1" aria-hidden="true"></i>Check all', 'btn btn-sm btn-primary', '', 'Ask every computer of this client what ClamAV version and signatures it has') . '</div>';
@@ -756,7 +770,7 @@ function rivetSecClamavPage(array $vm, array $ctx, array $clients): string
     }
 
     return $o . $t . '</tbody></table></div></div>' . ($vm['capped'] ? '<p class="small text-muted mt-2">Showing the first 200 computers.</p>' : '')
-        . '<p class="small text-muted mt-2">A check or a scan is a signed job; the computer answers at its next check-in and the result appears here and under Threat detections. Every computer is also asked about once a day by the hourly cron. Needs the Jobs switch and an agent built with ClamAV support.</p>';
+        . '<p class="small text-muted mt-2">A check or a scan is a signed job; the computer answers at its next check-in and the result appears here and under Threat detections. RivetCore also asks every computer for its status on its own (the housekeeping pass of the cron; the overview shows when it last ran). Needs the Jobs switch and an agent built with ClamAV support.</p>';
 }
 
 /**
