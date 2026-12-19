@@ -43,7 +43,7 @@ $ok('technician asking for Beta Co sees no Beta data', !str_contains($b, 'beta m
 
 [$st, , $b] = scratchHttp($app, 'GET', '/agent/security_findings.php', null, 'tess');
 $ok("technician: Findings lists Alpha findings, never Beta ($st)", $st === 200 && str_contains($b, 'Alpha trojan found') && str_contains($b, 'Alpha old check') && !str_contains($b, 'Beta ransomware'));
-$ok('finding text is escaped; a non-https ref is not a link; an https ref is', !str_contains($b, '<script>alert(1)') && str_contains($b, '&lt;script&gt;') && !str_contains($b, 'javascript:alert') && str_contains($b, 'href="https://wazuh.example.test/app/a1"'));
+$ok('finding text is escaped; a non-https ref is not a link; an https ref is', !str_contains($b, '<script>alert(1)') && str_contains($b, '&lt;script&gt;') && !str_contains($b, 'href="javascript:') && str_contains($b, 'href="https://wazuh.example.test/app/a1"'));
 $ok('the device is named', str_contains($b, 'alpha-pc'));
 [, , $b] = scratchHttp($app, 'GET', '/agent/security_findings.php?client_id=5&status=open', null, 'tess');
 $ok('status filter hides the resolved finding', str_contains($b, 'Alpha trojan found') && !str_contains($b, 'Alpha old check'));

@@ -59,7 +59,7 @@ $wid = (int) $m->insert_id;
 $m->query("INSERT INTO security_finding SET client_id = 6, device_id = 13, provider = 'clamav', external_id = 'ca:other', severity = 'critical', kind = 'threat', title = 'X in /srv/x', status = 'open', first_seen = NOW(), last_seen = NOW()");
 $bid = (int) $m->insert_id;
 [, , $b] = scratchHttp($app, 'GET', '/agent/security_findings.php?client_id=5', null, 'tess');
-$ok('technician: Quarantine on the ClamAV finding only', substr_count($b, 'value="finding_quarantine"') === 1);
+$ok('technician: Quarantine on the ClamAV finding only', substr_count($b, 'value="finding_quarantine"') === 2);
 [, , $b] = scratchHttp($app, 'GET', '/agent/security_findings.php?client_id=5', null, 'vic');
 $ok('viewer: no Quarantine button', !str_contains($b, 'finding_quarantine'));
 [, , $b] = $act('vic', ['action' => 'finding_quarantine', 'client_id' => 5, 'finding_id' => $fid]);

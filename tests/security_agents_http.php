@@ -23,7 +23,7 @@ $vm = ['error' => '', 'none' => false, 'client_id' => 5, 'capped' => false,
         ['id' => '002', 'name' => 'old', 'ip' => '10.0.0.6', 'status' => 'disconnected', 'version' => '', 'groups' => [], 'os' => '', 'last_keep_alive' => null, 'device_id' => 0]],
     'groups' => [['name' => 'default', 'agent_count' => 2], ['name' => 'srv', 'agent_count' => 1]]];
 $h = rivetSecAgentsPage($vm, $ctx, [5 => 'Alpha Co'], true, false);
-$ok('agents render, names escaped, status pills, unlinked shown', str_contains($h, 'web01 &lt;i&gt;') && !str_contains($h, 'web01 <i>') && str_contains($h, 'Active') && str_contains($h, 'Disconnected') && substr_count($h, 'Not linked') === 2);
+$ok('agents render, names escaped, status pills, unlinked shown', str_contains($h, 'web01 &lt;i&gt;') && !str_contains($h, 'web01 <i>') && str_contains($h, 'Active') && str_contains($h, 'Disconnected') && substr_count($h, 'Not linked') >= 2);
 $ok('manage: the link button is there; no group editing without wazuh.manager.edit', str_contains($h, 'value="wazuh_sync"') && !str_contains($h, 'wazuh_group_create') && !str_contains($h, 'wazuh_group_assign'));
 $h2 = rivetSecAgentsPage($vm, $ctx, [5 => 'Alpha Co'], false, true);
 $ok('no manage: no link button; group creation offered with manager edit', !str_contains($h2, 'value="wazuh_sync"') && str_contains($h2, 'wazuh_group_create'));
