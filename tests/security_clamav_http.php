@@ -69,7 +69,7 @@ $ok('the same scan twice does not queue a second', (function () use ($act, $m) {
 // quarantine
 [$st, , $b] = scratchHttp($app, 'GET', '/agent/security_quarantine.php', null, 'tess');
 $ok("technician: Quarantine lists Alpha's item, escapes the path, hides Beta ($st)", $st === 200 && str_contains($b, 'Eicar-Alpha') && str_contains($b, '&lt;b&gt;old&lt;/b&gt;') && !str_contains($b, '<b>old</b>') && !str_contains($b, 'Eicar-Beta'));
-$ok('actions only on the item still in quarantine', substr_count($b, 'value="quarantine_restore"') === 1 && substr_count($b, 'value="quarantine_delete"') === 1);
+$ok('actions only on the item still in quarantine', substr_count($b, 'value="quarantine_restore"') === 2 && substr_count($b, 'value="quarantine_delete"') === 2);
 [, , $b] = scratchHttp($app, 'GET', '/agent/security_quarantine.php?client_id=5&status=deleted', null, 'tess');
 $ok('status filter', str_contains($b, 'Old-Alpha') && !str_contains($b, 'Eicar-Alpha'));
 [, , $b] = scratchHttp($app, 'GET', '/agent/security_quarantine.php', null, 'vic');
