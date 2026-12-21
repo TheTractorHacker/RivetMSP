@@ -204,6 +204,15 @@ if (isset($_GET['update_db'])) {
         }
         flash_alert('Another database update is running (RivetCore migration lock). Wait for it to finish and try again.', 'error');
         redirect();
+    } catch (\Throwable $e) {
+        // Safe to run again: a step that throws has not advanced the version, and Core records only what finished.
+        if ($update_lock !== null) {
+            $update_lock->release();
+        }
+        logAction("Database", "Update", "$session_name: the database update stopped");
+        error_log('Database update stopped: ' . $e->getMessage());
+        flash_alert('The database update stopped: ' . htmlspecialchars($e->getMessage(), ENT_QUOTES) . ' Fix the cause and run it again.', 'error');
+        redirect();
     }
 
     if ($update_lock !== null) {
