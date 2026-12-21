@@ -89,6 +89,7 @@ ob_start();
             </div>
         </div>
 
+        <p class="small text-muted"><i class="fas fa-eye me-1" aria-hidden="true"></i>If both tickets belong to the same client, the merged ticket's text is added as the requester's reply, and the destination ticket's contact can see it in the portal and guest view. Across clients it stays internal.</p>
     </div>
     <div class="modal-footer">
         <button type="submit" name="merge_ticket" class="btn btn-primary text-bold"><i class="fa fa-check me-2"></i>Merge</button>
