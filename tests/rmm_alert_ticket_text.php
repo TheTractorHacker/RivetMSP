@@ -35,8 +35,12 @@ $ok('an automation rule matches the name as written', automationConditionsMatch(
 
 // Event rules: the template stays HTML, the event's values do not.
 require_once $root . '/includes/event_bus.php';
-$rule = ['rule_id' => 1, 'action_type' => 'create_ticket', 'action_config_json' => json_encode(['subject' => 'Backup {backup.name}', 'details' => '<p>Failed: {backup.name}</p>', 'priority' => 'Low'])];
+$rule = ['rule_id' => 1, 'action_type' => 'create_ticket', 'action_config_json' => json_encode(['subject' => 'Disk -> {backup.name}', 'details' => '<p>Failed: {backup.name}</p>', 'priority' => 'Low'])];
 $res = (new \RivetCore\Automation\AutomationExecutor())->execute($rule, ['backup.name' => '<a href=https://x.example>n</a>'], rivetAutomationActionHandlers($mysqli, 'r'));
 $e = $mysqli->query('SELECT ticket_subject, ticket_details FROM tickets ORDER BY ticket_id DESC LIMIT 1')->fetch_assoc();
-$ok('event rule ticket: template kept, event value escaped (' . $res['message'] . ')', str_starts_with($e['ticket_details'], '<p>Failed: &lt;a href=') && !str_contains($e['ticket_details'], '<a ') && strpbrk($e['ticket_subject'], '<>') === false);
+$ok('event rule ticket: template kept, event value escaped (' . $res['message'] . ')', str_starts_with($e['ticket_details'], '<p>Failed: &lt;a href=') && !str_contains($e['ticket_details'], '<a ') && !str_contains($e['ticket_subject'], '<a'));
+(new \RivetCore\Automation\AutomationExecutor())->execute($rule, ['backup.name' => "O'Brien \"Lab\" <x>"], rivetAutomationActionHandlers($mysqli, 'r'));
+$e = $mysqli->query('SELECT ticket_subject, ticket_details FROM tickets ORDER BY ticket_id DESC LIMIT 1')->fetch_assoc();
+$ok('event rule ticket: quotes are stored as written, not as entity codes', str_contains($e['ticket_details'], "O'Brien \"Lab\" &lt;x&gt;") && !str_contains($e['ticket_details'], '&#039;'));
+$ok('event rule subject: the administrator\'s arrow stays, only the event value is cleaned', $e['ticket_subject'] === "Disk -> O'Brien \"Lab\" (x)");
 echo $fail ? "FAILED $fail\n" : "ALL PASS\n"; exit($fail ? 1 : 0);
