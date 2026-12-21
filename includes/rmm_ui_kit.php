@@ -147,6 +147,9 @@ function rmmxDataTable(array $o): string
     $h = '<div class="rmmx-dt" id="' . $id . '" data-rmmx-dt data-per-page="' . (int) ($o['per_page'] ?? 25) . '" data-label="' . rmmxH($o['label']) . '">';
     $tb = ($o['toolbar'] ?? true) !== false;
     $h .= ($tb ? '' : '<div hidden>') . '<div class="rmmx-toolbar"><div class="rmmx-grow"><label class="form-label small mb-0" for="' . $id . '_q">Search</label><input type="search" class="form-control" id="' . $id . '_q" data-dt-search placeholder="' . rmmxH($o['search'] ?? 'Search ' . $o['label']) . '" autocomplete="off"></div>';
+    if ($filters !== []) {
+        $h .= '<button type="button" class="btn btn-outline-secondary rmmx-filters-btn" data-dt-filters aria-expanded="false"><i class="fas fa-filter" aria-hidden="true"></i>Filters <span class="rmmx-filters-n" data-dt-filters-n hidden></span></button>';
+    }
     foreach ($filters as $f) {
         $k = preg_replace('/[^a-z0-9_]/', '', strtolower((string) $f['key']));
         $opts = $f['options'] ?? [];
@@ -159,7 +162,7 @@ function rmmxDataTable(array $o): string
             }
             asort($opts);
         }
-        $h .= '<div><label class="form-label small mb-0" for="' . $id . '_f_' . $k . '">' . rmmxH($f['label']) . '</label><select class="form-select" id="' . $id . '_f_' . $k . '" data-dt-filter="' . $k . '" data-dt-flabel="' . rmmxH($f['label']) . '"><option value="">Any</option>';
+        $h .= '<div class="rmmx-filter"><label class="form-label small mb-0" for="' . $id . '_f_' . $k . '">' . rmmxH($f['label']) . '</label><select class="form-select" id="' . $id . '_f_' . $k . '" data-dt-filter="' . $k . '" data-dt-flabel="' . rmmxH($f['label']) . '"><option value="">Any</option>';
         foreach ($opts as $v => $label) {
             $h .= '<option value="' . rmmxH((string) $v) . '">' . rmmxH($label) . '</option>';
         }
@@ -206,6 +209,9 @@ function rmmxTabCounts(array $counts): string
 {
     $clean = [];
     foreach ($counts as $file => $n) {
+        if ($n === null) {
+            continue;   // the real number is not known (the list it would be counted from is cut): no badge beats a wrong one
+        }
         $clean[basename((string) $file)] = (int) $n;
     }
 

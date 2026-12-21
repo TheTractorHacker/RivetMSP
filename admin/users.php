@@ -214,7 +214,8 @@ $num_rows = mysqli_fetch_row(mysqli_query($mysqli, "SELECT FOUND_ROWS()"));
                                             <i class="fas fa-fw fa-ban me-2"></i>Revoke <?php echo $remember_token_count; ?> Remember Tokens
                                         </a>
                                         <?php } ?>
-                                        <?php if ($user_status == 0) { ?>
+                                        <?php if ($user_archived_at) { /* an archived user comes back with Restore; Activate would leave it archived */ ?>
+                                        <?php } elseif ($user_status == 0) { ?>
                                             <a class="dropdown-item text-success" href="post.php?activate_user=<?php echo $user_id; ?>&csrf_token=<?php echo $_SESSION['csrf_token'] ?>">
                                                 <i class="fas fa-fw fa-user-check me-2"></i>Activate
                                             </a>

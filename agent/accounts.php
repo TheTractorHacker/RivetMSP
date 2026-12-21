@@ -82,6 +82,8 @@ $num_rows = mysqli_fetch_row(mysqli_query($mysqli, "SELECT FOUND_ROWS()"));
                         $total_expenses = floatval($row['total_expenses']);
 
                         $balance = $opening_balance + $total_payments + $total_revenues - $total_expenses;
+                        // an account an online payment provider (Stripe etc.) deposits into cannot be archived (config_stripe_account moved to payment_providers)
+                        $account_is_online = mysqli_num_rows(mysqli_query($mysqli, "SELECT 1 FROM payment_providers WHERE payment_provider_account = " . intval($account_id) . " LIMIT 1")) > 0;
                         ?>
 
                         <tr>
@@ -103,7 +105,7 @@ $num_rows = mysqli_fetch_row(mysqli_query($mysqli, "SELECT FOUND_ROWS()"));
                                             data-modal-url="modals/account/account_edit.php?id=<?= $account_id ?>">
                                             <i class="fas fa-fw fa-edit me-2"></i>Edit
                                         </a>
-                                        <?php if ($balance == 0 && $account_id != $config_stripe_account) { //Cannot Archive an Account until it reaches 0 Balance and cant be selected as an online account ?>
+                                        <?php if ($balance == 0 && !$account_is_online) { //Cannot Archive an Account until it reaches 0 Balance and cant be selected as an online account ?>
                                             <div class="dropdown-divider"></div>
                                             <a class="dropdown-item text-danger" href="post.php?archive_account=<?php echo $account_id; ?>&csrf_token=<?php echo $_SESSION['csrf_token'] ?>">
                                                 <i class="fas fa-fw fa-archive me-2"></i>Archive

@@ -1859,10 +1859,11 @@ if (isset($_POST['bulk_merge_tickets'])) {
                 mysqli_query($mysqli, "UPDATE tickets SET ticket_status = '5', ticket_resolved_at = NOW(), ticket_closed_at = NOW(), ticket_closed_by = $session_user_id, ticket_merged_into_id = $merge_into_ticket_id WHERE ticket_id = $ticket_id") or die(mysqli_error($mysqli));
 
                 // Update new parent ticket
-                // Customer's words go under the contact who submitted them (see the single merge below).
+                // Customer's words go under the contact who submitted them (see the single merge below): same client only.
+                $same_client_merge = $client_id > 0 && $client_id === $merge_into_client_id;
                 $source_contact_id = intval($row['ticket_contact_id']);
                 $source_created_at = sanitizeInput($row['ticket_created_at']);
-                if ($source_contact_id > 0) {
+                if ($source_contact_id > 0 && $same_client_merge) {
                     mysqli_query($mysqli, "INSERT INTO ticket_replies SET ticket_reply = 'Ticket $ticket_prefix$ticket_number was bulk merged into this ticket with comment: $merge_comment.', ticket_reply_time_worked = '00:01:00', ticket_reply_type = 'System', ticket_reply_by = $session_user_id, ticket_reply_ticket_id = $merge_into_ticket_id");
                     mysqli_query($mysqli, "INSERT INTO ticket_replies SET ticket_reply = '<b>$ticket_subject</b><br>$ticket_details', ticket_reply_time_worked = '00:00:00', ticket_reply_type = 'Client', ticket_reply_by = $source_contact_id, ticket_reply_created_at = '$source_created_at', ticket_reply_ticket_id = $merge_into_ticket_id");
                 } else {
@@ -2925,10 +2926,12 @@ if (isset($_POST['merge_ticket'])) {
         redirect();
     }
 
+    // Nothing of the source ticket may show up in another client's portal or guest view. A ticket without a client counts as a different client.
+    $cross_client_merge = !($source_client_id > 0 && $source_client_id === $client_id);
+
     // Move ticket replies from child > parent
     if ($move_replies) {
-        // MSP-DS-135: replies moved across clients must not show up in the destination client's portal or guest view: Public/Client become Internal
-        $cross_client_merge = $source_client_id !== $client_id;
+        // MSP-DS-135: replies moved across clients: Public/Client become Internal
         $moved_type_sql = $cross_client_merge ? ", ticket_reply_type = IF(ticket_reply_type IN ('Public', 'Client'), 'Internal', ticket_reply_type)" : '';
         mysqli_query($mysqli, "UPDATE ticket_replies SET ticket_reply_ticket_id = $merge_into_ticket_id$moved_type_sql WHERE ticket_reply_ticket_id = $ticket_id");
     }
@@ -2945,9 +2948,10 @@ if (isset($_POST['merge_ticket'])) {
 
     //Update new parent ticket
     // The merged-in text is the CUSTOMER's words, so it goes under the contact who submitted it (a Client reply, dated when they
-    // submitted it) - not under whichever tech clicked Merge. The tech only authors the short System note. A ticket with no
-    // contact (e.g. an unmatched email) keeps the old single System note.
-    if ($source_contact_id > 0) {
+    // submitted it) - not under whichever tech clicked Merge. The tech only authors the short System note. Only for a merge within
+    // one client: a Client reply is visible in the portal and guest view. A cross-client merge, or a ticket with no contact (e.g.
+    // an unmatched email), keeps the old single System note.
+    if ($source_contact_id > 0 && !$cross_client_merge) {
         mysqli_query($mysqli, "INSERT INTO ticket_replies SET ticket_reply = 'Ticket $ticket_prefix$ticket_number was merged into this ticket with comment: $merge_comment.', ticket_reply_time_worked = '00:01:00', ticket_reply_type = '$ticket_reply_type', ticket_reply_by = $session_user_id, ticket_reply_ticket_id = $merge_into_ticket_id");
         mysqli_query($mysqli, "INSERT INTO ticket_replies SET ticket_reply = '<b>$ticket_subject</b><br>$ticket_details', ticket_reply_time_worked = '00:00:00', ticket_reply_type = 'Client', ticket_reply_by = $source_contact_id, ticket_reply_created_at = '$source_created_at', ticket_reply_ticket_id = $merge_into_ticket_id");
     } else {

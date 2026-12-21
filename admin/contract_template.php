@@ -46,8 +46,8 @@ $num_rows = mysqli_fetch_row(mysqli_query($mysqli, "SELECT FOUND_ROWS()"));
                         <th>Template Name</th>
                         <th>Type</th>
                         <th>Update Frequency</th>
-                        <th>SLA (L/M/H Response)</th>
-                        <th>SLA (L/M/H Resolution)</th>
+                        <th class="text-nowrap">SLA response, minutes (L/M/H)</th>
+                        <th class="text-nowrap">SLA resolution, minutes (L/M/H)</th>
                         <th>Hourly Rate</th>
                         <th>After Hours Rate</th>
                         <th>Support Hours</th>
@@ -64,14 +64,14 @@ $num_rows = mysqli_fetch_row(mysqli_query($mysqli, "SELECT FOUND_ROWS()"));
                             $name = nullable_htmlentities($row['contract_template_name']);
                             $type = nullable_htmlentities($row['contract_template_type']);
                             $freq = nullable_htmlentities($row['contract_template_renewal_frequency']);
-                            $sla_low_resp = nullable_htmlentities($row['sla_low_response_time'] ?? '');
-                            $sla_med_resp = nullable_htmlentities($row['sla_medium_response_time'] ?? '');
-                            $sla_high_resp = nullable_htmlentities($row['sla_high_response_time'] ?? '');
-                            $sla_low_res = nullable_htmlentities($row['sla_low_resolution_time'] ?? '');
-                            $sla_med_res = nullable_htmlentities($row['sla_medium_resolution_time'] ?? '');
-                            $sla_high_res = nullable_htmlentities($row['sla_high_resolution_time'] ?? '');
-                            $hourly_rate = nullable_htmlentities($row['contract_template_hourly_rate'] ?? '');
-                            $after_hours = nullable_htmlentities($row['contract_template_after_hours_hourly_rate'] ?? '');
+                            $sla_low_resp = nullable_htmlentities($row['contract_template_sla_low_response_time'] ?? '');
+                            $sla_med_resp = nullable_htmlentities($row['contract_template_sla_medium_response_time'] ?? '');
+                            $sla_high_resp = nullable_htmlentities($row['contract_template_sla_high_response_time'] ?? '');
+                            $sla_low_res = nullable_htmlentities($row['contract_template_sla_low_resolution_time'] ?? '');
+                            $sla_med_res = nullable_htmlentities($row['contract_template_sla_medium_resolution_time'] ?? '');
+                            $sla_high_res = nullable_htmlentities($row['contract_template_sla_high_resolution_time'] ?? '');
+                            $hourly_rate = nullable_htmlentities($row['contract_template_rate_standard'] ?? '');
+                            $after_hours = nullable_htmlentities($row['contract_template_rate_after_hours'] ?? '');
                             $support_hours = nullable_htmlentities($row['contract_template_support_hours']);
                             $net_terms = nullable_htmlentities($row['contract_template_net_terms']);
                             $created = nullable_htmlentities($row['contract_template_created_at']);
@@ -85,10 +85,10 @@ $num_rows = mysqli_fetch_row(mysqli_query($mysqli, "SELECT FOUND_ROWS()"));
                             </a>
                             <div class="mt-1 text-secondary"><?php echo nullable_htmlentities($row['contract_template_description']); ?></div>
                         </td>
-                        <td><?php echo $type; ?></td>
-                        <td><?php echo $freq; ?></td>
-                        <td><?php echo "$sla_low_resp / $sla_med_resp / $sla_high_resp"; ?></td>
-                        <td><?php echo "$sla_low_res / $sla_med_res / $sla_high_res"; ?></td>
+                        <td class="text-nowrap"><?php echo $type; ?></td>
+                        <td class="text-nowrap"><?php echo $freq; ?></td>
+                        <td class="text-nowrap"><?php echo "$sla_low_resp / $sla_med_resp / $sla_high_resp"; ?></td>
+                        <td class="text-nowrap"><?php echo "$sla_low_res / $sla_med_res / $sla_high_res"; ?></td>
                         <td><?php echo $hourly_rate; ?></td>
                         <td><?php echo $after_hours; ?></td>
                         <td><?php echo $support_hours; ?></td>

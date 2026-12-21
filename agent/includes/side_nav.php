@@ -269,10 +269,12 @@ foreach ($section_pages as $key => $pages) {
                                 <span class="ms-auto badge text-light" data-bs-toggle="tooltip" title="Active Recurring Invoices"><?php echo $num_recurring_invoices; ?></span>
                             <?php } ?>
                         </a>
+                        <?php if (lookupUserPermission("module_financial") >= 1) { // the Revenues page needs the Financial module, not just Sales ?>
                         <a href="/agent/revenues.php" class="dropdown-item<?php if ($current_page == "revenues.php") { echo " active"; } ?>">
                             <span class="dropdown-item-icon"><i class="fas fa-hand-holding-usd"></i></span>
                             <span class="text-truncate">Revenues</span>
                         </a>
+                        <?php } ?>
                         <a href="/agent/products.php" class="dropdown-item<?php if ($current_page == "products.php") { echo " active"; } ?>">
                             <span class="dropdown-item-icon"><i class="fas fa-box-open"></i></span>
                             <span class="text-truncate">Products</span>
@@ -330,10 +332,12 @@ foreach ($section_pages as $key => $pages) {
                         </a>
                         <?php } ?>
                         <?php } ?>
+<?php if (lookupUserPermission("module_financial") >= 1) { // the Trips page needs the Financial module ?>
                         <a href="/agent/trips.php" class="dropdown-item<?php if ($current_page == "trips.php") { echo " active"; } ?>">
                             <span class="dropdown-item-icon"><i class="fas fa-route"></i></span>
                             <span class="text-truncate">Trips</span>
                         </a>
+<?php } ?>
                     </div>
                 </li>
                 <?php } ?>

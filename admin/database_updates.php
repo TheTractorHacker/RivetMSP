@@ -8967,6 +8967,12 @@ if (version_compare(LATEST_DATABASE_VERSION, CURRENT_DATABASE_VERSION, '>')) {
         mysqli_query($mysqli, "UPDATE `settings` SET `config_current_database_version` = '2.6.152'");
     }
 
+    if ($rivetit_db_version() == '2.6.152') {
+        // DB 2.6.153: the contract template type "Partialy Managed" was misspelled in the template form; the form now offers "Partially Managed" (as contracts already do), so move the stored value.
+        mysqli_query($mysqli, "UPDATE `contract_templates` SET `contract_template_type` = 'Partially Managed' WHERE `contract_template_type` = 'Partialy Managed'");
+        mysqli_query($mysqli, "UPDATE `settings` SET `config_current_database_version` = '2.6.153'");
+    }
+
 // Core migrations catch-up, on EVERY Update Database run (idempotent: MigrationRunner keeps its own state in rivet_core_migrations). The version steps above run Core's
 // migrations only when their number is reached, so a database that was moved to a newer edition number while the files on disk still had an older RivetCore (an update
 // that stopped half way) would otherwise never get the Core migrations the newer package brings (for example 0048/0049 with RivetCore rc.60).

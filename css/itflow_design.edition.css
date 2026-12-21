@@ -540,3 +540,7 @@ form:has(#scr_from) .row > [class*="col-"] { min-width: 12rem; }
 form:has(#scr_from) .ts-wrapper, form:has(#scr_run_version) .ts-wrapper { width: 100%; }
 form:has(#scr_from) .btn { height: 2.4rem; display: inline-flex; align-items: center; white-space: nowrap; }
 #scr_run_version + .ts-wrapper .ts-control, #scr_from + .ts-wrapper .ts-control, #scr_to + .ts-wrapper .ts-control { min-height: 2.4rem; }
+
+/* ---- Audit: short status pills ("Queued", "Enabled") wrapped onto two lines in table cells at 1440-1500px ---- */
+.badge { white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; }
+.badge.text-wrap { white-space: normal; }

@@ -98,6 +98,11 @@ if (isset($_GET['unfinalize_worksheet'])) {
     $ticket_id = intval($ws['worksheet_ticket_id']);
     $client_id = intval($ws['ticket_client_id']);
 
+    if (!empty($ws['worksheet_signed_at'])) {
+        flash_alert('This worksheet was signed by the customer and cannot be unfinalized.', 'error');
+        header("Location: ticket.php?ticket_id=$ticket_id" . ($client_id ? "&client_id=$client_id" : ''));
+        exit;
+    }
     mysqli_query($mysqli, "UPDATE ticket_worksheets SET worksheet_completed_at = NULL WHERE worksheet_id = $worksheet_id AND worksheet_signed_at IS NULL");
 
     logAction("Worksheet", "Unfinalize", "Unfinalized worksheet #$worksheet_id on ticket $ticket_id", $client_id, $ticket_id);

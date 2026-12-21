@@ -112,9 +112,20 @@ if ($status_filter !== '') { $extra_query .= " AND asset_status = '" . mysqli_re
 if ($make_filter !== '')   { $extra_query .= " AND asset_make = '" . mysqli_real_escape_string($mysqli, $make_filter) . "'"; }
 if ($os_filter !== '')     { $extra_query .= " AND asset_os = '" . mysqli_real_escape_string($mysqli, $os_filter) . "'"; }
 if ($contact_filter > 0)   { $extra_query .= " AND asset_contact_id = $contact_filter"; }
-if ($rmm_filter === 'monitored')        { $extra_query .= " AND EXISTS (SELECT 1 FROM asset_rmm_links x WHERE x.asset_id = assets.asset_id)"; }
-elseif ($rmm_filter === 'unmonitored')  { $extra_query .= " AND NOT EXISTS (SELECT 1 FROM asset_rmm_links x WHERE x.asset_id = assets.asset_id)"; }
-elseif ($rmm_filter === 'offline')      { $extra_query .= " AND EXISTS (SELECT 1 FROM asset_rmm_links x WHERE x.asset_id = assets.asset_id AND x.rmm_status = 'offline')"; }
+// "Monitoring" covers both sources: third-party RMM links and the built-in endpoint agent (a device it has not heard from within the offline window is offline).
+$link_sql  = "EXISTS (SELECT 1 FROM asset_rmm_links x WHERE x.asset_id = assets.asset_id)";
+$agent_sql = "EXISTS (SELECT 1 FROM endpoint_agent_devices d WHERE d.asset_id = assets.asset_id AND d.revoked_at IS NULL AND d.retired_at IS NULL";
+if ($rmm_filter === 'monitored')        { $extra_query .= " AND ($link_sql OR $agent_sql))"; }
+elseif ($rmm_filter === 'unmonitored')  { $extra_query .= " AND NOT ($link_sql OR $agent_sql))"; }
+elseif ($rmm_filter === 'offline') {
+    // same rule as the list's badge for a linked RMM (anything but online), plus the agent's own last check-in (stored in UTC)
+    $offline_after = 900;
+    $r = @mysqli_query($mysqli, "SELECT offline_after_s FROM endpoint_agent_settings WHERE id = 1");
+    if ($r && ($o = mysqli_fetch_row($r)) && (int) $o[0] > 0) { $offline_after = (int) $o[0]; }
+    $since = gmdate('Y-m-d H:i:s', time() - $offline_after);
+    $extra_query .= " AND (EXISTS (SELECT 1 FROM asset_rmm_links x WHERE x.asset_id = assets.asset_id AND (x.rmm_status IS NULL OR x.rmm_status <> 'online'))"
+        . " OR $agent_sql AND (d.last_checkin_at IS NULL OR d.last_checkin_at < '$since')))";
+}
 
 //Get Asset Counts
 $row = mysqli_fetch_assoc(mysqli_query($mysqli, "
@@ -554,7 +565,7 @@ $can_rmm_remote_connect = lookupUserPermission('module_rmm_remote_connect') >= 1
                         <option value="">- Any Monitoring -</option>
                         <option value="monitored" <?= $rmm_filter === 'monitored' ? 'selected' : '' ?>>Monitored by RMM</option>
                         <option value="unmonitored" <?= $rmm_filter === 'unmonitored' ? 'selected' : '' ?>>Not monitored</option>
-                        <option value="offline" <?= $rmm_filter === 'offline' ? 'selected' : '' ?>>RMM offline</option>
+                        <option value="offline" <?= $rmm_filter === 'offline' ? 'selected' : '' ?>>Offline</option>
                     </select>
                 </div>
                 <?php } ?>
@@ -895,14 +906,16 @@ $can_rmm_remote_connect = lookupUserPermission('module_rmm_remote_connect') >= 1
                                             <a class="dropdown-item ajax-modal" href="#" data-modal-url="modals/asset/asset_copy.php?id=<?= $asset_id ?>">
                                                 <i class="fas fa-fw fa-copy me-2"></i>Copy
                                             </a>
-                                            <?php if ($session_is_admin) { ?>
+                                            <?php if (lookupUserPermission("module_support") >= 2) { // same levels as the handlers and the bulk menu: archive/restore 2, trash 3 ?>
                                                 <?php if ($asset_archived_at) { ?>
                                                 <a class="dropdown-item text-info" href="post.php?restore_asset=<?php echo $asset_id; ?>&csrf_token=<?php echo $_SESSION['csrf_token'] ?>">
                                                     <i class="fas fa-fw fa-redo me-2"></i>Restore
                                                 </a>
+<?php if (lookupUserPermission("module_support") >= 3) { ?>
                                                 <a class="dropdown-item text-danger text-bold confirm-link" href="post.php?delete_asset=<?php echo $asset_id; ?>&csrf_token=<?php echo $_SESSION['csrf_token'] ?>">
                                                     <i class="fas fa-fw fa-trash me-2"></i>Move to Trash
                                                 </a>
+                                                <?php } ?>
                                                 <?php } else { ?>
                                                 <a class="dropdown-item text-danger confirm-link" href="post.php?archive_asset=<?php echo $asset_id; ?>&csrf_token=<?php echo $_SESSION['csrf_token'] ?>">
                                                     <i class="fas fa-fw fa-archive me-2"></i>Archive

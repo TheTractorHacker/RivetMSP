@@ -303,6 +303,18 @@ body.rmmx-drawer-open { overflow: hidden; }
 .rmmx-table tr.rmmx-row-crit > td:first-child { box-shadow: inset 3px 0 0 #c2272d; }
 
 .rmmx-table td.rmmx-nowrap { white-space: nowrap; }
+.rmmx-toolbar .rmmx-filters-btn { display: none; }
+.rmmx-filters-n { display: inline-block; min-width: 1.4rem; padding: 0 .35rem; border-radius: 999px; background: var(--bs-primary, #206bc4); color: #fff; font-size: .75rem; line-height: 1.4rem; text-align: center; }
+.rmmx-filters-n[hidden] { display: none; }
+@media (max-width: 767.98px) {
+  /* Phones: search stays, the filters wait behind their button, and the tabs are one row that scrolls sideways. */
+  .rmmx-toolbar .rmmx-filters-btn { display: inline-flex; }
+  .rmmx-dt:not(.rmmx-filters-open) .rmmx-filter { display: none; }
+  .rmm-group-tabs { flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+  .rmm-group-tabs::-webkit-scrollbar { display: none; }
+  .rmm-group-tabs .nav-item { flex: 0 0 auto; }
+  .rmm-group-tabs .nav-link { white-space: nowrap; }
+}
 .rmmx-menu { display: flex; flex-direction: column; align-items: stretch; gap: 4px; margin-top: 4px; }
 .rmmx-menu .btn { width: 100%; }
 @media (max-width: 767.98px) {
