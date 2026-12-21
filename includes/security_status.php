@@ -125,7 +125,8 @@ function rivetSecClamavComputers(\mysqli $mysqli, array $clientIds): array
     }
     $r = mysqli_query($mysqli, "SELECT d.device_id, d.hostname, d.os, d.asset_id, s.device_id IS NOT NULL AS reported, s.installed_version, s.service_health, s.last_seen,
             TIMESTAMPDIFF(SECOND, s.signatures_updated_at, UTC_TIMESTAMP()) AS sig_age,
-            EXISTS (SELECT 1 FROM rmm_device_state c WHERE c.device_id = d.device_id AND c.capabilities_json LIKE '%\"clamav:status\"%') AS can_report
+            EXISTS (SELECT 1 FROM rmm_device_state c WHERE c.device_id = d.device_id AND c.capabilities_json LIKE '%\"clamav:status\"%') AS can_report,
+            EXISTS (SELECT 1 FROM rmm_device_state c WHERE c.device_id = d.device_id AND c.capabilities_json LIKE '%\"clamav:scan\"%') AS can_scan
         FROM endpoint_agent_devices d LEFT JOIN security_device_state s ON s.device_id = d.device_id AND s.client_id = d.client_id AND s.provider = 'clamav'
         WHERE d.client_id IN ($ids) AND d.revoked_at IS NULL AND d.retired_at IS NULL AND d.link_state <> 'panel'
         ORDER BY (s.installed_version IS NULL OR s.installed_version = ''), d.hostname, d.device_id");
@@ -135,6 +136,7 @@ function rivetSecClamavComputers(\mysqli $mysqli, array $clientIds): array
         $out[] = ['device_id' => (int) $x['device_id'], 'hostname' => (string) $x['hostname'], 'os' => (string) $x['os'], 'asset_id' => (int) $x['asset_id'],
             'reported' => (bool) $x['reported'], 'version' => $x['installed_version'] === '' ? null : $x['installed_version'], 'health' => (string) ($x['service_health'] ?? 'unknown'), 'sig_age' => $age,
             'last_seen' => !empty($x['last_seen']) ? $x['last_seen'] . ' UTC' : '',
+            'can_status' => (bool) $x['can_report'], 'can_scan' => (bool) $x['can_scan'],
             'bucket' => rivetSecClamavBucket((bool) $x['reported'], $x['installed_version'], $x['service_health'], (bool) $x['can_report'], $age !== null && $age > 259200)];
     }
 
