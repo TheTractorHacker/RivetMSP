@@ -623,40 +623,75 @@ function rivetSecFindingsView(array $ctx, array $get, int $clientId, bool $threa
 {
     $pick = static fn (string $k, array $allowed): string => isset($get[$k]) && is_string($get[$k]) && in_array($get[$k], $allowed, true) ? $get[$k] : '';
     $f = ['status' => $pick('status', RIVET_SEC_STATUSES), 'min_severity' => $pick('min_severity', RIVET_SEC_SEVERITIES), 'provider' => $pick('provider', ['wazuh', 'clamav'])];
-    $vm = ['error' => '', 'client_id' => $clientId, 'items' => [], 'filters' => $f, 'capped' => false];
+    $vm = ['error' => '', 'client_id' => $clientId, 'items' => [], 'total' => 0, 'filters' => $f, 'capped' => false];
     if ($clientId < 1) {
         return $vm;
     }
-    $q = ['client_id' => (string) $clientId, 'limit' => '500'];
-    foreach (['status', 'min_severity'] as $k) {
-        if ($f[$k] !== '') {
-            $q[$k] = $f[$k];
-        }
-    }
-    $r = rivetSecApi($ctx, 'GET', ['security_findings'], $q);
+    // Core decides access first (the switches, security.view, the client scope). Its list cannot filter by kind and stops at 500 rows, so the rows themselves are read
+    // here, filtered in the query: a detection is never pushed off the list by newer findings of another kind.
+    $r = rivetSecApi($ctx, 'GET', ['security_findings'], ['client_id' => (string) $clientId, 'limit' => '1']);
     if (!$r['ok']) {
         $vm['error'] = $r['error'] !== '' ? $r['error'] : 'Findings could not be read.';
 
         return $vm;
     }
-    $items = is_array($r['data']['items'] ?? null) ? $r['data']['items'] : [];
-    $vm['capped'] = count($items) >= 500;
-    $items = array_values(array_filter($items, static function (array $x) use ($f, $threats): bool {
-        if ($f['provider'] !== '' && ($x['provider'] ?? '') !== $f['provider']) {
-            return false;
-        }
-        if ($threats && !in_array((string) ($x['kind'] ?? ''), RIVET_SEC_THREAT_KINDS, true)) {
-            return false;
-        }
+    $read = rivetSecFindingRows($ctx['mysqli'], $clientId, $f, $threats);
+    if ($read === null) {
+        $vm['error'] = 'Findings could not be read.';
 
-        return !$threats || $f['status'] !== '' || in_array((string) ($x['status'] ?? ''), ['open', 'acknowledged'], true);
-    }));
-    $rank = array_flip(RIVET_SEC_SEVERITIES);
-    usort($items, static fn (array $a, array $b): int => [$rank[$a['severity'] ?? 'info'] ?? 9, (string) ($b['last_seen'] ?? '')] <=> [$rank[$b['severity'] ?? 'info'] ?? 9, (string) ($a['last_seen'] ?? '')]);   // most severe first, newest first
-    $vm['items'] = array_slice($items, 0, 200);
-    $vm['capped'] = $vm['capped'] || count($items) > 200;
+        return $vm;
+    }
+    [$vm['items'], $vm['total']] = $read;
+    $vm['capped'] = $vm['total'] > count($vm['items']);
 
     return $vm;
+}
+
+const RIVET_SEC_FINDINGS_SHOWN = 200;
+
+/**
+ * The most severe (then newest) findings of one client that match the filters, and how many match in all. Call only after Core has allowed the user to read this
+ * client's findings. Threat detections keep the detection kinds and, without a chosen status, only open and acknowledged ones.
+ *
+ * @param array{status:string,min_severity:string,provider:string} $f already checked against the allowed values
+ * @return array{0:list<array<string,mixed>>,1:int}|null null when the query failed
+ */
+function rivetSecFindingRows(\mysqli $mysqli, int $clientId, array $f, bool $threats): ?array
+{
+    $quote = static fn (array $v): string => "'" . implode("','", array_map(static fn (string $x): string => mysqli_real_escape_string($mysqli, $x), $v)) . "'";
+    $where = ['client_id = ' . $clientId];
+    if ($f['status'] !== '') {
+        $where[] = 'status = ' . $quote([$f['status']]);
+    } elseif ($threats) {
+        $where[] = "status IN ('open','acknowledged')";
+    }
+    if ($f['min_severity'] !== '') {
+        $where[] = 'severity IN (' . $quote(array_slice(RIVET_SEC_SEVERITIES, 0, (int) array_search($f['min_severity'], RIVET_SEC_SEVERITIES, true) + 1)) . ')';
+    }
+    if ($f['provider'] !== '') {
+        $where[] = 'provider = ' . $quote([$f['provider']]);
+    }
+    if ($threats) {
+        $where[] = 'kind IN (' . $quote(RIVET_SEC_THREAT_KINDS) . ')';
+    }
+    $sql = ' FROM security_finding WHERE ' . implode(' AND ', $where);
+    $count = mysqli_query($mysqli, 'SELECT COUNT(*)' . $sql);
+    $res = mysqli_query($mysqli, 'SELECT id, client_id, device_id, provider, severity, kind, title, ref_url, status, first_seen, last_seen' . $sql
+        . ' ORDER BY FIELD(severity, ' . $quote(RIVET_SEC_SEVERITIES) . '), last_seen DESC, id DESC LIMIT ' . RIVET_SEC_FINDINGS_SHOWN);
+    if (!$count || !$res) {
+        return null;
+    }
+    $utc = static fn (?string $t): ?string => $t === null ? null : str_replace(' ', 'T', $t) . 'Z';   // stored in UTC
+    $items = [];
+    while ($x = mysqli_fetch_assoc($res)) {
+        $x['ref'] = (string) $x['ref_url'];
+        unset($x['ref_url']);
+        $x['first_seen'] = $utc($x['first_seen']);
+        $x['last_seen'] = $utc($x['last_seen']);
+        $items[] = $x;
+    }
+
+    return [$items, (int) mysqli_fetch_row($count)[0]];
 }
 
 function rivetSecFindingsPage(array $vm, array $ctx, array $clients, bool $threats): string
@@ -728,7 +763,7 @@ function rivetSecFindingsPage(array $vm, array $ctx, array $clients, bool $threa
         'filters' => [['key' => 'severity', 'label' => 'Severity', 'options' => array_combine(RIVET_SEC_SEVERITIES, array_map('ucfirst', RIVET_SEC_SEVERITIES))], ['key' => 'status', 'label' => 'Status', 'options' => array_combine(RIVET_SEC_STATUSES, array_map('ucfirst', RIVET_SEC_STATUSES))],
             ['key' => 'tool', 'label' => 'Tool'], ['key' => 'computer', 'label' => 'Computer']] + ($threats ? [] : [['key' => 'kind', 'label' => 'Kind']])]);
 
-    return $o . ($confirmUsed ? rivetRmmAutoConfirmModal() : '') . ($vm['capped'] ? '<p class="small text-muted mt-2">Showing the most severe 200. Resolve or ignore some, or narrow the list with the filters above.</p>' : '');
+    return $o . ($confirmUsed ? rivetRmmAutoConfirmModal() : '') . ($vm['capped'] ? '<div class="alert alert-warning mt-2" role="status">Showing the most severe ' . count($vm['items']) . ' of ' . (int) $vm['total'] . '. The search and filters above only look through these; resolve or ignore some to see the rest.</div>' : '');
 }
 
 // ---------------------------------------------------------------- ClamAV and Quarantine
@@ -1211,18 +1246,39 @@ function rivetSecCfgEditorPage(array $ctx, array $clients, int $clientId, int $p
 /** A line diff of two texts as escaped HTML (added lines green, removed red); long texts are compared only up to 400 lines. */
 function rivetSecLineDiff(string $old, string $new): string
 {
-    $a = array_slice(explode("\n", str_replace("\r", '', $old)), 0, 400);
-    $b = array_slice(explode("\n", str_replace("\r", '', $new)), 0, 400);
+    $a = explode("\n", str_replace("\r", '', $old));
+    $b = explode("\n", str_replace("\r", '', $new));
+    if ($a === $b) {
+        return '<p class="text-muted small">No change from the revision before it.</p>';
+    }
+    // The unchanged start and end need no comparison; only the part in between is matched line by line.
     $n = count($a);
     $m = count($b);
+    $pre = 0;
+    while ($pre < $n && $pre < $m && $a[$pre] === $b[$pre]) {
+        $pre++;
+    }
+    $post = 0;
+    while ($post < $n - $pre && $post < $m - $pre && $a[$n - 1 - $post] === $b[$m - 1 - $post]) {
+        $post++;
+    }
+    $tail = array_slice($a, $n - $post);
+    $head = array_slice($a, 0, $pre);
+    $a = array_slice($a, $pre, $n - $pre - $post);
+    $b = array_slice($b, $pre, $m - $pre - $post);
+    $n = count($a);
+    $m = count($b);
+    if (($n + 1) * ($m + 1) > 1000000) {
+        return '<p class="alert alert-warning">These revisions differ, but the changed part is too large to compare line by line. Read the full settings.</p>';
+    }
     $l = array_fill(0, $n + 1, array_fill(0, $m + 1, 0));
     for ($i = $n - 1; $i >= 0; $i--) {
         for ($j = $m - 1; $j >= 0; $j--) {
             $l[$i][$j] = $a[$i] === $b[$j] ? $l[$i + 1][$j + 1] + 1 : max($l[$i + 1][$j], $l[$i][$j + 1]);
         }
     }
-    $o = '';
-    $changed = 0;
+    $same = static fn (array $lines): string => implode('', array_map(static fn (string $x): string => rmmH($x) . "\n", $lines));
+    $o = $same($head);
     $i = $j = 0;
     while ($i < $n || $j < $m) {
         if ($i < $n && $j < $m && $a[$i] === $b[$j]) {
@@ -1232,15 +1288,13 @@ function rivetSecLineDiff(string $old, string $new): string
         } elseif ($j < $m && ($i >= $n || $l[$i][$j + 1] > $l[$i + 1][$j])) {
             $o .= '<span class="rmmx-diff-add">+ ' . rmmH($b[$j]) . '</span>';
             $j++;
-            $changed++;
         } else {
             $o .= '<span class="rmmx-diff-del">- ' . rmmH($a[$i]) . '</span>';
             $i++;
-            $changed++;
         }
     }
 
-    return $changed === 0 ? '<p class="text-muted small">No change from the revision before it.</p>' : '<pre>' . $o . '</pre>';
+    return '<pre>' . $o . $same($tail) . '</pre>';
 }
 
 function rivetSecCfgRevisionsPage(array $ctx, array $clients, int $clientId, int $profileId, int $revisionId): string
@@ -1283,7 +1337,10 @@ function rivetSecCfgRevisionsPage(array $ctx, array $clients, int $clientId, int
         $rv0 = $read((int) $v['id']);
         $bodies[(int) $v['id']] = $rv0 !== null ? (string) ($rv0['body'] ?? '') : null;
     }
-    $changes = function (?array $prev, ?string $pb, string $body): string {
+    $changes = function (int $number, ?array $prev, ?string $pb, string $body): string {
+        if ($prev === null && $number > 1) {
+            return '<p class="text-muted small mt-3">The comparison with revision ' . ($number - 1) . ' is not available here: only the newest 50 revisions are listed.</p><h3 class="h6 mt-3">Full settings</h3><pre>' . rmmH($body) . '</pre>';
+        }
         if ($prev !== null && $pb === null) {
             return '<h3 class="h6 mt-3">Full settings</h3><pre>' . rmmH($body) . '</pre>';
         }
@@ -1304,7 +1361,7 @@ function rivetSecCfgRevisionsPage(array $ctx, array $clients, int $clientId, int
         $body = $bodies[(int) $v['id']] ?? null;
         $diff = '<p class="mt-3"><a class="btn btn-sm btn-outline-secondary" href="' . rmmH($base . '&revision_id=' . (int) $v['id']) . '#rmmx-revision">Show the changes in revision ' . (int) $v['number'] . '</a></p>';
         if ($i < 15 && $body !== null) {
-            $diff = $changes($prev, $prev !== null ? ($bodies[(int) $prev['id']] ?? null) : '', $body);
+            $diff = $changes((int) $v['number'], $prev, $prev !== null ? ($bodies[(int) $prev['id']] ?? null) : '', $body);
         }
         $rows[] = ['cells' => ['<strong>' . (int) $v['number'] . '</strong>', rmmH((string) ($v['created_by_role'] ?? '')), rmmxWhen($v['created_at'] ?? null), '<span class="font-monospace small">' . rmmH(substr((string) $v['content_hash'], 0, 12)) . '</span>',
                 rivetSecCfgStatusPill($apSt) . (($ap['reason'] ?? '') !== '' ? '<div class="small text-muted">' . rmmH((string) $ap['reason']) . '</div>' : '')],
@@ -1324,7 +1381,7 @@ function rivetSecCfgRevisionsPage(array $ctx, array $clients, int $clientId, int
             $prev = $byNumber[(int) $sel['number'] - 1] ?? null;
             $pr = $prev !== null ? $read((int) $prev['id']) : null;
             $o .= '<div class="card rmmx-revision" id="rmmx-revision"><div class="card-header"><h4 class="card-title mb-0">Revision ' . (int) $sel['number'] . '</h4></div><div class="card-body">'
-                . $changes($prev, $prev === null ? '' : ($pr !== null ? (string) ($pr['body'] ?? '') : null), (string) ($sel['body'] ?? '')) . '</div></div>';
+                . $changes((int) $sel['number'], $prev, $prev === null ? '' : ($pr !== null ? (string) ($pr['body'] ?? '') : null), (string) ($sel['body'] ?? '')) . '</div></div>';
         }
     }
 
