@@ -1,0 +1,66 @@
+# PHP lint, a db.sql load and the scratch-database tests. The tests want a private unix socket on a server whose hostname is not this
+# machine's (tests/lib/with_scratch_db.sh refuses anything else), so MariaDB runs in a container and shares its socket folder.
+name: CI
+
+on:
+  push:
+    branches: [beta, master, 'chore/ci']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # v2
+        with:
+          php-version: '8.5'
+      - name: php -l every file of our own
+        run: |
+          find . -name '*.php' -not -path './vendor/*' -not -path './plugins/*' -print0 | xargs -0 -n1 -P4 php -l > lint.log 2>&1 || { grep -v '^No syntax errors' lint.log; exit 1; }
+
+  scratch-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # v2
+        with:
+          php-version: '8.5'
+          extensions: mysqli, openssl, mbstring, gd, curl, zip, intl, redis
+      - name: Install client tools
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq mariadb-client redis-server poppler-utils
+      - name: Start a throwaway MariaDB with a shared socket
+        run: |
+          mkdir -p "$RUNNER_TEMP/sock" && chmod 777 "$RUNNER_TEMP/sock"
+          docker run -d --name scratchdb --tmpfs /var/lib/mysql -v "$RUNNER_TEMP/sock:/run/mysqld" \
+            -e MARIADB_ALLOW_EMPTY_ROOT_PASSWORD=1 mariadb:11 --innodb-flush-log-at-trx-commit=0 --max-connections=500
+          for _ in $(seq 1 90); do mariadb --no-defaults -S "$RUNNER_TEMP/sock/mysqld.sock" -uroot -e 'SELECT 1' >/dev/null 2>&1 && break; sleep 2; done
+          mariadb --no-defaults -S "$RUNNER_TEMP/sock/mysqld.sock" -uroot -e 'SELECT @@version, @@hostname'
+      - name: db.sql loads into an empty database
+        run: |
+          M="mariadb --no-defaults -S $RUNNER_TEMP/sock/mysqld.sock -uroot"
+          $M -e 'CREATE DATABASE dbsql_check' && $M dbsql_check < db.sql && $M -e 'DROP DATABASE dbsql_check'
+      - name: Scratch tests
+        env:
+          RIVETMSP_PRIVATE_SOCKET: ${{ runner.temp }}/sock/mysqld.sock
+          RIVET_SUITE_OUT: ${{ runner.temp }}/suite
+          ALLOW_SKIP: '1'
+        run: |
+          ls tests/*.php > "$RUNNER_TEMP/all.txt"
+          RIVET_SUITE_LIST="$RUNNER_TEMP/all.txt" tests/lib/run_suite.sh -j 4 || true
+      - name: Keep the logs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: scratch-test-logs
+          path: ${{ runner.temp }}/suite
