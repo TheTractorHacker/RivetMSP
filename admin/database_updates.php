@@ -8936,9 +8936,30 @@ if (version_compare(LATEST_DATABASE_VERSION, CURRENT_DATABASE_VERSION, '>')) {
     }
 
     if ($rivetit_db_version() == '2.6.149') {
-        // DB 2.6.150: the contract template type "Partialy Managed" was misspelled in the template form; the form now offers "Partially Managed" (as contracts already do), so move the stored value.
-        mysqli_query($mysqli, "UPDATE `contract_templates` SET `contract_template_type` = 'Partially Managed' WHERE `contract_template_type` = 'Partialy Managed'");
+        // Personal to-do list (RivetCore rc.83 Todo module, migration 0063 via the Core catch-up below): the module switch, OFF by default.
+        mysqli_query($mysqli, "ALTER TABLE `settings` ADD COLUMN IF NOT EXISTS `config_core_todo_enabled` tinyint(1) NOT NULL DEFAULT 0");
         mysqli_query($mysqli, "UPDATE `settings` SET `config_current_database_version` = '2.6.150'");
+    }
+
+    if ($rivetit_db_version() == '2.6.150') {
+        // RivetCore rc.86 Security module (migrations 0066 to 0072: provider connections and findings, device state, ClamAV, configuration profiles, approvals,
+        // deployments, drift). The tables are created by Core's own runner; the module's switches are OFF by default (Administration > Endpoint agent > Security module).
+        // Before this step only a fresh install (db.sql) had them: the catch-up at the end of this file never ran for a database already at the latest version.
+        // Skipped (version NOT advanced, so it retries) if rivet/rivet-core is not installed yet. The runner is idempotent (its own ledger, rivet_core_migrations).
+        if (class_exists(\RivetCore\Migration\MigrationRunner::class)) {
+            (new \RivetCore\Migration\MigrationRunner(
+                new \RivetMSP\Core\Adapter\Database\MysqliDatabaseAdapter($mysqli),
+                \RivetCore\Migration\CoreMigrations::all(),
+                new \RivetCore\Support\SystemClock()
+            ))->run();
+            mysqli_query($mysqli, "UPDATE `settings` SET `config_current_database_version` = '2.6.151'");
+        }
+    }
+
+    if ($rivetit_db_version() == '2.6.151') {
+        // DB 2.6.152: the contract template type "Partialy Managed" was misspelled in the template form; the form now offers "Partially Managed" (as contracts already do), so move the stored value.
+        mysqli_query($mysqli, "UPDATE `contract_templates` SET `contract_template_type` = 'Partially Managed' WHERE `contract_template_type` = 'Partialy Managed'");
+        mysqli_query($mysqli, "UPDATE `settings` SET `config_current_database_version` = '2.6.152'");
     }
 
 // Core migrations catch-up, on EVERY Update Database run (idempotent: MigrationRunner keeps its own state in rivet_core_migrations). The version steps above run Core's

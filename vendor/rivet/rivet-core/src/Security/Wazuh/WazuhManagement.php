@@ -1,0 +1,262 @@
+<?php
+
+declare(strict_types=1);
+
+namespace RivetCore\Security\Wazuh;
+
+use RivetCore\Contracts\AccessPolicyInterface;
+use RivetCore\Security\SecurityAbility;
+use RivetCore\Security\SecurityAccess;
+use RivetCore\Security\SecurityAudit;
+use RivetCore\Security\SecuritySystemActor;
+
+/**
+ * The actions Rivet takes on a client's Wazuh manager. Each checks the ability on `('client', $clientId)` with the edition's policy and is audited
+ * (ids and names only, never a credential):
+ *  - {@see syncAgents()} needs `security.manage`: maps agents to existing devices, creates no device, never links an ambiguous match.
+ *  - {@see createGroup()} and {@see assignDeviceToGroup()} are manager-level and need `wazuh.manager.edit`. Whether a technician's change needs a
+ *    second approval, and from which role, is configuration of the edition and is not decided here (Core only names the ability).
+ * Every action needs the `wazuh` and `security_providers` switches on ($featureOn receives a switch name, e.g. `fn ($f) => $settings->featureOn($f)`); a
+ * service built without one refuses everything (closed by default, like the other Security gates).
+ * Group assignment is by device: the device must be linked to a Wazuh agent of this client, so one client can not touch another client's agent.
+ *
+ * @api
+ */
+final class WazuhManagement
+{
+    public const AUDIT_AGENTS_SYNCED = 'security.wazuh.agents_synced';
+    public const AUDIT_GROUP_CREATED = 'security.wazuh.group_created';
+    public const AUDIT_GROUP_ASSIGNED = 'security.wazuh.group_assigned';
+
+    private readonly SecurityAccess $access;
+
+    public function __construct(
+        private readonly WazuhConnectionResolver $connections,
+        private readonly WazuhTransport $transport,
+        private readonly WazuhDeviceDirectory $directory,
+        private readonly SecurityAudit $audit = new SecurityAudit(),
+        ?AccessPolicyInterface $policy = null,
+        private readonly ?\Closure $featureOn = null,
+    ) {
+        $this->access = new SecurityAccess($policy);
+    }
+
+    /**
+     * Links agents to the client's devices. With a company-wide connection the manager's agents belong to several clients, so an agent is matched against
+     * the devices of every served client and linked only when exactly one client has a single matching device; a name that fits devices of two clients is
+     * reported as ambiguous and never linked. Agent ids are per manager, so only links under the same (global) connection count.
+     *
+     * @throws WazuhException when there is no connection or Wazuh fails
+     */
+    public function syncAgents(int|SecuritySystemActor|null $actor, int $clientId): WazuhSyncResult
+    {
+        $this->requireSwitches();
+        $this->access->require($actor, SecurityAbility::MANAGE, $clientId);
+        $actorUserId = is_int($actor) ? $actor : null;
+        $api = $this->api($clientId);
+        $agents = $api->agents();
+        if ($this->usesGlobal($clientId)) {
+            $r = $this->matchGlobal($agents, $clientId)[$clientId] ?? new WazuhSyncResult();
+            // the host names of agents that fit no device may be another client's: this client sees how many, not which
+            $result = new WazuhSyncResult($r->linked, $r->alreadyLinked, $r->ambiguous, array_map(static fn (string $_): string => '', $r->unmatched));
+        } else {
+            $result = WazuhAgentMatcher::match($agents, $this->directory->candidates($clientId), $this->directory->links($clientId));
+        }
+        foreach ($result->linked as $agentId => $deviceId) {
+            $this->directory->link($clientId, $deviceId, (string) $agentId);
+        }
+        $this->recordSync($actorUserId, $clientId, $result);
+
+        return $result;
+    }
+
+    /**
+     * One pass for the company-wide connection: the manager's agents are read once and matched across every served client (see {@see syncAgents()}), then
+     * linked. Needs `security.manage` (the system actor is accepted). Returns the result of each served client, keyed by client id.
+     *
+     * @return array<int,WazuhSyncResult>
+     * @throws WazuhException when there is no company-wide connection or Wazuh fails
+     */
+    public function syncGlobalAgents(int|SecuritySystemActor|null $actor): array
+    {
+        $this->requireSwitches();
+        $scope = $this->connections instanceof WazuhGlobalScope ? $this->connections : null;
+        $served = $scope?->servedClients() ?? [];
+        if ($served === []) {
+            throw new WazuhException('No company-wide Wazuh connection is enabled.', WazuhException::REFUSED);
+        }
+        foreach ($served as $c) {
+            $this->access->require($actor, SecurityAbility::MANAGE, $c);
+        }
+        $actorUserId = is_int($actor) ? $actor : null;
+        $agents = $this->api($served[0])->agents();
+        $results = $this->matchGlobal($agents, null);
+        foreach ($results as $clientId => $result) {
+            foreach ($result->linked as $agentId => $deviceId) {
+                $this->directory->link($clientId, $deviceId, (string) $agentId);
+            }
+            if ($result->linked !== []) {
+                $this->recordSync($actorUserId, $clientId, $result);
+            }
+        }
+
+        return $results;
+    }
+
+    private function recordSync(?int $actorUserId, int $clientId, WazuhSyncResult $result): void
+    {
+        $this->audit->record(self::AUDIT_AGENTS_SYNCED, $actorUserId, 'client', $clientId, 'Wazuh agents synchronised', [
+            'client_id' => $clientId,
+            'linked' => count($result->linked),
+            'already_linked' => count($result->alreadyLinked),
+            'ambiguous' => count($result->ambiguous),
+            'unmatched' => count($result->unmatched),
+        ]);
+    }
+
+    /** The resolver's company-wide scope, or null when its connections cannot be company-wide. */
+    public function globalScope(): ?WazuhGlobalScope
+    {
+        return $this->connections instanceof WazuhGlobalScope ? $this->connections : null;
+    }
+
+    private function usesGlobal(int $clientId): bool
+    {
+        return $this->connections instanceof WazuhGlobalScope && $this->connections->usesGlobal($clientId);
+    }
+
+    /**
+     * @param list<WazuhAgent> $agents
+     * @return array<int,WazuhSyncResult> client id => result, for every client the company-wide connection serves (plus `$ensure`)
+     */
+    private function matchGlobal(array $agents, ?int $ensure): array
+    {
+        $clients = $this->connections instanceof WazuhGlobalScope ? $this->connections->servedClients() : [];
+        if ($ensure !== null && !in_array($ensure, $clients, true)) {
+            $clients[] = $ensure;
+        }
+        $cands = [];
+        $links = [];
+        $owner = [];
+        foreach ($clients as $c) {
+            $cands[$c] = $this->directory->candidates($c);
+            $links[$c] = $this->directory->links($c);
+            foreach ($links[$c] as $agentId => $_) {
+                $owner[(string) $agentId] = $c;
+            }
+        }
+        $linked = $already = $ambiguous = [];
+        $unmatched = [];
+        foreach ($agents as $a) {
+            if (isset($owner[$a->id])) {
+                $already[$owner[$a->id]][] = $a->id;
+                continue;
+            }
+            $hitLinked = [];
+            $hitAmbiguous = [];
+            foreach ($clients as $c) {
+                $r = WazuhAgentMatcher::match([$a], $cands[$c], $links[$c]);
+                if ($r->linked !== []) {
+                    $hitLinked[$c] = $r->linked[$a->id];
+                } elseif ($r->ambiguous !== []) {
+                    $hitAmbiguous[$c] = $r->ambiguous[$a->id];
+                }
+            }
+            if (count($hitLinked) === 1 && $hitAmbiguous === []) {
+                $c = (int) array_key_first($hitLinked);
+                $linked[$c][$a->id] = $hitLinked[$c];
+                $links[$c][$a->id] = $hitLinked[$c];   // the device is taken for the rest of this pass
+                $owner[$a->id] = $c;
+            } elseif ($hitLinked !== [] || $hitAmbiguous !== []) {
+                foreach (array_keys($hitLinked + $hitAmbiguous) as $c) {
+                    // only this client's own device ids: another client's ids must not reach this client's answer
+                    $ambiguous[$c][$a->id] = $hitAmbiguous[$c] ?? [$hitLinked[$c]];
+                }
+            } else {
+                $unmatched[$a->id] = $a->name;
+            }
+        }
+        $out = [];
+        foreach ($clients as $c) {
+            $out[$c] = new WazuhSyncResult($linked[$c] ?? [], $already[$c] ?? [], $ambiguous[$c] ?? [], $unmatched);
+        }
+
+        return $out;
+    }
+
+    /**
+     * The manager's agents with the device each is linked to (null when none). Needs `security.view`.
+     *
+     * @return list<array{agent:WazuhAgent,device_id:?int}>
+     * @throws WazuhException when there is no connection or Wazuh fails
+     */
+    public function agents(?int $actorUserId, int $clientId): array
+    {
+        $this->requireSwitches();
+        $this->access->require($actorUserId, SecurityAbility::VIEW, $clientId);
+        $links = $this->directory->links($clientId);
+        $agents = $this->api($clientId)->agents();
+        if ($this->usesGlobal($clientId)) {
+            // one manager serves several clients: a client sees only the agents linked to its own devices, never another client's host names
+            $agents = array_values(array_filter($agents, static fn (WazuhAgent $a): bool => isset($links[$a->id])));
+        }
+
+        return array_map(static fn (WazuhAgent $a): array => ['agent' => $a, 'device_id' => $links[$a->id] ?? null], $agents);
+    }
+
+    /**
+     * The manager's groups. Needs `security.view`.
+     *
+     * @return list<WazuhGroup>
+     * @throws WazuhException when there is no connection or Wazuh fails
+     */
+    public function groups(?int $actorUserId, int $clientId): array
+    {
+        $this->requireSwitches();
+        $this->access->require($actorUserId, SecurityAbility::VIEW, $clientId);
+
+        return $this->api($clientId)->groups();
+    }
+
+    /** @throws WazuhException|\InvalidArgumentException */
+    public function createGroup(?int $actorUserId, int $clientId, string $name): void
+    {
+        $this->requireSwitches();
+        $this->access->require($actorUserId, SecurityAbility::WAZUH_MANAGER_EDIT, $clientId);
+        WazuhManagerClient::assertGroupName($name);
+        $this->api($clientId)->createGroup($name);
+        $this->audit->record(self::AUDIT_GROUP_CREATED, $actorUserId, 'client', $clientId, 'Wazuh group created', ['client_id' => $clientId, 'group' => $name]);
+    }
+
+    /** @throws WazuhException|\InvalidArgumentException */
+    public function assignDeviceToGroup(?int $actorUserId, int $clientId, int $deviceId, string $group): void
+    {
+        $this->requireSwitches();
+        $this->access->require($actorUserId, SecurityAbility::WAZUH_MANAGER_EDIT, $clientId);
+        WazuhManagerClient::assertGroupName($group);
+        $agentId = array_search($deviceId, $this->directory->links($clientId), true);
+        if ($agentId === false) {
+            throw new \InvalidArgumentException('That device is not linked to a Wazuh agent of this client.');
+        }
+        $this->api($clientId)->assignAgentToGroup((string) $agentId, $group);
+        $this->audit->record(self::AUDIT_GROUP_ASSIGNED, $actorUserId, 'client', $clientId, 'Wazuh agent assigned to a group', ['client_id' => $clientId, 'device_id' => $deviceId, 'agent_id' => (string) $agentId, 'group' => $group]);
+    }
+
+    private function requireSwitches(): void
+    {
+        $on = $this->featureOn;
+        if ($on === null || !$on('wazuh') || !$on('security_providers')) {
+            throw new WazuhException('The Wazuh integration is switched off on this server.', WazuhException::REFUSED);
+        }
+    }
+
+    private function api(int $clientId): WazuhManagerApi
+    {
+        $conn = $this->connections->resolve($clientId);
+        if ($conn === null) {
+            throw new WazuhException($this->connections instanceof WazuhConnectionDiagnostics ? $this->connections->whyMissing($clientId)[1] : 'Wazuh is not configured for this client.', WazuhException::REFUSED);
+        }
+
+        return new WazuhManagerClient($conn, $this->transport);
+    }
+}

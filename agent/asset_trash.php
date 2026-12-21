@@ -28,6 +28,7 @@ $trash_pill = static function (?string $state, ?string $hostname): string {
         ?? '<span class="badge text-bg-success">Working</span>';
 };
 ?>
+<?php require_once dirname(__DIR__) . '/includes/rmm_bootstrap.php'; require_once dirname(__DIR__) . '/includes/rmm_nav_tabs.php'; echo rivetRmmNavTabs((int) $session_user_id); // Assets: Active / Trash tabs ?>
 <div class="card card-dark" id="assetTrash">
     <div class="card-header py-2 d-flex flex-wrap align-items-center" style="gap:8px">
         <h3 class="card-title mt-2 me-auto"><i class="fas fa-fw fa-trash me-2"></i>Asset Trash</h3>

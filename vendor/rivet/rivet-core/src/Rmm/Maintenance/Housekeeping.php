@@ -108,13 +108,35 @@ final class Housekeeping
         };
     }
 
+    private ?\RivetCore\Rmm\StorageScan\StorageScanService $storageScans = null;
+    private ?\RivetCore\Rmm\Vuln\VulnService $vulnerabilities = null;
     private ?\RivetCore\Rmm\Exec\ExecOutcomes $execOutcomes = null;
+
+    /** The storage scan service (RMM Storage tab): its weekly schedule and its pruning run from {@see run()}. Without it (an edition that builds Housekeeping itself instead of through RmmModule::housekeeping()) no scan is ever scheduled; a test pins that RmmModule wires it. */
+    public function setStorageScans(?\RivetCore\Rmm\StorageScan\StorageScanService $scans): void
+    {
+        $this->storageScans = $scans;
+    }
 
     /**
      * 1.0.0: write the execution audit trail's outcome of every script job that ended without an agent report (expired, lost, timed out, cancelled, failed at
      * delivery) or whose first write failed ({@see \RivetCore\Rmm\Exec\ExecOutcomes::reconcile()}), right after the sweep that ends such jobs and before any
      * job row is pruned. {@see \RivetCore\Rmm\RmmModule::housekeeping()} sets it.
      */
+    /** Application vulnerability scanning: its feed sync, device scans and pruning run from {@see run()} while the `vulnerability_scan` sub-switch is on. */
+    public function setVulnerabilities(?\RivetCore\Rmm\Vuln\VulnService $vulnerabilities): void
+    {
+        $this->vulnerabilities = $vulnerabilities;
+    }
+
+    private ?\RivetCore\Security\SecurityScheduler $security = null;
+
+    /** The Security module's scheduled work ({@see \RivetCore\Security\SecurityScheduler}): ClamAV reports and scans, provider health and alerts, the Wazuh sync. Every step is a no-op while its switch is off. */
+    public function setSecurity(?\RivetCore\Security\SecurityScheduler $security): void
+    {
+        $this->security = $security;
+    }
+
     public function setExecOutcomes(?\RivetCore\Rmm\Exec\ExecOutcomes $outcomes): void
     {
         $this->execOutcomes = $outcomes;
@@ -230,6 +252,34 @@ final class Housekeeping
                 }
             } catch (\Throwable $e) {
                 error_log('rmm housekeeping (hypervisor): ' . get_class($e) . ': ' . $e->getMessage());   // e.g. migration 0036 not applied yet
+            }
+        }
+        // Storage scans: the weekly schedule while the sub-switch is on (never under load), and the stored results of devices that no longer exist.
+        if ($this->storageScans !== null) {
+            try {
+                if ((int) $out['shed_level'] < 1) {
+                    $s = $this->storageScans->runDue();
+                    $out['storage_scans_queued'] = $s['queued'];
+                }
+                $out['storage_scans_pruned'] = $this->storageScans->prune();
+            } catch (\Throwable $e) {
+                error_log('rmm housekeeping (storage scan): ' . get_class($e) . ': ' . $e->getMessage());   // e.g. migration 0060 not applied yet
+            }
+        }
+        // Vulnerability scanning: nothing at all while the sub-switch is off (no query on a vulnerability table, no socket); under load the whole step is deferred.
+        if ($this->vulnerabilities !== null && $this->settings->featureOn('vulnerability_scan')) {
+            try {
+                $out += $this->vulnerabilities->housekeeping((int) $out['shed_level']);
+            } catch (\Throwable $e) {
+                error_log('rmm housekeeping (vulnerability scan): ' . get_class($e) . ': ' . $e->getMessage());   // e.g. migration 0064 not applied yet
+            }
+        }
+        // Security module: nothing at all while `security_config` is off (no query on a security table); under load the scans wait and, at shed level 2, everything does.
+        if ($this->security !== null) {
+            try {
+                $out += $this->security->run((int) $out['shed_level']);
+            } catch (\Throwable $e) {
+                error_log('rmm housekeeping (security): ' . get_class($e) . ': ' . $e->getMessage());   // e.g. migration 0071 not applied yet
             }
         }
         // Verified Mesh node mapping (rc.67): off unless an administrator turned it on; one Mesh connection per run, at most MAX_DEVICES_PER_RUN devices, never inside a launch.

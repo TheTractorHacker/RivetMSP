@@ -449,6 +449,42 @@ if (isset($_POST['save_hypervisor_settings'])) {
     ea_flash_result($r, 'Hypervisor visibility settings saved.');
 }
 
+// Security module (RivetCore 1.0.0-rc.86, migrations 0066-0072): the five switches, all off by default. `security_config` is the parent; the others need it (and Wazuh and
+// ClamAV also need `security_providers`), which RmmSettings::validateFeatures enforces again. Turning a parent off turns its children off in the same save, so the stored
+// value never says "on" under an "off" parent. Only a changed value is written; RmmAdmin validates and audits.
+if (isset($_POST['save_security_module'])) {
+    validateCSRFToken($_POST['csrf_token']);
+    $cur = $rmm->readModel()->settingsSummary();
+    $features = $cur['features'];
+    $secKeys = ['security_config', 'security_providers', 'config_management', 'wazuh', 'clamav'];
+    $want = [];
+    foreach ($secKeys as $f) {
+        $want[$f] = !empty($_POST['feature_' . $f]);
+    }
+    if (!$want['security_config']) {
+        $want = array_fill_keys($secKeys, false);
+    } elseif (!$want['security_providers']) {
+        $want['wazuh'] = false;
+        $want['clamav'] = false;
+    }
+    $changed = false;
+    foreach ($want as $f => $v) {
+        if ($v !== !empty($features[$f])) {
+            $features[$f] = $v;
+            $changed = true;
+        }
+    }
+    if (!$changed) {
+        flash_alert('No change to save.', 'info');
+        redirect();
+    }
+    $r = $ea_admin->saveSettings($ea_who, ['features_json' => $features]);
+    if ($r->ok) {
+        logAction('RMM', 'Settings Changed', "$session_name changed the Security module switches (" . implode(', ', array_keys(array_filter($want))) . ')');
+    }
+    ea_flash_result($r, 'Security module settings saved.');
+}
+
 // ---------------------------------------------------------------- agent binaries and per-client installers
 
 /**
@@ -530,6 +566,37 @@ if (isset($_POST['upload_agent_binary'])) {
         $ok += $r->ok ? 1 : 0;
     }
     flash_alert(nullable_htmlentities(implode(' ', $messages)), $ok === count($files) ? 'success' : ($ok > 0 ? 'warning' : 'error'));
+    redirect();
+}
+
+// Whole-version action (Agent binaries card): the browser sends only the version and the action; the builds of that version are read here from the
+// database and each goes through the same binaryAction() as a single-build click (ability, platform and audit checks per build). No client-supplied ids.
+if (isset($_POST['version_action'])) {
+    validateCSRFToken($_POST['csrf_token']);
+    $va = (string) $_POST['version_action'];
+    $vv = (string) ($_POST['version'] ?? '');
+    $vRing = (string) ($_POST['release_ring'] ?? 'pilot');
+    $vPct = ea_post_int('rollout_pct', 0, 100, 10);
+    if (!in_array($va, ['make_current', 'offer_update', 'deactivate', 'activate'], true) || $vv === '') {
+        flash_alert('Nothing changed.', 'error');
+        redirect();
+    }
+    $done = 0; $failed = []; $skipped = 0;
+    foreach ($rmm->readModel()->binaries(200) as $vb) {
+        if ((string) $vb['version'] !== $vv) { continue; }
+        // activate touches only inactive builds; the others only active ones; Make current is a Windows installer concept (as on the per-build button)
+        if (($va === 'activate') === (bool) $vb['active'] || ($va === 'make_current' && ($vb['os'] ?? 'windows') !== 'windows')) { $skipped++; continue; }
+        $vr = $ea_admin->binaryAction($ea_who, (int) $vb['binary_id'], $va, $vRing, $vPct);
+        if ($vr->ok) { $done++; } else { $failed[] = ($vb['os'] === 'linux' ? 'Linux ' : 'Windows ') . $vb['arch'] . ': ' . $vr->message; }
+    }
+    $label = ['make_current' => 'made current', 'offer_update' => 'offered to the ' . $vRing . ' ring', 'deactivate' => 'deactivated', 'activate' => 'reactivated'][$va];
+    if ($failed) {
+        flash_alert(nullable_htmlentities("Version $vv: $done build(s) $label, " . count($failed) . ' failed. ' . implode(' ', $failed)), $done > 0 ? 'warning' : 'error');
+    } elseif ($done === 0) {
+        flash_alert(nullable_htmlentities("Version $vv: nothing to change."), 'warning');
+    } else {
+        flash_alert(nullable_htmlentities("Version $vv: $done build(s) $label."), 'success');
+    }
     redirect();
 }
 

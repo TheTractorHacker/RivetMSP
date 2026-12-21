@@ -36,9 +36,17 @@ function rmmxKpiGrid(array $kpis): string
     return '<div class="rmmx-kpis">' . implode('', array_map(static fn ($k): string => is_array($k) ? rmmxKpi($k) : (string) $k, $kpis)) . '</div>';
 }
 
+/** An icon name as a Font Awesome class: "shield-alt" and "fa-shield-alt" both give "fa-shield-alt" (a bare name used to draw nothing). */
+function rmmxIcon(string $icon): string
+{
+    return str_starts_with($icon, 'fa-') ? $icon : 'fa-' . $icon;
+}
+
 /** Page header: title, optional one-paragraph intro (max ~75ch), actions on the right. */
 function rmmxHead(string $icon, string $title, string $intro = '', string $actionsHtml = ''): string
 {
+    $icon = rmmxIcon($icon);
+
     return '<div class="rmmx-head"><h1><i class="fas ' . rmmxH($icon) . ' text-secondary" aria-hidden="true"></i>' . rmmxH($title) . '</h1>'
         . ($actionsHtml !== '' ? '<div class="rmmx-head-actions">' . $actionsHtml . '</div>' : '') . ($intro !== '' ? '<p class="rmmx-sub">' . rmmxH($intro) . '</p>' : '') . '</div>';
 }
@@ -93,6 +101,8 @@ function rmmxChips(array $chips, string $clearUrl, string $countText = ''): stri
 
 function rmmxEmpty(string $icon, string $title, string $text = '', string $actionsHtml = ''): string
 {
+    $icon = rmmxIcon($icon);
+
     return '<div class="rmmx-empty"><i class="fas ' . rmmxH($icon) . '" aria-hidden="true"></i><div class="rmmx-empty-title">' . rmmxH($title) . '</div>' . ($text !== '' ? '<div>' . rmmxH($text) . '</div>' : '')
         . ($actionsHtml !== '' ? '<div class="mt-3">' . $actionsHtml . '</div>' : '') . '</div>';
 }
@@ -109,4 +119,95 @@ function rmmxPlatform(string $language): string
     }
 
     return '<span class="rmmx-os"><i class="fas fa-desktop" aria-hidden="true"></i><span>' . rmmxH($language !== '' ? $language : 'Any') . '</span></span>';
+}
+
+/**
+ * A data table with the full toolbar: search, select filters with chips, sortable sticky headers, pagination, a count, an empty state and a detail drawer per row.
+ * Filtering, sorting and paging are done in the browser by js/rmmx_table.js over the rows given (callers already cap them); without JavaScript every row is simply listed.
+ *
+ * @param array{toolbar?:bool,id:string,label:string,cols:list<array{label:string,sort?:string,hide?:bool,class?:string}>,rows:list<array{cells:list<string>,sort?:list<string|int|float>,filters?:array<string,string>,detail?:string,title?:string,class?:string}>,filters?:list<array{key:string,label:string,options?:array<string,string>}>,per_page?:int,search?:string,empty?:string,actions?:string,detail_label?:string} $o
+ *        cells are trusted HTML (callers escape); sort is one raw value per column (numbers sort numerically with sort:"num"); filters holds this row's value per filter key; detail is trusted HTML shown in the drawer.
+ */
+function rmmxDataTable(array $o): string
+{
+    $id = preg_replace('/[^A-Za-z0-9_-]/', '', (string) $o['id']);
+    $cols = $o['cols'];
+    $rows = $o['rows'];
+    $filters = $o['filters'] ?? [];
+    if ($rows === []) {
+        return rmmxEmpty($o['empty_icon'] ?? 'inbox', $o['empty_title'] ?? 'Nothing to show', $o['empty_text'] ?? '', $o['empty_actions'] ?? '');
+    }
+    $hasDetail = false;
+    foreach ($rows as $r) {
+        if (($r['detail'] ?? '') !== '') {
+            $hasDetail = true;
+            break;
+        }
+    }
+    $h = '<div class="rmmx-dt" id="' . $id . '" data-rmmx-dt data-per-page="' . (int) ($o['per_page'] ?? 25) . '" data-label="' . rmmxH($o['label']) . '">';
+    $tb = ($o['toolbar'] ?? true) !== false;
+    $h .= ($tb ? '' : '<div hidden>') . '<div class="rmmx-toolbar"><div class="rmmx-grow"><label class="form-label small mb-0" for="' . $id . '_q">Search</label><input type="search" class="form-control" id="' . $id . '_q" data-dt-search placeholder="' . rmmxH($o['search'] ?? 'Search ' . $o['label']) . '" autocomplete="off"></div>';
+    foreach ($filters as $f) {
+        $k = preg_replace('/[^a-z0-9_]/', '', strtolower((string) $f['key']));
+        $opts = $f['options'] ?? [];
+        if ($opts === []) {
+            foreach ($rows as $r) {
+                $v = (string) ($r['filters'][$f['key']] ?? '');
+                if ($v !== '') {
+                    $opts[$v] = ucfirst($v);
+                }
+            }
+            asort($opts);
+        }
+        $h .= '<div><label class="form-label small mb-0" for="' . $id . '_f_' . $k . '">' . rmmxH($f['label']) . '</label><select class="form-select" id="' . $id . '_f_' . $k . '" data-dt-filter="' . $k . '" data-dt-flabel="' . rmmxH($f['label']) . '"><option value="">Any</option>';
+        foreach ($opts as $v => $label) {
+            $h .= '<option value="' . rmmxH((string) $v) . '">' . rmmxH($label) . '</option>';
+        }
+        $h .= '</select></div>';
+    }
+    if (($o['actions'] ?? '') !== '') {
+        $h .= '<div class="rmmx-actions">' . $o['actions'] . '</div>';
+    }
+    $h .= '</div>' . ($tb ? '' : '</div>') . '<div class="rmmx-chips" data-dt-chips hidden role="group" aria-label="Active filters"></div>';
+    $h .= '<div class="card"><div class="rmmx-dt-scroll"><table class="rmmx-table rmmx-dt-table"><caption class="visually-hidden">' . rmmxH($o['label']) . '</caption><thead><tr>';
+    foreach ($cols as $c) {
+        $cls = trim(($c['class'] ?? '') . (!empty($c['hide']) ? ' rmmx-hide-sm' : ''));
+        $sort = $c['sort'] ?? '';
+        $h .= '<th scope="col"' . ($cls !== '' ? ' class="' . rmmxH($cls) . '"' : '') . ($sort !== '' ? ' data-sort="' . rmmxH($sort) . '" aria-sort="none"><button type="button" class="rmmx-sort">' . rmmxH($c['label']) . '<i class="fas fa-sort" aria-hidden="true"></i></button>' : '>' . rmmxH($c['label']));
+        $h .= '</th>';
+    }
+    if ($hasDetail) {
+        $h .= '<th scope="col" class="rmmx-dt-act"><span class="visually-hidden">Details</span></th>';
+    }
+    $h .= '</tr></thead><tbody>';
+    foreach ($rows as $r) {
+        $attrs = '';
+        foreach ($r['filters'] ?? [] as $k => $v) {
+            $attrs .= ' data-f-' . preg_replace('/[^a-z0-9_]/', '', strtolower((string) $k)) . '="' . rmmxH((string) $v) . '"';
+        }
+        $h .= '<tr' . ($r['class'] ?? '' ? ' class="' . rmmxH($r['class']) . '"' : '') . $attrs . (isset($r['sort']) ? ' data-s="' . rmmxH((string) json_encode(array_values($r['sort']))) . '"' : '') . (($r['detail'] ?? '') !== '' ? ' data-title="' . rmmxH($r['title'] ?? 'Details') . '"' : '') . '>';
+        foreach ($r['cells'] as $i => $cell) {
+            $cls = trim(($cols[$i]['class'] ?? '') . (!empty($cols[$i]['hide']) ? ' rmmx-hide-sm' : ''));
+            $h .= '<td' . ($cls !== '' ? ' class="' . rmmxH($cls) . '"' : '') . '>' . $cell . '</td>';
+        }
+        if ($hasDetail) {
+            $h .= '<td class="rmmx-dt-act">' . (($r['detail'] ?? '') !== '' ? '<template>' . $r['detail'] . '</template><button type="button" class="btn btn-sm btn-outline-secondary rmmx-dt-open" aria-haspopup="dialog"><i class="fas fa-chevron-right me-1" aria-hidden="true"></i>' . rmmxH($o['detail_label'] ?? 'Details') . '</button>' : '') . '</td>';
+        }
+        $h .= '</tr>';
+    }
+    $h .= '</tbody></table></div><div class="rmmx-dt-foot"><span class="small text-muted" data-dt-count aria-live="polite"></span><nav class="rmmx-dt-pager" data-dt-pager aria-label="Pages"></nav></div></div>';
+    $h .= '<div data-dt-nomatch hidden>' . rmmxEmpty('search', 'Nothing matches', 'No row matches the search and filters.', '<button type="button" class="btn btn-outline-secondary" data-dt-clear>Clear filters</button>') . '</div>';
+
+    return $h . '</div>';
+}
+
+/** Counts on the tab strip (rivetRmmNavTabs): [file => count], e.g. ['security_findings.php' => 12]. Applied by js/rmmx_table.js. */
+function rmmxTabCounts(array $counts): string
+{
+    $clean = [];
+    foreach ($counts as $file => $n) {
+        $clean[basename((string) $file)] = (int) $n;
+    }
+
+    return '<script type="application/json" id="rmmx-tab-counts">' . str_replace('<', '<', (string) json_encode($clean)) . '</script>';
 }

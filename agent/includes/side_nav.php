@@ -15,7 +15,7 @@ $section_pages = [
     'organization'  => ['clients.php', 'compliance_clients.php', 'workflow_runs.php', 'workflow_run.php'],
     'crm'           => ['pipeline.php', 'opportunities.php', 'campaigns.php', 'segments.php'],
     'service_desk'  => ['tickets.php', 'ticket.php', 'recurring_tickets.php', 'service_catalog.php', 'csat.php', 'mail_requests.php', 'mcp_actions.php', 'problems.php', 'problem_details.php', 'changes.php', 'change_details.php'],
-    'work'          => ['projects.php', 'project_details.php', 'calendar.php'],
+    'work'          => ['projects.php', 'project_details.php', 'calendar.php', 'todo.php'],
     'billing'       => ['quotes.php', 'quote.php', 'invoices.php', 'invoice.php', 'recurring_invoices.php', 'recurring_invoice.php', 'revenues.php', 'products.php'],
     'finance'       => ['payments.php', 'vendors.php', 'expenses.php', 'recurring_expenses.php', 'accounts.php', 'transfers.php', 'trips.php'],
     'endpoint'      => ['rmm_dashboard.php', 'rmm_fleet.php', 'rmm_add_device.php', 'rmm_groups.php', 'rmm_device_approvals.php', 'rmm_assets.php', 'rmm_asset.php', 'rmm_alerts.php', 'rmm_scripts.php', 'rmm_checks.php', 'network.php', 'firewalls.php',
@@ -218,6 +218,13 @@ foreach ($section_pages as $key => $pages) {
                             <?php } ?>
                         </a>
                         <?php } ?>
+                        <?php require_once __DIR__ . '/../../includes/todo_functions.php'; $todo_nav = rivetTodoNavBadge((int) $session_user_id); if ($todo_nav['show']) { ?>
+                        <a href="/agent/todo.php" class="dropdown-item<?php if ($current_page == "todo.php") { echo " active"; } ?>">
+                            <span class="dropdown-item-icon"><i class="fas fa-check-double"></i></span>
+                            <span class="text-truncate">My to-do</span>
+                            <?php if ($todo_nav['overdue'] > 0) { ?><span class="ms-auto badge bg-danger text-light" data-bs-toggle="tooltip" title="Overdue"><?php echo (int) $todo_nav['overdue']; ?></span><?php } ?>
+                        </a>
+                        <?php } ?>
                         <a href="/agent/calendar.php" class="dropdown-item<?php if ($current_page == "calendar.php") { echo " active"; } ?>">
                             <span class="dropdown-item-icon"><i class="fas fa-calendar-alt"></i></span>
                             <span class="text-truncate">Calendar</span>
@@ -353,6 +360,7 @@ foreach ($section_pages as $key => $pages) {
                         <?php
                         // Endpoints, grouped like RivetIT: every page stays reachable in two clicks (open the section, open the group). The group holding the
                         // current page is open, the others remember their state in this browser (script below). Module / permission hiding is unchanged.
+                        require_once dirname(__DIR__, 2) . '/includes/rmm_nav_tabs.php';
                         $nav_ep = ['overview' => [], 'devices' => [], 'automation' => [], 'patching' => [], 'settings' => []];
                         $nav_add = static function (string $g, string $href, string $label, string $icon, array $pages) use (&$nav_ep): void { $nav_ep[$g][] = [$href, $label, $icon, $pages]; };
                         if ($config_module_enable_rmm) {
@@ -365,30 +373,33 @@ foreach ($section_pages as $key => $pages) {
                             $nav_add('devices', '/agent/rmm_device_approvals.php', 'Device approvals', 'fa-user-clock', ['rmm_device_approvals.php']);   // no count badge: the count is not in the state file and the menu is built on every page
                             $nav_group_of = ['policies' => 'automation', 'scripts' => 'automation', 'alerting' => 'automation', 'logs' => 'automation', 'patching' => 'patching', 'software' => 'patching', 'hypervisor' => 'devices'];
                             foreach (rivetRmmAutoNav((int) $session_user_id) as $nav_auto) { // policies / scripts / alerting / patching / software / hypervisor sub-switches (state file; no query)
+                                if (rivetRmmNavGroupOf(basename($nav_auto['href'])) !== null) { continue; } // a tab of Alerts / Automation / Patching and software: one entry per group, below
                                 $g = $nav_group_of[$nav_auto['group']] ?? 'automation';
                                 if ($nav_auto['href'] === '/agent/rmm_fields.php' || $nav_auto['href'] === '/agent/rmm_logs.php') { $g = 'settings'; }
                                 if ($nav_auto['href'] === '/agent/rmm_approvals.php') { $g = 'devices'; } // the queue people with approval rights work from sits with the devices, not buried under Automation
                                 $nav_add($g, $nav_auto['href'], $nav_auto['label'], $nav_auto['icon'], $nav_auto['pages']);
                             }
                         }
-                        if ($config_module_enable_rmm) {
-                            $nav_add('devices', '/agent/rmm_assets.php', 'Assets', 'fa-desktop', ['rmm_assets.php', 'rmm_asset.php']);
-                            if (lookupUserPermission("module_support") >= 3) { $nav_add('devices', '/agent/asset_trash.php', 'Asset Trash', 'fa-trash', ['asset_trash.php']); }
-                            $nav_add('overview', '/agent/rmm_alerts.php', 'RMM Alerts', 'fa-bell', ['rmm_alerts.php']);
-                        }
-                        if ($config_module_enable_rmm || ($rmm_nav_agent && rivetRmmFeatureOn('scripts'))) { // ONE Scripts entry: the RivetCore library and what is synced from a vendor RMM are tabs of its page
-                            $nav_add('automation', '/agent/rmm_scripts.php', 'Scripts', 'fa-code', ['rmm_scripts.php', 'rmm_script_library.php', 'rmm_script_run.php']);
-                        }
-                        if ($config_module_enable_rmm) {
-                            $nav_add('automation', '/agent/rmm_checks.php', 'Check Policies', 'fa-heartbeat', ['rmm_checks.php']);
+                        // Assets (and its Trash) are ONE entry now, drawn with the groups below (manifest entry `assets`: Active, Trash).
+                        // ONE entry per group (Alerts, Automation, Patching and software: RivetCore navigation manifest): its pages are tabs across the top of each page (includes/rmm_nav_tabs.php). Same gates as before, per page.
+                        foreach (rivetRmmNavGroupEntries((int) $session_user_id) as $gk_entry => $ge) {
+                            if ($gk_entry === 'security') { continue; }   // the Security hub is its own section, below
+                            $nav_add(['alerts' => 'overview', 'patching_software' => 'patching', 'assets' => 'devices'][$gk_entry] ?? 'automation', $ge['href'], $ge['title'], $ge['icon'], array_merge($ge['pages'], rivetRmmNavGroupExtraPages($gk_entry)));
                         }
                         $nav_add('devices', '/agent/network.php', 'Network', 'fa-network-wired', ['network.php', 'firewalls.php']);
-                        $nav_titles = ['overview' => 'Overview', 'devices' => 'Devices', 'automation' => 'Automation', 'patching' => 'Patching & software', 'settings' => 'Settings & logs'];
+                        $nav_titles = ['overview' => 'Overview', 'devices' => 'Devices', 'automation' => 'Automation', 'patching' => 'Patching and software', 'settings' => 'Logs'];
                         foreach ($nav_ep as $gk => $items) {
                             if (!$items) { continue; }
                             $g_active = false;
                             foreach ($items as $it) { if (in_array($current_page, $it[3], true)) { $g_active = true; } }
                             ?>
+                        <?php $plain_link = count($items) === 1 && strcasecmp($items[0][1], $nav_titles[$gk]) === 0; // a heading over one entry of the same name is just that entry (manifest rule) ?>
+                        <?php if ($plain_link) { [$it_href, $it_label, $it_icon, $it_pages] = $items[0]; ?>
+                        <a href="<?php echo nullable_htmlentities($it_href); ?>" class="dropdown-item<?php if (in_array($current_page, $it_pages, true)) { echo ' active'; } ?>">
+                            <span class="dropdown-item-icon"><i class="fas <?php echo nullable_htmlentities($it_icon); ?>"></i></span>
+                            <span class="text-truncate"><?php echo nullable_htmlentities($it_label); ?></span>
+                        </a>
+                        <?php continue; } ?>
                         <details class="nav-subgroup" data-nav-group="endpoint-<?php echo $gk; ?>"<?php echo ($g_active || $gk === 'overview') ? ' open' : ''; ?>>
                             <summary class="nav-subgroup-title"><span><?php echo nullable_htmlentities($nav_titles[$gk]); ?></span><i class="fas fa-chevron-down nav-subgroup-chevron" aria-hidden="true"></i></summary>
                             <?php foreach ($items as [$it_href, $it_label, $it_icon, $it_pages]) { ?>
@@ -411,6 +422,24 @@ foreach ($section_pages as $key => $pages) {
                     </div>
                 </li>
                 <?php } ?>
+
+                <?php
+                // Security (RivetCore rc.86 manifest hub): its own section, drawn only while a Security tab is available to this user (module and switches on, state file; no query).
+                // With every Security switch off nothing here is printed.
+                if ($rmm_nav_agent && lookupUserPermission("module_rmm") >= 1) {
+                    require_once dirname(__DIR__, 2) . '/includes/rmm_nav_tabs.php';
+                    {
+                    $sec_entry = rivetRmmNavGroupEntries((int) $session_user_id)['security'] ?? null;
+                    if ($sec_entry !== null) { ?>
+                <li class="nav-item mt-3<?php if (in_array($current_page, $sec_entry['pages'], true)) { echo ' active'; } ?>">
+                    <a href="<?php echo nullable_htmlentities($sec_entry['href']); ?>" class="nav-link<?php if (in_array($current_page, $sec_entry['pages'], true)) { echo ' active'; } ?>">
+                        <span class="nav-link-icon"><i class="fas <?php echo nullable_htmlentities($sec_entry['icon']); ?>"></i></span>
+                        <span class="nav-link-title"><?php echo nullable_htmlentities($sec_entry['title']); ?></span>
+                    </a>
+                </li>
+                <?php }
+                    }
+                } ?>
 
                 <?php if (!empty($config_comet_enabled) && lookupUserPermission("module_rmm") >= 1) { ?>
                 <li class="nav-item mt-3<?php if ($current_page == 'backups.php') { echo ' active'; } ?>">

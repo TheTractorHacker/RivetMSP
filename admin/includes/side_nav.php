@@ -2,6 +2,19 @@
 require_once __DIR__ . '/admin_nav_areas.php';
 $admin_nav_areas = itflowAdminNavAreas();
 $admin_current_page = basename($_SERVER['PHP_SELF']);
+if (!empty($admin_shell_manager)) {   // a manager (not an administrator) who may use Configuration management: a one-item menu, nothing else of Administration
+    ?>
+<aside class="navbar navbar-vertical navbar-expand-lg d-print-none" data-bs-theme="dark" aria-label="Administration">
+    <div class="container-fluid">
+        <div class="navbar-brand p-0 w-100"><a class="section-nav-back" href="/agent/<?php echo $config_start_page ?>"><i class="fas fa-arrow-left"></i> Back to the app</a></div>
+        <ul class="navbar-nav pt-lg-2">
+            <li class="nav-item active"><a href="/admin/config_profiles.php" class="nav-link active" title="Security tool configuration: profiles, revisions, approvals, deployments and drift"><span class="nav-link-icon"><i class="fas fa-file-code"></i></span><span class="nav-link-title">Configuration</span></a></li>
+        </ul>
+    </div>
+</aside>
+<?php
+    return;
+}
 ?>
 <!-- Admin Sidebar (Tabler vertical navbar).
      data-bs-theme="dark" keeps the sidebar dark in both app themes, exactly as the
@@ -174,6 +187,26 @@ $admin_current_page = basename($_SERVER['PHP_SELF']);
                         <span class="nav-link-title">Settings</span>
                     </a>
                 </li>
+
+                <?php
+                // Configuration management (RivetCore rc.86): administrators only, here under Administration; drawn only while the switch is on and the pages are available.
+                $cfg_entry = null;
+                if ((!empty($session_is_admin) || !empty($admin_shell_manager)) && !empty($config_core_rmm_enabled) && lookupUserPermission('module_rmm') >= 1) {
+                    require_once dirname(__DIR__, 2) . '/includes/rmm_bootstrap.php';
+                    require_once dirname(__DIR__, 2) . '/includes/rmm_nav_tabs.php';
+                    $cfg_entry = rivetRmmEnabled($mysqli) ? (rivetRmmNavGroupEntries((int) $session_user_id)['configuration'] ?? null) : null;
+                }
+                {
+                    if ($cfg_entry !== null) { ?>
+                <?php $nav_cfg_active = str_starts_with(basename($_SERVER['PHP_SELF']), 'config_'); ?>
+                <li class="nav-item<?php echo $nav_cfg_active ? ' active' : ''; ?>">
+                    <a href="/admin/config_profiles.php" class="nav-link<?php echo $nav_cfg_active ? ' active' : ''; ?>" title="Security tool configuration: profiles, revisions, approvals, deployments and drift">
+                        <span class="nav-link-icon"><i class="fas <?php echo nullable_htmlentities($cfg_entry['icon']); ?>"></i></span>
+                        <span class="nav-link-title">Configuration</span>
+                    </a>
+                </li>
+                <?php }
+                } ?>
 
                 <?php
                 $sql_custom_links = mysqli_query($mysqli, "SELECT * FROM custom_links

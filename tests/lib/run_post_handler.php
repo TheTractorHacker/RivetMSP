@@ -23,7 +23,7 @@ $u = $mysqli->query("SELECT u.user_name, u.user_role_id, r.role_is_admin FROM us
 $session_user_id = $uid; $session_name = $u['user_name']; $session_user_role = (int) $u['user_role_id']; $session_is_admin = (int) $u['role_is_admin'] === 1;
 $session_user_agent = 'test'; $session_ip = '127.0.0.1'; $session_company_name = 'T'; $session_user_type = 1; $session_email = 'x@x.test';
 $_SESSION = ['csrf_token' => 'tok', 'logged' => true, 'user_id' => $uid];
-$_POST['csrf_token'] = 'tok'; $_GET['csrf_token'] = 'tok';
+$_POST['csrf_token'] = $in['csrf'] ?? 'tok'; $_GET['csrf_token'] = 'tok';   // 'csrf' lets a test post a wrong token
 // RT_TEST_VAULT=1: an unlocked credential vault for this fake session (a throwaway master key), so credential handlers can be run
 if (getenv('RT_TEST_VAULT') === '1') {
     $vk = str_repeat('k', 16); $vi = str_repeat('i', 16);

@@ -110,6 +110,12 @@ function rivetRmmModule($mysqli = null): RmmModule
     // RivetMSP has no metrics subsystem: Core's DatabaseMetricSink keeps the latest reading, the hourly rollups (RivetCore 1.0.0-rc.9, pruned by housekeeping; about 12 rows
     // an hour per typical device, see docs/rmm/CAPACITY.md) and, from rc.11, the daily tier that housekeeping builds from them (scale S5) and that reads over 7 days use.
     // It is the sink AND the RmmMetricReaderInterface that the Performance charts and the network bar read; the module detects the reader by itself.
+    // RivetCore 1.0.0-rc.86 (Security module, every switch off by default): the sealed-secret envelope over the settings key ring (only with a usable key file, else
+    // integrations and Wazuh answer 501 and ClamAV is unaffected) and the approval role resolver (super admin = administrator, manager = scripts level 3 while its switch is on).
+    if (\RivetMSP\Core\Adapter\Security\SecurityEnvelope::available()) {
+        $options['security_envelope'] = new \RivetMSP\Core\Adapter\Security\SecurityEnvelope();
+    }
+    $options['security_roles'] = new \RivetMSP\Core\Adapter\Security\SecurityRoles($db);
     $metrics = new \RivetCore\Rmm\Support\DatabaseMetricSink($db, new \RivetCore\Support\SystemClock());
     $sink = $metrics;
     $store = rivetRmmExternalStore($mysqli);
@@ -315,6 +321,7 @@ function rivetRmmAutoNav(?int $userId = null): array
         // user holding rmm.patch.view (the policies page needs nothing beyond view to read; its forms need rmm.patch.manage and Core decides again).
         ['patching', '/agent/rmm_patch_compliance.php', 'Patch compliance', 'fa-shield-alt', ['rmm_patch_compliance.php'], 'patching'],
         ['patching', '/agent/rmm_patch_approvals.php', 'Patch approvals', 'fa-clipboard-check', ['rmm_patch_approvals.php'], 'patching'],
+        ['patching', '/agent/rmm_linux_fleet.php', 'Linux fleet', 'fa-server', ['rmm_linux_fleet.php'], 'patching'],
         ['patching', '/agent/rmm_patch_policies.php', 'Patch policies', 'fa-calendar-check', ['rmm_patch_policies.php'], 'patching'],
         // RMM Phase 5 (RivetCore 1.0.0-rc.21), sub-switch `software_deploy` (off by default): the package catalog, the assignments and the deployed-versus-expected report. Shown only to a user
         // holding rmm.software.view (the pages read with view; their forms need rmm.software.manage / .deploy and Core decides again).
@@ -329,7 +336,7 @@ function rivetRmmAutoNav(?int $userId = null): array
         '/agent/rmm_exec_audit.php' => \RivetCore\Rmm\Authz\RmmAbility::AUDIT_READ,
         '/agent/rmm_starter_pack.php' => \RivetCore\Rmm\Authz\RmmAbility::ADMIN,
         '/agent/rmm_patch_compliance.php' => \RivetCore\Rmm\Authz\RmmAbility::PATCH_VIEW, '/agent/rmm_patch_approvals.php' => \RivetCore\Rmm\Authz\RmmAbility::PATCH_VIEW,
-        '/agent/rmm_patch_policies.php' => \RivetCore\Rmm\Authz\RmmAbility::PATCH_VIEW,
+        '/agent/rmm_patch_policies.php' => \RivetCore\Rmm\Authz\RmmAbility::PATCH_VIEW, '/agent/rmm_linux_fleet.php' => \RivetCore\Rmm\Authz\RmmAbility::PATCH_VIEW,
         '/agent/rmm_software_catalog.php' => \RivetCore\Rmm\Authz\RmmAbility::SOFTWARE_VIEW, '/agent/rmm_software_assignments.php' => \RivetCore\Rmm\Authz\RmmAbility::SOFTWARE_VIEW,
         '/agent/rmm_software_report.php' => \RivetCore\Rmm\Authz\RmmAbility::SOFTWARE_VIEW,
         '/agent/rmm_hypervisors.php' => \RivetCore\Rmm\Authz\RmmAbility::HYPERVISOR_VIEW];
