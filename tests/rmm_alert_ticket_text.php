@@ -43,4 +43,6 @@ $ok('event rule ticket: template kept, event value escaped (' . $res['message'] 
 $e = $mysqli->query('SELECT ticket_subject, ticket_details FROM tickets ORDER BY ticket_id DESC LIMIT 1')->fetch_assoc();
 $ok('event rule ticket: quotes are stored as written, not as entity codes', str_contains($e['ticket_details'], "O'Brien \"Lab\" &lt;x&gt;") && !str_contains($e['ticket_details'], '&#039;'));
 $ok('event rule subject: the administrator\'s arrow stays, only the event value is cleaned', $e['ticket_subject'] === "Disk -> O'Brien \"Lab\" (x)");
+$h = rivetEventTicketHtml('<p title="{v}">Said {v}</p><a href=\'{v}\'>x</a>', ['v' => 'a" style="x\' b']);
+$ok('event value: quotes are encoded inside tags and kept in body text', $h === '<p title="a&quot; style=&quot;x&#039; b">Said a" style="x\' b</p><a href=\'a&quot; style=&quot;x&#039; b\'>x</a>');
 echo $fail ? "FAILED $fail\n" : "ALL PASS\n"; exit($fail ? 1 : 0);
