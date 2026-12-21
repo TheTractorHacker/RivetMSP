@@ -25,6 +25,7 @@ $long = implode("\n", array_map(static fn (int $i): string => "line $i", range(1
 $d = rivetSecLineDiff($long, str_replace('line 850', 'line CHANGED', $long));
 $ok('a change after line 400 is shown', str_contains($d, 'rmmx-diff-add">+ line CHANGED') && str_contains($d, 'rmmx-diff-del">- line 850') && str_contains($d, "line 900\n") && !str_contains($d, 'No change'));
 $other = implode("\n", array_map(static fn (int $i): string => "other $i", range(1, 1200)));
+$ok('very many lines are not split at all', str_contains(rivetSecLineDiff(str_repeat("\n", 500000), 'x'), 'too large to compare'));
 $ok('a change too large to compare says so', str_contains(rivetSecLineDiff(str_replace('line', 'x', $long . "\n" . $long), $other), 'too large to compare'));
 $ex = rivetSecExtraFields(['id' => 3, 'title' => 'skip', 'note' => '<i>x</i>', 'nested' => ['a'], 'none' => null], ['title']);
 $ok('extra fields skip listed, nested and empty values and escape the rest', str_contains($ex, 'Note') && str_contains($ex, '&lt;i&gt;x&lt;/i&gt;') && !str_contains($ex, 'skip') && !str_contains($ex, 'Nested') && !str_contains($ex, 'None'));

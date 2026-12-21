@@ -37,6 +37,15 @@ foreach (['ada', 'tess', 'vic'] as $n) { scratchHttp($app, 'POST', '/login.php',
 [$st, , $b] = scratchHttp($app, 'GET', '/agent/security_clamav.php', null, 'tess');
 $ok("technician: ClamAV tab lists Alpha's computer with version, state and stale signatures ($st)", $st === 200 && str_contains($b, 'alpha-pc') && str_contains($b, '1.4.1') && str_contains($b, 'Degraded') && str_contains($b, 'Stale'));
 $ok('technician: nothing of Beta (computer, version)', !str_contains($b, 'beta-pc') && !str_contains($b, '9.9.9-beta'));
+$ok('a computer whose agent reports ClamAV support is not counted for an update', !str_contains($b, 'an agent update'));
+$m->query("INSERT INTO endpoint_agent_devices SET device_id = 14, install_id = UUID(), hostname = 'alpha-old', client_id = 5, link_state = 'linked', first_seen_at = NOW()");
+[, , $ub] = scratchHttp($app, 'GET', '/agent/security_clamav.php?client_id=5', null, 'tess');
+$ok('an agent without ClamAV support is counted and marked; a technician is told who can fix it', str_contains($ub, '1 computer needs an agent update') && str_contains($ub, 'Agent needs an update') && !str_contains($ub, 'settings_endpoint_agent.php#agent-build'));
+[, , $ub] = scratchHttp($app, 'GET', '/agent/security_clamav.php?client_id=5', null, 'ada');
+$ok('an administrator gets the link to the agent builds', str_contains($ub, 'settings_endpoint_agent.php#agent-build'));
+[, , $ub] = scratchHttp($app, 'GET', '/agent/security_clamav.php?client_id=6', null, 'ada');
+$ok('the count is per client', str_contains($ub, '1 computer needs') && !str_contains($ub, '2 computers need'));
+$m->query("DELETE FROM endpoint_agent_devices WHERE device_id = 14");
 $ok('technician (RMM 2) gets Check now and Scan', str_contains($b, 'value="clamav_status"') && str_contains($b, 'value="clamav_scan"'));
 [, , $b] = scratchHttp($app, 'GET', '/agent/security_clamav.php?client_id=6', null, 'tess');
 $ok('asking for Beta Co shows Alpha, never Beta', !str_contains($b, 'beta-pc') && !str_contains($b, '9.9.9-beta'));
