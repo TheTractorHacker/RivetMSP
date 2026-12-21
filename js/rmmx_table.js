@@ -66,8 +66,21 @@
             });
         }
 
+        var filterBtn = root.querySelector('[data-dt-filters]');
+        if (filterBtn) {
+            filterBtn.addEventListener('click', function () {
+                filterBtn.setAttribute('aria-expanded', String(root.classList.toggle('rmmx-filters-open')));
+            });
+        }
+
         function drawChips(n) {
             var parts = [];
+            if (filterBtn) {
+                var on = selects.filter(function (s) { return s.value !== ''; }).length;
+                var badge = filterBtn.querySelector('[data-dt-filters-n]');
+                badge.hidden = on === 0;
+                badge.textContent = on;
+            }
             selects.forEach(function (s) {
                 if (s.value !== '') { parts.push({ label: s.getAttribute('data-dt-flabel') + ': ' + s.options[s.selectedIndex].text, clear: function () { s.value = ''; } }); }
             });
@@ -167,6 +180,16 @@
         });
     }
 
-    function boot() { document.querySelectorAll('[data-rmmx-dt]').forEach(init); tabCounts(); }
+    // A tab strip that scrolls sideways (phones) opens with the current tab in view; only the strip moves, never the page.
+    function showActiveTab() {
+        document.querySelectorAll('.rmm-group-tabs').forEach(function (strip) {
+            var a = strip.querySelector('.nav-link.active');
+            if (!a || strip.scrollWidth <= strip.clientWidth) { return; }
+            var s = strip.getBoundingClientRect(), t = a.getBoundingClientRect();
+            strip.scrollLeft += (t.left - s.left) - (strip.clientWidth - t.width) / 2;
+        });
+    }
+
+    function boot() { document.querySelectorAll('[data-rmmx-dt]').forEach(init); tabCounts(); showActiveTab(); }
     if (document.readyState === 'loading') { document.addEventListener('DOMContentLoaded', boot); } else { boot(); }
 })();

@@ -2060,7 +2060,7 @@ if (isset($_GET['ticket_id'])) {
                             $ws_total = intval(mysqli_fetch_row(mysqli_query($mysqli, "SELECT COUNT(*) FROM worksheet_template_fields WHERE field_template_id = $ws_tmpl_id AND field_type != 'heading'"))[0]);
                             $ws_filled = intval(mysqli_fetch_row(mysqli_query($mysqli, "SELECT COUNT(*) FROM ticket_worksheet_responses r JOIN worksheet_template_fields f ON r.response_field_id = f.field_id WHERE r.response_worksheet_id = $ws_id AND f.field_type != 'heading' AND r.response_value != ''"))[0]);
                             $ws_pct = $ws_total > 0 ? round(($ws_filled / $ws_total) * 100) : ($ws_completed ? 100 : 0);
-                            $ws_is_locked = !empty($ws_completed) && !$ws_outtake;
+                            $ws_is_locked = (!empty($ws_completed) && !$ws_outtake) || !empty($ws_signed); // a customer-signed worksheet is read-only
                         ?>
 
                         <!-- Worksheet: <?= $ws_name ?> -->
@@ -2082,7 +2082,7 @@ if (isset($_GET['ticket_id'])) {
                                         <i class="fas fa-lock-open me-1"></i>Unfinalize
                                     </a>
                                 <?php } ?>
-                                <?php if (lookupUserPermission("module_support") >= 2 && empty($ticket_resolved_at)) { ?>
+                                <?php if (lookupUserPermission("module_support") >= 2 && empty($ticket_resolved_at) && !$ws_signed) { ?>
                                     <a href="post.php?delete_ticket_worksheet=<?= $ws_id ?>&ticket_id=<?= $ticket_id ?>&client_id=<?= $client_id ?>&csrf_token=<?= $_SESSION['csrf_token'] ?>" class="btn btn-xs btn-danger confirm-link ms-1" title="Delete"><i class="fas fa-trash"></i></a>
                                 <?php } ?>
                                 <i class="fas fa-chevron-down text-secondary ms-2"></i>

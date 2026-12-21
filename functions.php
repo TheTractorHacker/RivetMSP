@@ -5109,7 +5109,7 @@ function rivetMailRequestVerdictOf($reason, $detail) {
 function rivetMailRequestVerdictBadge($verdict, $reason = '', $quiet_unrecorded = false) {
     if ($verdict === 'unproven') {
         // the 'Unverified sender' reason badge already says it in the queues
-        return (string) $reason === 'unverified_sender' ? '' : '<span class="badge text-bg-danger ms-1" title="The mail provider did not verify that this message came from the address it claims. Confirm by another channel before acting on it.">Not verified</span>';
+        return (string) $reason === 'unverified_sender' ? '' : '<span class="badge text-bg-danger ms-1" title="The mail provider did not verify that this message came from the address it claims. Confirm by another channel before acting on it.">Unverified sender</span>';
     }
     if ($verdict === 'unknown') {
         return '<span class="badge text-bg-warning ms-1" title="The mail provider gave no usable verdict, so the sender could not be checked. Confirm by another channel before acting on account, payment or access requests.">Not checked</span>';
@@ -6575,4 +6575,18 @@ function opportunityStatusForStage($stage) {
         return 'lost';
     }
     return 'open';
+}
+
+
+/** A readable label for a permission module name ("module_rmm_remote_connect" -> "RMM Remote Connect"). */
+function moduleDisplayName($module_name) {
+    $name = preg_replace('/^module_/', '', (string) $module_name);
+    $words = [];
+    foreach (explode('_', $name) as $w) {
+        $words[] = match (strtolower($w)) {
+            'rmm' => 'RMM', 'kb' => 'Knowledge Base', 'crm' => 'CRM', 'lms' => 'LMS', 'sso' => 'SSO', 'api' => 'API', 'sla' => 'SLA', 'mfa' => 'MFA',
+            default => ucfirst($w),
+        };
+    }
+    return implode(' ', $words);
 }
