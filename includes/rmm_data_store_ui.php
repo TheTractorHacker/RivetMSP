@@ -147,7 +147,7 @@ function rivetRmmUiDataStoreCard(array $ctx): string
     };
     $selSsl = static function (string $value) use ($old): string {
         $v = (string) ($old['sslmode'] ?? $value);
-        $out = '<div class="col-sm-6 col-lg-4"><label class="form-label" for="ds_sslmode">SSL mode</label><select class="form-select" id="ds_sslmode" name="sslmode">';
+        $out = '<div class="col-sm-6 col-lg-4"><label class="form-label" for="ds_sslmode">SSL mode</label><select class="form-select select2" id="ds_sslmode" name="sslmode">';
         foreach (\RivetCore\Rmm\Store\Postgres\PostgresConfig::SSL_MODES as $m) {
             $out .= '<option value="' . rmmH($m) . '"' . ($m === $v ? ' selected' : '') . '>' . rmmH($m) . '</option>';
         }
@@ -217,7 +217,7 @@ function rivetRmmUiDataStoreCard(array $ctx): string
     } else {
         $migrateHtml .= '<form method="post" action="post.php" class="d-flex flex-wrap gap-2 align-items-end mb-2">'
             . '<input type="hidden" name="csrf_token" value="' . rmmH($csrf) . '"><input type="hidden" name="ea_tab" value="inventory">'
-            . '<div><label class="form-label small mb-1" for="ds_mig_to">Direction</label><select class="form-select form-select-sm" id="ds_mig_to" name="rmm_ds_migrate_to"><option value="postgres"' . ($kind === 'mariadb' ? ' selected' : '') . '>MariaDB &rarr; PostgreSQL</option><option value="mariadb"' . ($kind === 'postgres' ? ' selected' : '') . '>PostgreSQL &rarr; MariaDB</option></select></div>'
+            . '<div><label class="form-label small mb-1" for="ds_mig_to">Direction</label><select class="form-select form-select-sm select2" id="ds_mig_to" name="rmm_ds_migrate_to"><option value="postgres"' . ($kind === 'mariadb' ? ' selected' : '') . '>MariaDB &rarr; PostgreSQL</option><option value="mariadb"' . ($kind === 'postgres' ? ' selected' : '') . '>PostgreSQL &rarr; MariaDB</option></select></div>'
             . '<button type="submit" name="rmm_ds_migrate_dry_run" value="1" class="btn btn-outline-secondary btn-sm"><i class="fas fa-vial me-1" aria-hidden="true"></i>Dry run</button>'
             . '<button type="submit" name="rmm_ds_migrate_start" value="1" class="btn btn-primary btn-sm" data-rivet-confirm="Start migrating the RMM history now? This runs in the background and pauses retention for the store it copies into until it finishes."><i class="fas fa-play me-1" aria-hidden="true"></i>Start migration</button>'
             . '</form>';

@@ -386,11 +386,11 @@ function rivetRmmStarterPageHtml(array $vm, array $ctx): string
     }
     $o .= '<form method="get" action="' . $self . '" id="rmm-starter-filter" class="card card-dark mb-3" role="search" aria-label="Filter the starter pack"><div class="card-body"><div class="row g-2 align-items-end">'
         . '<div class="col-md-3"><label class="form-label" for="st_q">Search</label><input class="form-control" type="search" id="st_q" name="q" maxlength="100" value="' . rmmH($f['q']) . '" placeholder="Name or description"></div>'
-        . '<div class="col-6 col-md-2"><label class="form-label" for="st_pf">Platform</label><select class="form-select" id="st_pf" name="platform">' . $opt(['' => 'Any', 'windows' => 'Windows', 'linux' => 'Linux'], $f['platform']) . '</select></div>'
-        . '<div class="col-6 col-md-2"><label class="form-label" for="st_rk">Risk</label><select class="form-select" id="st_rk" name="risk">' . $opt(['' => 'Any', 'read_only' => 'Read only', 'changes_system' => 'Changes the system', 'disruptive' => 'Disruptive'], $f['risk']) . '</select></div>'
+        . '<div class="col-6 col-md-2"><label class="form-label" for="st_pf">Platform</label><select class="form-select select2" id="st_pf" name="platform">' . $opt(['' => 'Any', 'windows' => 'Windows', 'linux' => 'Linux'], $f['platform']) . '</select></div>'
+        . '<div class="col-6 col-md-2"><label class="form-label" for="st_rk">Risk</label><select class="form-select select2" id="st_rk" name="risk">' . $opt(['' => 'Any', 'read_only' => 'Read only', 'changes_system' => 'Changes the system', 'disruptive' => 'Disruptive'], $f['risk']) . '</select></div>'
         . '<div class="col-6 col-md-2"><label class="form-label" for="st_tag">Tag</label><input class="form-control" type="text" id="st_tag" name="tag" maxlength="30" list="st_tags" value="' . rmmH($f['tag']) . '"><datalist id="st_tags">'
         . implode('', array_map(static fn (string $t): string => '<option value="' . rmmH($t) . '">', $vm['tags'])) . '</datalist></div>'
-        . '<div class="col-6 col-md-2"><label class="form-label" for="st_state">State</label><select class="form-select" id="st_state" name="state">' . $opt($stateChoices, $f['state']) . '</select></div>'
+        . '<div class="col-6 col-md-2"><label class="form-label" for="st_state">State</label><select class="form-select select2" id="st_state" name="state">' . $opt($stateChoices, $f['state']) . '</select></div>'
         . '<div class="col-12 col-md-1"><button class="btn btn-outline-primary w-100" type="submit"><i class="fas fa-search me-1" aria-hidden="true"></i><span class="d-md-none d-lg-inline">Filter</span></button></div></div>'
         . ($f !== ['q' => '', 'platform' => '', 'risk' => '', 'tag' => '', 'state' => ''] ? '<p class="small mb-0 mt-2">Showing ' . (int) $vm['shown']['scripts'] . ' scripts and ' . (int) $vm['shown']['policies'] . ' policy drafts. <a href="' . $self . '">Clear the filter</a></p>' : '') . '</div></form>';
 
