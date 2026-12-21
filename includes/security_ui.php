@@ -180,6 +180,8 @@ function rivetSecWazuhLastHealth(\mysqli $mysqli, int $clientId): ?array
     return is_array($row) ? $row : null;
 }
 
+require_once __DIR__ . '/security_status.php';
+
 /** Where the connection settings live (Administration > Endpoint agent > Security module). */
 const RIVET_SEC_ADMIN_CONNECTIONS = '/admin/settings_security_connections.php';
 
@@ -234,16 +236,19 @@ function rivetSecWazuhAdminPage(array $vm, array $ctx, array $clients): string
     $scopeField = $global ? ['scope' => 'global'] : [];
 
     // ---- status summary
-    $h = $cur !== null ? rivetSecWazuhLastHealth($ctx['mysqli'], $vm['client_id']) : null;
     $connTone = $cur === null ? ($inh !== null ? 'info' : 'neutral') : (!empty($cur['enabled']) ? 'ok' : 'warn');
     $connWord = $cur === null ? ($inh !== null ? 'Company-wide' : 'Not connected') : (!empty($cur['enabled']) ? 'Enabled' : 'Disabled');
-    $healthWord = $h === null ? 'Not tested yet' : ['ok' => 'Healthy', 'degraded' => 'Degraded', 'down' => 'Down'][(string) $h['status']] ?? 'Unknown';
-    $healthTone = $h === null ? 'neutral' : ['ok' => 'ok', 'degraded' => 'warn', 'down' => 'danger'][(string) $h['status']] ?? 'neutral';
+    $now = rivetSecWazuhStatus($ctx['mysqli'], $vm['client_id']);
+    $healthTone = ['ok' => 'ok', 'warn' => 'warn', 'down' => 'danger', 'off' => 'warn'][$now['state']] ?? 'neutral';
     $o .= '<div class="rmmx-text-kpis">' . rmmxKpiGrid([
         ['icon' => $global ? 'fa-globe' : 'fa-building', 'label' => 'Scope', 'value' => $global ? 'Company-wide' : 'This client', 'sub' => $global ? 'Serves every client without its own' : 'Replaces the company-wide connection', 'tone' => 'info'],
         ['icon' => 'fa-plug', 'label' => 'Connection', 'value' => $connWord, 'sub' => $cur === null && $inh === null ? 'Fill in step 1 to connect' : ($inh !== null ? 'This client has no connection of its own' : (string) ($settings['manager_url'] ?? '')), 'tone' => $connTone],
-        ['icon' => 'fa-heartbeat', 'label' => 'Manager health', 'value' => $healthWord, 'sub' => $h === null ? 'Press Test connection' : trim((string) $h['message']) . ' ' . (string) ($h['checked_at'] ?? ''), 'tone' => $healthTone],
+        ['icon' => 'fa-heartbeat', 'label' => 'Status', 'value' => $now['label'], 'sub' => trim($now['reason'] . ($now['checked_at'] !== null ? ' Checked ' . $now['checked_at'] . ' UTC.' : '')), 'tone' => $healthTone],
     ]) . '</div>';
+    $why = $now['state'] === 'none' ? [] : rivetSecSchedulerBlockers($ctx['mysqli']);
+    if ($why !== []) {
+        $o .= '<div class="alert alert-warning" role="status"><strong>Scheduled checks and syncs are not running.</strong><ul class="mb-0">' . implode('', array_map(static fn (string $w): string => '<li>' . rmmH($w) . '</li>', $why)) . '</ul></div>';
+    }
     if ($global) {
         $o .= '<div class="alert alert-info" role="alert"><i class="fas fa-globe me-2" aria-hidden="true"></i>This one connection serves every client that has no Wazuh connection of its own. A client\'s own connection (even a disabled one) always wins, so a client can opt out. Only a super administrator can change it.</div>';
     } elseif ($inh !== null) {
@@ -312,6 +317,7 @@ function rivetSecWazuhPage(array $vm, array $ctx, array $clients): string
         return $o . rivetSecError($vm['error']);
     }
     $own = $vm['integration'];
+    $o .= rivetSecWazuhStatusBox($ctx['mysqli'], $vm['client_id']);
     $cur = $own ?? $vm['inherited'];   // a client without its own row uses the company-wide connection (RivetCore rc.88)
     $shared = $own === null && $cur !== null;
     $isAdmin = !empty($GLOBALS['session_is_admin']);
@@ -321,7 +327,7 @@ function rivetSecWazuhPage(array $vm, array $ctx, array $clients): string
     }
     $settings = is_array($cur['settings'] ?? null) ? $cur['settings'] : [];
     $o .= '<div class="card mb-3"><div class="card-header d-flex align-items-center"><h4 class="card-title mb-0 me-auto">' . ($shared ? 'Company-wide connection' : 'Connection for ' . rmmH((string) ($clients[$vm['client_id']] ?? 'this client'))) . '</h4>'
-        . (!empty($cur['enabled']) ? rivetRmmUiPill('ok', 'Enabled') : rivetRmmUiPill('warn', 'Disabled')) . '</div><div class="card-body">'
+        . '</div><div class="card-body">'
         . ($shared ? '<p class="small text-muted">This client has no connection of its own, so it uses the company-wide one.</p>' : '')
         . '<dl class="row mb-3"><dt class="col-sm-3">Manager</dt><dd class="col-sm-9">' . rmmH((string) ($settings['manager_url'] ?? '-')) . '</dd>'
         . '<dt class="col-sm-3">API user</dt><dd class="col-sm-9">' . rmmH((string) ($settings['api_user'] ?? '-')) . '</dd></dl>'
@@ -523,6 +529,10 @@ function rivetSecOverviewPage(array $vm, array $ctx, array $clients): string
             'sub' => (int) ($stale['rules_count'] ?? 0) . ' stale rule sets'],
     ]);
     $o .= rivetSecSeverityBar($sev);
+    $why = array_filter($providers, static fn (array $p): bool => $p['provider'] === 'wazuh') !== [] ? rivetSecSchedulerBlockers($ctx['mysqli']) : [];
+    if ($why !== []) {
+        $o .= '<div class="alert alert-warning" role="status"><strong>Scheduled checks and syncs are not running.</strong><ul class="mb-0">' . implode('', array_map(static fn (string $w): string => '<li>' . rmmH($w) . '</li>', $why)) . '</ul></div>';
+    }
     $o .= rivetSecStatusPassNote($ctx['mysqli']);
     $ids = [];
     foreach (['top_devices', 'recent_threats'] as $k) {
@@ -544,9 +554,15 @@ function rivetSecOverviewPage(array $vm, array $ctx, array $clients): string
         $rows = [];
         foreach ($providers as $p) {
             $st = (string) ($p['status'] ?? 'unknown');
-            $rows[] = ['cells' => [$cname((int) $p['client_id']), rmmH(ucfirst((string) $p['provider'])) . (empty($p['enabled']) ? ' <span class="text-muted small">(disabled)</span>' : ''), rivetSecHealthPill($st) . (!empty($p['stale']) ? ' <span class="small text-muted">out of date</span>' : ''), rmmxWhen($p['checked_at'] ?? null), rmmH((string) ($p['message'] ?? ''))],
-                'sort' => [$clients[(int) $p['client_id']] ?? '', (string) $p['provider'], $st, strtotime((string) ($p['checked_at'] ?? '')) ?: 0, (string) ($p['message'] ?? '')], 'filters' => ['state' => $st, 'tool' => (string) $p['provider']],
-                'detail' => rivetSecDl(['Client' => $cname((int) $p['client_id']), 'Tool' => rmmH(rivetSecProvLabel((string) $p['provider'])), 'State' => rivetSecHealthPill($st), 'Checked' => rmmxWhen($p['checked_at'] ?? null), 'Message' => rmmH((string) ($p['message'] ?? ''))])
+            $msg = (string) ($p['message'] ?? '');
+            $pill = rivetSecHealthPill($st);
+            if ($p['provider'] === 'wazuh') {
+                $now = rivetSecWazuhStatus($ctx['mysqli'], (int) $p['client_id']);
+                [$pill, $st, $msg] = [rivetRmmUiPill($now['kind'], $now['label']), $now['label'], $now['reason']];
+            }
+            $rows[] = ['cells' => [$cname((int) $p['client_id']), rmmH(ucfirst((string) $p['provider'])) . (empty($p['enabled']) ? ' <span class="text-muted small">(disabled)</span>' : ''), $pill . (!empty($p['stale']) ? ' <span class="small text-muted">out of date</span>' : ''), rmmxWhen($p['checked_at'] ?? null), rmmH($msg)],
+                'sort' => [$clients[(int) $p['client_id']] ?? '', (string) $p['provider'], $st, strtotime((string) ($p['checked_at'] ?? '')) ?: 0, $msg], 'filters' => ['state' => $st, 'tool' => (string) $p['provider']],
+                'detail' => rivetSecDl(['Client' => $cname((int) $p['client_id']), 'Tool' => rmmH(rivetSecProvLabel((string) $p['provider'])), 'State' => $pill, 'Checked' => rmmxWhen($p['checked_at'] ?? null), 'Message' => rmmH($msg)])
                     . rivetSecExtraFields($p, ['client_id', 'provider', 'status', 'checked_at', 'message']), 'title' => ucfirst((string) $p['provider']) . ' - ' . ($clients[(int) $p['client_id']] ?? '')];
         }
         $o .= $card('Connections', '<div class="p-3">' . rmmxDataTable(['toolbar' => count($rows) > 5, 'id' => 'sec-conn', 'label' => 'connections', 'per_page' => 10, 'rows' => $rows, 'search' => 'Search connections...',
@@ -716,7 +732,7 @@ function rivetSecFindingsPage(array $vm, array $ctx, array $clients, bool $threa
     $manage = rivetSecCan($ctx, 'security.manage', $vm['client_id']);
     $return = $page . '?' . http_build_query(array_filter(['client_id' => $vm['client_id']] + $f, static fn ($v): bool => $v !== '' && $v !== null));
     $rank = array_flip(array_reverse(RIVET_SEC_SEVERITIES));
-    $cols = [['label' => 'Severity', 'sort' => 'num'], ['label' => 'Finding', 'sort' => 'text', 'class' => 'rmmx-msg'], ['label' => 'Computer', 'sort' => 'text'], ['label' => 'Tool', 'sort' => 'text', 'hide' => true], ['label' => 'Status', 'sort' => 'text'], ['label' => 'Last seen', 'sort' => 'date', 'hide' => true]];
+    $cols = [['label' => 'Severity', 'sort' => 'num'], ['label' => 'Finding', 'sort' => 'text', 'class' => 'rmmx-msg'], ['label' => 'Computer', 'sort' => 'text', 'class' => 'rmmx-nowrap'], ['label' => 'Tool', 'sort' => 'text', 'hide' => true], ['label' => 'Status', 'sort' => 'text'], ['label' => 'Last seen', 'sort' => 'date', 'hide' => true]];
     if ($manage) {
         $cols[] = ['label' => 'Actions', 'hide' => true];
     }
@@ -748,7 +764,8 @@ function rivetSecFindingsPage(array $vm, array $ctx, array $clients, bool $threa
                 $acts[] = rivetRmmAutoActionForm('security', 'finding_quarantine', ['client_id' => (int) $x['client_id'], 'finding_id' => (int) $x['id']], $ctx['csrf'], $return, 'Quarantine', 'btn btn-sm btn-outline-danger', 'Move the file this finding names into quarantine on the computer? You can restore it later.');
                 $confirmUsed = true;
             }
-            $cells[] = '<div class="d-flex flex-wrap" style="gap:4px">' . implode('', $acts) . '</div>';
+            // one action in sight, the rest behind "More" (all of them are in the row's drawer too)
+            $cells[] = '<div class="d-flex align-items-start" style="gap:4px">' . ($acts[0] ?? '') . (count($acts) > 1 ? '<details class="rmmx-pop"><summary class="btn btn-sm btn-outline-secondary" aria-label="More actions"><i class="fas fa-ellipsis-h" aria-hidden="true"></i></summary><div class="rmmx-menu">' . implode('', array_slice($acts, 1)) . '</div></details>' : '') . '</div>';
         }
         $detail = '<div class="mb-3">' . rivetSecSevPill($sev) . ' ' . rivetSecStatusPill($status) . '</div><p class="fw-semibold">' . rmmH((string) $x['title']) . '</p>'
             . rivetSecDl(['Computer' => rivetSecDeviceLink($devices, (int) ($x['device_id'] ?? 0)), 'Client' => rmmH($clients[(int) $x['client_id']] ?? ''), 'Tool' => rmmH(rivetSecProvLabel((string) $x['provider'])), 'Kind' => rmmH((string) ($x['kind'] ?? '')),
@@ -759,7 +776,7 @@ function rivetSecFindingsPage(array $vm, array $ctx, array $clients, bool $threa
             'detail' => $detail, 'title' => (string) $x['title'], 'class' => in_array($sev, ['critical', 'high'], true) ? 'rmmx-row-crit' : ''];
     }
     $o .= rmmxTabCounts([basename($page) => $open]);
-    $o .= rmmxDataTable(['id' => $threats ? 'sec-threats' : 'sec-findings', 'label' => $threats ? 'detections' : 'findings', 'cols' => $cols, 'rows' => $rows, 'per_page' => 25, 'search' => 'Search title, computer, kind...',
+    $o .= rmmxDataTable(['stack' => true, 'id' => $threats ? 'sec-threats' : 'sec-findings', 'label' => $threats ? 'detections' : 'findings', 'cols' => $cols, 'rows' => $rows, 'per_page' => 25, 'search' => 'Search title, computer, kind...',
         'filters' => [['key' => 'severity', 'label' => 'Severity', 'options' => array_combine(RIVET_SEC_SEVERITIES, array_map('ucfirst', RIVET_SEC_SEVERITIES))], ['key' => 'status', 'label' => 'Status', 'options' => array_combine(RIVET_SEC_STATUSES, array_map('ucfirst', RIVET_SEC_STATUSES))],
             ['key' => 'tool', 'label' => 'Tool'], ['key' => 'computer', 'label' => 'Computer']] + ($threats ? [] : [['key' => 'kind', 'label' => 'Kind']])]);
 
@@ -1028,11 +1045,13 @@ function rivetSecAgentsPage(array $vm, array $ctx, array $clients, bool $manage,
     if ($vm['client_id'] < 1) {
         return $o . rmmxEmpty('building', 'No client to show', 'You do not have access to any client.');
     }
+    $openWazuh = '<a class="btn btn-sm btn-outline-primary" href="/agent/security_wazuh.php?client_id=' . $vm['client_id'] . '">Open Wazuh</a>';
     if ($vm['none']) {
-        return $o . rmmxEmpty('plug', 'No Wazuh connection for this client', 'Connect this client to its Wazuh manager first.', '<a class="btn btn-primary" href="/agent/security_wazuh.php?client_id=' . $vm['client_id'] . '">Open Wazuh</a>');
+        return $o . rivetSecWazuhStatusBox($ctx['mysqli'], $vm['client_id']) . rmmxEmpty('plug', 'No Wazuh connection for this client', 'Connect this client to its Wazuh manager first.', $openWazuh);
     }
+    $o .= rivetSecWazuhStatusBox($ctx['mysqli'], $vm['client_id'], $openWazuh);
     if ($vm['error'] !== '') {
-        return $o . rivetSecError($vm['error']);
+        return $o . rivetSecError('The agent list could not be read. ' . $vm['error']);
     }
     $return = $page . '?client_id=' . $vm['client_id'];
     $head = '';
@@ -1242,10 +1261,13 @@ function rivetSecCfgEditorPage(array $ctx, array $clients, int $clientId, int $p
     return $o . '</form></div></div>';
 }
 
-/** Revisions of one profile and the body of one revision. */
-/** A line diff of two texts as escaped HTML (added lines green, removed red); long texts are compared only up to 400 lines. */
+/** A line diff of two texts as escaped HTML (added lines green, removed red). A text of over 20,000 lines, or a very large changed part, is not compared and says so. */
 function rivetSecLineDiff(string $old, string $new): string
 {
+    // counted before splitting: splitting millions of lines would use up the memory on its own
+    if ($old !== $new && max(substr_count($old, "\n"), substr_count($new, "\n")) >= 20000) {
+        return '<p class="alert alert-warning">These revisions differ, but they are too large to compare line by line. Read the full settings.</p>';
+    }
     $a = explode("\n", str_replace("\r", '', $old));
     $b = explode("\n", str_replace("\r", '', $new));
     if ($a === $b) {
