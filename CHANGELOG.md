@@ -3,6 +3,7 @@
 This file documents all notable changes made to ITFlow.
 
 ## [Unreleased]
+- **RMM alert tickets show alert, device and user names as written.** The ticket body is escaped line by line and the subject carries no angle brackets.
 - **One Wazuh status on every Security page.** Not configured, configured but never synced, connected, or down with the reason, on Overview, Wazuh, Managed agents and Security connections; when a switch, the endpoint agent or cron stops the schedule, the page says which.
 - **Findings and Threat detections are easier to scan.** One action in the row with the rest under a menu, computer names on one line, and cards on phones.
 - **ClamAV says which computers need an agent update.** Computers whose agent does not report ClamAV support are counted, marked in the list, and linked to the agent builds page.

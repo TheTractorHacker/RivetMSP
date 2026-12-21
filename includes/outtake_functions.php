@@ -98,7 +98,7 @@ function signOuttakeForm($mysqli, $outtake_id, $signed_name, $signature, $backfi
     }
 
     // Clean ticket_detail of HTML entities
-    $ticket_detail_clean = html_entity_decode(trim(strip_tags($ticket_detail)), ENT_HTML5, 'UTF-8');
+    $ticket_detail_clean = trim(ticketPlainText($ticket_detail));   // escaped again where it is printed
 
     $webroot = dirname(__DIR__);
 

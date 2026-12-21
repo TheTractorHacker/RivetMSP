@@ -232,7 +232,12 @@ function rivetRunAutomationRule($mysqli, int $ruleId, string $event, array $cont
 function rivetAutomationActionHandlers($mysqli, string $ruleName): array
 {
     return [
-        'create_ticket' => static function (array $cfg, array $ctx) use ($mysqli, $ruleName) {
+        'create_ticket' => static function (array $cfg, array $ctx, array $rule = []) use ($mysqli, $ruleName) {
+            // The administrator's template is HTML; what the event supplies is text, so it is escaped before it goes into the body.
+            $template = json_decode((string) ($rule['action_config_json'] ?? ''), true);
+            $escaped = array_map(static fn ($v): string => nl2br(htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8')), $ctx);
+            $cfg['details'] = (string) (\RivetCore\Automation\AutomationExecutor::interpolate(['details' => (string) (is_array($template) ? ($template['details'] ?? '') : '')], $escaped)['details']);
+            $cfg['subject'] = strtr((string) $cfg['subject'], '<>', '()');
             $id = rivetCreateAutomationTicket($mysqli, (string) $cfg['subject'], (string) ($cfg['details'] ?? ''), (string) ($cfg['priority'] ?? 'Low'), (int) ($cfg['client_id'] ?? 0), 'Automation: ' . $ruleName);
 
             return "created ticket #$id";

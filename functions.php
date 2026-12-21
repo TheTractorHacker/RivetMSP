@@ -37,6 +37,11 @@ function key32gen(): string {
     return $key;
 }
 
+/** Stored ticket HTML as plain text: tags removed, then entities decoded. The result is text, never markup: escape it again before putting it into HTML. */
+function ticketPlainText(?string $html): string {
+    return html_entity_decode(strip_tags((string) $html), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+}
+
 function nullable_htmlentities($unsanitizedInput) {
     //return htmlentities($unsanitizedInput ?? '');
     return htmlspecialchars($unsanitizedInput ?? '', ENT_QUOTES, 'UTF-8');
@@ -3594,7 +3599,7 @@ function syncTicketToOutlook($ticket_id) {
     if (!empty($t['location_address'])) {
         $location .= ' — ' . $t['location_address'];
     }
-    $body_text = strip_tags($t['ticket_details'] ?? '');
+    $body_text = ticketPlainText($t['ticket_details'] ?? '');
     if ($t['ticket_appointment_notes']) {
         $body_text .= "\n\nAppointment Notes: " . $t['ticket_appointment_notes'];
     }
@@ -3666,7 +3671,7 @@ function syncScheduleEntryToOutlook($schedule_id) {
         : date('Y-m-d\TH:i:s', strtotime($s['schedule_start']) + 3600);
     $location  = $s['schedule_onsite'] ? 'Onsite' : 'Remote';
     if (!empty($s['location_address'])) $location .= ' — ' . $s['location_address'];
-    $body_text = strip_tags($s['ticket_details'] ?? '');
+    $body_text = ticketPlainText($s['ticket_details'] ?? '');
     if ($s['schedule_notes']) $body_text .= "\n\nAppointment Notes: " . $s['schedule_notes'];
 
     $payload = json_encode([
