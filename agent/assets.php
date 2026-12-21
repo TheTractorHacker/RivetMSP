@@ -101,6 +101,32 @@ if (isset($_GET['tags']) && is_array($_GET['tags']) && !empty($_GET['tags'])) {
     $tag_query = '';
 }
 
+// More filters: status, make, operating system, who it is assigned to, and whether an RMM monitors it
+$status_filter = isset($_GET['status']) ? trim((string) $_GET['status']) : '';
+$make_filter   = isset($_GET['make']) ? trim((string) $_GET['make']) : '';
+$os_filter     = isset($_GET['os']) ? trim((string) $_GET['os']) : '';
+$contact_filter = isset($_GET['contact']) ? intval($_GET['contact']) : 0;
+$rmm_filter    = isset($_GET['rmm']) && in_array($_GET['rmm'], ['monitored', 'unmonitored', 'offline'], true) ? $_GET['rmm'] : '';
+$extra_query = '';
+if ($status_filter !== '') { $extra_query .= " AND asset_status = '" . mysqli_real_escape_string($mysqli, $status_filter) . "'"; }
+if ($make_filter !== '')   { $extra_query .= " AND asset_make = '" . mysqli_real_escape_string($mysqli, $make_filter) . "'"; }
+if ($os_filter !== '')     { $extra_query .= " AND asset_os = '" . mysqli_real_escape_string($mysqli, $os_filter) . "'"; }
+if ($contact_filter > 0)   { $extra_query .= " AND asset_contact_id = $contact_filter"; }
+// "Monitoring" covers both sources: third-party RMM links and the built-in endpoint agent (a device it has not heard from within the offline window is offline).
+$link_sql  = "EXISTS (SELECT 1 FROM asset_rmm_links x WHERE x.asset_id = assets.asset_id)";
+$agent_sql = "EXISTS (SELECT 1 FROM endpoint_agent_devices d WHERE d.asset_id = assets.asset_id AND d.revoked_at IS NULL AND d.retired_at IS NULL";
+if ($rmm_filter === 'monitored')        { $extra_query .= " AND ($link_sql OR $agent_sql))"; }
+elseif ($rmm_filter === 'unmonitored')  { $extra_query .= " AND NOT ($link_sql OR $agent_sql))"; }
+elseif ($rmm_filter === 'offline') {
+    // same rule as the list's badge for a linked RMM (anything but online), plus the agent's own last check-in (stored in UTC)
+    $offline_after = 900;
+    $r = @mysqli_query($mysqli, "SELECT offline_after_s FROM endpoint_agent_settings WHERE id = 1");
+    if ($r && ($o = mysqli_fetch_row($r)) && (int) $o[0] > 0) { $offline_after = (int) $o[0]; }
+    $since = gmdate('Y-m-d H:i:s', time() - $offline_after);
+    $extra_query .= " AND (EXISTS (SELECT 1 FROM asset_rmm_links x WHERE x.asset_id = assets.asset_id AND (x.rmm_status IS NULL OR x.rmm_status <> 'online'))"
+        . " OR $agent_sql AND (d.last_checkin_at IS NULL OR d.last_checkin_at < '$since')))";
+}
+
 //Get Asset Counts
 $row = mysqli_fetch_assoc(mysqli_query($mysqli, "
     SELECT
@@ -162,6 +188,7 @@ $sql = mysqli_query(
     $access_permission_query
     $location_query
     $client_query
+    $extra_query
     GROUP BY asset_id
     ORDER BY $sort $order LIMIT $record_from, $record_to"
 );
@@ -289,7 +316,7 @@ $can_rmm_remote_connect = lookupUserPermission('module_rmm_remote_connect') >= 1
             <input type="hidden" name="type" value="<?php echo stripslashes(nullable_htmlentities($_GET['type'])); ?>">
             <input type="hidden" name="archived" value="<?php echo $archived; ?>">
             <div class="row">
-                <div class="col-md-4">
+                <div class="col-md-2">
                     <div class="input-group mb-3 mb-md-0">
                         <input type="search" class="form-control" name="q" value="<?php if (isset($q)) { echo stripslashes(nullable_htmlentities($q)); } ?>" placeholder="Search <?php if (!empty($_GET['type'])) { echo ucwords(stripslashes(nullable_htmlentities($_GET['type']))); } else { echo "Asset"; } ?>s">
                         <div class="input-group-append">
@@ -494,6 +521,54 @@ $can_rmm_remote_connect = lookupUserPermission('module_rmm_remote_connect') >= 1
                     </div>
                 </div>
 
+            </div>
+            <?php
+            $fq = ($client_url ? "asset_client_id = " . intval($client_id) . " AND " : '') . $archive_query . " $access_permission_query";
+            $distinct = function ($col) use ($mysqli, $fq) {
+                $out = [];
+                $r = mysqli_query($mysqli, "SELECT DISTINCT $col AS v FROM assets LEFT JOIN clients ON asset_client_id = client_id WHERE $fq AND $col IS NOT NULL AND $col <> '' ORDER BY $col LIMIT 200");
+                while ($r && ($x = mysqli_fetch_assoc($r))) { $out[] = $x['v']; }
+                return $out;
+            };
+            $contacts_f = [];
+            $rc = mysqli_query($mysqli, "SELECT DISTINCT contact_id, contact_name FROM assets JOIN contacts ON asset_contact_id = contact_id LEFT JOIN clients ON asset_client_id = client_id WHERE $fq ORDER BY contact_name LIMIT 200");
+            while ($rc && ($x = mysqli_fetch_assoc($rc))) { $contacts_f[(int) $x['contact_id']] = $x['contact_name']; }
+            ?>
+            <div class="row mt-3 g-2 asset-extra-filters">
+                <div class="col-md-2">
+                    <select class="form-control select2 auto-submit-select" name="status" data-searchable="0">
+                        <option value="">- Any Status -</option>
+                        <?php foreach ($distinct('asset_status') as $v) { ?><option value="<?= nullable_htmlentities($v) ?>" <?= $status_filter === $v ? 'selected' : '' ?>><?= nullable_htmlentities($v) ?></option><?php } ?>
+                    </select>
+                </div>
+                <div class="col-md-2">
+                    <select class="form-control select2 auto-submit-select" name="make">
+                        <option value="">- Any Make -</option>
+                        <?php foreach ($distinct('asset_make') as $v) { ?><option value="<?= nullable_htmlentities($v) ?>" <?= $make_filter === $v ? 'selected' : '' ?>><?= nullable_htmlentities($v) ?></option><?php } ?>
+                    </select>
+                </div>
+                <div class="col-md-3">
+                    <select class="form-control select2 auto-submit-select" name="os">
+                        <option value="">- Any Operating System -</option>
+                        <?php foreach ($distinct('asset_os') as $v) { ?><option value="<?= nullable_htmlentities($v) ?>" <?= $os_filter === $v ? 'selected' : '' ?>><?= nullable_htmlentities($v) ?></option><?php } ?>
+                    </select>
+                </div>
+                <div class="col-md-3">
+                    <select class="form-control select2 auto-submit-select" name="contact">
+                        <option value="">- Anyone Assigned -</option>
+                        <?php foreach ($contacts_f as $cid => $cn) { ?><option value="<?= $cid ?>" <?= $contact_filter === $cid ? 'selected' : '' ?>><?= nullable_htmlentities($cn) ?></option><?php } ?>
+                    </select>
+                </div>
+                <?php if ($config_module_enable_rmm) { ?>
+                <div class="col-md-2">
+                    <select class="form-control select2 auto-submit-select" name="rmm" data-searchable="0">
+                        <option value="">- Any Monitoring -</option>
+                        <option value="monitored" <?= $rmm_filter === 'monitored' ? 'selected' : '' ?>>Monitored by RMM</option>
+                        <option value="unmonitored" <?= $rmm_filter === 'unmonitored' ? 'selected' : '' ?>>Not monitored</option>
+                        <option value="offline" <?= $rmm_filter === 'offline' ? 'selected' : '' ?>>Offline</option>
+                    </select>
+                </div>
+                <?php } ?>
             </div>
         </form>
         <hr>

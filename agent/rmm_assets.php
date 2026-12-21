@@ -225,7 +225,7 @@ $sync_target_name_js = json_encode($sync_target_name, JSON_HEX_TAG);
                 </div>
                 <div>
                     <label class="rmm-assets-filter-label" for="rmmsrc">Source</label>
-                    <select id="rmmsrc" class="form-select" data-src-select aria-label="Source">
+                    <select id="rmmsrc" class="form-select select2" data-src-select data-searchable="0" aria-label="Source">
                         <option value="">All sources</option>
                         <?php if ($has_own_agent): ?><option value="source:agent" <?= $filter_source === 'agent' ? 'selected' : '' ?>><?= nullable_htmlentities(defined('APP_NAME') ? APP_NAME : 'RivetMSP') ?> endpoint agent</option><?php endif; ?>
                         <option value="source:third" <?= $filter_source === 'third' ? 'selected' : '' ?>>Any third-party RMM</option>
@@ -238,7 +238,7 @@ $sync_target_name_js = json_encode($sync_target_name, JSON_HEX_TAG);
                 </div>
                 <div>
                     <label class="rmm-assets-filter-label" for="rmmst">Status</label>
-                    <select id="rmmst" name="status" class="form-select auto-submit-select">
+                    <select id="rmmst" name="status" class="form-select auto-submit-select select2" data-searchable="0">
                         <option value="">Any status</option>
                         <option value="online"  <?= $filter_status === 'online'  ? 'selected' : '' ?>>Online</option>
                         <option value="offline" <?= $filter_status === 'offline' ? 'selected' : '' ?>>Offline</option>
@@ -247,7 +247,7 @@ $sync_target_name_js = json_encode($sync_target_name, JSON_HEX_TAG);
                 </div>
                 <div>
                     <label class="rmm-assets-filter-label" for="rmmcl">Client</label>
-                    <select id="rmmcl" name="client_id" class="form-select auto-submit-select">
+                    <select id="rmmcl" name="client_id" class="form-select auto-submit-select select2">
                         <option value="">Any client</option>
                         <?php foreach ($clients_list as $cl): ?>
                         <option value="<?= intval($cl['client_id']) ?>" <?= $filter_client_id == $cl['client_id'] ? 'selected' : '' ?>><?= nullable_htmlentities($cl['client_name']) ?></option>
@@ -256,14 +256,14 @@ $sync_target_name_js = json_encode($sync_target_name, JSON_HEX_TAG);
                 </div>
                 <div>
                     <label class="rmm-assets-filter-label" for="rmmos">Operating system</label>
-                    <select id="rmmos" name="os" class="form-select auto-submit-select">
+                    <select id="rmmos" name="os" class="form-select auto-submit-select select2" data-searchable="0">
                         <option value="">Any OS</option>
                         <?php foreach ($os_labels as $k => $lbl): ?><option value="<?= $k ?>" <?= $filter_os === $k ? 'selected' : '' ?>><?= $lbl ?></option><?php endforeach; ?>
                     </select>
                 </div>
                 <div>
                     <label class="rmm-assets-filter-label" for="rmmseen">Last seen</label>
-                    <select id="rmmseen" name="seen" class="form-select auto-submit-select">
+                    <select id="rmmseen" name="seen" class="form-select auto-submit-select select2" data-searchable="0">
                         <option value="">Any time</option>
                         <?php foreach ($seen_labels as $k => $lbl): ?><option value="<?= $k ?>" <?= $filter_seen === $k ? 'selected' : '' ?>><?= $lbl ?></option><?php endforeach; ?>
                     </select>
@@ -418,7 +418,7 @@ $sync_target_name_js = json_encode($sync_target_name, JSON_HEX_TAG);
         <form method="get" class="rmm-assets-pager-size">
             <?php foreach (array_merge($keep, ['status' => $filter_status]) as $k => $v): if ($v === '' || $v === null || $k === 'per_page') continue; ?><input type="hidden" name="<?= nullable_htmlentities($k) ?>" value="<?= nullable_htmlentities((string) $v) ?>"><?php endforeach; ?>
             <label for="rmmpp" class="mb-0">Per page</label>
-            <select id="rmmpp" name="per_page" class="form-select form-select-sm auto-submit-select">
+            <select id="rmmpp" name="per_page" class="form-select form-select-sm auto-submit-select select2" data-searchable="0">
                 <?php foreach ([25, 50, 100, 250] as $n): ?><option value="<?= $n ?>" <?= $per_page === $n ? 'selected' : '' ?>><?= $n ?></option><?php endforeach; ?>
             </select>
         </form>

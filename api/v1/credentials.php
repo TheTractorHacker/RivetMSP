@@ -147,8 +147,8 @@ logAction('Credential', 'Reveal', "$_rv_name revealed credential " . $row['crede
 api_response(200, [
     'id'         => intval($row['credential_id']),
     'name'       => $row['credential_name'],
-    'username'   => _api_decrypt($row['credential_username'], $raw_token, $api_token_row, $id, 'username'),
-    'password'   => _api_decrypt($row['credential_password'], $raw_token, $api_token_row, $id, 'password'),
+    'username'   => $row['credential_username'] === null ? '' : _api_decrypt($row['credential_username'], $raw_token, $api_token_row, $id, 'username'),
+    'password'   => $row['credential_password'] === null ? '' : _api_decrypt($row['credential_password'], $raw_token, $api_token_row, $id, 'password'),
     'uri'        => $row['credential_uri'],
     'uri_2'      => $row['credential_uri_2'] ?? '',
     'otp_secret' => _api_decrypt((string) ($row['credential_otp_secret'] ?? ''), $raw_token, $api_token_row, $id, 'otp'),

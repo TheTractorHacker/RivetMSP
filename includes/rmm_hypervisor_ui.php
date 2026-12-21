@@ -153,11 +153,11 @@ function rivetRmmHypervisorHostsPage(array $vm): string
         . 'this shows its guests, storage and cluster too. Nothing else is supported: no VMware, no XCP-ng, no libvirt, no cloud.');
     $o .= '<form method="get" action="/agent/rmm_hypervisors.php" class="card card-dark mb-3"><div class="card-body"><div class="row g-2 align-items-end">'
         . '<div class="col-md-3"><label class="form-label" for="hv_q">Search</label><input class="form-control" type="text" id="hv_q" name="q" value="' . rmmH($vm['q']) . '" placeholder="Host name"></div>'
-        . '<div class="col-md-3"><label class="form-label" for="hv_client">Client</label><select class="form-select" id="hv_client" name="client_id"><option value="0">All clients</option>';
+        . '<div class="col-md-3"><label class="form-label" for="hv_client">Client</label><select class="form-select select2" id="hv_client" name="client_id"><option value="0">All clients</option>';
     foreach ($vm['clients'] as $id => $n) {
         $o .= '<option value="' . (int) $id . '"' . ($vm['client_id'] === $id ? ' selected' : '') . '>' . rmmH($n) . '</option>';
     }
-    $o .= '</select></div><div class="col-md-2"><label class="form-label" for="hv_platform">Platform</label><select class="form-select" id="hv_platform" name="platform"><option value="">Any</option>'
+    $o .= '</select></div><div class="col-md-2"><label class="form-label" for="hv_platform">Platform</label><select class="form-select select2" id="hv_platform" name="platform"><option value="">Any</option>'
         . '<option value="proxmox"' . ($vm['platform'] === 'proxmox' ? ' selected' : '') . '>Proxmox VE</option><option value="hyperv"' . ($vm['platform'] === 'hyperv' ? ' selected' : '') . '>Hyper-V</option></select></div>'
         . '<div class="col-md-auto"><div class="form-check mb-2"><input class="form-check-input" type="checkbox" id="hv_problems" name="problems" value="1"' . ($vm['problems'] ? ' checked' : '') . '><label class="form-check-label" for="hv_problems">Problems only</label></div></div>'
         . '<div class="col-md-auto"><button class="btn btn-primary" type="submit">Apply</button></div></div></div></form>';
@@ -311,11 +311,11 @@ function rivetRmmHypervisorHostPage(array $vm, string $csrf, bool $manage): stri
 
     $o .= '<form method="get" action="/agent/rmm_hypervisor_host.php" class="card card-dark mb-3 mt-1"><div class="card-body"><input type="hidden" name="device_id" value="' . (int) $h['device_id'] . '">'
         . '<div class="row g-2 align-items-end"><div class="col-md-3"><label class="form-label" for="hvh_q">Search</label><input class="form-control" type="text" id="hvh_q" name="q" value="' . rmmH($vm['q']) . '" placeholder="VM name or tag"></div>'
-        . '<div class="col-md-2"><label class="form-label" for="hvh_state">State</label><select class="form-select" id="hvh_state" name="state"><option value="">Any</option>';
+        . '<div class="col-md-2"><label class="form-label" for="hvh_state">State</label><select class="form-select select2" id="hvh_state" name="state"><option value="">Any</option>';
     foreach (HypervisorProtocol::STATES as $st) {
         $o .= '<option value="' . $st . '"' . ($vm['state'] === $st ? ' selected' : '') . '>' . rmmH(rivetRmmHvStateWords($st)[1]) . '</option>';
     }
-    $o .= '</select></div><div class="col-md-2"><label class="form-label" for="hvh_type">Type</label><select class="form-select" id="hvh_type" name="type"><option value="">Any</option>';
+    $o .= '</select></div><div class="col-md-2"><label class="form-label" for="hvh_type">Type</label><select class="form-select select2" id="hvh_type" name="type"><option value="">Any</option>';
     foreach (HypervisorProtocol::TYPES as $ty) {
         $o .= '<option value="' . $ty . '"' . ($vm['type'] === $ty ? ' selected' : '') . '>' . rmmH(rivetRmmHvTypeWord($ty)) . '</option>';
     }

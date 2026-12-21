@@ -266,7 +266,7 @@ function signOuttakeForm($mysqli, $outtake_id, $signed_name, $signature, $backfi
     $file_id = mysqli_insert_id($mysqli);
 
     // Add internal ticket reply noting PDF is attached
-    $reply_msg = mysqli_real_escape_string($mysqli, "Outtake form signed by $signed_name_raw on $signed_at_str. PDF saved to client files: $pdf_name");
+    $reply_msg = mysqli_real_escape_string($mysqli, 'Outtake form signed by ' . htmlspecialchars($signed_name_raw, ENT_NOQUOTES, 'UTF-8') . " on $signed_at_str. PDF saved to client files: " . htmlspecialchars($pdf_name, ENT_NOQUOTES, 'UTF-8'));
     mysqli_query($mysqli, "INSERT INTO ticket_replies SET ticket_reply = '$reply_msg', ticket_reply_type = 'Internal', ticket_reply_by = 0, ticket_reply_ticket_id = $ticket_id");
 
     // Also copy the signed PDF into the ticket's attachments
