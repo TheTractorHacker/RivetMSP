@@ -5,12 +5,10 @@ This file documents all notable changes made to ITFlow.
 ## [Unreleased]
 - Running script and job states read "In progress".
 - Asset page: with the own agent header shown, a linked third-party RMM appears as a slim "Also managed by" bar, not a second device header.
-- Client Assets list: status, make, operating system, assigned-to and RMM monitoring filters.
+- Client Assets list: status, make, operating system, assigned-to and monitoring filters (third-party RMM and the built-in agent).
 - RMM and script pages: selects use the styled select; scope pickers are searchable; the Run script confirmation lists Script, Version and Runs on.
 - Script page: tidier Versions table, hash chip, compare row and run-version select.
 - CRM pipeline: readable tinted amount, probability and stage pills in light and dark.
-- Comet: the "Auto-create tickets" switch now gates ticket creation (it was saved but never read). With it off, alerts are still recorded and notified.
-- Ticket merge: the merged-in text is added under the contact who submitted it, not the technician who merged. Existing merged tickets are unchanged.
 - **Security pages, smaller fixes.** Scan history uses the same list as the other tabs, filters everything on the server, pages back to the oldest request and hides automatic status checks until asked; out-of-date ClamAV signatures no longer read "Healthy"; approvals lead with "View changes"; Overview tables are cards and tiles are shorter on phones; fainter buttons are easier to read.
 - **Upgrade note (Comet):** the "Auto-create tickets" switch (Admin > Settings > Integrations > Comet) was saved but never read, so Comet tickets were always created. It now takes effect, and it is off unless someone turned it on: **installs that never touched it stop getting Comet tickets after this update.** Turn it on to keep them. With it off, backup alerts are still recorded and notified.
 - Ticket merge: within one client, the merged-in text is added under the contact who submitted it, not the technician who merged. A merge across clients (or with a ticket that has no client) keeps the internal System note, so the text is not shown in the other client's portal. Existing merged tickets are unchanged.
