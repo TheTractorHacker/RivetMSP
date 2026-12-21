@@ -109,6 +109,17 @@ for ($n = 121; $n <= 170; $n++) {
 }
 [, , $b] = scratchHttp($app, 'GET', "/admin/config_revisions.php?client_id=5&profile_id=$pid&revision_id=$edge", null, 'lee');
 $ok('past 50 revisions: the list says it is cut, the oldest listed says it cannot compare, not "First revision"', str_contains($b, 'Only the newest 50 revisions are listed') && str_contains($b, 'comparison with revision 120 is not available') && !str_contains($b, 'First revision'));
+// A pending revision whose profile was deleted: offered for rejection only, and an approval is refused.
+$m->query("INSERT INTO security_config_revision SET client_id = 5, profile_id = 99999, number = 1, provider = 'clamav', schema_version = 1, format = 'json', layer = 'client', layer_ref = '', body = '{}', content_hash = '" . str_repeat('e', 64) . "', created_by = $tid, created_by_role = 'technician', created_at = NOW()");
+$gone = (int) $m->insert_id;
+$m->query("INSERT INTO security_config_approval SET client_id = 5, revision_id = $gone, status = 'pending', requested_by = $tid, requested_role = 'technician', created_at = NOW()");
+[, , $b] = scratchHttp($app, 'GET', '/admin/config_approvals.php?client_id=5', null, 'lee');
+$ok('removed profile: says it can only be rejected', str_contains($b, 'Profile removed') && str_contains($b, 'it can only be rejected'));
+[, , $b] = $act('lee', ['action' => 'config_revision_approve', 'client_id' => 5, 'revision_id' => $gone], 'config_approvals');
+$status = fn () => (string) $m->query("SELECT status FROM security_config_approval WHERE revision_id = $gone")->fetch_row()[0];
+$ok('and approving it is refused', str_contains($b, '"success":false') && $status() === 'pending');
+[, , $b] = $act('lee', ['action' => 'config_revision_reject', 'client_id' => 5, 'revision_id' => $gone], 'config_approvals');
+$ok('rejecting it works', $status() === 'rejected');
 [, , $b] = $act('lee', ['action' => 'nope', 'client_id' => 5]);
 $ok('unknown action refused', str_contains($b, '"success":false'));
 [, , $b] = $act('lee', ['action' => 'config_profile_delete', 'client_id' => 5, 'profile_id' => $pid]);

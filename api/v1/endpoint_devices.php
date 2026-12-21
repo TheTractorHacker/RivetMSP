@@ -23,6 +23,14 @@ if (($segments[1] ?? '') === 'security_config') {
     if (!rivetSecConfigAllowed($mysqli, intval($api_user_id))) {
         api_error(403, 'Configuration management is for administrators and managers');
     }
+    // A revision whose profile was deleted can be rejected, not approved (the same answer as the Pending approvals page).
+    if (($segments[2] ?? '') === 'revisions' && ($segments[4] ?? '') === 'approve') {
+        $approveBody = json_decode((string) file_get_contents('php://input'), true);
+        $approveClient = intval((is_array($approveBody) ? ($approveBody['client_id'] ?? null) : null) ?? $_GET['client_id'] ?? 0);
+        if (rivetSecRevisionProfileGone($mysqli, $approveClient, intval($segments[3] ?? 0))) {
+            api_error(409, 'The profile of this revision has been deleted, so it cannot be approved');
+        }
+    }
 }
 // A ClamAV request makes a computer do something (a status check included), so read-only RMM users may only read.
 require_once __DIR__ . '/includes/api_permissions.php';
