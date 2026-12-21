@@ -301,3 +301,17 @@ body.rmmx-drawer-open { overflow: hidden; }
 .card .rmmx-dt .card, .card-body .rmmx-dt .card { box-shadow: none; }
 .rmmx-dt .rmmx-toolbar select.form-select { min-width: 8.5rem; }
 .rmmx-table tr.rmmx-row-crit > td:first-child { box-shadow: inset 3px 0 0 #c2272d; }
+
+.rmmx-table td.rmmx-nowrap { white-space: nowrap; }
+.rmmx-menu { display: flex; flex-direction: column; align-items: stretch; gap: 4px; margin-top: 4px; }
+.rmmx-menu .btn { width: 100%; }
+@media (max-width: 767.98px) {
+  /* Phones: a findings row is a card (severity, state, button; then the title and the computer) instead of a cut-off table. */
+  .rmmx-dt-table.rmmx-dt-stack, .rmmx-dt-stack tbody { display: block; width: 100%; min-width: 0; }
+  .rmmx-dt-stack thead { display: none; }
+  .rmmx-dt-stack tbody tr:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem .6rem; padding: .7rem .75rem; border-bottom: 1px solid var(--if-border, #e6ebee); }
+  .rmmx-dt-table.rmmx-dt-stack tbody td { border: 0; padding: 0; min-width: 0; }
+  .rmmx-dt-table.rmmx-dt-stack tbody td.rmmx-msg { order: 2; flex-basis: 100%; min-width: 0; }
+  .rmmx-dt-table.rmmx-dt-stack tbody td.rmmx-nowrap { order: 3; white-space: normal; }
+  .rmmx-dt-table.rmmx-dt-stack tbody td.rmmx-dt-act { order: 1; margin-left: auto; width: auto; }
+}

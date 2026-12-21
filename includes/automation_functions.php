@@ -52,6 +52,9 @@ function automationConditionsMatch(array $conditions, array $context): bool {
 
         if (!array_key_exists($field, $context)) return false;
         $tval = $context[$field];
+        if ($field === 'details') {   // stored as HTML; a rule's words are plain text
+            $tval = ticketPlainText((string) $tval);
+        }
 
         if ($op === 'contains') {
             if (stripos((string) $tval, (string) $rval) === false) return false;
