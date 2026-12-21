@@ -3,6 +3,8 @@
 This file documents all notable changes made to ITFlow.
 
 ## [Unreleased]
+- **Drift says which file differs and what it should hold**, and names the revision a computer has when its fingerprint matches one.
+- **New deployment: a computer list** with system and last check-in, search, select all, a running count, and "Test first" that includes the computer.
 - **Security pages, smaller fixes.** Scan history uses the same list as the other tabs, filters everything on the server, pages back to the oldest request and hides automatic status checks until asked; out-of-date ClamAV signatures no longer read "Healthy"; approvals lead with "View changes"; Overview tables are cards and tiles are shorter on phones; fainter buttons are easier to read.
 - **Upgrade note (Comet):** the "Auto-create tickets" switch (Admin > Settings > Integrations > Comet) was saved but never read, so Comet tickets were always created. It now takes effect, and it is off unless someone turned it on: **installs that never touched it stop getting Comet tickets after this update.** Turn it on to keep them. With it off, backup alerts are still recorded and notified.
 - Ticket merge: within one client, the merged-in text is added under the contact who submitted it, not the technician who merged. A merge across clients (or with a ticket that has no client) keeps the internal System note, so the text is not shown in the other client's portal. Existing merged tickets are unchanged.
