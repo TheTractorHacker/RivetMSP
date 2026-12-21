@@ -104,7 +104,7 @@ $is_completed = !empty($completed_at);
                 $fopts = $frow['field_options'];
                 $freq = intval($frow['field_required']);
                 $fval = nullable_htmlentities($frow['response_value']);
-                $disabled = ($is_completed && !$is_outtake) ? 'disabled' : '';
+                $disabled = (($is_completed && !$is_outtake) || $signed_at) ? 'disabled' : '';
             ?>
 
             <?php if ($ftype === 'heading') { ?>
@@ -156,7 +156,7 @@ $is_completed = !empty($completed_at);
 
             <?php } ?>
 
-            <?php if (!$is_completed || $is_outtake) { ?>
+            <?php if ((!$is_completed || $is_outtake) && !$signed_at) { ?>
             <div class="mt-4">
                 <button type="submit" name="save_worksheet" class="btn btn-primary"><i class="fas fa-save me-2"></i>Save Worksheet</button>
                 <button type="submit" name="complete_worksheet" class="btn btn-success ms-2"><i class="fas fa-check me-2"></i>Save & Mark Complete</button>

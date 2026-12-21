@@ -282,7 +282,7 @@ $render_check = static function (array $chk) use ($h, $pill, $check_kind, $check
                     <div class="small mt-1">Error details:</div>
                     <pre class="upd-pre mt-1 mb-2"><?php echo htmlspecialchars(substr(trim(implode("\n", (array) $updates->output)), 0, 600)); ?></pre>
                     <div class="small">See the <a href="#update-checks" class="alert-link">Checks</a> below for what to fix: git installed, the web user allowed to write the repository, and the update source.
-                        Seek support on the <a href="https://forum.itflow.org" class="alert-link">Forum</a> if required - include relevant PHP error logs &amp; RivetMSP debug output.</div>
+                        Contact RivetMSP support if this persists - include the relevant PHP error logs and the debug output above.</div>
                 </div>
             </div>
         </div>
