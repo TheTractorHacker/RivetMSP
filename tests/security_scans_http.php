@@ -84,4 +84,23 @@ $ok('out-of-scope client: Alpha only, no Beta computer', str_contains($b, 'Alpha
 $ok('bogus filters are ignored, viewer reads', str_contains($b, 'alpha-pc') && !str_contains($b, '<x>'));
 [, , $b] = scratchHttp($app, 'GET', '/agent/security_clamav.php', null, 'tess');
 $ok('Scan history is a tab of the Security group', str_contains($b, 'security_scans.php'));
+// A failed scan from last week is found under hundreds of newer automatic status checks.
+$job = function (string $type, string $source, string $state, string $age) use ($m) {
+    static $n = 0; $id = sprintf('00000000-0000-4000-8000-%012d', ++$n);
+    $m->query("INSERT INTO endpoint_agent_jobs SET job_id = '$id', device_id = 12, type = '$type', state = '$state', created_at = UTC_TIMESTAMP() - INTERVAL $age");
+    $m->query("INSERT INTO clamav_job SET job_id = '$id', client_id = 5, device_id = 12, type = '$type', source = '$source', created_at = UTC_TIMESTAMP() - INTERVAL $age");
+};
+$job('clamav_scan', 'manual', 'failed', '7 DAY');
+for ($i = 0; $i < 230; $i++) { $job('clamav_status', 'schedule', 'succeeded', ($i + 1) . ' MINUTE'); }
+$get = fn (string $q) => scratchHttp($app, 'GET', '/agent/security_scans.php?client_id=5' . $q, null, 'tess')[2];
+$b = $get('');
+$ok('automatic status checks are hidden by default, and the page says how many', str_contains($b, '230 automatic status checks are hidden') && str_contains($b, 'auto=1') && str_contains($b, '<td>Scan</td>'));
+$b = $get('&kind=scan&state=failed');
+$ok('the Result and Kind filters search everything, not one page', str_contains($b, '<td>Scan</td>') && str_contains($b, '>Failed<') && str_contains($b, '1 in all'));
+$b = $get('&auto=1');
+$ok('with the automatic ones shown there are Older links and the total', str_contains($b, 'offset=50') && str_contains($b, 'auto=1&amp;offset=50') && (bool) preg_match('/2[3-9]\d in all/', $b));
+$b = $get('&auto=1&offset=200');
+$ok('the oldest page reaches the week-old scan and links back', str_contains($b, '>Failed<') && str_contains($b, 'offset=150'));
+$b = $get('&state=succeeded&auto=1');
+$ok('paging carries the filters', str_contains($b, 'state=succeeded&amp;auto=1&amp;offset=50'));
 echo $fail ? "FAILED $fail\n" : "ALL PASS\n"; exit($fail ? 1 : 0);
