@@ -173,12 +173,15 @@ function rivetSecWazuhView(array $ctx, int $clientId): array
 /** The latest health answer of Wazuh for one client, or (company-wide) for any client it serves: ['status','message','checked_at'] or null. */
 function rivetSecWazuhLastHealth(\mysqli $mysqli, int $clientId): ?array
 {
-    $where = $clientId > 0 ? ' AND client_id = ' . $clientId : '';
+    // Company-wide: only clients the company-wide connection serves (a client's own manager must not speak for it).
+    $where = $clientId > 0 ? ' AND client_id = ' . $clientId : " AND client_id NOT IN (SELECT client_id FROM security_integration WHERE provider = 'wazuh' AND client_id > 0)";
     $r = @mysqli_query($mysqli, "SELECT status, message, checked_at FROM security_provider_health WHERE provider = 'wazuh'" . $where . ' ORDER BY checked_at DESC LIMIT 1');
     $row = $r ? mysqli_fetch_assoc($r) : null;
 
     return is_array($row) ? $row : null;
 }
+
+require_once __DIR__ . '/security_sync.php';
 
 /** Where the connection settings live (Administration > Endpoint agent > Security module). */
 const RIVET_SEC_ADMIN_CONNECTIONS = '/admin/settings_security_connections.php';
@@ -234,6 +237,7 @@ function rivetSecWazuhAdminPage(array $vm, array $ctx, array $clients): string
     $scopeField = $global ? ['scope' => 'global'] : [];
 
     // ---- status summary
+    $synced = $cur !== null ? rivetSecWazuhLastSync($ctx['mysqli'], $vm['client_id']) : null;
     $h = $cur !== null ? rivetSecWazuhLastHealth($ctx['mysqli'], $vm['client_id']) : null;
     $connTone = $cur === null ? ($inh !== null ? 'info' : 'neutral') : (!empty($cur['enabled']) ? 'ok' : 'warn');
     $connWord = $cur === null ? ($inh !== null ? 'Company-wide' : 'Not connected') : (!empty($cur['enabled']) ? 'Enabled' : 'Disabled');
@@ -243,7 +247,14 @@ function rivetSecWazuhAdminPage(array $vm, array $ctx, array $clients): string
         ['icon' => $global ? 'fa-globe' : 'fa-building', 'label' => 'Scope', 'value' => $global ? 'Company-wide' : 'This client', 'sub' => $global ? 'Serves every client without its own' : 'Replaces the company-wide connection', 'tone' => 'info'],
         ['icon' => 'fa-plug', 'label' => 'Connection', 'value' => $connWord, 'sub' => $cur === null && $inh === null ? 'Fill in step 1 to connect' : ($inh !== null ? 'This client has no connection of its own' : (string) ($settings['manager_url'] ?? '')), 'tone' => $connTone],
         ['icon' => 'fa-heartbeat', 'label' => 'Manager health', 'value' => $healthWord, 'sub' => $h === null ? 'Press Test connection' : trim((string) $h['message']) . ' ' . (string) ($h['checked_at'] ?? ''), 'tone' => $healthTone],
-    ]) . '</div>';
+    ] + ($cur === null ? [] : [3 => ['icon' => 'fa-sync', 'label' => 'Last sync', 'value' => $synced === null ? 'Not synced yet' : $synced . ' UTC', 'sub' => $synced === null ? 'Press Sync now' : rivetSecWazuhMatched($ctx['mysqli'], $vm['client_id']) . ' computer(s) matched', 'tone' => $synced === null ? 'neutral' : 'ok']])) . '</div>';
+    if ($cur !== null) {
+        $canSync = !empty($cur['enabled']);
+        $o .= '<div class="card mb-3"><div class="card-body d-flex flex-wrap align-items-center" style="gap:.75rem"><div class="me-auto small text-muted">Test asks the manager for its health. Sync now also matches its agents to computers and reads findings, without waiting for the schedule.</div>'
+            . rivetRmmAutoActionForm('security', 'test_integration', ['provider' => 'wazuh', 'client_id' => $vm['client_id']] + $scopeField, $ctx['csrf'], $return, '<i class="fas fa-plug me-1" aria-hidden="true"></i>Test connection', 'btn btn-outline-primary', '', 'Asks the manager for its health now')
+            . ($canSync ? rivetRmmAutoActionForm('security', 'sync_now', ['provider' => 'wazuh', 'client_id' => $vm['client_id']] + $scopeField, $ctx['csrf'], $return, '<i class="fas fa-sync me-1" aria-hidden="true"></i>Sync now', 'btn btn-primary', '', 'Health check, agent matching and findings, right now') : '')
+            . '</div></div>';
+    }
     if ($global) {
         $o .= '<div class="alert alert-info" role="alert"><i class="fas fa-globe me-2" aria-hidden="true"></i>This one connection serves every client that has no Wazuh connection of its own. A client\'s own connection (even a disabled one) always wins, so a client can opt out. Only a super administrator can change it.</div>';
     } elseif ($inh !== null) {
@@ -284,10 +295,9 @@ function rivetSecWazuhAdminPage(array $vm, array $ctx, array $clients): string
     }
     $o .= '<div class="card mb-3 rmmx-step"><div class="card-body d-flex flex-wrap align-items-center" style="gap:1rem"><div class="form-check form-switch mb-0"><input type="checkbox" class="form-check-input" id="sec_enabled" name="enabled" value="1"' . ($cur === null || !empty($cur['enabled']) ? ' checked' : '') . '><label class="form-check-label" for="sec_enabled">Connection enabled</label></div>'
         . '<button type="submit" class="btn btn-primary ms-auto"><i class="fas fa-save me-1" aria-hidden="true"></i>' . ($cur === null ? 'Connect' : 'Save changes') . '</button></div></div></form>';
-    // ---- test and remove
+    // ---- remove
     if ($cur !== null) {
-        $o .= '<div class="card mb-3"><div class="card-header"><h4 class="card-title mb-0">Test and remove</h4></div><div class="card-body"><p class="small text-muted mb-3">Test asks the manager for its health right now and shows the answer at the top of the page. ' . ($global ? 'The company-wide test goes through a client it serves.' : '') . '</p><div class="d-flex flex-wrap" style="gap:8px">'
-            . rivetRmmAutoActionForm('security', 'test_integration', ['provider' => 'wazuh', 'client_id' => $vm['client_id']] + $scopeField, $ctx['csrf'], $return, '<i class="fas fa-plug me-1" aria-hidden="true"></i>Test connection', 'btn btn-outline-primary', '', 'Asks the manager for its health now')
+        $o .= '<div class="card mb-3"><div class="card-header"><h4 class="card-title mb-0">Remove</h4></div><div class="card-body"><div class="d-flex flex-wrap" style="gap:8px">'
             . rivetRmmAutoActionForm('security', 'delete_integration', ['provider' => 'wazuh', 'client_id' => $vm['client_id']] + $scopeField, $ctx['csrf'], $return, '<i class="fas fa-trash me-1" aria-hidden="true"></i>Remove connection', 'btn btn-outline-danger', $global ? 'Remove the company-wide Wazuh connection? Stored passwords are deleted. Clients with no connection of their own lose their Wazuh data feed; linked agents and findings stay.' : 'Remove this client\'s Wazuh connection? Stored passwords are deleted. Linked agents and findings stay.')
             . '</div></div></div>' . rivetRmmAutoConfirmModal();
     }

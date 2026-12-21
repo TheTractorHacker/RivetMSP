@@ -81,6 +81,29 @@ $post('ada', ['action' => 'test_integration', 'provider' => 'wazuh', 'scope' => 
 [, , $b] = scratchHttp($app, 'GET', $page, null, 'ada');
 $ok('the company-wide test leaves no secret on the page', !str_contains($b, 'Gl0bal-PW'));
 
+// ---- Test connection is remembered; Sync now matches agents, and a client with its own connection is left to it
+$m->query("INSERT INTO assets SET asset_id = 31, asset_type = 'Desktop', asset_make = '', asset_name = 'alpha-pc', asset_client_id = 5, asset_created_at = NOW()");
+$m->query("INSERT INTO assets SET asset_id = 32, asset_type = 'Desktop', asset_make = '', asset_name = 'alpha-pc', asset_client_id = 6, asset_created_at = NOW()");
+foreach ([[12, 5, 31], [13, 6, 32]] as [$d, $c, $a]) { $m->query("INSERT INTO endpoint_agent_devices SET device_id = $d, install_id = UUID(), hostname = 'alpha-pc', os = 'linux', client_id = $c, asset_id = $a, link_state = 'linked', last_checkin_at = UTC_TIMESTAMP(), first_seen_at = NOW()"); }
+$links = fn (int $c) => (int) $m->query("SELECT COUNT(*) FROM security_wazuh_link WHERE client_id = $c")->fetch_row()[0];
+[, , $b] = scratchHttp($app, 'GET', $page, null, 'ada');
+$ok('before a sync the page says it was not synced and offers Sync now', str_contains($b, 'Not synced yet') && str_contains($b, 'value="sync_now"'));
+$m->query("DELETE FROM security_provider_health");
+$post('ada', ['action' => 'test_integration', 'provider' => 'wazuh', 'scope' => 'global', 'client_id' => 0]);
+$ok('Test connection stores its answer for the served client only', (int) $m->query("SELECT COUNT(*) FROM security_provider_health WHERE client_id = 5 AND message LIKE '%Wazuh 4.9.0%'")->fetch_row()[0] === 1 && (int) $m->query("SELECT COUNT(*) FROM security_provider_health WHERE client_id = 6")->fetch_row()[0] === 0);
+$m->query("INSERT INTO security_provider_health SET client_id = 6, provider = 'wazuh', status = 'down', message = 'BETA-OWN-DOWN', checked_at = DATE_ADD(UTC_TIMESTAMP(), INTERVAL 1 HOUR)");
+[, , $b] = scratchHttp($app, 'GET', $page, null, 'ada');
+$ok('the company-wide card does not borrow the health of a client with its own connection', str_contains($b, 'Wazuh 4.9.0') && !str_contains($b, 'BETA-OWN-DOWN'));
+$post('tess', ['action' => 'sync_now', 'provider' => 'wazuh', 'scope' => 'global', 'client_id' => 0]);
+$ok('a technician cannot Sync now', $links(5) === 0);
+$post('ada', ['action' => 'sync_now', 'provider' => 'wazuh', 'scope' => 'global', 'client_id' => 0]);
+[, , $b] = scratchHttp($app, 'GET', $page, null, 'ada');
+$ok('Sync now links the served client\'s computer and not the one with its own connection', $links(5) === 1 && $links(6) === 0);
+$ok('the result is said and the Last sync card shows it', str_contains($b, 'Wazuh agents are matched') && str_contains($b, 'Findings were not read') && str_contains($b, '1 computer(s) matched') && !str_contains($b, 'Not synced yet'));
+$post('ada', ['action' => 'sync_now', 'provider' => 'wazuh', 'client_id' => 6]);
+[, , $b] = scratchHttp($app, 'GET', $page . '?client_id=6', null, 'ada');
+$ok('a switched-off connection is not synced, and says why', str_contains($b, 'switched off') && $links(6) === 0 && !str_contains($b, 'value="sync_now"'));
+
 // ---- only a super administrator; technicians and viewers are refused on the page and the handler
 [$st, , $b] = scratchHttp($app, 'GET', $page . '?client_id=0', null, 'tess');
 $ok("technician: the page is refused ($st)", $st === 403 || str_contains($b, 'Your role does not have admin access'));

@@ -1,7 +1,7 @@
 <?php
 if (defined('FROM_POST_HANDLER')) return;
 /*
- * Form posts of the Security pages (RivetCore rc.86): save_integration, delete_integration, test_integration (the per-client connection of a provider; administrators only, posted from Administration > Security connections) set_finding_status, finding_quarantine, the Wazuh actions (wazuh_sync, wazuh_group_create, wazuh_group_assign), and the ClamAV actions (clamav_status, clamav_scan, quarantine_restore, quarantine_false_positive, quarantine_delete).
+ * Form posts of the Security pages (RivetCore rc.86): save_integration, delete_integration, test_integration, sync_now (the per-client connection of a provider; administrators only, posted from Administration > Security connections) set_finding_status, finding_quarantine, the Wazuh actions (wazuh_sync, wazuh_group_create, wazuh_group_assign), and the ClamAV actions (clamav_status, clamav_scan, quarantine_restore, quarantine_false_positive, quarantine_delete).
  *
  * A direct endpoint like agent/post/rmm_patch.php: the prologue checks POST, CSRF, the module and the `security_config` switch; every action then calls RivetCore's technician API as
  * the signed-in user, which decides again (the provider's switch, rmm.device.view, the client scope, security.manage, the super-admin rule of allowed_networks, audit).
@@ -199,9 +199,24 @@ switch ($action) {
         $r = rivetSecApi($ctx, 'DELETE', $segments, $scopeQuery);
         rivetRmmAutoDone($r, 'Connection removed.', $ret);
 
+    case 'sync_now':
+        $cur = rivetSecApi($ctx, 'GET', $segments, $scopeQuery);   // Core's scope and ability check, and there must be a connection of this scope
+        if (!$cur['ok']) {
+            rivetRmmAutoDone($cur, '', $ret);
+        }
+        if (empty($cur['data']['enabled'])) {
+            rivetRmmAutoDone(['ok' => false, 'status' => 422, 'error' => 'This connection is switched off. Switch it on and save first.'], '', $ret);
+        }
+        $s = rivetSecWazuhSyncNow($mysqli, $ctx['uid'], $client);
+        rivetRmmAutoDone(['ok' => $s['ok'], 'status' => $s['ok'] ? 200 : 502, 'data' => $s, 'error' => $s['error']], 'Synced. ' . $s['matched'] . ' of ' . $s['agents'] . ' Wazuh agents are matched to a computer; '
+            . ($s['findings'] === null ? $s['why_no_findings'] : $s['findings'] . ' finding' . ($s['findings'] === 1 ? '' : 's') . ' read.'), $ret);
+
     case 'test_integration':
         $r = rivetSecApi($ctx, 'POST', array_merge($segments, ['test']), $global ? $scopeQuery : [], $global ? [] : ['client_id' => $client]);
         $st = (string) ($r['data']['status'] ?? '');
+        if ($r['ok'] && $st !== '') {
+            rivetSecRecordHealth($mysqli, $client, $st, (string) ($r['data']['message'] ?? ''));   // stored, so "Last check" shows this test
+        }
         $msg = $st === 'ok' ? 'The manager answered and looks healthy.' : ('The manager reports: ' . ($st !== '' ? $st : 'no answer') . ((string) ($r['data']['message'] ?? '') !== '' ? ' (' . (string) $r['data']['message'] . ')' : '') . '.');
         // A connection that answers but is not healthy is information, not a failed request.
         rivetRmmAutoDone($r, $msg, $ret);
