@@ -32,6 +32,14 @@ $ok("once today's drill started it is not started again ('done-today')", Restore
 mysqli_query($db, "UPDATE restore_drill_log SET drill_started_at = NOW() - INTERVAL 1 DAY");
 $ok('yesterday\'s run does not count today', RestoreDrill::ranToday($db) === false);
 
+// overlap: while one drill holds the lock (its own database connection), a second one returns 'busy' and records nothing
+$other = new mysqli(null, getenv('RIVETMSP_TEST_DB_USER'), getenv('RIVETMSP_TEST_DB_PASS'), getenv('RIVETMSP_TEST_DB_NAME'), 0, getenv('RIVETMSP_PRIVATE_SOCKET') ?: null);
+$other->query("SELECT GET_LOCK('rivetmsp_restore_drill', 0)");
+$rows = fn () => (int) mysqli_fetch_row(mysqli_query($db, 'SELECT COUNT(*) FROM restore_drill_log'))[0];
+$before = $rows();
+$second = (new RestoreDrill($db, $root, ['trigger' => 'cron']))->run();
+$ok('a second drill while one is running: busy, no new record', !empty($second['busy']) && $rows() === $before);
+$other->close();
 $c = $f('cron/cron.php');
 $ok('cron.php (the existing hourly job) starts the drill', str_contains($c, 'RestoreDrill::runIfDue($mysqli, dirname(__DIR__))') && strpos($c, 'RestoreDrill::runIfDue') < strpos($c, 'RECOVERY WATCH'));
 $s = $f('cron/restore_drill.php');
