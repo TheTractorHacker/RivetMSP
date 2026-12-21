@@ -24,6 +24,11 @@ if (($segments[1] ?? '') === 'security_config') {
         api_error(403, 'Configuration management is for administrators and managers');
     }
 }
+// A ClamAV request makes a computer do something (a status check included), so read-only RMM users may only read.
+require_once __DIR__ . '/includes/api_permissions.php';
+if (($segments[1] ?? '') === 'clamav' && ($_SERVER['REQUEST_METHOD'] ?? '') !== 'GET' && !api_module_permission_ok($mysqli, intval($api_user_id), 'module_rmm', 2)) {
+    api_error(403, 'Your role can read ClamAV results but not send requests to computers');
+}
 $session_ip = getIP();
 $session_user_agent = substr((string) ($_SERVER['HTTP_USER_AGENT'] ?? ''), 0, 250);
 

@@ -549,9 +549,15 @@ function rivetSecOverviewPage(array $vm, array $ctx, array $clients): string
     $sev = is_array($fin['by_severity'] ?? null) ? $fin['by_severity'] : [];
     $stale = is_array($d['stale'] ?? null) ? $d['stale'] : [];
     $providers = is_array($d['providers'] ?? null) ? $d['providers'] : [];
-    $unchecked = rivetSecUncheckedConnections($ctx['mysqli'], $vm['client_id'] > 0 ? [$vm['client_id']] : array_keys($clients), $providers);
+    $scope = $vm['client_id'] > 0 ? [$vm['client_id']] : array_keys($clients);
+    // ClamAV and coverage are counted here: Core's numbers treat a computer that answered "not installed" as covered.
+    $clam = rivetSecClamavCounts(rivetSecClamavComputers($ctx['mysqli'], $scope));
+    $total = (int) ($cov['devices_total'] ?? 0);
+    $covered = min(rivetSecCoveredComputers($ctx['mysqli'], $scope), $total);
+    $cov = ['devices_total' => $total, 'devices_covered' => $covered, 'percent' => $total > 0 ? round(100 * $covered / $total, 1) : null] + $cov;
+    $unchecked = rivetSecUncheckedConnections($ctx['mysqli'], $scope, $providers);
     $providers = array_merge($providers, $unchecked);
-    if ($providers === [] && (int) ($cov['devices_covered'] ?? 0) === 0 && (int) ($fin['open_total'] ?? 0) === 0) {
+    if ($providers === [] && (int) ($cov['devices_covered'] ?? 0) === 0 && $clam['missing'] === 0 && (int) ($fin['open_total'] ?? 0) === 0) {
         return $o . rmmxEmpty('shield-alt', 'Nothing connected yet', 'Connect a client to Wazuh, or switch on ClamAV, and the first results appear here.',
             '<a class="btn btn-primary" href="/agent/security_wazuh.php' . ($vm['client_id'] > 0 ? '?client_id=' . $vm['client_id'] : '') . '">Open Wazuh</a>');
     }
@@ -566,6 +572,7 @@ function rivetSecOverviewPage(array $vm, array $ctx, array $clients): string
         ['icon' => 'fa-hourglass-half', 'value' => (string) (int) ($stale['signatures_count'] ?? 0), 'label' => 'Stale signatures', 'tone' => (int) ($stale['signatures_count'] ?? 0) > 0 ? 'warn' : 'neutral',
             'sub' => (int) ($stale['rules_count'] ?? 0) . ' stale rule sets'],
     ]);
+    $o .= rivetSecClamavLine($clam);
     $o .= rivetSecSeverityBar($sev);
     $why = array_filter($providers, static fn (array $p): bool => $p['provider'] === 'wazuh') !== [] ? rivetSecSchedulerBlockers($ctx['mysqli']) : [];
     if ($why !== []) {
@@ -832,43 +839,21 @@ function rivetSecFindingsPage(array $vm, array $ctx, array $clients, bool $threa
  */
 function rivetSecClamavView(array $ctx, int $clientId): array
 {
-    $vm = ['error' => '', 'client_id' => $clientId, 'devices' => [], 'capped' => false, 'needs_update' => 0];
+    $vm = ['error' => '', 'client_id' => $clientId, 'devices' => [], 'capped' => false, 'counts' => rivetSecClamavCounts([])];
     if ($clientId < 1) {
         return $vm;
     }
     try {
-        $states = [];
-        $sr = rivetSecApi($ctx, 'GET', ['security_state', 'devices'], ['client_id' => (string) $clientId, 'provider' => 'clamav', 'limit' => '200']);
+        $sr = rivetSecApi($ctx, 'GET', ['security_state', 'devices'], ['client_id' => (string) $clientId, 'provider' => 'clamav', 'limit' => '1']);
         if (!$sr['ok']) {
             $vm['error'] = $sr['error'] !== '' ? $sr['error'] : 'ClamAV data could not be read.';
 
             return $vm;
         }
-        foreach (is_array($sr['data']['items'] ?? null) ? $sr['data']['items'] : [] as $s) {
-            $states[(int) $s['device_id']] = $s;
-        }
-        $r = mysqli_query($ctx['mysqli'], 'SELECT device_id, hostname, os, asset_id FROM endpoint_agent_devices WHERE client_id = ' . $clientId . ' AND revoked_at IS NULL AND retired_at IS NULL ORDER BY hostname LIMIT 201');
-        while ($r && ($row = mysqli_fetch_assoc($r))) {
-            if (count($vm['devices']) >= 200) {
-                $vm['capped'] = true;
-                break;
-            }
-            $s = $states[(int) $row['device_id']] ?? null;
-            $vm['devices'][] = ['device_id' => (int) $row['device_id'], 'hostname' => (string) $row['hostname'], 'os' => (string) $row['os'], 'asset_id' => (int) $row['asset_id'],
-                'reported' => $s !== null, 'version' => $s['installed_version'] ?? null, 'health' => (string) ($s['service_health'] ?? 'unknown'), 'sig_age' => isset($s['signatures_age_seconds']) ? (int) $s['signatures_age_seconds'] : null,
-                'last_seen' => !empty($s['last_seen']) ? gmdate('Y-m-d H:i:s', (int) strtotime((string) $s['last_seen'])) . ' UTC' : ''];
-        }
-        // Computers whose agent does not announce ClamAV support: no status or scan can ever reach them until the agent is updated.
-        $u = mysqli_query($ctx['mysqli'], 'SELECT d.device_id FROM endpoint_agent_devices d WHERE d.client_id = ' . $clientId . ' AND d.revoked_at IS NULL AND d.retired_at IS NULL'
-            . " AND NOT EXISTS (SELECT 1 FROM rmm_device_state r WHERE r.device_id = d.device_id AND r.capabilities_json LIKE '%\"clamav:status\"%')");
-        $old = [];
-        while ($u && ($x = mysqli_fetch_row($u))) {
-            $old[(int) $x[0]] = true;
-        }
-        $vm['needs_update'] = count($old);
-        foreach ($vm['devices'] as $i => $d) {
-            $vm['devices'][$i]['needs_update'] = isset($old[$d['device_id']]);
-        }
+        $all = rivetSecClamavComputers($ctx['mysqli'], [$clientId]);
+        $vm['counts'] = rivetSecClamavCounts($all);   // counted over every computer, however many are listed
+        $vm['capped'] = count($all) > 200;
+        $vm['devices'] = array_slice($all, 0, 200);
     } catch (\Throwable $e) {
         error_log('ClamAV view failed: ' . get_class($e) . ': ' . $e->getMessage());
         $vm['error'] = 'ClamAV data could not be read. Run Update Database (the ClamAV tables come from RivetCore migration 0068).';
@@ -893,20 +878,20 @@ function rivetSecClamavPage(array $vm, array $ctx, array $clients): string
     }
     $manage = rivetSecCan($ctx, 'security.manage', $vm['client_id']);
     $return = $page . '?client_id=' . $vm['client_id'];
-    if ($vm['needs_update'] > 0) {
-        $n = $vm['needs_update'];
+    $c = $vm['counts'];
+    if ($c['update'] > 0) {
+        $n = $c['update'];
         $o .= '<div class="alert alert-warning d-flex flex-wrap align-items-center" role="status" style="gap:.75rem"><span class="me-auto"><strong>' . $n . ' computer' . ($n === 1 ? ' needs' : 's need') . ' an agent update.</strong> '
             . ($n === 1 ? 'Its agent does' : 'Their agents do') . ' not report ClamAV support, so ' . ($n === 1 ? 'it' : 'they') . ' cannot be checked or scanned.</span>'
             . (!empty($GLOBALS['session_is_admin']) ? '<a class="btn btn-sm btn-outline-secondary" href="/admin/settings_endpoint_agent.php#agent-build">Open agent builds</a>' : '<span class="small">An administrator can build and roll out a current agent.</span>') . '</div>';
     }
-    $never = count(array_filter($vm['devices'], static fn (array $d): bool => !$d['reported']));
-    $healthy = count(array_filter($vm['devices'], static fn (array $d): bool => $d['reported'] && $d['health'] === 'ok' && !($d['sig_age'] !== null && $d['sig_age'] > 259200)));
-    $attention = count($vm['devices']) - $never - $healthy;
+    $o .= rivetSecClamavLine($c);
     $o .= rmmxKpiGrid([
-        ['icon' => 'fa-desktop', 'label' => 'Computers', 'value' => count($vm['devices']), 'tone' => 'info'],
-        ['icon' => 'fa-check-circle', 'label' => 'Healthy', 'value' => $healthy, 'sub' => 'Running, signatures current', 'tone' => 'ok'],
-        ['icon' => 'fa-exclamation-triangle', 'label' => 'Needs attention', 'value' => $attention, 'sub' => 'Degraded, down or stale signatures', 'tone' => 'warn'],
-        ['icon' => 'fa-question-circle', 'label' => 'Never checked', 'value' => $never, 'sub' => 'Asked automatically (RivetCore pass)', 'tone' => 'neutral'],
+        ['icon' => 'fa-check-circle', 'label' => 'Healthy', 'value' => $c['healthy'], 'sub' => 'Installed, signatures current', 'tone' => 'ok'],
+        ['icon' => 'fa-exclamation-triangle', 'label' => 'Installed with a problem', 'value' => $c['problem'], 'sub' => 'Degraded, down or stale signatures', 'tone' => $c['problem'] > 0 ? 'warn' : 'neutral'],
+        ['icon' => 'fa-ban', 'label' => 'Not installed', 'value' => $c['missing'], 'sub' => 'The computer answered', 'tone' => 'neutral'],
+        ['icon' => 'fa-question-circle', 'label' => 'Never checked', 'value' => $c['unchecked'], 'sub' => 'Asked automatically (RivetCore pass)', 'tone' => 'neutral'],
+        ['icon' => 'fa-download', 'label' => 'Agent needs an update', 'value' => $c['update'], 'sub' => 'Cannot report ClamAV', 'tone' => $c['update'] > 0 ? 'warn' : 'neutral'],
     ]);
     $o .= '<div class="d-flex align-items-center flex-wrap mb-3" style="gap:8px"><h4 class="mb-0 me-auto">Computers</h4>'
         . (!$manage ? '' : rivetRmmAutoActionForm('security', 'clamav_status_all', ['client_id' => $vm['client_id']], $ctx['csrf'], $return, '<i class="fas fa-sync me-1" aria-hidden="true"></i>Check all', 'btn btn-sm btn-primary', '', 'Ask every computer of this client what ClamAV version and signatures it has')) . '</div>';
@@ -914,16 +899,16 @@ function rivetSecClamavPage(array $vm, array $ctx, array $clients): string
     foreach ($vm['devices'] as $d) {
         $name = rmmH($d['hostname'] !== '' ? $d['hostname'] : 'Device ' . $d['device_id']);
         $host = $d['asset_id'] > 0 ? '<a href="/agent/asset_details.php?asset_id=' . $d['asset_id'] . '">' . $name . '</a>' : $name;
-        if (!$d['reported']) {
-            $state = !empty($d['needs_update']) ? rivetRmmUiPill('warn', 'Agent needs an update') : rivetRmmUiPill('off', 'Never checked');
-            $ver = '<span class="text-muted">-</span>';
-            $sig = '<span class="text-muted">-</span>';
-        } else {
-            $state = $d['health'] === 'ok' && $d['sig_age'] !== null && $d['sig_age'] > 259200 ? rivetRmmUiPill('warn', 'Stale signatures') : rivetSecHealthPill($d['health']);
-            $ver = $d['version'] !== null ? rmmH($d['version']) : '<span class="text-muted">Not installed</span>';
-            $sig = $d['sig_age'] === null ? '<span class="text-muted">-</span>' : rmmH(rivetSecAge($d['sig_age'])) . ' old' . ($d['sig_age'] > 259200 ? ' ' . rivetRmmUiPill('warn', 'Stale') : '');
-        }
-        $stateKey = !$d['reported'] ? 'never' : (($d['health'] === 'ok' && !($d['sig_age'] !== null && $d['sig_age'] > 259200)) ? 'healthy' : 'attention');
+        $state = match ($d['bucket']) {
+            'healthy' => rivetRmmUiPill('ok', 'Healthy'),
+            'problem' => $d['health'] === 'ok' ? rivetRmmUiPill('warn', 'Stale signatures') : rivetSecHealthPill($d['health']),
+            'missing' => rivetRmmUiPill('off', 'Not installed'),
+            'update' => rivetRmmUiPill('warn', 'Agent needs an update'),
+            default => rivetRmmUiPill('off', 'Never checked'),
+        };
+        $ver = $d['version'] !== null ? rmmH($d['version']) : '<span class="text-muted">-</span>';
+        $sig = $d['version'] === null || $d['sig_age'] === null ? '<span class="text-muted">-</span>' : rmmH(rivetSecAge($d['sig_age'])) . ' old' . ($d['sig_age'] > 259200 ? ' ' . rivetRmmUiPill('warn', 'Stale') : '');
+        $stateKey = $d['bucket'];
         // Read-only users are offered neither a status check (it queues a job on the computer) nor a scan.
         $check = !$manage ? '' : rivetRmmAutoActionForm('security', 'clamav_status', ['client_id' => $vm['client_id'], 'device_id' => $d['device_id']], $ctx['csrf'], $return, 'Check now', 'btn btn-sm btn-outline-secondary', '', 'Ask the computer what ClamAV version and signatures it has');
         $scan = '';
@@ -944,9 +929,9 @@ function rivetSecClamavPage(array $vm, array $ctx, array $clients): string
     }
     $t = rmmxDataTable(['id' => 'sec-clamav', 'label' => 'computers', 'rows' => $rows, 'per_page' => 25, 'search' => 'Search computers...', 'detail_label' => 'Details',
         'cols' => [['label' => 'Computer', 'sort' => 'text'], ['label' => 'ClamAV', 'sort' => 'text', 'hide' => true], ['label' => 'State', 'sort' => 'text'], ['label' => 'Signatures', 'sort' => 'num', 'hide' => true], ['label' => 'Last reported', 'sort' => 'date', 'hide' => true], ['label' => 'Actions', 'hide' => true]],
-        'filters' => [['key' => 'state', 'label' => 'State', 'options' => ['healthy' => 'Healthy', 'attention' => 'Needs attention', 'never' => 'Never checked']], ['key' => 'os', 'label' => 'System']]]);
+        'filters' => [['key' => 'state', 'label' => 'State', 'options' => ['healthy' => 'Healthy', 'problem' => 'Installed with a problem', 'missing' => 'Not installed', 'unchecked' => 'Never checked', 'update' => 'Agent needs an update']], ['key' => 'os', 'label' => 'System']]]);
 
-    return $o . rmmxTabCounts(['security_clamav.php' => $vm['capped'] ? null : $attention]) . $t . ($vm['capped'] ? '<p class="small text-muted mt-2">Showing the first 200 computers.</p>' : '')
+    return $o . rmmxTabCounts(['security_clamav.php' => $vm['counts']['installed']]) . $t . ($vm['capped'] ? '<p class="small text-muted mt-2">Showing the first 200 computers.</p>' : '')
         . '<p class="small text-muted mt-2">A check or a scan is a signed job; the computer answers at its next check-in and the result appears here and under Threat detections. RivetCore also asks every computer for its status on its own (the housekeeping pass of the cron; the overview shows when it last ran). Needs the Jobs switch and an agent built with ClamAV support.</p>';
 }
 

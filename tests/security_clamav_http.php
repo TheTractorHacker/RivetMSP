@@ -44,7 +44,7 @@ $ok('an agent without ClamAV support is counted and marked; a technician is told
 [, , $ub] = scratchHttp($app, 'GET', '/agent/security_clamav.php?client_id=5', null, 'ada');
 $ok('an administrator gets the link to the agent builds', str_contains($ub, 'settings_endpoint_agent.php#agent-build'));
 [, , $ub] = scratchHttp($app, 'GET', '/agent/security_clamav.php?client_id=6', null, 'ada');
-$ok('the count is per client', str_contains($ub, '1 computer needs') && !str_contains($ub, '2 computers need'));
+$ok('the count is per client, and a computer that has reported ClamAV is not asked to update', !str_contains($ub, 'needs an agent update'));
 $m->query("DELETE FROM endpoint_agent_devices WHERE device_id = 14");
 $ok('technician (RMM 2) gets Check now and Scan', str_contains($b, 'value="clamav_status"') && str_contains($b, 'value="clamav_scan"'));
 [, , $b] = scratchHttp($app, 'GET', '/agent/security_clamav.php?client_id=6', null, 'tess');
@@ -52,8 +52,25 @@ $ok('asking for Beta Co shows Alpha, never Beta', !str_contains($b, 'beta-pc') &
 [, , $b] = scratchHttp($app, 'GET', '/agent/security_clamav.php?client_id=6', null, 'ada');
 $ok('admin sees Beta Co', str_contains($b, 'beta-pc') && str_contains($b, '9.9.9-beta'));
 [, , $b] = scratchHttp($app, 'GET', '/agent/security_clamav.php', null, 'vic');
-file_put_contents('/tmp/claude-1000/s/652625337247/scratchpad/vic2.html', $b);
 $ok('viewer sees the list and gets no Check now, Check all or Scan', str_contains($b, 'alpha-pc') && !str_contains($b, 'value="clamav_status"') && !str_contains($b, 'value="clamav_status_all"') && !str_contains($b, 'value="clamav_scan"'));
+// Five groups, counted once each: healthy, installed with a problem (alpha-pc above), not installed, never checked, agent needs an update.
+$add = function (int $id, string $h, bool $can, ?string $ver, ?string $health) use ($m) {
+    $m->query("INSERT INTO endpoint_agent_devices SET device_id = $id, install_id = UUID(), hostname = '$h', client_id = 5, link_state = 'linked', first_seen_at = NOW()");
+    if ($can) { $m->query("INSERT INTO rmm_device_state SET device_id = $id, capabilities_json = '" . json_encode(['clamav:status']) . "'"); }
+    if ($health !== null) { $v = $ver === null ? 'NULL' : "'$ver'"; $m->query("INSERT INTO security_device_state SET client_id = 5, device_id = $id, provider = 'clamav', installed_version = $v, service_health = '$health', signatures_updated_at = " . ($ver === null ? 'NULL' : 'UTC_TIMESTAMP()') . ", last_seen = UTC_TIMESTAMP(), updated_at = UTC_TIMESTAMP()"); }
+};
+$add(21, 'g-healthy', true, '1.4.1', 'ok'); $add(22, 'g-missing', true, null, 'unknown'); $add(23, 'g-unchecked', true, null, null); $add(24, 'g-old', false, null, null);
+[, , $fb] = scratchHttp($app, 'GET', '/agent/security_clamav.php?client_id=5', null, 'tess');
+$line = 'ClamAV is installed on 2 of 5 computers.</strong> <span class="text-muted">1 healthy · 1 installed with a problem · 1 not installed · 1 never checked · 1 needs an agent update';
+$ok('ClamAV page: five groups, installed out of all computers', str_contains($fb, $line));
+$ok('the tab badge is the installed count', str_contains($fb, '"security_clamav.php":2'));
+$ok('installed computers are listed first', strpos($fb, 'alpha-pc') < strpos($fb, 'g-missing') && strpos($fb, 'g-healthy') < strpos($fb, 'g-missing'));
+[, , $ov] = scratchHttp($app, 'GET', '/agent/security.php?client_id=5', null, 'tess');
+$ok('Overview says the same numbers', str_contains($ov, $line));
+$ok('Devices covered counts only computers a tool covers (2 of 5, not 3)', str_contains($ov, '>40%<') && str_contains($ov, '2 of 5'));
+[, , $bv] = scratchHttp($app, 'GET', '/agent/security_clamav.php?client_id=6', null, 'ada');
+$ok('counted per client: Beta Co is its own', str_contains($bv, 'ClamAV is installed on 1 of 1 computers.'));
+$m->query("DELETE FROM security_device_state WHERE device_id BETWEEN 21 AND 24"); $m->query("DELETE FROM rmm_device_state WHERE device_id BETWEEN 21 AND 24"); $m->query("DELETE FROM endpoint_agent_devices WHERE device_id BETWEEN 21 AND 24");
 // strip order: Overview, ClamAV, Threats, Quarantine, Findings (manifest order: overview 10, clamav 50, threats 60, quarantine 70, findings 90)
 $ok('the strip follows the manifest order', (bool) preg_match('#rmm-group-tabs.*href="/agent/security.php".*href="/agent/security_clamav.php".*href="/agent/security_threats.php".*href="/agent/security_quarantine.php".*href="/agent/security_findings.php"#s', $b));
 
@@ -61,7 +78,10 @@ $csrfOf = function (string $who) use (&$app) { [, , $pb] = scratchHttp($app, 'GE
 $act = fn (string $who, array $f) => scratchHttp($app, 'POST', '/agent/post/security.php', ['csrf_token' => $csrfOf($who), 'return' => '/agent/security_clamav.php'] + $f, $who, '127.0.0.1', ['Referer: ' . $app['base'] . '/agent/security_clamav.php']);
 $jobs = fn () => (int) $m->query("SELECT COUNT(*) FROM clamav_job")->fetch_row()[0];
 $act('vic', ['action' => 'clamav_status', 'client_id' => 5, 'device_id' => 12]);
-$ok('viewer: a status check is a read, so it queues one job; a scan below is refused', $jobs() === 1);
+$act('vic', ['action' => 'clamav_status_all', 'client_id' => 5]);
+$ok('viewer cannot send a status check, one or all', $jobs() === 0);
+$act('tess', ['action' => 'clamav_status', 'client_id' => 5, 'device_id' => 12]);
+$ok('a technician can, and it queues one job', $jobs() === 1);
 $act('vic', ['action' => 'clamav_scan', 'client_id' => 5, 'device_id' => 12, 'paths' => '/home']);
 $ok('viewer cannot queue a scan', (int) $m->query("SELECT COUNT(*) FROM clamav_job WHERE type = 'clamav_scan'")->fetch_row()[0] === 0);
 $act('tess', ['action' => 'clamav_status', 'client_id' => 6, 'device_id' => 13]);

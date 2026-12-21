@@ -41,6 +41,10 @@ if ($action === 'finding_quarantine') {
     $r = rivetSecApi($ctx, 'POST', ['clamav', 'findings', $fid, 'quarantine'], [], ['client_id' => $client]);
     rivetRmmAutoDone($r, 'Quarantine requested. The computer answers at its next check-in; the finding is resolved when it confirms.', $ret);
 }
+// A status check is a request to the computer like any other: not for read-only RMM users (the same rule as the API).
+if (($action === 'clamav_status' || $action === 'clamav_status_all') && lookupUserPermission('module_rmm') < 2) {
+    rivetRmmAutoDone(['ok' => false, 'status' => 403, 'error' => 'Your role can read ClamAV results but not send requests to computers.'], '', $ret);
+}
 if ($action === 'clamav_status_all') {
     // "Check all": one status read per enrolled computer of the client, each through Core's route (switch, client scope and abilities apply per computer; a computer already waiting is skipped by Core).
     if ($client < 1) {

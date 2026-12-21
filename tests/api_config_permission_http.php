@@ -33,6 +33,19 @@ $pid = (int) $m->query('SELECT id FROM security_config_profile ORDER BY id LIMIT
 [$st] = $api($tech, 'GET', 'endpoint_devices/security_config/profiles?client_id=5'); $ok("technician cannot read configuration either ($st)", $st === 403);
 [$st] = $api($lead, 'GET', 'endpoint_devices/security_config/profiles?client_id=5'); $ok("manager reads it ($st)", $st === 200);
 $m->query("INSERT INTO credentials SET credential_id = 9, credential_name = 'No password', credential_username = NULL, credential_password = NULL, credential_client_id = 5");
+// ClamAV requests through the API: read-only RMM users are refused, technicians are not.
+$m->query("INSERT INTO user_roles SET role_id = 6, role_name = 'ViewOnly', role_is_admin = 0, role_description = ''");
+$m->query("INSERT INTO user_role_permissions SET user_role_id = 6, module_id = $mod, user_role_permission_level = 1");
+$view = scratchMkUser($app, 'Vic', 'vic@scratch.test', $pw); $m->query("UPDATE users SET user_role_id = 6 WHERE user_id = $view");
+$m->query("INSERT INTO api_tokens (token_user_id, token_hash) VALUES ($view, SHA2('tok$view', 256))");
+$m->query("INSERT INTO endpoint_agent_devices SET device_id = 12, install_id = UUID(), hostname = 'alpha-pc', client_id = 5, link_state = 'linked', first_seen_at = NOW()");
+$m->query("INSERT INTO rmm_device_state SET device_id = 12, capabilities_json = '[\"clamav:status\"]'");
+$m->query("UPDATE endpoint_agent_settings SET features_json = '" . $m->real_escape_string(json_encode(['security_config' => true, 'security_providers' => true, 'config_management' => true, 'clamav' => true, 'jobs' => true])) . "' WHERE id = 1"); @unlink($app['dir'] . '/backups/rmm-state/rmm_state.json');
+$jobs = fn () => (int) $m->query('SELECT COUNT(*) FROM clamav_job')->fetch_row()[0];
+[$st] = $api($view, 'POST', 'endpoint_devices/clamav/devices/12/status', []); $ok("read-only user cannot queue a status check ($st)", $st === 403 && $jobs() === 0);
+[$st] = $api($view, 'GET', 'endpoint_devices/clamav/scans?client_id=5'); $ok("and can still read the history ($st)", $st === 200);
+[$st] = $api($tech, 'POST', 'endpoint_devices/clamav/devices/12/status', []); $ok("a technician can ($st)", $st < 300 && $jobs() === 1);
+
 // a credential read needs the phone's biometric proof: register a test key and sign a fresh challenge
 $key = openssl_pkey_new(['private_key_type' => OPENSSL_KEYTYPE_RSA, 'private_key_bits' => 2048]);
 $pem = $m->real_escape_string((string) openssl_pkey_get_details($key)['key']);
