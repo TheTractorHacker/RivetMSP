@@ -3,6 +3,11 @@
 This file documents all notable changes made to ITFlow.
 
 ## [Unreleased]
+- **Upgrade note (Comet):** the "Auto-create tickets" switch (Admin > Settings > Integrations > Comet) was saved but never read, so Comet tickets were always created. It now takes effect, and it is off unless someone turned it on: **installs that never touched it stop getting Comet tickets after this update.** Turn it on to keep them. With it off, backup alerts are still recorded and notified.
+- Ticket merge: within one client, the merged-in text is added under the contact who submitted it, not the technician who merged. A merge across clients (or with a ticket that has no client) keeps the internal System note, so the text is not shown in the other client's portal. Existing merged tickets are unchanged.
+- Tickets list: the Set Category swatches and category dot use the category's own colour.
+- Restore drill: scheduled from the app's own cron.php and set in Admin > Backup (start hour); no server cron line needed.
+- Device Jobs tab: no library script is pre-picked; choose one before Run is enabled.
 - **Event-rule tickets and AI prompts read as written.** Quotes are no longer stored as entity codes, the administrator's own subject text is left alone, and AI prompts get decoded plain text.
 - **Security on phones, and honest numbers.** Filters sit behind a "Filters" button showing how many are active; the tab strip is one row that scrolls to the open tab. Tab badges show the real count (or nothing when the list is cut), and the Overview lists Wazuh connections that were never checked.
 - **RMM alert tickets show alert, device and user names as written.** The ticket body is escaped line by line and the subject carries no angle brackets.

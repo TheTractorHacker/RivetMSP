@@ -28,6 +28,7 @@ if ($rec_ready) {
     $rec_drill = $rec_history[0] ?? null;
 }
 $rec_enabled = RecoverySettings::get($mysqli, 'drill_enabled') === '1';
+$rec_ran_today = RestoreDrill::ranToday($mysqli);
 $rec_cfg = (new RestoreDrill($mysqli, dirname(__DIR__), ['live_user' => $dbusername ?? '']))->configuration();
 $rec_badge = fn (string $s) => ['pass' => 'success', 'warn' => 'warning', 'fail' => 'danger', 'error' => 'danger', 'not_configured' => 'secondary', 'running' => 'info', 'skip' => 'secondary'][$s] ?? 'secondary';
 $sw_rows = $rec_ready ? SyncWatch::snapshot($mysqli, (bool) intval($config_module_enable_rmm ?? 0)) : [];
@@ -196,7 +197,17 @@ $rec_ago = function (?int $sec): string {
             <input type="hidden" name="csrf_token" value="<?= $_SESSION['csrf_token'] ?>">
             <div class="form-check form-switch mb-3">
                 <input type="checkbox" class="form-check-input" id="drill_enabled" name="drill_enabled" value="1" <?= $rec_enabled ? 'checked' : '' ?>>
-                <label class="form-check-label" for="drill_enabled">Run the restore drill every night (cron <code>restore_drill.php</code>)</label>
+                <label class="form-check-label" for="drill_enabled">Run the restore drill automatically every night</label>
+            </div>
+            <div class="form-group mb-3" style="max-width:340px">
+                <label class="small" for="drill_hour">Start at (server time)</label>
+                <select class="form-select form-select-sm" id="drill_hour" name="drill_hour">
+                    <?php $rec_hour = max(0, min(23, (int) RecoverySettings::get($mysqli, 'drill_hour'))); for ($h = 0; $h < 24; $h++) { ?>
+                        <option value="<?= $h ?>" <?= $h === $rec_hour ? 'selected' : '' ?>><?= sprintf('%02d:00', $h) ?></option>
+                    <?php } ?>
+                </select>
+                <small class="text-muted d-block mt-1">Nothing to set up on the server: the application's own scheduler starts it (within the hour), after the day's automatic backup exists.
+                    <?= $rec_enabled ? ($rec_ran_today ? 'Today\'s drill has already run.' : 'It has not run yet today.') : '' ?></small>
             </div>
             <div class="row">
                 <div class="col-md-3 form-group"><label class="small">Drill DB user</label>

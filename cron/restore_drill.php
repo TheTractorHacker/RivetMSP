@@ -49,6 +49,12 @@ if (!$force && $trigger !== 'script' && \RivetMSP\Recovery\RecoverySettings::get
     exit(0);
 }
 
+// The application's own scheduler (cron.php) already starts the nightly drill; an old server cron line for this script must not run a second one the same day.
+if (!$force && $trigger === 'cron' && \RivetMSP\Recovery\RestoreDrill::ranToday($mysqli)) {
+    echo $stamp() . " restore_drill: a drill already ran today, skipping\n";
+    exit(0);
+}
+
 $drillOpts = ['trigger' => $trigger, 'live_user' => $dbusername ?? ''];
 if (!empty($opts['extracted-dir'])) {
     $drillOpts['extracted_dir'] = (string) $opts['extracted-dir'];
