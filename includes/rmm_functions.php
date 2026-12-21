@@ -96,7 +96,7 @@ function createTicketFromRmmAlert($mysqli, array $alert, int $created_by, string
     $subject     = 'RMM Alert: ' . strtr(mb_substr(mb_scrub((string) ($alert['message'] ?? ''), 'UTF-8'), 0, 200, 'UTF-8'), '<>', '()');
     $subject_esc = mysqli_real_escape_string($mysqli, $subject);
     // ticket_details is rendered as HTML (agent, portal and guest views): every line is escaped, so it shows as written.
-    $details_html = implode("<br>\n", array_map(static fn (string $l): string => nl2br(htmlspecialchars(mb_scrub($l, 'UTF-8'), ENT_QUOTES, 'UTF-8')), $details_lines));
+    $details_html = implode("<br>\n", array_map(static fn (string $l): string => nl2br(htmlspecialchars(mb_scrub($l, 'UTF-8'), ENT_NOQUOTES, 'UTF-8')), $details_lines));
     $details_esc = mysqli_real_escape_string($mysqli, $details_html);
     $source_esc  = mysqli_real_escape_string($mysqli, $source);
     $priority_esc = mysqli_real_escape_string($mysqli, $priority);

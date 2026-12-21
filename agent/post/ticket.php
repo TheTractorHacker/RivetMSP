@@ -3718,7 +3718,7 @@ if (isset($_POST['edit_ticket_schedule'])) {
     $row = mysqli_fetch_assoc($sql);
 
     $client_name = sanitizeInput($row['client_name']);
-    $ticket_details = sanitizeInput($row['ticket_details']);
+    $ticket_details = mysqli_real_escape_string($mysqli, trim(ticketPlainText($row['ticket_details'])));
     $contact_name = sanitizeInput($row['contact_name']);
     $contact_email = sanitizeInput($row['contact_email']);
     $ticket_prefix = sanitizeInput($row['ticket_prefix']);
@@ -3911,7 +3911,7 @@ if (isset($_GET['cancel_ticket_schedule'])) {
 
     $client_id = intval($row['ticket_client_id']);
     $client_name = sanitizeInput($row['client_name']);
-    $ticket_details = sanitizeInput($row['ticket_details']);
+    $ticket_details = mysqli_real_escape_string($mysqli, trim(ticketPlainText($row['ticket_details'])));
     $contact_name = sanitizeInput($row['contact_name']);
     $contact_email = sanitizeInput($row['contact_email']);
     $ticket_prefix = sanitizeInput($row['ticket_prefix']);
