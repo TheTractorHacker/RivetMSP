@@ -551,4 +551,35 @@ form:has(#scr_from) .btn { height: 2.4rem; display: inline-flex; align-items: ce
   .rmmx-dt-table.rmmx-dt-stack tbody td.rmm-stack-title .small { font-weight: 400; }
   .rmmx-dt-table.rmmx-dt-stack tbody td.rmm-stack-actions { order: 4; flex-basis: 100%; text-align: left !important; }
   .rmmx-dt-table.rmmx-dt-stack tbody td.rmm-stack-actions:empty, .rmmx-dt-table.rmmx-dt-stack tbody td.rmm-stack-hide { display: none; }
+  /* Cells that need their column name on a card: two to a line. */
+  .rmmx-dt-table.rmmx-dt-stack tbody td[data-label] { order: 2; flex: 1 1 calc(50% - .6rem); text-align: left !important; overflow-wrap: anywhere; }
+  .rmmx-dt-table.rmmx-dt-stack tbody td[data-label]::before { content: attr(data-label); display: block; font-size: .7rem; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--tblr-secondary-color, #667085); }
+  .rmmx-dt-table.rmmx-dt-stack tbody td.rmm-stack-wide { order: 2; flex: 1 1 100%; text-align: left !important; overflow-wrap: anywhere; }
+  .rmmx-dt-table.rmmx-dt-stack tbody td.rmm-stack-actions { order: 4; }
+  .rmmx-dt-table.rmmx-dt-stack tbody td.checkbox-column { width: auto; flex: 0 0 auto; background: transparent !important; }
+  .rmmx-dt-table.rmmx-dt-stack tbody td.rmm-stack-title { flex: 1 1 calc(100% - 6rem); }
+  /* Striping is painted per cell, which on a card shows as patches; a table's own min-width would bring the sideways scroll back. */
+  .rmmx-dt-table.rmmx-dt-stack tbody td { --tblr-table-bg-type: transparent; --bs-table-bg-type: transparent; }
+  .table.rmmx-dt-table.rmmx-dt-stack { min-width: 0 !important; }
+  .rmmx-dt-table.rmmx-dt-stack tbody td.rmm-stack-user a { display: flex; align-items: center; gap: .6rem; }
+  .rmmx-dt-table.rmmx-dt-stack tbody td.rmm-stack-user br { display: none; }
+  /* Asset details: breadcrumb and New / Link / Manage come before the information cards. */
+  #asset-details-content > .col-md-9 { display: contents; }
+  #asset-details-content > .col-md-9 > div { flex: 0 0 100%; max-width: 100%; padding-inline: calc(var(--bs-gutter-x, 1.5rem) * .5); }
+  #asset-details-content > .col-md-9 > .asset-actions-bar { order: -1; }
+  #asset-details-content > .col-md-9 > .asset-main { order: 1; }
+}
+
+/* Tickets: tighter cells on laptop widths, so the last column (Created) is not cut off. */
+@media (min-width: 992px) and (max-width: 1599.98px) {
+    .card .table.tk-table > :not(caption) > * > * { padding-left: .3rem; padding-right: .3rem; }
+}
+/* Below 1600px the Billable, Board, CSAT and Tags columns move under the subject; below 1400px the text is a little smaller. */
+.tk-under { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem; margin-top: .25rem; }
+.tk-under:empty, .tk-under-col { display: none; }
+@media (max-width: 1599.98px) { .tk-table .tk-col-extra { display: none; } .tk-under-col { display: inline-block; } }
+@media (min-width: 992px) and (max-width: 1399.98px) {
+    .card .table.tk-table { font-size: .84rem; }
+    .card .table.tk-table tbody td.text-nowrap { white-space: normal !important; }
+    .card .table.tk-table .tkt-pill-badge.tk-dot, .card .table.tk-table .tkt-pill-badge.tk-person { max-width: 5.75rem; overflow: hidden; text-overflow: ellipsis; }
 }

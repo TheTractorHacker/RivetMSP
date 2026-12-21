@@ -77,7 +77,7 @@ $num_rows = mysqli_fetch_row(mysqli_query($mysqli, "SELECT FOUND_ROWS()"));
         </form>
         <hr>
         <div class="table-responsive-sm">
-            <table class="table table-striped table-borderless table-hover">
+            <table class="table table-striped table-borderless table-hover rmmx-dt-table rmmx-dt-stack">
                 <thead class="text-dark <?php if ($num_rows[0] == 0) { echo "d-none"; } ?>">
                 <tr>
                     <th class="text-center">
@@ -168,7 +168,7 @@ $num_rows = mysqli_fetch_row(mysqli_query($mysqli, "SELECT FOUND_ROWS()"));
 
                     ?>
                     <tr>
-                        <td class="text-center">
+                        <td class="text-center rmm-stack-title rmm-stack-user">
                             <a href="#" title="UserID: <?= $user_id ?>"
                                 <?php if ($user_id !== $session_user_id) { // Prevent modifying self ?>
                                 class="ajax-modal"
@@ -188,12 +188,12 @@ $num_rows = mysqli_fetch_row(mysqli_query($mysqli, "SELECT FOUND_ROWS()"));
                                 <div class="text-secondary"><?php echo $user_name; ?></div>
                             </a>
                         </td>
-                        <td><a href="mailto:<?php echo $user_email; ?>"><?php echo $user_email; ?></a></td>
-                        <td><?php echo $user_role_display; ?></td>
-                        <td><?php echo $user_status_display; ?></td>
-                        <td class="text-center"><?php echo $mfa_status_display; ?></td>
-                        <td><?php echo $last_login; ?></td>
-                        <td>
+                        <td class="rmm-stack-wide"><a href="mailto:<?php echo $user_email; ?>"><?php echo $user_email; ?></a></td>
+                        <td data-label="Role"><?php echo $user_role_display; ?></td>
+                        <td data-label="Status"><?php echo $user_status_display; ?></td>
+                        <td class="text-center" data-label="MFA"><?php echo $mfa_status_display; ?></td>
+                        <td class="rmm-stack-wide" data-label="Last login"><?php echo $last_login; ?></td>
+                        <td class="rmm-stack-actions">
                             <div class="d-flex align-items-center">
                                 <a class="btn btn-primary btn-sm me-1 ajax-modal" href="#"
                                    data-modal-url="modals/user/user_edit.php?id=<?= $user_id ?>">

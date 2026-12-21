@@ -431,16 +431,17 @@ $sql_ticket_tags_filter = mysqli_query($mysqli, "SELECT * FROM tags WHERE tag_ty
     </style>
     <div class="row">
         <?php if (!$client_url) { ?>
-        <div class="col-lg-2 tvf-views-col mb-3">
+        <div class="col-lg-2 tvf-views-col mb-3" id="ticketViewsRail">
             <div class="card card-dark h-100">
                 <div class="card-header ticket-views-header">
                     <h3 class="card-title mt-0 mb-0">Ticket Views</h3>
+                    <button type="button" class="btn btn-sm btn-outline-secondary d-lg-none ms-auto" data-bs-toggle="collapse" data-bs-target="#ticket-views-body" aria-expanded="false" aria-controls="ticket-views-body">Show</button>
                     <button type="button" class="btn btn-sm btn-outline-secondary btn-add-view ajax-modal" title="Save current view"
                         data-modal-url="modals/ticket/ticket_saved_view_add.php?<?= htmlspecialchars(http_build_query($_GET)) ?>">
                         <i class="fas fa-plus"></i>
                     </button>
                 </div>
-                <div class="card-body ticket-saved-views py-2">
+                <div class="card-body ticket-saved-views py-2 collapse d-lg-block" id="ticket-views-body">
                     <ul class="nav nav-pills flex-column">
                         <?php foreach ($_saved_views as $_view) {
                             $_view_id = intval($_view['ticket_saved_view_id']);
@@ -522,7 +523,7 @@ $sql_ticket_tags_filter = mysqli_query($mysqli, "SELECT * FROM tags WHERE tag_ty
             </div>
         </div>
         <?php } ?>
-        <div class="<?= $client_url ? 'col-12' : 'col-lg-10 tvf-main-col' ?>">
+        <div class="<?= $client_url ? 'col-12' : 'col-lg-10 tvf-main-col' ?>" id="ticketMainCol">
 
     <div class="ticket-stat-row mb-3">
         <?php
@@ -556,7 +557,12 @@ $sql_ticket_tags_filter = mysqli_query($mysqli, "SELECT * FROM tags WHERE tag_ty
                 </small>
             </h3>
             <?php if (lookupUserPermission("module_support") >= 2) { ?>
-                <div class="card-tools">
+                <div class="card-tools d-flex align-items-center gap-2">
+                    <?php if (!$client_url) { ?>
+                    <button type="button" class="btn btn-outline-secondary d-none d-lg-inline-flex align-items-center" id="ticketRailToggle" aria-pressed="false" aria-controls="ticketViewsRail" title="Show or hide the saved views panel">
+                        <i class="fas fa-fw fa-columns me-1"></i><span class="rail-toggle-label">Hide views</span>
+                    </button>
+                    <?php } ?>
                     <div class="btn-group">
                         <button type="button" class="btn btn-primary ajax-modal" data-modal-url="modals/ticket/ticket_add_v2.php?<?= $client_url ?>" data-modal-size="lg">
                             <i class="fas fa-plus"></i><span class="d-none d-lg-inline ms-2">New Ticket</span>
@@ -800,6 +806,29 @@ if (isset($_GET["view"])) {
         </div>
     </div>
 
+<script nonce="<?= htmlspecialchars($csp_nonce ?? '') ?>">
+// Saved views panel beside the list (from 992px): shown or hidden with the button, remembered per browser. Below that the panel's own Show button rules.
+(function () {
+    var btn = document.getElementById('ticketRailToggle'), rail = document.getElementById('ticketViewsRail'), main = document.getElementById('ticketMainCol');
+    if (!btn || !rail || !main) return;
+    var mainCls = main.className;
+    function apply(hidden) {
+        rail.classList.toggle('d-lg-none', hidden);
+        main.className = hidden ? 'col-12' : mainCls;
+        btn.setAttribute('aria-pressed', hidden ? 'true' : 'false');
+        btn.querySelector('.rail-toggle-label').textContent = hidden ? 'Show views' : 'Hide views';
+    }
+    var saved = null;
+    try { saved = localStorage.getItem('ticketRailHidden'); } catch (e) {}
+    // No saved choice yet: on screens narrower than ~1700px the table needs the width more than the panel does.
+    apply(saved === null ? window.innerWidth < 1700 : saved === '1');
+    btn.addEventListener('click', function () {
+        var hide = !rail.classList.contains('d-lg-none');
+        apply(hide);
+        try { localStorage.setItem('ticketRailHidden', hide ? '1' : '0'); } catch (e) {}
+    });
+})();
+</script>
 <script src="../js/bulk_actions.js"></script>
 <script src="../js/ticket_view_filters.js"></script>
 

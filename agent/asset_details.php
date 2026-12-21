@@ -598,6 +598,7 @@ if (isset($_GET['asset_id'])) {
 
             <div class="col-md-9">
 
+                <div class="asset-actions-bar">
                 <ol class="breadcrumb">
                     <li class="breadcrumb-item">
                         <a href="clients.php">Clients</a>
@@ -685,6 +686,8 @@ if (isset($_GET['asset_id'])) {
                     }
                     ?>
                 </div>
+                </div><!-- /.asset-actions-bar -->
+                <div class="asset-main">
 
                 <?php
                 if ($rmm_agent_ui !== null) {
@@ -1900,6 +1903,7 @@ if (isset($_GET['asset_id'])) {
                     </div>
                 </div>
 
+                </div><!-- /.asset-main -->
             </div>
 
         </div><!-- /#asset-details-content -->

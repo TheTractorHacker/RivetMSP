@@ -41,7 +41,7 @@ foreach ($_cat_subs as $_pid => $_subs) {
                 <input type="hidden" name="csrf_token" value="<?php echo $_SESSION['csrf_token'] ?>">
 
                 <div class="table-responsive">
-                    <table class="table table-striped table-borderless table-hover table-sm table-tight">
+                    <table class="table table-striped table-borderless table-hover table-sm table-tight tk-table">
                         <thead class="text-dark <?php if (!$num_rows[0]) { echo "d-none"; } ?> text-nowrap">
                         <tr>
                             <td class="checkbox-column">
@@ -63,7 +63,7 @@ foreach ($_cat_subs as $_pid => $_subs) {
                                 </a>
                             </th>
 
-                            <th>Board</th>
+                            <th class="tk-col-extra">Board</th>
                             <th>
                                 <a class="text-dark" href="?<?php echo $url_query_strings_sort; ?>&sort=category_name&order=<?php echo $disp; ?>">
                                     Category <?php if ($sort == 'category_name') { echo $order_icon; } ?>
@@ -80,7 +80,7 @@ foreach ($_cat_subs as $_pid => $_subs) {
                                 </a>
                             </th>
                             <?php if ($config_module_enable_accounting && lookupUserPermission("module_sales") >= 2) { ?>
-                            <th class="text-center">
+                            <th class="text-center tk-col-extra">
                                 <a class="text-secondary" href="?<?= $url_query_strings_sort ?>&sort=ticket_billable&order=<?= $disp ?>">
                                     Billable <?php if ($sort == 'ticket_billable') { echo $order_icon; } ?>
                                 </a>
@@ -91,7 +91,7 @@ foreach ($_cat_subs as $_pid => $_subs) {
                                     Priority <?php if ($sort == 'ticket_priority') { echo $order_icon; } ?>
                                 </a>
                             </th>
-                            <th>CSAT</th>
+                            <th class="tk-col-extra">CSAT</th>
                             <th>
                                 <a class="text-dark" href="?<?php echo $url_query_strings_sort; ?>&sort=ticket_status&order=<?php echo $disp; ?>">
                                     Status <?php if ($sort == 'ticket_status') { echo $order_icon; } ?>
@@ -102,7 +102,7 @@ foreach ($_cat_subs as $_pid => $_subs) {
                                     Assigned <?php if ($sort == 'user_name') { echo $order_icon; } ?>
                                 </a>
                             </th>
-                            <th>Tags</th>
+                            <th class="tk-col-extra">Tags</th>
                             <th>
                                 <a class="text-dark" href="?<?php echo $url_query_strings_sort; ?>&sort=ticket_updated_at&order=<?php echo $disp; ?>">
                                     Last Response <?php if ($sort == 'ticket_updated_at') { echo $order_icon; } ?>
@@ -319,10 +319,19 @@ foreach ($_cat_subs as $_pid => $_subs) {
                                         <span style="font-size:10px;color:var(--color-text-muted);white-space:nowrap;flex-shrink:0;"><?= $completed_task_count ?>/<?= $task_count ?></span>
                                     </div>
                                     <?php } ?>
+                                    <?php /* On narrower screens the Billable, Tags, Board and CSAT columns are hidden and their values sit here. */ ?>
+                                    <div class="tk-under">
+                                        <?php if ($ticket_billable && $config_module_enable_accounting && lookupUserPermission("module_sales") >= 2) { ?>
+                                        <span class="badge bg-success tk-under-col" title="Billable"><i class="fas fa-dollar-sign me-1" aria-hidden="true"></i>Billable</span>
+                                        <?php } ?>
+                                        <?php if ($ticket_tags_display) { ?><span class="tk-under-col"><?= $ticket_tags_display ?></span><?php } ?>
+                                        <?php if ($ticket_board_name) { ?><span class="badge text-bg-light border tk-under-col" title="Board"><?= htmlspecialchars($ticket_board_name) ?></span><?php } ?>
+                                        <?php if ($ticket_csat_rating > 0) { ?><span class="tk-under-col" title="CSAT: <?= csatFaceLabel($ticket_csat_rating) ?>"><?= csatFaceEmoji($ticket_csat_rating) ?></span><?php } ?>
+                                    </div>
                                 </td>
 
                                 <!-- Board -->
-                                <td>
+                                <td class="tk-col-extra">
                                     <?php if ($ticket_board_name) { ?>
                                     <span class="badge rounded-pill tkt-pill-badge text-bg-light border"><?= htmlspecialchars($ticket_board_name) ?></span>
                                     <?php } else { ?>
@@ -386,7 +395,7 @@ foreach ($_cat_subs as $_pid => $_subs) {
 
                                 <!-- Ticket Billable (if accounting enabled -->
                                 <?php if ($config_module_enable_accounting && lookupUserPermission("module_sales") >= 2) { ?>
-                                    <td class="text-center">
+                                    <td class="text-center tk-col-extra">
                                         <?php if ($ticket_invoice_id) { ?>
                                         <a href="invoice.php?client_id=<?php echo $client_id; ?>&invoice_id=<?php echo $ticket_invoice_id; ?>"><span class='badge rounded-pill text-bg-success p-2'>Invoiced</span></a>
                                         <?php } else if ($ticket_quote_id) { ?>
@@ -455,7 +464,7 @@ foreach ($_cat_subs as $_pid => $_subs) {
                                 </td>
 
                                 <!-- CSAT -->
-                                <td>
+                                <td class="tk-col-extra">
                                     <?php if ($ticket_csat_rating > 0) { ?>
                                         <span class="csat-face-display" title="<?= csatFaceLabel($ticket_csat_rating) ?>"><?= csatFaceEmoji($ticket_csat_rating) ?></span>
                                     <?php } ?>
@@ -527,7 +536,7 @@ foreach ($_cat_subs as $_pid => $_subs) {
                                 </td>
 
                                 <!-- Tags -->
-                                <td>
+                                <td class="tk-col-extra">
                                     <?php echo $ticket_tags_display ?: "<span class='text-muted'>-</span>"; ?>
                                 </td>
 
