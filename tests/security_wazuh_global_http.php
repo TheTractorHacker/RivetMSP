@@ -45,7 +45,7 @@ $grow = fn () => $m->query("SELECT * FROM security_integration WHERE client_id =
 // ---- the page: Company-wide is the default for a super administrator
 [$st, , $b] = scratchHttp($app, 'GET', $page, null, 'ada');
 $ok("super admin: opens on the company-wide connection ($st)", $st === 200 && str_contains($b, 'Serves every client without its own') && str_contains($b, 'name="scope" value="global"') && str_contains($b, 'Not connected'));
-$ok('the chooser offers Company-wide and the clients', str_contains($b, 'Company-wide (every client without its own)') && str_contains($b, 'Alpha Co') && str_contains($b, 'Beta Co'));
+$ok('the chooser offers Company-wide and the clients', str_contains($b, 'Company-wide (default)') && str_contains($b, 'Alpha Co') && str_contains($b, 'Beta Co'));
 
 // ---- save the company-wide connection
 $f = ['action' => 'save_integration', 'provider' => 'wazuh', 'scope' => 'global', 'client_id' => 0, 'enabled' => 1, 'manager_url' => $url, 'api_user' => 'wazuh-wui', 'secret_api_password' => 'Gl0bal-PW', 'ca_pem' => $pem, 'allowed_networks' => $net];
