@@ -292,7 +292,7 @@ if (isset($_POST['add_ticket_feedback'], $_POST['url_key'])) {
     $url_key = sanitizeInput($_POST['url_key']);
     $rating = intval($_POST['csat_rating'] ?? 0);
     $comment_raw = substr(trim($_POST['csat_comment'] ?? ''), 0, 1000);
-    $comment = sanitizeInput($comment_raw);
+    $comment = sanitizeInputRaw($comment_raw);
 
     if ($rating < 1 || $rating > 5) {
         flash_alert("Please select a rating.", "danger");

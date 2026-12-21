@@ -19,6 +19,7 @@ if (($argv[1] ?? '') === 'child') {   // one API call per process: the endpoint 
     // the phone signs through includes/outtake_functions.php (PDF + file + ticket attachment + Internal note): give it the few framework helpers it uses, and a temp webroot
     function sanitizeInput($v) { global $mysqli; return mysqli_real_escape_string($mysqli, trim(strip_tags((string) $v))); }
     function sanitizeInputRaw($v) { return trim(strip_tags((string) $v)); }
+    function ticketPlainText($h) { return html_entity_decode(strip_tags((string) $h), ENT_QUOTES | ENT_HTML5, 'UTF-8'); }
     function mkdirMissing($d) { if (!is_dir($d)) { mkdir($d, 0775, true); } }
     function logAction(...$a) {}
     $id = (int) $id; $sub = $sub === '-' ? null : $sub; $api_user_id = 1; $api_key_client_id = null; InputStub::$body = $bodyJson;
@@ -50,6 +51,11 @@ $rep = $mysqli->query("SELECT ticket_reply FROM ticket_replies WHERE ticket_repl
 $ok('worksheet: reply reads O\'Brien without backslash (' . ($rep[0] ?? '') . ')', ($rep[0] ?? '') === "Worksheet signed by O'Brien");
 $ok('worksheet: second sign of that one -> 409', call($ws, 'worksheets', 2, 'sign', 'POST', ['signed_name' => 'Again']) === 409);
 $ok('worksheet: unsigned worksheet can still be deleted', call($ws, 'worksheets', 3, null, 'DELETE') === 200);
+// The signing note is HTML and the signer's name is text.
+$mysqli->query("INSERT INTO ticket_worksheets (worksheet_id, worksheet_ticket_id) VALUES (5,10)");
+call($ws, 'worksheets', 5, 'sign', 'POST', ['signed_name' => 'Ann <a href=https://x.example>R&D</a>', 'signature' => $sig]);
+$rep = (string) $mysqli->query("SELECT ticket_reply FROM ticket_replies WHERE ticket_reply LIKE 'Worksheet signed by Ann%'")->fetch_row()[0];
+$ok('worksheet: a name with markup is stored as text in the reply', $rep === 'Worksheet signed by Ann &lt;a href=https://x.example&gt;R&amp;D&lt;/a&gt;');
 // MSP-DS-87: responses update in place, only template fields accepted
 $mysqli->query("INSERT INTO worksheet_templates (worksheet_template_id, worksheet_template_name) VALUES (1,'T')");
 $mysqli->query("INSERT INTO worksheet_template_fields (field_id, field_template_id, field_name) VALUES (5,1,'F5'),(6,2,'other template')");

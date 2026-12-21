@@ -3,6 +3,8 @@
 This file documents all notable changes made to ITFlow.
 
 ## [Unreleased]
+- **API:** configuration changes through the API follow the pages' permission rule, and a credential without a stored password is returned with an empty password.
+- **Feedback comments and signer names are shown as typed in ticket notes**, and a quote or apostrophe in a rating comment is no longer stored with a backslash.
 - Running script and job states read "In progress".
 - Asset page: with the own agent header shown, a linked third-party RMM appears as a slim "Also managed by" bar, not a second device header.
 - Client Assets list: status, make, operating system, assigned-to and monitoring filters (third-party RMM and the built-in agent).
