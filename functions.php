@@ -4426,8 +4426,9 @@ function applyCsatRating(mysqli $mysqli, int $ticket_id, int $rating, string $co
 
         mysqli_query($mysqli, "UPDATE tickets SET " . ticketReopenSql() . "ticket_status = 2, ticket_resolved_at = NULL, ticket_closed_at = NULL, ticket_closed_by = 0 WHERE ticket_id = $ticket_id");
 
-        $rater_label_esc = mysqli_real_escape_string($mysqli, $rater_label);
-        $note = "Automatically reopened — $rater_label_esc rated this ticket $rating/5" . ($comment_esc !== '' ? ": \"$comment_esc\"" : '.');
+        // the note is HTML; the rater's name and comment are text
+        $text = static fn (string $v): string => htmlspecialchars($v, ENT_NOQUOTES, 'UTF-8');
+        $note = mysqli_real_escape_string($mysqli, 'Automatically reopened — ' . $text(rivetUnescapeSql($rater_label)) . " rated this ticket $rating/5" . ($comment !== '' ? ': "' . $text($comment) . '"' : '.'));
         mysqli_query($mysqli, "INSERT INTO ticket_replies SET ticket_reply = '$note', ticket_reply_type = 'Internal', ticket_reply_by = 0, ticket_reply_ticket_id = $ticket_id");
 
         logAction("Ticket", "Reopened", "Auto-reopened after a low CSAT rating ($rating/5) from $rater_label", $ticket_client_id, $ticket_id);

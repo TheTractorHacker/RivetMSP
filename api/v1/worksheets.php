@@ -169,7 +169,7 @@ if ($resource === 'worksheets' && $id !== null && $sub === 'sign' && $method ===
     $ws = mysqli_fetch_assoc(mysqli_query($mysqli, "SELECT worksheet_ticket_id FROM ticket_worksheets WHERE worksheet_id = $id"));
     if ($ws) {
         $ticket_id = intval($ws['worksheet_ticket_id']);
-        $msg = mysqli_real_escape_string($mysqli, "Worksheet signed by $signed_name_raw");
+        $msg = mysqli_real_escape_string($mysqli, 'Worksheet signed by ' . htmlspecialchars($signed_name_raw, ENT_NOQUOTES, 'UTF-8'));   // the reply is HTML, the name is text
         mysqli_query($mysqli,
             "INSERT INTO ticket_replies (ticket_reply, ticket_reply_type, ticket_reply_by, ticket_reply_ticket_id)
              VALUES ('$msg', 'Internal', $uid, $ticket_id)"

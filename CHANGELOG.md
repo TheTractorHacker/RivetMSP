@@ -3,6 +3,8 @@
 This file documents all notable changes made to ITFlow.
 
 ## [Unreleased]
+- **API:** configuration management follows the same permission rule on every route, and a credential without a stored password is returned with an empty password.
+- **Feedback comments and signer names are shown as typed in ticket notes**, and a quote or apostrophe in a rating comment is no longer stored with a backslash.
 - **Event-rule tickets and AI prompts read as written.** Quotes are no longer stored as entity codes, the administrator's own subject text is left alone, and AI prompts get decoded plain text.
 - **Security on phones, and honest numbers.** Filters sit behind a "Filters" button showing how many are active; the tab strip is one row that scrolls to the open tab. Tab badges show the real count (or nothing when the list is cut), and the Overview lists Wazuh connections that were never checked.
 - **RMM alert tickets show alert, device and user names as written.** The ticket body is escaped line by line and the subject carries no angle brackets.
