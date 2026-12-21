@@ -4,6 +4,7 @@ This file documents all notable changes made to ITFlow.
 
 ## [Unreleased]
 - **RMM alert tickets show alert, device and user names as written.** The ticket body is escaped line by line and the subject carries no angle brackets.
+- **ClamAV says which computers need an agent update.** Computers whose agent does not report ClamAV support are counted, marked in the list, and linked to the agent builds page.
 - **Threat detections and Findings show every match.** The lists are filtered in the query, so newer findings of another kind no longer push a detection off the page, and a cut list says how many it is showing of how many.
 - **Revision changes cover the whole file.** A change far down a long file is shown, a very large change says it is too large to compare, and a revision whose predecessor is past the 50 listed says so instead of "First revision".
 - **Passwords and two-factor grace.** New passwords need at least 12 characters (existing ones keep working), and the two-factor grace period is counted in the company time zone.
