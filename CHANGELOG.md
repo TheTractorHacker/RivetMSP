@@ -3,6 +3,7 @@
 This file documents all notable changes made to ITFlow.
 
 ## [Unreleased]
+- **Phones:** the RMM Assets filter bar no longer widens the page (Apply was cut off on desktops too), and the script list and starter policies show one card per row instead of squeezed columns.
 - **Read-only RMM users cannot send ClamAV requests,** from the pages or the API.
 - **ClamAV counts computers that have it.** Overview and ClamAV show "installed on X of Y computers" with five groups (healthy, installed with a problem, not installed, never checked, needs an agent update), and "Devices covered" no longer counts a computer without ClamAV.
 - **Configuration management through the API follows the pages' permission rule.**
