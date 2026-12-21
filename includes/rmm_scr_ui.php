@@ -724,13 +724,13 @@ function rivetRmmScrLibraryPage(array $vm, array $ctx): string
         }
         $marks = rivetRmmScrStarterMarks($s, $vm['waiting'][$id] ?? null);
         $shownTags = $marks === '' ? (array) $s['tags'] : array_values(array_filter((array) $s['tags'], static fn ($t): bool => strtolower((string) $t) !== 'starter' && stripos((string) $t, 'risk:') !== 0));
-        $rows .= '<tr' . ($marks !== '' ? ' data-rmm-starter-script="1"' : '') . '><td class="ps-3"><a href="' . $self . '&amp;script_id=' . $id . '">' . rmmH($s['name']) . '</a>' . ($marks !== '' ? ' ' . $marks : '')
+        $rows .= '<tr' . ($marks !== '' ? ' data-rmm-starter-script="1"' : '') . '><td class="ps-3 rmm-stack-title"><a href="' . $self . '&amp;script_id=' . $id . '">' . rmmH($s['name']) . '</a>' . ($marks !== '' ? ' ' . $marks : '')
             . ($s['description'] !== '' ? '<div class="small text-muted">' . rmmH(mb_substr((string) $s['description'], 0, 120)) . '</div>' : '') . '</td>'
             . '<td>' . rmmH(rivetRmmScrLanguage((string) $s['language'])) . '</td><td>' . rmmH(rivetRmmScrPlatformWords((string) $s['language'])) . '</td>'
-            . '<td>v' . (int) $s['current_version'] . '</td><td>' . rivetRmmScrTagChips($shownTags) . '</td><td>' . (rivetRmmScrFlags($s) ?: '<span class="text-muted small">none</span>') . '</td>'
-            . '<td>' . rivetRmmAutoTime((string) $s['updated_at']) . '</td><td class="text-end pe-3 rmm-table-actions">' . $acts . '</td></tr>';
+            . '<td>v' . (int) $s['current_version'] . '</td><td' . ($shownTags === [] ? ' class="rmm-stack-hide"' : '') . '>' . rivetRmmScrTagChips($shownTags) . '</td><td' . (rivetRmmScrFlags($s) ? '' : ' class="rmm-stack-hide"') . '>' . (rivetRmmScrFlags($s) ?: '<span class="text-muted small">none</span>') . '</td>'
+            . '<td class="rmmx-nowrap">' . rivetRmmAutoTime((string) $s['updated_at']) . '</td><td class="text-end pe-3 rmm-table-actions rmm-stack-actions">' . $acts . '</td></tr>';
     }
-    $table = '<div class="table-responsive"><table class="table table-hover table-sm mb-0"><caption class="visually-hidden">Library scripts</caption>'
+    $table = '<div class="table-responsive"><table class="table table-hover table-sm mb-0 rmmx-dt-table rmmx-dt-stack"><caption class="visually-hidden">Library scripts</caption>'
         . rivetRmmUiThead(['Script', 'Language', 'Runs on', 'Version', 'Tags', 'Flags', 'Last updated', 'Actions']) . '<tbody>' . $rows . '</tbody></table></div>';
     $o .= rivetRmmUiCard('Scripts', 'file-code', $table . '<div class="px-3 pb-3">' . rivetRmmScrPager($f['page'], $vm['total'], RIVET_RMM_SCR_PAGE, $url) . '</div>', '', '<span class="small text-muted">' . (int) $vm['total'] . ' in all</span>', true);
     if (!$perm['run_saved']) {
