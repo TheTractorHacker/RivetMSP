@@ -435,12 +435,13 @@ $sql_ticket_tags_filter = mysqli_query($mysqli, "SELECT * FROM tags WHERE tag_ty
             <div class="card card-dark h-100">
                 <div class="card-header ticket-views-header">
                     <h3 class="card-title mt-0 mb-0">Ticket Views</h3>
+                    <button type="button" class="btn btn-sm btn-outline-secondary d-md-none ms-auto" data-bs-toggle="collapse" data-bs-target="#ticket-views-body" aria-expanded="false" aria-controls="ticket-views-body">Show</button>
                     <button type="button" class="btn btn-sm btn-outline-secondary btn-add-view ajax-modal" title="Save current view"
                         data-modal-url="modals/ticket/ticket_saved_view_add.php?<?= htmlspecialchars(http_build_query($_GET)) ?>">
                         <i class="fas fa-plus"></i>
                     </button>
                 </div>
-                <div class="card-body ticket-saved-views py-2">
+                <div class="card-body ticket-saved-views py-2 collapse d-md-block" id="ticket-views-body">
                     <ul class="nav nav-pills flex-column">
                         <?php foreach ($_saved_views as $_view) {
                             $_view_id = intval($_view['ticket_saved_view_id']);

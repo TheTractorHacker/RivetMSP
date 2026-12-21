@@ -177,37 +177,16 @@ $sync_target_name_js = json_encode($sync_target_name, JSON_HEX_TAG);
     </a>
 </div>
 
-<!-- Stat cards -->
-<div class="row mb-3">
-    <div class="col-md-3">
-        <div class="small-box bg-success">
-            <div class="inner"><h3><?= intval($cnt['online']) ?></h3><p>Online</p></div>
-            <div class="icon"><i class="fas fa-check-circle"></i></div>
-            <a href="<?= nullable_htmlentities($tile_url(['status' => 'online'])) ?>" class="small-box-footer">Filter <i class="fas fa-arrow-circle-right"></i></a>
-        </div>
-    </div>
-    <div class="col-md-3">
-        <div class="small-box bg-danger">
-            <div class="inner"><h3><?= intval($cnt['offline']) ?></h3><p>Offline</p></div>
-            <div class="icon"><i class="fas fa-times-circle"></i></div>
-            <a href="<?= nullable_htmlentities($tile_url(['status' => 'offline'])) ?>" class="small-box-footer">Filter <i class="fas fa-arrow-circle-right"></i></a>
-        </div>
-    </div>
-    <div class="col-md-3">
-        <div class="small-box bg-secondary">
-            <div class="inner"><h3><?= intval($cnt['unknown']) ?></h3><p>Unknown</p></div>
-            <div class="icon"><i class="fas fa-question-circle"></i></div>
-            <a href="<?= nullable_htmlentities($tile_url(['status' => 'unknown'])) ?>" class="small-box-footer">Filter <i class="fas fa-arrow-circle-right"></i></a>
-        </div>
-    </div>
-    <div class="col-md-3">
-        <div class="small-box bg-info">
-            <div class="inner"><h3><?= intval($cnt['total']) ?></h3><p>Total Managed</p></div>
-            <div class="icon"><i class="fas fa-desktop"></i></div>
-            <a href="<?= nullable_htmlentities($tile_url()) ?>" class="small-box-footer">Show All <i class="fas fa-arrow-circle-right"></i></a>
-        </div>
-    </div>
-</div>
+<!-- Stat cards: the shared tiles of the RMM UI kit -->
+<?php
+require_once dirname(__DIR__) . '/includes/rmm_ui_kit.php';
+$tiles = [];
+foreach ([['online', 'Online', 'fa-check-circle', 'ok'], ['offline', 'Offline', 'fa-times-circle', 'danger'], ['unknown', 'Unknown', 'fa-question-circle', 'neutral']] as [$k, $label, $icon, $tone]) {
+    $tiles[] = ['label' => $label, 'value' => intval($cnt[$k]), 'icon' => $icon, 'tone' => $tone, 'href' => $tile_url(['status' => $k]), 'active' => $filter_status === $k];
+}
+$tiles[] = ['label' => 'Total managed', 'value' => intval($cnt['total']), 'icon' => 'fa-desktop', 'tone' => 'info', 'href' => $tile_url()];
+echo rmmxKpiGrid($tiles);
+?>
 
 <!-- Sync status bar -->
 <div id="syncStatus" class="alert alert-info d-none mb-3">
@@ -332,7 +311,7 @@ $sync_target_name_js = json_encode($sync_target_name, JSON_HEX_TAG);
 <?php endif; ?>
 
 <style nonce="<?= htmlspecialchars($csp_nonce ?? '') ?>">
-    #rmm-assets-table { min-width: 900px; }   /* the card scrolls sideways on a phone instead of squeezing nine columns */
+    @media (min-width: 768px) { #rmm-assets-table { min-width: 900px; } }   /* below that each row is a card */
 </style>
 <!-- Asset table -->
 <div class="card card-dark">
@@ -343,7 +322,7 @@ $sync_target_name_js = json_encode($sync_target_name, JSON_HEX_TAG);
                 <p>No RMM assets found. <a href="#" class="js-trigger-sync">Sync from <?= nullable_htmlentities($sync_target_name) ?></a> to import devices.</p>
             </div>
         <?php else: ?>
-        <table class="table table-hover table-sm mb-0" id="rmm-assets-table">
+        <table class="table table-hover table-sm mb-0 rmmx-dt-table rmmx-dt-stack" id="rmm-assets-table">
             <thead class="text-muted small border-bottom" style="font-size:11px;text-transform:uppercase;letter-spacing:.4px;">
                 <tr>
                     <?php if ($can_bulk_any): ?><th class="ps-3 checkbox-column"><div class="form-check"><input class="form-check-input" id="selectAllCheckbox" type="checkbox" aria-label="Select all devices on this page"></div></th><?php endif; ?>
@@ -367,17 +346,17 @@ $sync_target_name_js = json_encode($sync_target_name, JSON_HEX_TAG);
             <tr>
                 <?php if ($can_bulk_any): ?><td class="ps-3 checkbox-column"><div class="form-check"><input class="form-check-input bulk-select" type="checkbox" name="asset_ids[]" value="<?= intval($row['asset_id']) ?>" data-hostname="<?= nullable_htmlentities(rivetRmmDeviceLabel($row)) ?>" aria-label="Select <?= nullable_htmlentities(rivetRmmDeviceLabel($row)) ?>"></div></td><?php endif; ?>
                 <td<?= $can_bulk_any ? '' : ' class="ps-3"' ?>>
-                    <i class="fas <?= $icon ?>" data-bs-toggle="tooltip" title="<?= ucfirst($status) ?>"></i>
+                    <span class="visually-hidden"><?= nullable_htmlentities(ucfirst((string) $status)) ?></span><i class="fas <?= $icon ?>" data-bs-toggle="tooltip" title="<?= ucfirst($status) ?>"></i>
                 </td>
-                <td>
+                <td class="rmm-stack-title">
                     <a href="/agent/asset_details.php?client_id=<?= intval($row['asset_client_id']) ?>&asset_id=<?= intval($row['asset_id']) ?>" class="fw-bold">
                         <?= nullable_htmlentities(rivetRmmDeviceLabel($row)) ?>
                     </a>
                     <?php if ($can_edit_device_name): ?><button type="button" class="btn btn-link btn-sm p-0 ms-1 text-muted js-rmm-edit-name" data-link-id="<?= intval($row['id']) ?>" data-display-name="<?= nullable_htmlentities((string) ($row['display_name'] ?? '')) ?>" data-hostname="<?= nullable_htmlentities((string) $row['hostname']) ?>" data-csrf="<?= nullable_htmlentities((string) $_SESSION['csrf_token']) ?>" title="Set a custom name" aria-label="Edit the name of <?= nullable_htmlentities(rivetRmmDeviceLabel($row)) ?>"><i class="fas fa-pencil-alt fa-xs" aria-hidden="true"></i></button><?php endif; ?>
                     <?php if (rivetRmmDeviceSubLabel($row) !== ''): ?><div class="text-muted small"><?= nullable_htmlentities(rivetRmmDeviceSubLabel($row)) ?></div><?php endif; ?>
                 </td>
-                <td class="text-muted small"><?= nullable_htmlentities($row['integration_name'] ?? 'RMM') ?></td>
-                <td>
+                <td class="text-muted small" data-label="Source"><?= nullable_htmlentities($row['integration_name'] ?? 'RMM') ?></td>
+                <td data-label="Client">
                     <?php if ($row['asset_client_id']): ?>
                         <a href="/agent/client_overview.php?client_id=<?= intval($row['asset_client_id']) ?>">
                             <?= nullable_htmlentities($row['client_name']) ?>
@@ -393,15 +372,15 @@ $sync_target_name_js = json_encode($sync_target_name, JSON_HEX_TAG);
                         <span class="text-muted">—</span>
                     <?php endif; ?>
                 </td>
-                <td class="text-muted small"><?= nullable_htmlentities($row['os_name']) ?></td>
-                <td class="text-muted small"><?= nullable_htmlentities($row['logged_in_user']) ?: '—' ?></td>
-                <td class="text-muted small">
+                <td class="text-muted small<?= (string) $row['os_name'] === '' ? ' rmm-stack-hide' : '' ?>" data-label="OS"><?= nullable_htmlentities($row['os_name']) ?></td>
+                <td class="text-muted small<?= (string) $row['logged_in_user'] === '' ? ' rmm-stack-hide' : '' ?>" data-label="Logged in"><?= nullable_htmlentities($row['logged_in_user']) ?: '—' ?></td>
+                <td class="text-muted small<?= $row['last_seen'] ? '' : ' rmm-stack-hide' ?>" data-label="Last seen">
                     <?= $row['last_seen'] ? nullable_htmlentities($row['last_seen']) : '—' ?>
                 </td>
-                <td class="text-muted small">
+                <td class="text-muted small<?= $row['last_sync'] ? '' : ' rmm-stack-hide' ?>" data-label="Last sync">
                     <?= $row['last_sync'] ? nullable_htmlentities($row['last_sync']) : '—' ?>
                 </td>
-                <td class="text-end pe-2">
+                <td class="text-end pe-2 rmm-stack-actions">
                     <a href="/agent/asset_details.php?client_id=<?= intval($row['asset_client_id']) ?>&asset_id=<?= intval($row['asset_id']) ?>" class="btn btn-xs btn-info" data-bs-toggle="tooltip" title="View Asset">
                         <i class="fas fa-tachometer-alt"></i>
                     </a>

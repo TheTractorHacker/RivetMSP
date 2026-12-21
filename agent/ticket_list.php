@@ -63,7 +63,7 @@ foreach ($_cat_subs as $_pid => $_subs) {
                                 </a>
                             </th>
 
-                            <th>Board</th>
+                            <th class="tvf-wide-only">Board</th>
                             <th>
                                 <a class="text-dark" href="?<?php echo $url_query_strings_sort; ?>&sort=category_name&order=<?php echo $disp; ?>">
                                     Category <?php if ($sort == 'category_name') { echo $order_icon; } ?>
@@ -80,7 +80,7 @@ foreach ($_cat_subs as $_pid => $_subs) {
                                 </a>
                             </th>
                             <?php if ($config_module_enable_accounting && lookupUserPermission("module_sales") >= 2) { ?>
-                            <th class="text-center">
+                            <th class="text-center tvf-wide-only">
                                 <a class="text-secondary" href="?<?= $url_query_strings_sort ?>&sort=ticket_billable&order=<?= $disp ?>">
                                     Billable <?php if ($sort == 'ticket_billable') { echo $order_icon; } ?>
                                 </a>
@@ -91,7 +91,7 @@ foreach ($_cat_subs as $_pid => $_subs) {
                                     Priority <?php if ($sort == 'ticket_priority') { echo $order_icon; } ?>
                                 </a>
                             </th>
-                            <th>CSAT</th>
+                            <th class="tvf-wide-only">CSAT</th>
                             <th>
                                 <a class="text-dark" href="?<?php echo $url_query_strings_sort; ?>&sort=ticket_status&order=<?php echo $disp; ?>">
                                     Status <?php if ($sort == 'ticket_status') { echo $order_icon; } ?>
@@ -102,7 +102,7 @@ foreach ($_cat_subs as $_pid => $_subs) {
                                     Assigned <?php if ($sort == 'user_name') { echo $order_icon; } ?>
                                 </a>
                             </th>
-                            <th>Tags</th>
+                            <th class="tvf-wide-only">Tags</th>
                             <th>
                                 <a class="text-dark" href="?<?php echo $url_query_strings_sort; ?>&sort=ticket_updated_at&order=<?php echo $disp; ?>">
                                     Last Response <?php if ($sort == 'ticket_updated_at') { echo $order_icon; } ?>
@@ -322,7 +322,7 @@ foreach ($_cat_subs as $_pid => $_subs) {
                                 </td>
 
                                 <!-- Board -->
-                                <td>
+                                <td class="tvf-wide-only">
                                     <?php if ($ticket_board_name) { ?>
                                     <span class="badge rounded-pill tkt-pill-badge text-bg-light border"><?= htmlspecialchars($ticket_board_name) ?></span>
                                     <?php } else { ?>
@@ -386,7 +386,7 @@ foreach ($_cat_subs as $_pid => $_subs) {
 
                                 <!-- Ticket Billable (if accounting enabled -->
                                 <?php if ($config_module_enable_accounting && lookupUserPermission("module_sales") >= 2) { ?>
-                                    <td class="text-center">
+                                    <td class="text-center tvf-wide-only">
                                         <?php if ($ticket_invoice_id) { ?>
                                         <a href="invoice.php?client_id=<?php echo $client_id; ?>&invoice_id=<?php echo $ticket_invoice_id; ?>"><span class='badge rounded-pill text-bg-success p-2'>Invoiced</span></a>
                                         <?php } else if ($ticket_quote_id) { ?>
@@ -455,7 +455,7 @@ foreach ($_cat_subs as $_pid => $_subs) {
                                 </td>
 
                                 <!-- CSAT -->
-                                <td>
+                                <td class="tvf-wide-only">
                                     <?php if ($ticket_csat_rating > 0) { ?>
                                         <span class="csat-face-display" title="<?= csatFaceLabel($ticket_csat_rating) ?>"><?= csatFaceEmoji($ticket_csat_rating) ?></span>
                                     <?php } ?>
@@ -527,7 +527,7 @@ foreach ($_cat_subs as $_pid => $_subs) {
                                 </td>
 
                                 <!-- Tags -->
-                                <td>
+                                <td class="tvf-wide-only">
                                     <?php echo $ticket_tags_display ?: "<span class='text-muted'>-</span>"; ?>
                                 </td>
 
