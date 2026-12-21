@@ -53,6 +53,17 @@ $ok('severity filter keeps only critical', str_contains($b, 'Alpha trojan found'
 $ok('bad filter values are ignored (no error)', str_contains($b, 'Alpha trojan found'));
 [, , $b] = scratchHttp($app, 'GET', '/agent/security_threats.php', null, 'tess');
 $ok('Threat detections: only the malware, not the CVE', str_contains($b, 'Alpha trojan found') && !str_contains($b, 'CVE-2026-0001') && !str_contains($b, 'Alpha old check'));
+// A detection older than hundreds of newer findings of another kind is still listed, and a cut list says so.
+$f(5, 12, 'high', 'threat', 'Old buried detection', 'open', 'buried');
+$m->query("UPDATE security_finding SET last_seen = DATE_SUB(NOW(), INTERVAL 9 DAY) WHERE external_id = 'buried'");
+for ($n = 0; $n < 520; $n++) { $f(5, 12, 'critical', 'vulnerability', "Filler $n", 'open', "fill$n"); }
+[, , $tb] = scratchHttp($app, 'GET', '/agent/security_threats.php?client_id=5', null, 'tess');
+$ok('Threat detections: an older detection is not pushed out by newer findings of other kinds', str_contains($tb, 'Old buried detection') && !str_contains($tb, 'Filler 1<') && !str_contains($tb, 'No detections'));
+[, , $tb] = scratchHttp($app, 'GET', '/agent/security_findings.php?client_id=5', null, 'tess');
+$ok('Findings: a cut list says how many it shows of how many', (bool) preg_match('/Showing the most severe 200 of 5\d\d\./', $tb));
+[, , $tb] = scratchHttp($app, 'GET', '/agent/security_findings.php?client_id=6', null, 'tess');
+$ok('Findings: a client outside the technician\'s scope shows nothing of it', !str_contains($tb, 'Beta '));
+$m->query("DELETE FROM security_finding WHERE external_id = 'buried' OR external_id LIKE 'fill%'");
 
 // status changes
 $csrfOf = function (string $who) use (&$app) { [, , $pb] = scratchHttp($app, 'GET', '/agent/security_findings.php', null, $who); preg_match('/name="csrf_token" value="([^"]+)"/', $pb, $cc); return $cc[1] ?? ''; };
