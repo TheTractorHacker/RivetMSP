@@ -10,8 +10,9 @@ declare(strict_types=1);
  * and that the hot queries use them.
  */
 $root = dirname(__DIR__);
-$db = getenv('DSC_DB') ?: ''; $user = getenv('DSC_USER') ?: ''; $pass = getenv('DSC_PASS') ?: '';
-if (!str_contains($db, 'scratch') || $user === '') { fwrite(STDERR, "Refusing: a scratch DB (name contains 'scratch') is required.\n"); exit(1); }
+// tests/lib/with_scratch_db.sh exports RIVETMSP_TEST_DB_*; DSC_* overrides it.
+$db = getenv('DSC_DB') ?: (string) getenv('RIVETMSP_TEST_DB_NAME'); $user = getenv('DSC_USER') ?: (string) getenv('RIVETMSP_TEST_DB_USER'); $pass = getenv('DSC_PASS') ?: (string) getenv('RIVETMSP_TEST_DB_PASS');
+if (!str_contains($db, 'scratch') || $user === '') { fwrite(STDERR, "Refusing: a scratch DB (name contains 'scratch') is required.\n"); exit(2); }
 $m = mysqli_connect('localhost', $user, $pass, $db);
 if (!$m) { fwrite(STDERR, "Cannot connect\n"); exit(1); }
 $f = 0; $ok = function (bool $c, string $msg) use (&$f) { echo ($c ? 'PASS  ' : 'FAIL  ') . $msg . "\n"; if (!$c) { $f++; } };

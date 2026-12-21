@@ -8,7 +8,8 @@ declare(strict_types=1);
  * Creates the DSC_DB database itself (and drops it first). Needs vendor/ (composer install).
  */
 $root = dirname(__DIR__);
-$db = getenv('DSC_DB') ?: ''; $sock = getenv('DSC_SOCK') ?: '';
+// Under tests/lib/run_suite.sh the private server is RIVETMSP_PRIVATE_SOCKET; the test creates its own database on it.
+$db = getenv('DSC_DB') ?: (getenv('RIVETMSP_PRIVATE_SOCKET') ? 'i95_scratch' : ''); $sock = getenv('DSC_SOCK') ?: (string) getenv('RIVETMSP_PRIVATE_SOCKET');
 if (!str_contains($db, 'scratch') || $sock === '') { fwrite(STDERR, "Refusing: DSC_SOCK (private server) and DSC_DB containing 'scratch' are required.\n"); exit(1); }
 if (!is_file("$root/vendor/autoload.php")) { echo "SKIP vendor/ is not installed\n"; exit(77); }
 if (in_array(realpath($sock), ['/run/mysqld/mysqld.sock'], true)) { fwrite(STDERR, "Refusing: that is the host's own database server.\n"); exit(1); }

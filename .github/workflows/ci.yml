@@ -4,7 +4,7 @@ name: CI
 
 on:
   push:
-    branches: [beta, master, 'chore/ci']
+    branches: [beta, master]
   pull_request:
   workflow_dispatch:
 
@@ -27,7 +27,11 @@ jobs:
 
   scratch-tests:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -55,13 +59,7 @@ jobs:
         env:
           RIVETMSP_PRIVATE_SOCKET: ${{ runner.temp }}/sock/mysqld.sock
           RIVET_SUITE_OUT: ${{ runner.temp }}/suite
-          ALLOW_SKIP: '1'
+          SHARD: ${{ matrix.shard }}
         run: |
-          ls tests/*.php > "$RUNNER_TEMP/all.txt"
-          RIVET_SUITE_LIST="$RUNNER_TEMP/all.txt" bash tests/lib/run_suite.sh -j 4 || true
-      - name: Keep the logs
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: scratch-test-logs
-          path: ${{ runner.temp }}/suite
+          grep -v '^#' tests/ci_tests.txt | awk -v i="$SHARD" 'NR % 3 == i % 3' > "$RUNNER_TEMP/shard.txt"
+          RIVET_SUITE_LIST="$RUNNER_TEMP/shard.txt" bash tests/lib/run_suite.sh -j 4
