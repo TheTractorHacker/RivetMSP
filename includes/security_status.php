@@ -81,10 +81,13 @@ function rivetSecSchedulerBlockers(\mysqli $mysqli): array
 function rivetSecWazuhStatusBox(\mysqli $mysqli, int $clientId, string $actionsHtml = ''): string
 {
     $s = rivetSecWazuhStatus($mysqli, $clientId);
+    if ($s['state'] === 'none') {
+        return '';   // the page's own "not connected" empty state says it
+    }
     $o = '<div class="card mb-3 rmmx-wazuh-status" data-wazuh-state="' . $s['state'] . '"><div class="card-body d-flex flex-wrap align-items-center" style="gap:.75rem"><div class="me-auto">'
         . '<div class="d-flex flex-wrap align-items-center" style="gap:.5rem"><strong>Wazuh</strong> ' . rivetRmmUiPill($s['kind'], $s['label']) . ($s['checked_at'] !== null ? '<span class="small text-muted">checked ' . rmmxWhen($s['checked_at'] . ' UTC') . '</span>' : '') . '</div>'
         . ($s['reason'] !== '' ? '<div class="small mt-1">' . rmmH($s['reason']) . '</div>' : '') . '</div>' . $actionsHtml . '</div></div>';
-    $why = $s['state'] === 'none' ? [] : rivetSecSchedulerBlockers($mysqli);
+    $why = rivetSecSchedulerBlockers($mysqli);
     if ($why !== []) {
         $o .= '<div class="alert alert-warning" role="status"><strong>Scheduled checks and syncs are not running.</strong><ul class="mb-0">' . implode('', array_map(static fn (string $w): string => '<li>' . rmmH($w) . '</li>', $why)) . '</ul></div>';
     }
