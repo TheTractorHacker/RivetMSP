@@ -53,6 +53,22 @@ $ok('asking for Beta Co shows Alpha, never Beta', !str_contains($b, 'beta-pc') &
 $ok('admin sees Beta Co', str_contains($b, 'beta-pc') && str_contains($b, '9.9.9-beta'));
 [, , $b] = scratchHttp($app, 'GET', '/agent/security_clamav.php', null, 'vic');
 $ok('viewer sees the list and gets no Check now, Check all or Scan', str_contains($b, 'alpha-pc') && !str_contains($b, 'value="clamav_status"') && !str_contains($b, 'value="clamav_status_all"') && !str_contains($b, 'value="clamav_scan"'));
+// Only what a computer can do is offered: one that announces status checks but not scanning gets no Scan.
+$m->query("UPDATE rmm_device_state SET capabilities_json = '[\"clamav:status\"]' WHERE device_id = 12");
+[, , $cb] = scratchHttp($app, 'GET', '/agent/security_clamav.php?client_id=5', null, 'tess');
+$ok('status only: Check now, no Scan', str_contains($cb, 'value="clamav_status"') && !str_contains($cb, 'value="clamav_scan"'));
+$m->query("UPDATE rmm_device_state SET capabilities_json = '[\"clamav:status\",\"clamav:scan\"]' WHERE device_id = 12");
+[, , $cb] = scratchHttp($app, 'GET', '/agent/security_clamav.php?client_id=5', null, 'tess');
+$ok('status and scan: both', str_contains($cb, 'value="clamav_status"') && str_contains($cb, 'value="clamav_scan"'));
+$m->query("UPDATE security_device_state SET installed_version = NULL WHERE device_id = 12");
+[, , $cb] = scratchHttp($app, 'GET', '/agent/security_clamav.php?client_id=5', null, 'tess');
+$ok('not installed: no Scan', str_contains($cb, 'value="clamav_status"') && !str_contains($cb, 'value="clamav_scan"'));
+$m->query("UPDATE security_device_state SET installed_version = '1.4.1' WHERE device_id = 12");
+$m->query("UPDATE rmm_device_state SET capabilities_json = '[]' WHERE device_id = 12");
+[, , $cb] = scratchHttp($app, 'GET', '/agent/security_clamav.php?client_id=5', null, 'tess');
+$ok('an agent that announces nothing: no Check now, Check all or Scan', !str_contains($cb, 'value="clamav_status') && !str_contains($cb, 'value="clamav_scan"'));
+$m->query("UPDATE rmm_device_state SET capabilities_json = '[\"clamav:status\",\"clamav:scan\",\"clamav:quarantine\"]' WHERE device_id = 12");
+
 // Five groups, counted once each: healthy, installed with a problem (alpha-pc above), not installed, never checked, agent needs an update.
 $add = function (int $id, string $h, bool $can, ?string $ver, ?string $health) use ($m) {
     $m->query("INSERT INTO endpoint_agent_devices SET device_id = $id, install_id = UUID(), hostname = '$h', client_id = 5, link_state = 'linked', first_seen_at = NOW()");

@@ -787,7 +787,7 @@ function rivetSecFindingsPage(array $vm, array $ctx, array $clients, bool $threa
     $manage = rivetSecCan($ctx, 'security.manage', $vm['client_id']);
     $return = $page . '?' . http_build_query(array_filter(['client_id' => $vm['client_id']] + $f, static fn ($v): bool => $v !== '' && $v !== null));
     $rank = array_flip(array_reverse(RIVET_SEC_SEVERITIES));
-    $cols = [['label' => 'Severity', 'sort' => 'num'], ['label' => 'Finding', 'sort' => 'text', 'class' => 'rmmx-msg'], ['label' => 'Computer', 'sort' => 'text', 'class' => 'rmmx-nowrap'], ['label' => 'Tool', 'sort' => 'text', 'hide' => true], ['label' => 'Status', 'sort' => 'text'], ['label' => 'Last seen', 'sort' => 'date', 'hide' => true]];
+    $cols = [['label' => 'Severity', 'sort' => 'num'], ['label' => 'Finding', 'sort' => 'text', 'class' => 'rmmx-msg'], ['label' => 'Computer', 'sort' => 'text', 'class' => 'rmmx-nowrap'], ['label' => 'Tool', 'sort' => 'text', 'hide' => true, 'class' => 'rmmx-hide-md'], ['label' => 'Status', 'sort' => 'text'], ['label' => 'Last seen', 'sort' => 'date', 'hide' => true, 'class' => 'rmmx-hide-md']];
     if ($manage) {
         $cols[] = ['label' => 'Actions', 'hide' => true];
     }
@@ -901,7 +901,7 @@ function rivetSecClamavPage(array $vm, array $ctx, array $clients): string
         ['icon' => 'fa-download', 'label' => 'Agent needs an update', 'value' => $c['update'], 'sub' => 'Cannot report ClamAV', 'tone' => $c['update'] > 0 ? 'warn' : 'neutral'],
     ]);
     $o .= '<div class="d-flex align-items-center flex-wrap mb-3" style="gap:8px"><h4 class="mb-0 me-auto">Computers</h4>'
-        . (!$manage ? '' : rivetRmmAutoActionForm('security', 'clamav_status_all', ['client_id' => $vm['client_id']], $ctx['csrf'], $return, '<i class="fas fa-sync me-1" aria-hidden="true"></i>Check all', 'btn btn-sm btn-primary', '', 'Ask every computer of this client what ClamAV version and signatures it has')) . '</div>';
+        . (!$manage || array_filter($vm['devices'], static fn (array $d): bool => $d['can_status']) === [] ? '' : rivetRmmAutoActionForm('security', 'clamav_status_all', ['client_id' => $vm['client_id']], $ctx['csrf'], $return, '<i class="fas fa-sync me-1" aria-hidden="true"></i>Check all', 'btn btn-sm btn-primary', '', 'Ask every computer of this client what ClamAV version and signatures it has')) . '</div>';
     $rows = [];
     foreach ($vm['devices'] as $d) {
         $name = rmmH($d['hostname'] !== '' ? $d['hostname'] : 'Device ' . $d['device_id']);
@@ -917,9 +917,10 @@ function rivetSecClamavPage(array $vm, array $ctx, array $clients): string
         $sig = $d['version'] === null || $d['sig_age'] === null ? '<span class="text-muted">-</span>' : rmmH(rivetSecAge($d['sig_age'])) . ' old' . ($d['sig_age'] > 259200 ? ' ' . rivetRmmUiPill('warn', 'Stale') : '');
         $stateKey = $d['bucket'];
         // Read-only users are offered neither a status check (it queues a job on the computer) nor a scan.
-        $check = !$manage ? '' : rivetRmmAutoActionForm('security', 'clamav_status', ['client_id' => $vm['client_id'], 'device_id' => $d['device_id']], $ctx['csrf'], $return, 'Check now', 'btn btn-sm btn-outline-secondary', '', 'Ask the computer what ClamAV version and signatures it has');
+        $check = !$manage || !$d['can_status'] ? '' : rivetRmmAutoActionForm('security', 'clamav_status', ['client_id' => $vm['client_id'], 'device_id' => $d['device_id']], $ctx['csrf'], $return, 'Check now', 'btn btn-sm btn-outline-secondary', '', 'Ask the computer what ClamAV version and signatures it has');
         $scan = '';
-        if ($manage) {
+        // A scan needs an agent that can scan and ClamAV on the computer.
+        if ($manage && $d['can_scan'] && $d['version'] !== null) {
             $scan = '<details class="rmmx-pop"><summary class="btn btn-sm btn-outline-secondary">Scan...</summary>'
                 . '<form method="post" action="/agent/post/security.php" class="card card-body shadow rmmx-pop-body">' . rivetRmmAutoHidden($ctx['csrf'], $return)
                 . '<input type="hidden" name="action" value="clamav_scan"><input type="hidden" name="client_id" value="' . $vm['client_id'] . '"><input type="hidden" name="device_id" value="' . $d['device_id'] . '">'
@@ -931,7 +932,7 @@ function rivetSecClamavPage(array $vm, array $ctx, array $clients): string
         $rows[] = ['cells' => [$host . '<div class="small text-muted">' . rmmH($d['os']) . '</div>', $ver, $state, $sig, $d['last_seen'] !== '' ? rmmxWhen($d['last_seen']) : '<span class="text-muted">-</span>', '<div class="d-flex flex-wrap" style="gap:4px">' . $check . $scan . '</div>'],
             'sort' => [$d['hostname'], (string) ($d['version'] ?? ''), $stateKey, $d['sig_age'] ?? -1, strtotime((string) $d['last_seen']) ?: 0], 'filters' => ['state' => $stateKey, 'os' => (string) $d['os']],
             'detail' => rivetSecDl(['Computer' => $host, 'Operating system' => rmmH((string) $d['os']), 'ClamAV' => $ver, 'State' => $state, 'Signatures' => $sig, 'Last reported' => $d['last_seen'] !== '' ? rmmxWhen($d['last_seen']) : ''])
-                . ($manage ? '<h3 class="h6 mt-3">Actions</h3><div class="d-flex flex-wrap" style="gap:6px">' . $check . '</div>' : '') . ($manage ? '<p class="small text-muted mt-2">Start a scan from the Scan button in the table row.</p>' : '')
+                . ($check !== '' ? '<h3 class="h6 mt-3">Actions</h3><div class="d-flex flex-wrap" style="gap:6px">' . $check . '</div>' : '') . ($scan !== '' ? '<p class="small text-muted mt-2">Start a scan from the Scan button in the table row.</p>' : '')
                 . '<p class="mt-3"><a href="/agent/security_findings.php?client_id=' . (int) $vm['client_id'] . '">Findings for this client</a> · <a href="/agent/security_quarantine.php?client_id=' . (int) $vm['client_id'] . '">Quarantine</a></p>', 'title' => $d['hostname'] !== '' ? $d['hostname'] : 'Device ' . $d['device_id']];
     }
     $t = rmmxDataTable(['id' => 'sec-clamav', 'label' => 'computers', 'rows' => $rows, 'per_page' => 25, 'search' => 'Search computers...', 'detail_label' => 'Details',

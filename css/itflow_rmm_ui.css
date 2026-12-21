@@ -303,6 +303,8 @@ body.rmmx-drawer-open { overflow: hidden; }
 .rmmx-table tr.rmmx-row-crit > td:first-child { box-shadow: inset 3px 0 0 #c2272d; }
 
 .rmmx-table td.rmmx-nowrap { white-space: nowrap; }
+/* Laptop widths: the finding tables drop two columns rather than cut off the row's buttons. */
+@media (min-width: 768px) and (max-width: 1599.98px) { .rmmx-dt-table .rmmx-hide-md { display: none; } .rmmx-dt-table td.rmmx-msg { min-width: 12rem; } }
 /* Green outline buttons (Resolve, Not a threat) were too faint on white. */
 :root:not([data-bs-theme="dark"]) .rmmx-dt .btn-outline-success, :root:not([data-bs-theme="dark"]) .rmmx-drawer .btn-outline-success { color: #146c2e; border-color: #146c2e; }
 :root:not([data-bs-theme="dark"]) .rmmx-dt .btn-outline-success:hover, :root:not([data-bs-theme="dark"]) .rmmx-drawer .btn-outline-success:hover { background: #146c2e; color: #fff; }
