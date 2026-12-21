@@ -8956,6 +8956,17 @@ if (version_compare(LATEST_DATABASE_VERSION, CURRENT_DATABASE_VERSION, '>')) {
         }
     }
 
+    if ($rivetit_db_version() == '2.6.151') {
+        // DB 2.6.152: indexes for hot queries found with EXPLAIN on a scratch DB (issue #96, same as RivetIT DB 2.6.254): the notification bell (user + not dismissed,
+        // newest first) and the ticket paths (assigned technician + open, contact, ticket number without its prefix). Additive and idempotent; no data changes.
+        mysqli_query($mysqli, "ALTER TABLE `notifications` ADD INDEX IF NOT EXISTS `idx_notifications_user_dismissed` (`notification_user_id`,`notification_dismissed_at`,`notification_timestamp`)");
+        mysqli_query($mysqli, "ALTER TABLE `tickets`
+            ADD INDEX IF NOT EXISTS `idx_tickets_assigned_closed` (`ticket_assigned_to`,`ticket_closed_at`),
+            ADD INDEX IF NOT EXISTS `idx_tickets_contact` (`ticket_contact_id`),
+            ADD INDEX IF NOT EXISTS `idx_tickets_number` (`ticket_number`)");
+        mysqli_query($mysqli, "UPDATE `settings` SET `config_current_database_version` = '2.6.152'");
+    }
+
     if ($rivetit_db_version() == '2.6.152') {
         // DB 2.6.153: the contract template type "Partialy Managed" was misspelled in the template form; the form now offers "Partially Managed" (as contracts already do), so move the stored value.
         mysqli_query($mysqli, "UPDATE `contract_templates` SET `contract_template_type` = 'Partially Managed' WHERE `contract_template_type` = 'Partialy Managed'");
