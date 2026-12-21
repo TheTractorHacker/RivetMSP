@@ -57,6 +57,12 @@ if (isset($_GET['archive_account'])) {
 
     $account_name = sanitizeInput(getFieldById('accounts', $account_id, 'account_name'));
 
+    // an account an online payment provider deposits into cannot be archived (the list hides the action; a posted link must be refused too)
+    if (mysqli_num_rows(mysqli_query($mysqli, "SELECT 1 FROM payment_providers WHERE payment_provider_account = $account_id LIMIT 1")) > 0) {
+        flash_alert("This account is used by an online payment provider and cannot be archived", 'error');
+        redirect();
+    }
+
     mysqli_query($mysqli,"UPDATE accounts SET account_archived_at = NOW() WHERE account_id = $account_id");
 
     logAction("Account", "Archive", "$session_name archived account $account_name");
@@ -77,6 +83,12 @@ if (isset($_GET['delete_account'])) {
     $account_id = intval($_GET['delete_account']);
 
     $account_name = sanitizeInput(getFieldById('accounts', $account_id, 'account_name'));
+
+    // an account an online payment provider deposits into cannot be deleted (the list hides the action; a posted link must be refused too)
+    if (mysqli_num_rows(mysqli_query($mysqli, "SELECT 1 FROM payment_providers WHERE payment_provider_account = $account_id LIMIT 1")) > 0) {
+        flash_alert("This account is used by an online payment provider and cannot be deleted", 'error');
+        redirect();
+    }
 
     mysqli_query($mysqli,"DELETE FROM accounts WHERE account_id = $account_id");
 
