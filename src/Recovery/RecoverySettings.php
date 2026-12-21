@@ -12,6 +12,7 @@ final class RecoverySettings
     /** key => default. Secrets (the drill DB password) are stored encrypted by the caller, never plain. */
     public const DEFAULTS = [
         'drill_enabled'            => '0',       // OFF until the scoped drill_% database account exists
+        'drill_hour'               => '3',       // 0-23, database time: the application's own scheduler (cron.php) starts the nightly drill at the first tick at or after this hour
         'drill_db_host'            => '',        // blank: the application's own database host
         'drill_db_user'            => '',
         'drill_db_pass'            => '',        // stored via encryptSetting() when available
