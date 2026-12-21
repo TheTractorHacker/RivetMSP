@@ -146,6 +146,10 @@ if (isset($options['update_db'])) {
     DEFINE("CURRENT_DATABASE_VERSION", $row['config_current_database_version']);
     $old_db_version = $row['config_current_database_version'];
 
+    // Which RivetCore migrations are waiting before the run, so the message below does not say nothing was applied.
+    require_once "../includes/core_migrations.php";
+    $core_waiting = rivetmspCoreMigrationsPending($mysqli) ?? [];
+
     // Now include the update logic
     try {
         require_once "../admin/database_updates.php";
@@ -155,6 +159,9 @@ if (isset($options['update_db'])) {
         exit(1);
     } catch (\RivetCore\Migration\MigrationInProgressException $e) {
         fwrite(STDERR, "Another database update is running (RivetCore migration lock). Wait for it to finish and run this again.\n");
+        exit(1);
+    } catch (\Throwable $e) {
+        fwrite(STDERR, "The database update stopped: " . $e->getMessage() . "\nFix the cause and run it again.\n");
         exit(1);
     }
 
@@ -166,6 +173,8 @@ if (isset($options['update_db'])) {
     if ($old_db_version !== $latest_db_version) {
         echo "Database updated from version $old_db_version to $new_db_version.\n";
         echo "The latest database version is $latest_db_version.\n";
+    } elseif ($core_waiting !== []) {
+        echo "Database version was already $latest_db_version; applied RivetCore migrations: " . implode(', ', $core_waiting) . ".\n";
     } else {
         echo "Database is already at the latest version ($latest_db_version). No updates were applied.\n";
     }
