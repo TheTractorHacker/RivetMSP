@@ -337,3 +337,5 @@ body.rmmx-drawer-open { overflow: hidden; }
   .rmmx-dt-table.rmmx-dt-stack tbody td.rmmx-nowrap { order: 3; white-space: normal; }
   .rmmx-dt-table.rmmx-dt-stack tbody td.rmmx-dt-act { order: 1; margin-left: auto; width: auto; }
 }
+/* Scan history is paged by the server: the table's own "Showing 1-50 of 50" would contradict the total. */
+#sec-scans .rmmx-dt-foot { display: none; }

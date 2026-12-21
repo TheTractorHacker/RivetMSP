@@ -3,7 +3,7 @@
 This file documents all notable changes made to ITFlow.
 
 ## [Unreleased]
-- **Security pages, smaller fixes.** Scan history uses the same searchable list as the other tabs; out-of-date ClamAV signatures no longer read "Healthy"; approvals lead with "View changes"; Overview tables are cards and tiles are shorter on phones; fainter buttons are easier to read.
+- **Security pages, smaller fixes.** Scan history uses the same list as the other tabs, filters everything on the server, pages back to the oldest request and hides automatic status checks until asked; out-of-date ClamAV signatures no longer read "Healthy"; approvals lead with "View changes"; Overview tables are cards and tiles are shorter on phones; fainter buttons are easier to read.
 - **Event-rule tickets and AI prompts read as written.** Quotes are no longer stored as entity codes, the administrator's own subject text is left alone, and AI prompts get decoded plain text.
 - **Security on phones, and honest numbers.** Filters sit behind a "Filters" button showing how many are active; the tab strip is one row that scrolls to the open tab. Tab badges show the real count (or nothing when the list is cut), and the Overview lists Wazuh connections that were never checked.
 - **RMM alert tickets show alert, device and user names as written.** The ticket body is escaped line by line and the subject carries no angle brackets.

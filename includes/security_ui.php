@@ -1697,6 +1697,46 @@ function rivetSecCfgDriftPage(array $ctx, array $clients, int $clientId, string 
 
 // ---------------------------------------------------------------- ClamAV scan history (RivetCore rc.87: GET clamav/scans)
 
+/**
+ * ClamAV requests of one client, newest first, filtered in the query. Call only after Core has allowed the user to read this client's history.
+ *
+ * @return array{0:list<array<string,mixed>>,1:int,2:int}|null [rows, how many match, how many automatic status checks the filters hide]
+ */
+function rivetSecScanRows(\mysqli $mysqli, int $clientId, string $kind, string $state, bool $auto, int $limit, int $offset): ?array
+{
+    $from = ' FROM clamav_job c LEFT JOIN endpoint_agent_jobs j ON j.job_id = c.job_id WHERE c.client_id = ' . $clientId;
+    if ($kind !== '') {
+        $from .= " AND c.type = 'clamav_" . mysqli_real_escape_string($mysqli, $kind) . "'";
+    }
+    if ($state !== '') {
+        $from .= " AND j.state = '" . mysqli_real_escape_string($mysqli, $state) . "'";
+    }
+    $automatic = "(c.type = 'clamav_status' AND c.source = 'schedule')";
+    $show = $auto ? '' : " AND NOT $automatic";
+    $count = static function (string $sql) use ($mysqli): ?int {
+        $r = mysqli_query($mysqli, $sql);
+
+        return $r ? (int) mysqli_fetch_row($r)[0] : null;
+    };
+    $total = $count('SELECT COUNT(*)' . $from . $show);
+    $hidden = $auto ? 0 : $count('SELECT COUNT(*)' . $from . " AND $automatic");
+    $res = mysqli_query($mysqli, 'SELECT c.device_id, c.type, c.source, c.created_at, c.result, c.scanned_files, c.infected_files, j.state' . $from . $show
+        . ' ORDER BY c.created_at DESC, c.job_id DESC LIMIT ' . max(1, $limit) . ' OFFSET ' . max(0, $offset));
+    if ($total === null || $hidden === null || !$res) {
+        return null;
+    }
+    $rows = [];
+    while ($x = mysqli_fetch_assoc($res)) {
+        $k = substr((string) $x['type'], 7);   // clamav_scan -> scan
+        $x['kind'] = $k;
+        $x['summary'] = $k === 'scan' && $x['scanned_files'] !== null ? sprintf('%d files scanned, %d infected', $x['scanned_files'], $x['infected_files'] ?? 0) : (string) ($x['result'] ?? $x['state'] ?? '');
+        $x['requested_at'] = str_replace(' ', 'T', (string) $x['created_at']) . 'Z';   // stored in UTC
+        $rows[] = $x;
+    }
+
+    return [$rows, $total, $hidden];
+}
+
 function rivetSecScansPage(array $ctx, array $clients, int $clientId, array $get): string
 {
     $page = '/agent/security_scans.php';
@@ -1707,20 +1747,34 @@ function rivetSecScansPage(array $ctx, array $clients, int $clientId, array $get
     }
     $kind = in_array($get['kind'] ?? '', ['scan', 'status', 'quarantine'], true) ? (string) $get['kind'] : '';
     $state = in_array($get['state'] ?? '', ['queued', 'running', 'succeeded', 'failed', 'timed_out', 'cancelled', 'expired', 'refused'], true) ? (string) $get['state'] : '';
-    $q = ['client_id' => (string) $clientId, 'limit' => '200'];
-    if ($kind !== '') { $q['kind'] = $kind; }
-    if ($state !== '') { $q['state'] = $state; }
-    $r = rivetSecApi($ctx, 'GET', ['clamav', 'scans'], $q);
+    $auto = ($get['auto'] ?? '') === '1' || $kind === 'status';   // automatic status checks are hidden unless asked for
+    $off = isset($get['offset']) && is_string($get['offset']) && ctype_digit($get['offset']) ? min((int) $get['offset'], 1000000) : 0;
+    // Core decides access; its list cannot leave out the automatic checks, so the rows are read here with the same filters.
+    $r = rivetSecApi($ctx, 'GET', ['clamav', 'scans'], ['client_id' => (string) $clientId, 'limit' => '1']);
     if (!$r['ok']) {
         return $o . rivetSecError($r['error'] !== '' ? $r['error'] : 'Scan history could not be read.');
     }
-    $items = is_array($r['data']['items'] ?? null) ? $r['data']['items'] : [];
-    $total = (int) ($r['data']['total'] ?? count($items));
-    if ($kind !== '' || $state !== '') {
-        $o .= '<p class="small"><a href="' . $page . '?client_id=' . $clientId . '">Show every request</a></p>';
+    $read = rivetSecScanRows($ctx['mysqli'], $clientId, $kind, $state, $auto, 50, $off);
+    if ($read === null) {
+        return $o . rivetSecError('Scan history could not be read.');
+    }
+    [$items, $total, $hidden] = $read;
+    $filtered = array_filter(['client_id' => $clientId, 'kind' => $kind, 'state' => $state, 'auto' => ($get['auto'] ?? '') === '1' ? '1' : ''], static fn ($v): bool => $v !== '');
+    $o .= '<form method="get" action="' . $page . '" class="d-flex flex-wrap align-items-end mb-3" style="gap:8px"><input type="hidden" name="client_id" value="' . $clientId . '">';
+    foreach (['kind' => ['Kind', ['scan' => 'Scan', 'status' => 'Status check', 'quarantine' => 'Quarantine'], $kind], 'state' => ['Result', ['queued' => 'Queued', 'running' => 'Running', 'succeeded' => 'Succeeded', 'failed' => 'Failed', 'timed_out' => 'Timed out', 'cancelled' => 'Cancelled', 'expired' => 'Expired', 'refused' => 'Refused'], $state]] as $name => [$label, $opts, $cur]) {
+        $o .= '<div><label class="form-label small mb-0" for="sc_' . $name . '">' . $label . '</label><select class="form-select form-select-sm" id="sc_' . $name . '" name="' . $name . '"><option value="">Any</option>';
+        foreach ($opts as $v => $l) {
+            $o .= '<option value="' . $v . '"' . ($v === $cur ? ' selected' : '') . '>' . $l . '</option>';
+        }
+        $o .= '</select></div>';
+    }
+    $o .= '<div class="form-check mb-1"><input type="checkbox" class="form-check-input" id="sc_auto" name="auto" value="1"' . ($auto ? ' checked' : '') . '><label class="form-check-label small" for="sc_auto">Show automatic status checks</label></div>'
+        . '<button class="btn btn-sm btn-primary">Apply</button>' . ($kind !== '' || $state !== '' || $auto ? ' <a class="btn btn-sm btn-outline-secondary" href="' . $page . '?client_id=' . $clientId . '">Clear</a>' : '') . '</form>';
+    if ($hidden > 0) {
+        $o .= '<p class="small text-muted">' . $hidden . ' automatic status check' . ($hidden === 1 ? ' is' : 's are') . ' hidden. <a href="' . rmmH($page . '?' . http_build_query($filtered + ['auto' => '1'])) . '">Show ' . ($hidden === 1 ? 'it' : 'them') . '</a></p>';
     }
     if ($items === []) {
-        return $o . rmmxEmpty('history', 'Nothing yet', 'Scans and checks appear here after they are requested. Start one from ClamAV.', '<a class="btn btn-primary" href="/agent/security_clamav.php?client_id=' . $clientId . '">Open ClamAV</a>');
+        return $o . rmmxEmpty('history', $kind !== '' || $state !== '' ? 'Nothing matches' : 'Nothing yet', 'Scans and checks appear here after they are requested. Start one from ClamAV.', '<a class="btn btn-primary" href="/agent/security_clamav.php?client_id=' . $clientId . '">Open ClamAV</a>');
     }
     $names = rivetSecDevices($ctx['mysqli'], array_map(static fn (array $x): int => (int) $x['device_id'], $items));
     $rows = [];
@@ -1728,20 +1782,20 @@ function rivetSecScansPage(array $ctx, array $clients, int $clientId, array $get
         $st = (string) ($x['state'] ?? '');
         $word = $st === '' ? 'Unknown' : ucfirst(str_replace('_', ' ', $st));
         $pill = rivetRmmUiPill(match ($st) { 'succeeded' => 'ok', 'failed', 'timed_out', 'refused' => 'crit', '' => 'off', default => 'warn' }, $word);
-        $inf = $x['infected_files'] ?? null;
-        $files = ($x['scanned_files'] ?? null) !== null ? (int) $x['scanned_files'] . ($inf ? ' <span class="text-danger">(' . (int) $inf . ' infected)</span>' : '') : '-';
+        $inf = $x['infected_files'];
+        $files = $x['scanned_files'] !== null ? (int) $x['scanned_files'] . ($inf ? ' <span class="text-danger">(' . (int) $inf . ' infected)</span>' : '') : '-';
         $computer = $names[(int) $x['device_id']]['hostname'] ?? '';
         $k = (string) $x['kind'];
-        $summary = rmmH(mb_substr((string) ($x['summary'] ?? ''), 0, 200));
-        $rows[] = ['cells' => [rmmxWhen($x['requested_at'] ?? null), rivetSecDeviceLink($names, (int) $x['device_id']), rmmH(ucfirst($k)), rmmH(ucfirst((string) ($x['source'] ?? ''))), $pill, $files, $summary],
-            'sort' => [strtotime((string) ($x['requested_at'] ?? '')) ?: 0, $computer, $k, (string) ($x['source'] ?? ''), $st, (int) ($x['scanned_files'] ?? 0), (string) ($x['summary'] ?? '')],
-            'filters' => ['kind' => $k, 'state' => $st],
-            'detail' => '<div class="mb-3">' . $pill . '</div>' . rivetSecDl(['Computer' => rivetSecDeviceLink($names, (int) $x['device_id']), 'Kind' => rmmH(ucfirst($k)), 'Requested' => rmmxWhen($x['requested_at'] ?? null), 'Files' => $files, 'Summary' => $summary]),
+        $summary = rmmH(mb_substr((string) $x['summary'], 0, 200));
+        $rows[] = ['cells' => [rmmxWhen($x['requested_at']), rivetSecDeviceLink($names, (int) $x['device_id']), rmmH(ucfirst($k)), rmmH(ucfirst((string) $x['source'])), $pill, $files, $summary],
+            'detail' => '<div class="mb-3">' . $pill . '</div>' . rivetSecDl(['Computer' => rivetSecDeviceLink($names, (int) $x['device_id']), 'Kind' => rmmH(ucfirst($k)), 'Requested' => rmmxWhen($x['requested_at']), 'Files' => $files, 'Summary' => $summary]),
             'title' => ucfirst($k) . ($computer !== '' ? ' - ' . $computer : '')];
     }
-    $o .= rmmxDataTable(['stack' => true, 'id' => 'sec-scans', 'label' => 'requests', 'rows' => $rows, 'per_page' => 25, 'search' => 'Search computer or summary...',
-        'cols' => [['label' => 'Requested', 'sort' => 'date'], ['label' => 'Computer', 'sort' => 'text', 'class' => 'rmmx-nowrap'], ['label' => 'Kind', 'sort' => 'text'], ['label' => 'Source', 'sort' => 'text', 'hide' => true], ['label' => 'Result', 'sort' => 'text'], ['label' => 'Files', 'sort' => 'num', 'hide' => true], ['label' => 'Summary', 'class' => 'rmmx-msg', 'hide' => true]],
-        'filters' => [['key' => 'kind', 'label' => 'Kind'], ['key' => 'state', 'label' => 'Result']]]);
+    // The filters, the paging and the total are the server's, so the table itself neither searches nor sorts (it would only see this page).
+    $o .= rmmxDataTable(['stack' => true, 'toolbar' => false, 'id' => 'sec-scans', 'label' => 'requests', 'rows' => $rows, 'per_page' => 50,
+        'cols' => [['label' => 'Requested'], ['label' => 'Computer', 'class' => 'rmmx-nowrap'], ['label' => 'Kind'], ['label' => 'Source', 'hide' => true], ['label' => 'Result'], ['label' => 'Files', 'hide' => true], ['label' => 'Summary', 'class' => 'rmmx-msg', 'hide' => true]]]);
+    $base = $page . '?' . http_build_query($filtered);
 
-    return $o . ($total > count($items) ? '<p class="small text-muted mt-2">Showing the newest ' . count($items) . ' of ' . $total . '.</p>' : '');
+    return $o . '<div class="d-flex mt-2" style="gap:8px">' . ($off > 0 ? '<a class="btn btn-sm btn-outline-secondary" href="' . rmmH($base . '&offset=' . max(0, $off - 50)) . '">Newer</a>' : '')
+        . ($off + 50 < $total ? '<a class="btn btn-sm btn-outline-secondary" href="' . rmmH($base . '&offset=' . ($off + 50)) . '">Older</a>' : '') . '<span class="text-muted small align-self-center">' . $total . ' in all</span></div>';
 }
