@@ -1212,7 +1212,7 @@ function rivetSecLineDiff(string $old, string $new): string
             $o .= rmmH($a[$i]) . "\n";
             $i++;
             $j++;
-        } elseif ($j < $m && ($i >= $n || $l[$i][$j + 1] >= $l[$i + 1][$j])) {
+        } elseif ($j < $m && ($i >= $n || $l[$i][$j + 1] > $l[$i + 1][$j])) {
             $o .= '<span class="rmmx-diff-add">+ ' . rmmH($b[$j]) . '</span>';
             $j++;
             $changed++;
@@ -1255,26 +1255,39 @@ function rivetSecCfgRevisionsPage(array $ctx, array $clients, int $clientId, int
     if ($items === []) {
         return $o . rmmxEmpty('history', 'No revisions yet', 'Publish the draft in the Editor to make the first one.');
     }
+    $read = function (int $id) use ($ctx, $clientId): ?array {
+        $rv = rivetSecApi($ctx, 'GET', ['security_config', 'revisions', $id], ['client_id' => (string) $clientId]);
+
+        return $rv['ok'] && is_array($rv['data']) ? $rv['data'] : null;
+    };
+    // The newest 15 get a diff in their drawer; one more body is read so the 15th has something to compare against.
     $bodies = [];
-    foreach (array_slice($items, 0, 15) as $v) {
-        $rv0 = rivetSecApi($ctx, 'GET', ['security_config', 'revisions', (int) $v['id']], ['client_id' => (string) $clientId]);
-        $bodies[(int) $v['id']] = $rv0['ok'] ? (string) ($rv0['data']['body'] ?? '') : null;
+    foreach (array_slice($items, 0, 16) as $v) {
+        $rv0 = $read((int) $v['id']);
+        $bodies[(int) $v['id']] = $rv0 !== null ? (string) ($rv0['body'] ?? '') : null;
     }
+    $changes = function (?array $prev, ?string $pb, string $body): string {
+        if ($prev !== null && $pb === null) {
+            return '<h3 class="h6 mt-3">Full settings</h3><pre>' . rmmH($body) . '</pre>';
+        }
+
+        return '<h3 class="h6 mt-3">' . ($prev !== null ? 'Changes from revision ' . (int) $prev['number'] : 'First revision') . '</h3>' . rivetSecLineDiff($prev !== null ? (string) $pb : '', $body)
+            . '<h3 class="h6 mt-3">Full settings</h3><pre>' . rmmH($body) . '</pre>';
+    };
+    $base = $page . '?client_id=' . $clientId . '&profile_id=' . $profileId;
     $byNumber = [];
     foreach ($items as $v) {
         $byNumber[(int) $v['number']] = $v;
     }
     $rows = [];
-    foreach ($items as $v) {
+    foreach ($items as $i => $v) {
         $ap = is_array($v['approval'] ?? null) ? $v['approval'] : [];
         $apSt = (string) ($ap['status'] ?? '');
         $prev = $byNumber[(int) $v['number'] - 1] ?? null;
         $body = $bodies[(int) $v['id']] ?? null;
-        $diff = '<p class="text-muted small">Open the revision to read it.</p>';
-        if ($body !== null) {
-            $pb = $prev !== null ? ($bodies[(int) $prev['id']] ?? null) : '';
-            $diff = '<h3 class="h6 mt-3">' . ($prev !== null ? 'Changes from revision ' . (int) $prev['number'] : 'First revision') . '</h3>' . ($pb === null ? '<pre>' . rmmH($body) . '</pre>' : rivetSecLineDiff($prev !== null ? $pb : '', $body))
-                . '<h3 class="h6 mt-3">Full settings</h3><pre>' . rmmH($body) . '</pre>';
+        $diff = '<p class="mt-3"><a class="btn btn-sm btn-outline-secondary" href="' . rmmH($base . '&revision_id=' . (int) $v['id']) . '#rmmx-revision">Show the changes in revision ' . (int) $v['number'] . '</a></p>';
+        if ($i < 15 && $body !== null) {
+            $diff = $changes($prev, $prev !== null ? ($bodies[(int) $prev['id']] ?? null) : '', $body);
         }
         $rows[] = ['cells' => ['<strong>' . (int) $v['number'] . '</strong>', rmmH((string) ($v['created_by_role'] ?? '')), rmmxWhen($v['created_at'] ?? null), '<span class="font-monospace small">' . rmmH(substr((string) $v['content_hash'], 0, 12)) . '</span>',
                 rivetSecCfgStatusPill($apSt) . (($ap['reason'] ?? '') !== '' ? '<div class="small text-muted">' . rmmH((string) $ap['reason']) . '</div>' : '')],
@@ -1285,10 +1298,16 @@ function rivetSecCfgRevisionsPage(array $ctx, array $clients, int $clientId, int
     $o .= rmmxTabCounts(['config_revisions.php' => count($rows)]) . rmmxDataTable(['id' => 'cfg-revisions', 'label' => 'revisions', 'rows' => $rows, 'per_page' => 15, 'search' => 'Search revisions...',
         'cols' => [['label' => '#', 'sort' => 'num'], ['label' => 'Published by', 'sort' => 'text', 'hide' => true], ['label' => 'When', 'sort' => 'date'], ['label' => 'Fingerprint', 'hide' => true], ['label' => 'Approval', 'sort' => 'text']],
         'filters' => [['key' => 'approval', 'label' => 'Approval'], ['key' => 'by', 'label' => 'Published by']], 'detail_label' => 'Diff']);
+    if (count($items) >= 50) {
+        $o .= '<p class="text-muted small">Only the newest 50 revisions are listed.</p>';
+    }
     if ($revisionId > 0) {
-        $rv = rivetSecApi($ctx, 'GET', ['security_config', 'revisions', $revisionId], ['client_id' => (string) $clientId]);
-        if ($rv['ok'] && (int) ($rv['data']['profile_id'] ?? 0) === $profileId) {
-            $o .= '<div class="card"><div class="card-header"><h4 class="card-title mb-0">Revision ' . (int) $rv['data']['number'] . '</h4></div><div class="card-body"><pre class="mb-0" style="white-space:pre-wrap">' . rmmH((string) ($rv['data']['body'] ?? '')) . '</pre></div></div>';
+        $sel = $read($revisionId);
+        if ($sel !== null && (int) ($sel['profile_id'] ?? 0) === $profileId) {
+            $prev = $byNumber[(int) $sel['number'] - 1] ?? null;
+            $pr = $prev !== null ? $read((int) $prev['id']) : null;
+            $o .= '<div class="card rmmx-revision" id="rmmx-revision"><div class="card-header"><h4 class="card-title mb-0">Revision ' . (int) $sel['number'] . '</h4></div><div class="card-body">'
+                . $changes($prev, $prev === null ? '' : ($pr !== null ? (string) ($pr['body'] ?? '') : null), (string) ($sel['body'] ?? '')) . '</div></div>';
         }
     }
 

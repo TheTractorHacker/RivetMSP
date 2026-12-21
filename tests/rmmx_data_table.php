@@ -11,7 +11,7 @@ $h = rmmxDataTable(['id' => 't1', 'label' => 'things', 'cols' => [['label' => 'N
     'filters' => [['key' => 'state', 'label' => 'State']]]);
 $ok('table has an id, sortable headers with aria-sort, a search box', str_contains($h, 'id="t1"') && substr_count($h, 'aria-sort="none"') === 2 && str_contains($h, 'data-dt-search'));
 $ok('filter options are derived from the rows', str_contains($h, '<option value="open">Open</option>') && str_contains($h, '<option value="done">Done</option>'));
-$ok('row data is on the row; a row with a detail gets a template and a Details button, one without does not', str_contains($h, 'data-f-state="open"') && substr_count($h, '<template>') === 1 && substr_count($h, 'rmmx-dt-open') === 1);
+$ok('row data is on the row; a row with a detail gets a template and a Details button, one without does not', str_contains($h, 'data-f-state="open"') && substr_count($h, '<template>') === 1 && substr_count($h, 'rmmx-dt-open"') === 1);
 $ok('cells are caller-escaped HTML, titles are escaped', str_contains($h, 'data-title="T&lt;1&gt;"'));
 $ok('hidden-on-phone columns carry the class on head and cells', substr_count($h, 'rmmx-hide-sm') === 3);
 $ok('no rows: the empty state, not a table', !str_contains(rmmxDataTable(['id' => 'e', 'label' => 'x', 'cols' => [], 'rows' => [], 'empty_title' => 'Nothing here']), '<table') && str_contains(rmmxDataTable(['id' => 'e', 'label' => 'x', 'cols' => [], 'rows' => [], 'empty_title' => 'Nothing here']), 'Nothing here'));

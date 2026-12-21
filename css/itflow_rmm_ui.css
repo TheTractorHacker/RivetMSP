@@ -284,12 +284,17 @@ tr[hidden] { display: none; }
 .rmmx-drawer-body dl { display: grid; grid-template-columns: 9rem minmax(0, 1fr); gap: .5rem 1rem; margin: 0 0 1rem; }
 .rmmx-drawer-body dt { color: var(--bs-secondary-color, #5d6f76); font-weight: 600; font-size: .82rem; }
 .rmmx-drawer-body dd { margin: 0; overflow-wrap: anywhere; }
-.rmmx-drawer-body pre { max-height: 22rem; overflow: auto; padding: .75rem; border: 1px solid var(--if-border, #e6ebee); border-radius: 8px; background: var(--bs-tertiary-bg, #f4f6f8); font-size: .8rem; white-space: pre-wrap; }
-.rmmx-drawer-body .rmmx-diff-add { background: rgba(46, 160, 67, .18); display: block; }
-.rmmx-drawer-body .rmmx-diff-del { background: rgba(194, 39, 45, .16); display: block; }
+.rmmx-drawer-body pre { color: var(--bs-body-color); max-height: 22rem; overflow: auto; padding: .75rem; border: 1px solid var(--if-border, #e6ebee); border-radius: 8px; background: var(--bs-tertiary-bg, #f4f6f8); font-size: .8rem; white-space: pre-wrap; }
+.rmmx-revision pre { color: var(--bs-body-color); background: var(--bs-tertiary-bg, #f4f6f8); white-space: pre-wrap; }
+.rmmx-diff-add { background: rgba(46, 160, 67, .18); display: block; }
+.rmmx-diff-del { background: rgba(194, 39, 45, .16); display: block; }
 body.rmmx-drawer-open { overflow: hidden; }
 @media (max-width: 767.98px) {
   .rmmx-hide-sm { display: none !important; }
+  /* Phones: the row button is the chevron alone (its label stays for screen readers) so it never runs off the table. */
+  .rmmx-dt-table th, .rmmx-dt-table td { padding-left: .5rem; padding-right: .5rem; }
+  .rmmx-dt-open-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .rmmx-dt-open i { margin: 0 !important; }
   .rmmx-drawer-body dl { grid-template-columns: 1fr; gap: .15rem; }
   .rmmx-drawer-body dd { margin-bottom: .6rem; }
 }
