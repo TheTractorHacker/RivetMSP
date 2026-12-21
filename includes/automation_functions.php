@@ -271,7 +271,7 @@ function automationExecuteAction($mysqli, array $action, array &$context, array 
                     $body    = (string) $trow['ticket_details'];
                 }
             }
-            $body = trim(strip_tags($body));
+            $body = trim(ticketPlainText($body));
 
             // Build name -> id maps for validation. Categories and technicians are
             // company-wide; priorities are the fixed ticket enum.
@@ -381,7 +381,7 @@ function automationExecuteAction($mysqli, array $action, array &$context, array 
                     $body    = (string) $trow['ticket_details'];
                 }
             }
-            $body = trim(strip_tags($body));
+            $body = trim(ticketPlainText($body));
 
             $valid_sentiments = ['positive', 'neutral', 'negative', 'frustrated', 'urgent'];
 

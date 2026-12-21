@@ -228,16 +228,35 @@ function rivetRunAutomationRule($mysqli, int $ruleId, string $event, array $cont
     return $result;
 }
 
+/**
+ * Puts event values into an administrator's HTML template as text. Inside a tag (an attribute) quotes are encoded too, so a value cannot leave the attribute;
+ * in body text they stay as typed, so readers of the stored text see them as written.
+ */
+function rivetEventTicketHtml(string $template, array $context): string
+{
+    $parts = preg_split('/(<(?:[^<>"\']|"[^"]*"|\'[^\']*\')*>)/', $template, -1, PREG_SPLIT_DELIM_CAPTURE) ?: [$template];
+    $out = '';
+    foreach ($parts as $i => $part) {
+        $inTag = $i % 2 === 1 || str_contains($part, '<');   // an unfinished tag is treated as a tag
+        $values = array_map(static fn ($v): string => $inTag ? htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8') : nl2br(htmlspecialchars((string) $v, ENT_NOQUOTES, 'UTF-8')), $context);
+        $out .= (string) \RivetCore\Automation\AutomationExecutor::interpolate(['details' => $part], $values)['details'];
+    }
+
+    return $out;
+}
+
 /** @return array<string, callable> */
 function rivetAutomationActionHandlers($mysqli, string $ruleName): array
 {
     return [
         'create_ticket' => static function (array $cfg, array $ctx, array $rule = []) use ($mysqli, $ruleName) {
-            // The administrator's template is HTML; what the event supplies is text, so it is escaped before it goes into the body.
+            // The administrator's template is kept as written; what the event supplies is text, so only those values are cleaned before they go in.
             $template = json_decode((string) ($rule['action_config_json'] ?? ''), true);
-            $escaped = array_map(static fn ($v): string => nl2br(htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8')), $ctx);
-            $cfg['details'] = (string) (\RivetCore\Automation\AutomationExecutor::interpolate(['details' => (string) (is_array($template) ? ($template['details'] ?? '') : '')], $escaped)['details']);
-            $cfg['subject'] = strtr((string) $cfg['subject'], '<>', '()');
+            $cfg['details'] = rivetEventTicketHtml((string) (is_array($template) ? ($template['details'] ?? '') : ''), $ctx);
+            if (is_string($template['subject'] ?? null)) {
+                $plain = array_map(static fn ($v): string => strtr((string) $v, '<>', '()'), $ctx);
+                $cfg['subject'] = (string) \RivetCore\Automation\AutomationExecutor::interpolate(['subject' => $template['subject']], $plain)['subject'];
+            }
             $id = rivetCreateAutomationTicket($mysqli, (string) $cfg['subject'], (string) ($cfg['details'] ?? ''), (string) ($cfg['priority'] ?? 'Low'), (int) ($cfg['client_id'] ?? 0), 'Automation: ' . $ruleName);
 
             return "created ticket #$id";
