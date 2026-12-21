@@ -3,7 +3,7 @@
 This file documents all notable changes made to ITFlow.
 
 ## [Unreleased]
-- **Phones:** Assets, RMM Assets and Users show one card per row; the Assets filters sit behind a Filters button; Ticket Views is collapsed; on an asset the breadcrumb and New / Link / Manage come first. The ticket list fits a 1440px screen (Board, Billable, CSAT and Tags show from 1700px), and RMM Assets uses the shared tiles.
+- **Phones:** Assets, RMM Assets and Users show one card per row; the Assets filters sit behind a Filters button; Ticket Views is collapsed; on an asset the breadcrumb and New / Link / Manage come first. The ticket list fits 1440px and 1280px screens (below 1600px Board, Billable, CSAT and Tags sit under the subject; the views panel has a Show views button), and RMM Assets uses the shared tiles.
 - **A revision whose profile was deleted can be rejected but not approved**, from the page or the API.
 - **Smaller Security fixes:** the Wazuh tab shows matched computers and gives administrators a Test button, Scan history can be searched by computer name, and Drift says when no per-file report has arrived.
 - **Phones:** the RMM Assets filter bar no longer widens the page (Apply was cut off on desktops too), and the script list and starter policies show one card per row instead of squeezed columns.
