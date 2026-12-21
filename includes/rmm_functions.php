@@ -92,9 +92,12 @@ function createTicketFromRmmAlert($mysqli, array $alert, int $created_by, string
     }
     if (!empty($alert['tactical_alert_id'])) { $details_lines[] = "Alert ID: " . $alert['tactical_alert_id']; }
 
-    $subject     = 'RMM Alert: ' . mb_substr(mb_scrub((string) ($alert['message'] ?? ''), 'UTF-8'), 0, 200, 'UTF-8');
+    // Alert, device and user names are plain text from the endpoint. The subject is also placed into e-mails, so it carries no angle brackets.
+    $subject     = 'RMM Alert: ' . strtr(mb_substr(mb_scrub((string) ($alert['message'] ?? ''), 'UTF-8'), 0, 200, 'UTF-8'), '<>', '()');
     $subject_esc = mysqli_real_escape_string($mysqli, $subject);
-    $details_esc = mysqli_real_escape_string($mysqli, implode("\n", $details_lines));
+    // ticket_details is rendered as HTML (agent, portal and guest views): every line is escaped, so it shows as written.
+    $details_html = implode("<br>\n", array_map(static fn (string $l): string => nl2br(htmlspecialchars(mb_scrub($l, 'UTF-8'), ENT_QUOTES, 'UTF-8')), $details_lines));
+    $details_esc = mysqli_real_escape_string($mysqli, $details_html);
     $source_esc  = mysqli_real_escape_string($mysqli, $source);
     $priority_esc = mysqli_real_escape_string($mysqli, $priority);
 
