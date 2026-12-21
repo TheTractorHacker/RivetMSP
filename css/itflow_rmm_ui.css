@@ -303,6 +303,16 @@ body.rmmx-drawer-open { overflow: hidden; }
 .rmmx-table tr.rmmx-row-crit > td:first-child { box-shadow: inset 3px 0 0 #c2272d; }
 
 .rmmx-table td.rmmx-nowrap { white-space: nowrap; }
+/* Green outline buttons (Resolve, Not a threat) were too faint on white. */
+:root:not([data-bs-theme="dark"]) .rmmx-dt .btn-outline-success, :root:not([data-bs-theme="dark"]) .rmmx-drawer .btn-outline-success { color: #146c2e; border-color: #146c2e; }
+:root:not([data-bs-theme="dark"]) .rmmx-dt .btn-outline-success:hover, :root:not([data-bs-theme="dark"]) .rmmx-drawer .btn-outline-success:hover { background: #146c2e; color: #fff; }
+@media (max-width: 767.98px) {
+  /* Phones: the summary tiles are two short columns, not a screenful. */
+  .rmmx-kpis { gap: .5rem; }
+  .rmmx-kpis .rmmx-kpi { min-height: 0; padding: .5rem .6rem; gap: .5rem; }
+  .rmmx-kpis .rmmx-kpi-icon { display: none; }
+  .rmmx-kpis .rmmx-kpi-value { font-size: 1.35rem; }
+}
 .rmmx-toolbar .rmmx-filters-btn { display: none; }
 .rmmx-filters-n { display: inline-block; min-width: 1.4rem; padding: 0 .35rem; border-radius: 999px; background: var(--bs-primary, #206bc4); color: #fff; font-size: .75rem; line-height: 1.4rem; text-align: center; }
 .rmmx-filters-n[hidden] { display: none; }
@@ -327,3 +337,5 @@ body.rmmx-drawer-open { overflow: hidden; }
   .rmmx-dt-table.rmmx-dt-stack tbody td.rmmx-nowrap { order: 3; white-space: normal; }
   .rmmx-dt-table.rmmx-dt-stack tbody td.rmmx-dt-act { order: 1; margin-left: auto; width: auto; }
 }
+/* Scan history is paged by the server: the table's own "Showing 1-50 of 50" would contradict the total. */
+#sec-scans .rmmx-dt-foot { display: none; }
