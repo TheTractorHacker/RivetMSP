@@ -793,7 +793,7 @@ function rivetSecFindingsPage(array $vm, array $ctx, array $clients, bool $threa
  */
 function rivetSecClamavView(array $ctx, int $clientId): array
 {
-    $vm = ['error' => '', 'client_id' => $clientId, 'devices' => [], 'capped' => false];
+    $vm = ['error' => '', 'client_id' => $clientId, 'devices' => [], 'capped' => false, 'needs_update' => 0];
     if ($clientId < 1) {
         return $vm;
     }
@@ -819,6 +819,17 @@ function rivetSecClamavView(array $ctx, int $clientId): array
                 'reported' => $s !== null, 'version' => $s['installed_version'] ?? null, 'health' => (string) ($s['service_health'] ?? 'unknown'), 'sig_age' => isset($s['signatures_age_seconds']) ? (int) $s['signatures_age_seconds'] : null,
                 'last_seen' => !empty($s['last_seen']) ? gmdate('Y-m-d H:i:s', (int) strtotime((string) $s['last_seen'])) . ' UTC' : ''];
         }
+        // Computers whose agent does not announce ClamAV support: no status or scan can ever reach them until the agent is updated.
+        $u = mysqli_query($ctx['mysqli'], 'SELECT d.device_id FROM endpoint_agent_devices d WHERE d.client_id = ' . $clientId . ' AND d.revoked_at IS NULL AND d.retired_at IS NULL'
+            . " AND NOT EXISTS (SELECT 1 FROM rmm_device_state r WHERE r.device_id = d.device_id AND r.capabilities_json LIKE '%\"clamav:status\"%')");
+        $old = [];
+        while ($u && ($x = mysqli_fetch_row($u))) {
+            $old[(int) $x[0]] = true;
+        }
+        $vm['needs_update'] = count($old);
+        foreach ($vm['devices'] as $i => $d) {
+            $vm['devices'][$i]['needs_update'] = isset($old[$d['device_id']]);
+        }
     } catch (\Throwable $e) {
         error_log('ClamAV view failed: ' . get_class($e) . ': ' . $e->getMessage());
         $vm['error'] = 'ClamAV data could not be read. Run Update Database (the ClamAV tables come from RivetCore migration 0068).';
@@ -843,6 +854,12 @@ function rivetSecClamavPage(array $vm, array $ctx, array $clients): string
     }
     $manage = rivetSecCan($ctx, 'security.manage', $vm['client_id']);
     $return = $page . '?client_id=' . $vm['client_id'];
+    if ($vm['needs_update'] > 0) {
+        $n = $vm['needs_update'];
+        $o .= '<div class="alert alert-warning d-flex flex-wrap align-items-center" role="status" style="gap:.75rem"><span class="me-auto"><strong>' . $n . ' computer' . ($n === 1 ? ' needs' : 's need') . ' an agent update.</strong> '
+            . ($n === 1 ? 'Its agent does' : 'Their agents do') . ' not report ClamAV support, so ' . ($n === 1 ? 'it' : 'they') . ' cannot be checked or scanned.</span>'
+            . (!empty($GLOBALS['session_is_admin']) ? '<a class="btn btn-sm btn-outline-secondary" href="/admin/settings_endpoint_agent.php#agent-build">Open agent builds</a>' : '<span class="small">An administrator can build and roll out a current agent.</span>') . '</div>';
+    }
     $never = count(array_filter($vm['devices'], static fn (array $d): bool => !$d['reported']));
     $healthy = count(array_filter($vm['devices'], static fn (array $d): bool => $d['reported'] && $d['health'] === 'ok' && !($d['sig_age'] !== null && $d['sig_age'] > 259200)));
     $attention = count($vm['devices']) - $never - $healthy;
@@ -859,7 +876,7 @@ function rivetSecClamavPage(array $vm, array $ctx, array $clients): string
         $name = rmmH($d['hostname'] !== '' ? $d['hostname'] : 'Device ' . $d['device_id']);
         $host = $d['asset_id'] > 0 ? '<a href="/agent/asset_details.php?asset_id=' . $d['asset_id'] . '">' . $name . '</a>' : $name;
         if (!$d['reported']) {
-            $state = rivetRmmUiPill('off', 'Never checked');
+            $state = !empty($d['needs_update']) ? rivetRmmUiPill('warn', 'Agent needs an update') : rivetRmmUiPill('off', 'Never checked');
             $ver = '<span class="text-muted">-</span>';
             $sig = '<span class="text-muted">-</span>';
         } else {
