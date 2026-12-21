@@ -6,7 +6,7 @@
  * Settings live in the small key/value table `security_settings` (not in `settings`, which is at MariaDB's row-size limit).
  * Every key has a default here, so a missing table (before the database update has run) or a missing row reads as the default.
  *
- *   password_min_length     12     shortest staff password (8..128)
+ *   password_min_length     12     shortest password that can be set (12..128)
  *   password_hibp_check     0      1 = reject passwords found in the Have I Been Pwned range data (k-anonymity; fails OPEN)
  *   mfa_policy              off    off | admins | all  (who must have TOTP two-factor)
  *   mfa_grace_days          7      days a user who is required but not enrolled may still sign in
@@ -91,14 +91,24 @@ if (!function_exists('secSetting')) {
 
     function secSettingInt(string $key, ?mysqli $mysqli = null): int
     {
-        return (int) secSetting($key, $mysqli);
+        $v = (int) secSetting($key, $mysqli);
+
+        // a row stored before the floor rose still reads as the floor, so hints and checks agree
+        return $key === 'password_min_length' ? max(secBaselineMinPasswordLength(), $v) : $v;
+    }
+
+    /** The baseline's password length floor (RivetCore SecurityBaseline::MIN_PASSWORD_LENGTH); 12 when Core is not loaded. */
+    function secBaselineMinPasswordLength(): int
+    {
+        return class_exists(\RivetCore\Security\SecurityBaseline::class) ? \RivetCore\Security\SecurityBaseline::MIN_PASSWORD_LENGTH : 12;
     }
 
     /** Clamp / validate a value for a key; returns the string to store. */
     function secSettingNormalize(string $key, $value): string
     {
         switch ($key) {
-            case 'password_min_length':   return (string) max(8, min(128, (int) $value));
+            // RivetCore security baseline: the floor is SecurityBaseline::MIN_PASSWORD_LENGTH (12), never lower; a value above 128 is clamped.
+            case 'password_min_length':   return (string) max(secBaselineMinPasswordLength(), min(128, (int) $value));
             case 'password_hibp_check':
             case 'calendar_legacy_links':
             case 'remember_me_skips_mfa': return ((int) $value) === 1 ? '1' : '0';
@@ -448,7 +458,8 @@ if (!function_exists('secSetting')) {
      */
     function secPasswordPolicyError(string $password, array $who = [], ?mysqli $mysqli = null, ?callable $fetcher = null): ?string
     {
-        $min = secSettingInt('password_min_length', $mysqli);
+        // Only new passwords are checked: an existing shorter one keeps signing in.
+        $min = max(secBaselineMinPasswordLength(), secSettingInt('password_min_length', $mysqli));
         if (mb_strlen($password) < $min) {
             return "The password must be at least $min characters long.";
         }
@@ -548,8 +559,26 @@ if (!function_exists('secSetting')) {
         }
         $graceEnds = null;
         if (!$byFlag) {
-            $since = (int) strtotime((string) secSetting('mfa_policy_since', $mysqli));
-            $start = max($since, (int) strtotime((string) $u['user_created_at']));
+            // both stamps are DATETIMEs written in the COMPANY zone; read them in that zone whatever date.timezone PHP runs with (the web and
+            // the mobile sign-in set the company zone, api/v1/index.php, api/v2, KB media and push did not, so the grace end moved by hours between them)
+            $tzRow = mysqli_fetch_assoc(mysqli_query($mysqli, 'SELECT config_timezone FROM settings WHERE company_id = 1'));
+            try {
+                $zone = new DateTimeZone((string) ($tzRow['config_timezone'] ?? '') !== '' ? (string) $tzRow['config_timezone'] : 'UTC');
+            } catch (Throwable $e) {
+                $zone = new DateTimeZone('UTC');
+            }
+            $parse = static function (string $v) use ($zone): int {
+                if ($v === '' || str_starts_with($v, '0000')) {
+                    return 0;
+                }
+                try {
+                    return (new DateTimeImmutable($v, $zone))->getTimestamp();
+                } catch (Throwable $e) {
+                    return 0;
+                }
+            };
+            $since = $parse((string) secSetting('mfa_policy_since', $mysqli));
+            $start = max($since, $parse((string) $u['user_created_at']));
             $graceEnds = $start + secSettingInt('mfa_grace_days', $mysqli) * 86400;
         }
         $inGrace = !$enrolled && $graceEnds !== null && $now < $graceEnds;

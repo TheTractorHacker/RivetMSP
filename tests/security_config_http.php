@@ -90,6 +90,25 @@ if ($mgrWaits) {
 $ok('admin edits', str_contains($b, '"success":true'));
 [, , $b] = $act('ada', ['action' => 'config_profile_publish', 'client_id' => 5, 'profile_id' => $pid], 'config_editor');
 $ok('super admin publish needs no approval', str_contains($b, '"success":true') && !str_contains($b, 'waits for approval'));
+// More than 15 revisions: the newest 15 carry a diff (the 15th included), older ones link to theirs.
+for ($n = 101; $n <= 120; $n++) {
+    $body = "{\n\"clamd.MaxThreads\": $n\n}"; $hs = hash('sha256', $body);
+    $m->query("INSERT INTO security_config_revision SET client_id = 5, profile_id = $pid, number = $n, provider = 'clamav', schema_version = 1, format = 'json', layer = 'client', layer_ref = '', body = '" . $m->real_escape_string($body) . "', content_hash = '$hs', created_by = $tid, created_by_role = 'technician', created_at = NOW()");
+    $last = (int) $m->insert_id; if ($n === 101) { $oldId = $last; }
+}
+[, , $b] = scratchHttp($app, 'GET', "/admin/config_revisions.php?client_id=5&profile_id=$pid", null, 'lee');
+$ok('the 15th newest revision (106) shows its changes, not only its settings', str_contains($b, 'Changes from revision 105') && str_contains($b, 'MaxThreads&quot;: 105'));
+$ok('an older revision links to its changes', str_contains($b, "revision_id=$oldId#rmmx-revision") && !str_contains($b, 'Open the revision to read it'));
+[, , $b] = scratchHttp($app, 'GET', "/admin/config_revisions.php?client_id=5&profile_id=$pid&revision_id=$last", null, 'lee');
+$ok('the selected revision is shown with its changes', str_contains($b, 'id="rmmx-revision"') && str_contains($b, 'rmmx-diff-add'));
+// More than 50 revisions: the oldest listed one has no predecessor in the list and must not be called the first.
+for ($n = 121; $n <= 170; $n++) {
+    $body = "{\n\"clamd.MaxThreads\": $n\n}"; $hs = hash('sha256', $body);
+    $m->query("INSERT INTO security_config_revision SET client_id = 5, profile_id = $pid, number = $n, provider = 'clamav', schema_version = 1, format = 'json', layer = 'client', layer_ref = '', body = '" . $m->real_escape_string($body) . "', content_hash = '$hs', created_by = $tid, created_by_role = 'technician', created_at = NOW()");
+    if ($n === 121) { $edge = (int) $m->insert_id; }
+}
+[, , $b] = scratchHttp($app, 'GET', "/admin/config_revisions.php?client_id=5&profile_id=$pid&revision_id=$edge", null, 'lee');
+$ok('past 50 revisions: the list says it is cut, the oldest listed says it cannot compare, not "First revision"', str_contains($b, 'Only the newest 50 revisions are listed') && str_contains($b, 'comparison with revision 120 is not available') && !str_contains($b, 'First revision'));
 [, , $b] = $act('lee', ['action' => 'nope', 'client_id' => 5]);
 $ok('unknown action refused', str_contains($b, '"success":false'));
 [, , $b] = $act('lee', ['action' => 'config_profile_delete', 'client_id' => 5, 'profile_id' => $pid]);

@@ -191,7 +191,7 @@ function rmmxDataTable(array $o): string
             $h .= '<td' . ($cls !== '' ? ' class="' . rmmxH($cls) . '"' : '') . '>' . $cell . '</td>';
         }
         if ($hasDetail) {
-            $h .= '<td class="rmmx-dt-act">' . (($r['detail'] ?? '') !== '' ? '<template>' . $r['detail'] . '</template><button type="button" class="btn btn-sm btn-outline-secondary rmmx-dt-open" aria-haspopup="dialog"><i class="fas fa-chevron-right me-1" aria-hidden="true"></i>' . rmmxH($o['detail_label'] ?? 'Details') . '</button>' : '') . '</td>';
+            $h .= '<td class="rmmx-dt-act">' . (($r['detail'] ?? '') !== '' ? '<template>' . $r['detail'] . '</template><button type="button" class="btn btn-sm btn-outline-secondary rmmx-dt-open" aria-haspopup="dialog"><i class="fas fa-chevron-right me-1" aria-hidden="true"></i><span class="rmmx-dt-open-label">' . rmmxH($o['detail_label'] ?? 'Details') . '</span></button>' : '') . '</td>';
         }
         $h .= '</tr>';
     }
