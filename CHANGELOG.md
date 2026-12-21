@@ -9,6 +9,11 @@ This file documents all notable changes made to ITFlow.
 - RMM and script pages: selects use the styled select; scope pickers are searchable; the Run script confirmation lists Script, Version and Runs on.
 - Script page: tidier Versions table, hash chip, compare row and run-version select.
 - CRM pipeline: readable tinted amount, probability and stage pills in light and dark.
+- Comet: the "Auto-create tickets" switch now gates ticket creation (it was saved but never read). With it off, alerts are still recorded and notified.
+- Ticket merge: the merged-in text is added under the contact who submitted it, not the technician who merged. Existing merged tickets are unchanged.
+- Tickets list: the Set Category swatches and category dot use the category's own colour.
+- Restore drill: scheduled from the app's own cron.php and set in Admin > Backup (start hour); no server cron line needed.
+- Device Jobs tab: no library script is pre-picked; choose one before Run is enabled.
 - **Threat detections and Findings show every match.** The lists are filtered in the query, so newer findings of another kind no longer push a detection off the page, and a cut list says how many it is showing of how many.
 - **Revision changes cover the whole file.** A change far down a long file is shown, a very large change says it is too large to compare, and a revision whose predecessor is past the 50 listed says so instead of "First revision".
 - **Passwords and two-factor grace.** New passwords need at least 12 characters (existing ones keep working), and the two-factor grace period is counted in the company time zone.

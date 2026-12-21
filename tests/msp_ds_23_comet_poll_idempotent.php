@@ -6,7 +6,8 @@ $mysqli = new mysqli('localhost', getenv('RIVETMSP_TEST_DB_USER'), getenv('RIVET
 $mysqli->query("SET SESSION sql_mode=''");
 $fail = 0; $ok = function (string $n, bool $c) use (&$fail) { echo ($c ? 'ok   ' : 'FAIL ') . $n . "\n"; $fail += $c ? 0 : 1; };
 $src = file_get_contents(__DIR__ . '/../includes/comet.php');
-preg_match('/^function comet_process_job\(.*?^}\n/ms', $src, $m); eval($m[0]);
+foreach (['comet_create_alert_ticket', 'comet_auto_ticket_enabled', 'comet_process_job'] as $fn) { preg_match('/^function ' . $fn . '\(.*?^}\n/ms', $src, $m); eval($m[0]); }
+$config_comet_auto_ticket = 1;
 define('COMET_JOB_FAILED_WARNING', 7001);
 function comet_resolve_device_name($u, $d) { return 'LAPTOP-1'; }
 function comet_is_failed($s) { return $s >= 7000; }
@@ -34,6 +35,15 @@ $new_fail = $fail_job; $new_fail['EndTime'] = time() - 60;
 $ok('a newer failure opens a new ticket', comet_process_job($new_fail)['action'] === 'ticket_created' && $count() === 2);
 $ok('the same failure polled again is not duplicated', comet_process_job($new_fail)['action'] !== 'ticket_created' && $count() === 2);
 $ok('an older success does not close the newer open alert', comet_process_job($succ_job)['action'] === 'stale_job');
+// Auto-create tickets OFF: the alert is recorded, no ticket is made, and a later success closes the alert without touching a ticket
+$config_comet_auto_ticket = 0;
+$before = $count();
+$off_fail = $fail_job; $off_fail['Username'] = 'other';
+$ok('switch off: an alert is recorded', comet_process_job($off_fail)['action'] === 'alert_created');
+$ok('switch off: no ticket is created', $count() === $before);
+$off_succ = $succ_job; $off_succ['Username'] = 'other';
+$ok('switch off: the success resolves the alert, still no ticket or reply', comet_process_job($off_succ)['action'] === 'alert_resolved' && $count() === $before
+    && (int) $mysqli->query("SELECT COUNT(*) FROM ticket_replies WHERE ticket_reply_ticket_id = 0")->fetch_row()[0] === 0);
 $cron = file_get_contents(__DIR__ . '/../cron/cron.php');
 $ok('cron sorts the polled jobs oldest first', str_contains($cron, 'usort($recent_jobs'));
 exit($fail ? 1 : 0);
