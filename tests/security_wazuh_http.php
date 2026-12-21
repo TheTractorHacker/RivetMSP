@@ -70,7 +70,9 @@ $ok('test connection answers with a sentence, no secret, no raw URL query', !str
 
 // ---- the Security menu page is read-only status; technicians and viewers cannot set connections up
 [, , $b] = scratchHttp($app, 'GET', $agentPage . '?client_id=5', null, 'ada');
-$ok('Security > Wazuh (admin): read-only status, no form and no Test button, a link to Administration', str_contains($b, 'wazuh.example.test') && !str_contains($b, 'name="manager_url"') && !str_contains($b, 'Test connection') && str_contains($b, '/admin/settings_security_connections.php?client_id=5') && !str_contains($b, $SECRET));
+$ok('Security > Wazuh (admin): status with matched computers and a Test button, no form, a link to Administration', str_contains($b, 'wazuh.example.test') && !str_contains($b, 'name="manager_url"') && str_contains($b, 'Test connection') && str_contains($b, 'Computers matched') && str_contains($b, '/admin/settings_security_connections.php?client_id=5') && !str_contains($b, $SECRET));
+[, , $wv] = scratchHttp($app, 'GET', $agentPage . '?client_id=5', null, 'vic');
+$ok('a viewer sees the matched count and no Test button', str_contains($wv, 'Computers matched') && !str_contains($wv, 'value="test_integration"'));
 [, , $b] = scratchHttp($app, 'GET', $agentPage . '?client_id=5', null, 'tess');
 $ok('Security > Wazuh (technician): status only, no form, no link (says an administrator sets it up)', str_contains($b, 'wazuh.example.test') && !str_contains($b, 'name="manager_url"') && !str_contains($b, '/admin/settings_security_connections.php') && str_contains($b, 'administrator'));
 [, , $b] = scratchHttp($app, 'GET', $agentPage . '?client_id=6', null, 'tess');
@@ -87,6 +89,9 @@ $post('vic', ['action' => 'save_integration', 'provider' => 'wazuh', 'client_id'
 $ok('a viewer (RMM 1) cannot save either', !str_contains((string) $m->query("SELECT settings_json FROM security_integration WHERE client_id = 5")->fetch_row()[0], 'evil.example'));
 [, , $b] = scratchHttp($app, 'GET', $agentPage . '?client_id=5', null, 'vic');
 $ok('a viewer sees the status', str_contains($b, 'Alpha Co') && str_contains($b, 'wazuh.example.test'));
+[, , $wb] = scratchHttp($app, 'GET', $agentPage . '?client_id=5', null, 'ada');
+[, , $wv] = scratchHttp($app, 'GET', $agentPage . '?client_id=5', null, 'vic');
+$ok('Wazuh tab: matched computers for all, the Test button for administrators only', str_contains($wb, 'Computers matched') && str_contains($wb, 'value="test_integration"') && str_contains($wv, 'Computers matched') && !str_contains($wv, 'value="test_integration"'));
 // delete
 $post('ada', ['action' => 'delete_integration', 'provider' => 'wazuh', 'client_id' => 5]);
 $ok('admin removes the connection', (int) $m->query("SELECT COUNT(*) FROM security_integration WHERE client_id = 5")->fetch_row()[0] === 0);

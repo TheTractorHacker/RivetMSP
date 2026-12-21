@@ -3,6 +3,8 @@
 This file documents all notable changes made to ITFlow.
 
 ## [Unreleased]
+- **A revision whose profile was deleted can be rejected but not approved**, from the page or the API.
+- **Smaller Security fixes:** the Wazuh tab shows matched computers and gives administrators a Test button, Scan history can be searched by computer name, and Drift says when no per-file report has arrived.
 - **Read-only RMM users cannot send ClamAV requests,** from the pages or the API.
 - **ClamAV counts computers that have it.** Overview and ClamAV show "installed on X of Y computers" with five groups (healthy, installed with a problem, not installed, never checked, needs an agent update), and "Devices covered" no longer counts a computer without ClamAV.
 - **Configuration management through the API follows the pages' permission rule.**

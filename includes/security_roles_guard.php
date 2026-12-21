@@ -16,3 +16,12 @@ function rivetSecConfigAllowed(\mysqli $mysqli, int $userId): bool
 {
     return in_array(rivetSecConfigRole($mysqli, $userId), ['super_admin', 'manager'], true);
 }
+
+/** True for a revision of this client whose profile has been deleted: it can still be rejected, but not approved. RivetCore does not check this. */
+function rivetSecRevisionProfileGone(\mysqli $mysqli, int $clientId, int $revisionId): bool
+{
+    $r = mysqli_query($mysqli, 'SELECT p.id FROM security_config_revision v LEFT JOIN security_config_profile p ON p.id = v.profile_id AND p.client_id = v.client_id WHERE v.id = ' . $revisionId . ' AND v.client_id = ' . $clientId);
+    $row = $r ? mysqli_fetch_row($r) : null;
+
+    return is_array($row) && $row[0] === null;
+}

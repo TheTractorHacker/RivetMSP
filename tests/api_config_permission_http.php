@@ -33,6 +33,12 @@ $pid = (int) $m->query('SELECT id FROM security_config_profile ORDER BY id LIMIT
 [$st] = $api($tech, 'GET', 'endpoint_devices/security_config/profiles?client_id=5'); $ok("technician cannot read configuration either ($st)", $st === 403);
 [$st] = $api($lead, 'GET', 'endpoint_devices/security_config/profiles?client_id=5'); $ok("manager reads it ($st)", $st === 200);
 $m->query("INSERT INTO credentials SET credential_id = 9, credential_name = 'No password', credential_username = NULL, credential_password = NULL, credential_client_id = 5");
+$m->query("INSERT INTO security_config_revision SET client_id = 5, profile_id = 99999, number = 1, provider = 'clamav', schema_version = 1, format = 'json', layer = 'client', layer_ref = '', body = '{}', content_hash = '" . str_repeat('e', 64) . "', created_by = $tech, created_by_role = 'technician', created_at = NOW()");
+$gone = (int) $m->insert_id;
+$m->query("INSERT INTO security_config_approval SET client_id = 5, revision_id = $gone, status = 'pending', requested_by = $tech, requested_role = 'technician', created_at = NOW()");
+[$st] = $api($admin, 'POST', "endpoint_devices/security_config/revisions/$gone/approve", ['client_id' => 5]);
+$ok("approving a revision of a deleted profile is refused through the API too ($st)", $st === 409 && (string) $m->query("SELECT status FROM security_config_approval WHERE revision_id = $gone")->fetch_row()[0] === 'pending');
+
 // ClamAV requests through the API: read-only RMM users are refused, technicians are not.
 $m->query("INSERT INTO user_roles SET role_id = 6, role_name = 'ViewOnly', role_is_admin = 0, role_description = ''");
 $m->query("INSERT INTO user_role_permissions SET user_role_id = 6, module_id = $mod, user_role_permission_level = 1");

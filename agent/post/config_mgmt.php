@@ -79,6 +79,9 @@ switch ($action) {
     case 'config_revision_approve':
     case 'config_revision_reject':
         $verb = $action === 'config_revision_approve' ? 'approve' : 'reject';
+        if ($verb === 'approve' && rivetSecRevisionProfileGone($mysqli, $client, $rid)) {
+            rivetRmmAutoDone(['ok' => false, 'status' => 409, 'error' => 'The profile of this revision has been deleted, so it cannot be approved. Reject it instead.'], '', $ret);
+        }
         $r = rivetSecApi($ctx, 'POST', array_merge($base, ['revisions', $rid, $verb]), [], ['client_id' => $client, 'reason' => rivetRmmAutoStr('reason', 200)]);
         rivetRmmAutoDone($r, $verb === 'approve' ? 'Revision approved.' : 'Revision rejected.', '/admin/config_approvals.php?client_id=' . $client);
 
