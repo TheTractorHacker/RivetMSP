@@ -96,7 +96,7 @@ function rivetRmmPolicyPackCard(array $vm, string $csrf, ?array $flash): string
     }
     $o .= '<form method="post" action="/agent/post/rmm_policy_pack.php" id="pp-form"><input type="hidden" name="csrf_token" value="' . $h($csrf) . '">';
     foreach ($vm['groups'] as $group => $items) {
-        $o .= '<h6 class="mt-3">' . $h($group) . '</h6><div class="table-responsive"><table class="table table-sm align-middle mb-2 rmm-pp-table">'
+        $o .= '<h6 class="mt-3">' . $h($group) . '</h6><div class="table-responsive"><table class="table table-sm align-middle mb-2 rmm-pp-table rmmx-dt-table rmmx-dt-stack">'
             . '<thead><tr><th scope="col"><span class="visually-hidden">Select</span></th><th scope="col">Name</th><th scope="col">Platform</th><th scope="col">State</th><th scope="col">Summary</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead><tbody>';
         foreach ($items as $it) {
             [$pillKind, $pillWords] = $it['state_words'];
@@ -104,14 +104,14 @@ function rivetRmmPolicyPackCard(array $vm, string $csrf, ?array $flash): string
             if ($it['state'] === 'not_installed') {
                 $o .= '<input type="checkbox" class="form-check-input" name="ids[]" value="' . $h($it['id']) . '"' . ($it['recommended'] ? ' data-pp-recommended="1"' : '') . '>';
             }
-            $o .= '</td><td>' . $h($it['name']) . ($it['instance_wide'] ? ' <span class="badge bg-info text-dark" title="Applies to all devices, not assigned per device">Applies to all devices</span>' : '') . '</td>'
+            $o .= '</td><td class="rmm-stack-title">' . $h($it['name']) . ($it['instance_wide'] ? ' <span class="badge bg-info text-dark" title="Applies to all devices, not assigned per device">Applies to all devices</span>' : '') . '</td>'
                 . '<td>' . $h(ucfirst((string) $it['platform'])) . '</td><td><span class="badge bg-' . $pillKind . '">' . $h($pillWords) . '</span>' . ($it['live'] ? ' <span class="badge bg-secondary">In use</span>' : '') . '</td>'
-                . '<td>' . $h($it['summary']) . ' <button type="button" class="btn btn-link btn-sm p-0 align-baseline" data-bs-toggle="collapse" data-bs-target="#pp-why-' . $h($it['id']) . '">Why?</button>'
+                . '<td class="rmmx-msg">' . $h($it['summary']) . ' <button type="button" class="btn btn-link btn-sm p-0 align-baseline" data-bs-toggle="collapse" data-bs-target="#pp-why-' . $h($it['id']) . '">Why?</button>'
                 . '<div class="collapse small text-muted mt-1" id="pp-why-' . $h($it['id']) . '"><p class="mb-1">' . $h($it['why']) . '</p>';
             foreach ((array) ($it['why_settings'] ?? []) as $setting => $why) {
                 $o .= '<div><code>' . $h($setting) . '</code>: ' . $h($why) . '</div>';
             }
-            $o .= '</div></td><td class="text-nowrap">';
+            $o .= '</div></td><td class="text-nowrap rmm-stack-actions">';
             if ($it['state'] === 'update_available') {
                 $o .= '<button type="submit" class="btn btn-xs btn-outline-primary" name="pp_op" value="update:' . $h($it['id']) . '">Update</button> ';
             }
