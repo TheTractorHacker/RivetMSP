@@ -325,7 +325,8 @@ $can_rmm_remote_connect = lookupUserPermission('module_rmm_remote_connect') >= 1
                     </div>
                 </div>
                 <?php if ($source_offered) { ?>
-                <div class="col-md-2">
+                <div class="col-12 d-md-none mb-2"><?php $n_af = count(array_filter([$source_filter !== '', !empty($_GET['location']), !empty($_GET['client']), !empty($_GET['tags']), $status_filter !== '', $make_filter !== '', $os_filter !== '', $contact_filter > 0, $rmm_filter !== ''])); ?><button type="button" class="btn btn-outline-secondary w-100" data-bs-toggle="collapse" data-bs-target=".asset-more-filter" aria-expanded="false"><i class="fas fa-filter me-2" aria-hidden="true"></i>Filters<?php if ($n_af) { ?> <span class="badge text-bg-primary ms-2"><?= $n_af ?></span><?php } ?></button></div>
+                <div class="col-md-2 collapse asset-more-filter d-md-block">
                     <div class="input-group mb-3 mb-md-0">
                         <select class="form-control select2 auto-submit-select" name="source" aria-label="Source">
                             <option value="">- All Sources -</option>
@@ -337,7 +338,7 @@ $can_rmm_remote_connect = lookupUserPermission('module_rmm_remote_connect') >= 1
                 </div>
                 <?php } ?>
                 <?php if ($client_url) { ?>
-                <div class="col-md-2">
+                <div class="col-md-2 collapse asset-more-filter d-md-block">
                     <div class="input-group mb-3 mb-md-0">
                         <select class="form-control select2 auto-submit-select" name="location">
                             <option value="">- All Locations -</option>
@@ -363,7 +364,7 @@ $can_rmm_remote_connect = lookupUserPermission('module_rmm_remote_connect') >= 1
                     </div>
                 </div>
                 <?php } else { ?>
-                <div class="col-md-2">
+                <div class="col-md-2 collapse asset-more-filter d-md-block">
                     <div class="input-group mb-3 mb-md-0">
                         <select class="form-control select2 auto-submit-select" name="client">
                             <option value="" <?php if ($client == "") { echo "selected"; } ?>>- All Clients -</option>
@@ -390,7 +391,7 @@ $can_rmm_remote_connect = lookupUserPermission('module_rmm_remote_connect') >= 1
                     </div>
                 </div>
                 <?php } ?>
-                <div class="col-md-2">
+                <div class="col-md-2 collapse asset-more-filter d-md-block">
                     <div class="input-group mb-3 mb-md-0">
                         <select class="form-control select2 auto-submit-select" name="tags[]" data-placeholder="- Select Tags -" multiple>
 
@@ -415,9 +416,9 @@ $can_rmm_remote_connect = lookupUserPermission('module_rmm_remote_connect') >= 1
                         </select>
                     </div>
                 </div>
-                <div class="col-md-2">
+                <div class="col-md-2 collapse asset-more-filter d-md-block">
                     <div class="form-group">
-                        <select class="form-control select2 auto-submit-select" name="show_column[]" data-placeholder="- Show Additional Columns -" multiple>
+                        <select class="form-control select2 auto-submit-select" name="show_column[]" data-placeholder="- More Columns -" multiple>
                             <option
                                 <?php if (isset($_GET['show_column']) && is_array($_GET['show_column']) && in_array('Mac_Address', $_GET['show_column'])) { echo 'selected'; } ?>>Mac_Address
                             </option>
@@ -534,7 +535,7 @@ $can_rmm_remote_connect = lookupUserPermission('module_rmm_remote_connect') >= 1
             $rc = mysqli_query($mysqli, "SELECT DISTINCT contact_id, contact_name FROM assets JOIN contacts ON asset_contact_id = contact_id LEFT JOIN clients ON asset_client_id = client_id WHERE $fq ORDER BY contact_name LIMIT 200");
             while ($rc && ($x = mysqli_fetch_assoc($rc))) { $contacts_f[(int) $x['contact_id']] = $x['contact_name']; }
             ?>
-            <div class="row mt-3 g-2 asset-extra-filters">
+            <div class="row mt-3 g-2 asset-extra-filters collapse asset-more-filter d-md-flex">
                 <div class="col-md-2">
                     <select class="form-control select2 auto-submit-select" name="status" data-searchable="0">
                         <option value="">- Any Status -</option>
@@ -576,7 +577,7 @@ $can_rmm_remote_connect = lookupUserPermission('module_rmm_remote_connect') >= 1
             <input type="hidden" name="csrf_token" value="<?php echo $_SESSION['csrf_token'] ?>">
 
             <div class="table-responsive">
-                <table class="table border table-hover">
+                <table class="table border table-hover rmmx-dt-table rmmx-dt-stack">
                     <thead class="thead-light <?php if (!$num_rows[0]) { echo "d-none"; } ?> text-nowrap">
                     <tr>
                         <td class="bg-light checkbox-column">
@@ -788,7 +789,7 @@ $can_rmm_remote_connect = lookupUserPermission('module_rmm_remote_connect') >= 1
                                     <input class="form-check-input bulk-select" type="checkbox" name="asset_ids[]" value="<?= $asset_id ?>">
                                 </div>
                             </td>
-                            <td>
+                            <td class="rmm-stack-title">
                                 <a class="text-dark" href="asset_details.php?client_id=<?= $client_id ?>&asset_id=<?= $asset_id ?>">
                                     <div class="media">
                                         <i class="fa fa-fw fa-2x fa-<?= $device_icon ?> me-3 mt-1"></i>
@@ -809,7 +810,7 @@ $can_rmm_remote_connect = lookupUserPermission('module_rmm_remote_connect') >= 1
                                 <?php if ($asset_tags_display) { ?><div class="asset-row-tags"><?= $asset_tags_display ?></div><?php } ?>
                             </td>
 
-                            <td>
+                            <td data-label="Type">
                                 <div>
                                     <?= $asset_type ?>
                                     <?php if ( !empty($asset_uri) || !empty($asset_uri_2) || !empty($asset_uri_client)) { ?>
@@ -843,35 +844,35 @@ $can_rmm_remote_connect = lookupUserPermission('module_rmm_remote_connect') >= 1
                             </td>
 
                             <?php if ($_GET['type'] !== 'virtual') { ?>
-                                <td>
+                                <td data-label="Model"<?= trim("$asset_make$asset_model$asset_serial_display", ' -') === '' ? ' class="rmm-stack-hide"' : '' ?>>
                                     <div><?php echo "$asset_make $asset_model"; ?></div>
                                     <div><small class="text-secondary"><?php echo $asset_serial_display; ?></small></div>
                                 </td>
                             <?php } ?>
-                                <td>
+                                <td data-label="IP"<?= trim(strip_tags("$asset_ip$asset_ipv6"), ' -') === '' ? ' class="rmm-stack-hide"' : '' ?>>
                                     <?php echo $asset_ip; ?>
                                     <div class="text-secondary"><small><?php echo $asset_ipv6; ?></small></div>
                                 </td>
                             <?php if (isset($_GET['show_column']) && is_array($_GET['show_column']) && in_array('Mac_Address', $_GET['show_column'])) { ?>
-                                <td><?php echo $asset_mac; ?></td>
+                                <td data-label="MAC"<?= trim(strip_tags((string) $asset_mac), ' -') === '' ? ' class="rmm-stack-hide"' : '' ?>><?php echo $asset_mac; ?></td>
                             <?php } ?>
                             <?php if (isset($_GET['show_column']) && is_array($_GET['show_column']) && in_array('Purchase_Date', $_GET['show_column'])) { ?>
-                                <td><?php echo $asset_purchase_date_display; ?></td>
+                                <td data-label="Purchased"<?= trim(strip_tags((string) $asset_purchase_date_display), ' -') === '' ? ' class="rmm-stack-hide"' : '' ?>><?php echo $asset_purchase_date_display; ?></td>
                             <?php } ?>
                             <?php if (isset($_GET['show_column']) && is_array($_GET['show_column']) && in_array('Install_Date', $_GET['show_column'])) { ?>
-                                <td><?php echo $asset_install_date_display; ?></td>
+                                <td data-label="Installed"<?= trim(strip_tags((string) $asset_install_date_display), ' -') === '' ? ' class="rmm-stack-hide"' : '' ?>><?php echo $asset_install_date_display; ?></td>
                             <?php } ?>
                             <?php if (isset($_GET['show_column']) && is_array($_GET['show_column']) && in_array('Warranty_Expire', $_GET['show_column'])) { ?>
-                                <td><?php echo $asset_warranty_expire_display; ?></td>
+                                <td data-label="Warranty"<?= trim(strip_tags((string) $asset_warranty_expire_display), ' -') === '' ? ' class="rmm-stack-hide"' : '' ?>><?php echo $asset_warranty_expire_display; ?></td>
                             <?php } ?>
                             <?php if ($_GET['type'] !== 'network' && $_GET['type'] !== 'other' && $_GET['type'] !== 'server') { ?>
-                                <td><?php echo $contact_name_display; ?></td>
+                                <td data-label="Assigned to"<?= trim(strip_tags((string) $contact_name_display), ' -') === '' ? ' class="rmm-stack-hide"' : '' ?>><?php echo $contact_name_display; ?></td>
                             <?php } ?>
-                            <td>
+                            <td data-label="Location"<?= trim(strip_tags("$location_name_display$asset_physical_location_display"), ' -') === '' ? ' class="rmm-stack-hide"' : '' ?>>
                                 <div><?php echo $location_name_display; ?></div>
                                 <div><small><?php echo $asset_physical_location_display; ?></small></div>
                             </td>
-                            <td>
+                            <td data-label="Status">
                                 <?php if ($asset_status_color) { ?>
                                     <span class="badge rounded-pill <?php echo tagTextClass($asset_status_color); ?> p-2" style="background-color: <?php echo $asset_status_color; ?>;"><?php echo $asset_status; ?></span>
                                 <?php } else { ?>
@@ -879,9 +880,9 @@ $can_rmm_remote_connect = lookupUserPermission('module_rmm_remote_connect') >= 1
                                 <?php } ?>
                             </td>
                             <?php if (!$client_url) { ?>
-                            <td><a href="assets.php?client_id=<?php echo $client_id; ?>"><?php echo $client_name; ?></a></td>
+                            <td data-label="Client"><a href="assets.php?client_id=<?php echo $client_id; ?>"><?php echo $client_name; ?></a></td>
                             <?php } ?>
-                            <td class="text-center">
+                            <td class="text-center rmm-stack-actions">
                                 <div class="btn-group">
                                     <?php $rmm_link_row = $rmm_link_map[$asset_id] ?? null; ?>
                                     <?php if ($can_rmm_remote_connect && !empty($rmm_link_row['tactical_agent_id'])) { ?>
