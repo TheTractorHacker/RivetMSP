@@ -33,7 +33,7 @@ function rivetRmmSecurityPanelSection(array $vm, \mysqli $mysqli, string $csrf):
         $o .= rmmxEmpty('shield-alt', 'No security tool reports for this computer yet', 'Connect the client to Wazuh or switch on ClamAV; results appear here after the next sync.', '<a class="btn btn-sm btn-outline-secondary" href="/agent/security.php?client_id=' . $client . '">Open Security</a>');
     } else {
         $o .= rmmxKpiGrid([
-            ['icon' => 'fa-shield-alt', 'label' => 'Tools reporting', 'value' => count($provs), 'tone' => 'info'],
+            ['icon' => 'fa-shield-alt', 'label' => 'Tools reporting', 'value' => count(array_filter($provs, static fn (array $p): bool => ($p['provider'] ?? '') !== 'clamav' || !empty($p['installed_version']))), 'tone' => 'info'],
             ['icon' => 'fa-exclamation-triangle', 'label' => 'Need attention', 'value' => $bad + $staleN, 'sub' => 'Not healthy or stale', 'tone' => 'warn'],
             ['icon' => 'fa-bug', 'label' => 'Open findings', 'value' => (int) ($f['open_total'] ?? 0), 'sub' => $crit . ' critical or high', 'tone' => $crit > 0 ? 'danger' : 'neutral'],
         ]);

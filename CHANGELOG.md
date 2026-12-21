@@ -3,6 +3,8 @@
 This file documents all notable changes made to ITFlow.
 
 ## [Unreleased]
+- **Read-only RMM users cannot send ClamAV requests,** from the pages or the API.
+- **ClamAV counts computers that have it.** Overview and ClamAV show "installed on X of Y computers" with five groups (healthy, installed with a problem, not installed, never checked, needs an agent update), and "Devices covered" no longer counts a computer without ClamAV.
 - **Configuration management through the API follows the pages' permission rule.**
 - **Read-only RMM users** are no longer offered ClamAV status checks, technicians no longer see a deployments link they cannot open, and the refusal page says plainly why.
 - **Comment previews and rating comments:** ampersands read normally, a long comment is cut between characters, and a malformed one is ignored.
