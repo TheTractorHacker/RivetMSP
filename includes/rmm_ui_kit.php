@@ -125,7 +125,7 @@ function rmmxPlatform(string $language): string
  * A data table with the full toolbar: search, select filters with chips, sortable sticky headers, pagination, a count, an empty state and a detail drawer per row.
  * Filtering, sorting and paging are done in the browser by js/rmmx_table.js over the rows given (callers already cap them); without JavaScript every row is simply listed.
  *
- * @param array{toolbar?:bool,id:string,label:string,cols:list<array{label:string,sort?:string,hide?:bool,class?:string}>,rows:list<array{cells:list<string>,sort?:list<string|int|float>,filters?:array<string,string>,detail?:string,title?:string,class?:string}>,filters?:list<array{key:string,label:string,options?:array<string,string>}>,per_page?:int,search?:string,empty?:string,actions?:string,detail_label?:string} $o
+ * @param array{toolbar?:bool,id:string,label:string,cols:list<array{label:string,sort?:string,hide?:bool,class?:string}>,rows:list<array{cells:list<string>,sort?:list<string|int|float>,filters?:array<string,string>,detail?:string,title?:string,class?:string}>,filters?:list<array{key:string,label:string,options?:array<string,string>}>,per_page?:int,search?:string,empty?:string,actions?:string,detail_label?:string,stack?:bool} $o
  *        cells are trusted HTML (callers escape); sort is one raw value per column (numbers sort numerically with sort:"num"); filters holds this row's value per filter key; detail is trusted HTML shown in the drawer.
  */
 function rmmxDataTable(array $o): string
@@ -169,7 +169,7 @@ function rmmxDataTable(array $o): string
         $h .= '<div class="rmmx-actions">' . $o['actions'] . '</div>';
     }
     $h .= '</div>' . ($tb ? '' : '</div>') . '<div class="rmmx-chips" data-dt-chips hidden role="group" aria-label="Active filters"></div>';
-    $h .= '<div class="card"><div class="rmmx-dt-scroll"><table class="rmmx-table rmmx-dt-table"><caption class="visually-hidden">' . rmmxH($o['label']) . '</caption><thead><tr>';
+    $h .= '<div class="card"><div class="rmmx-dt-scroll"><table class="rmmx-table rmmx-dt-table' . (!empty($o['stack']) ? ' rmmx-dt-stack' : '') . '"><caption class="visually-hidden">' . rmmxH($o['label']) . '</caption><thead><tr>';
     foreach ($cols as $c) {
         $cls = trim(($c['class'] ?? '') . (!empty($c['hide']) ? ' rmmx-hide-sm' : ''));
         $sort = $c['sort'] ?? '';
