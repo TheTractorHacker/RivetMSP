@@ -3,6 +3,9 @@
 This file documents all notable changes made to ITFlow.
 
 ## [Unreleased]
+- **Configuration management through the API follows the pages' permission rule.**
+- **Read-only RMM users** are no longer offered ClamAV status checks, technicians no longer see a deployments link they cannot open, and the refusal page says plainly why.
+- **Comment previews and rating comments:** ampersands read normally, a long comment is cut between characters, and a malformed one is ignored.
 - **Drift says which file differs and what it should hold**, and names the revision a computer has when its fingerprint matches one.
 - **New deployment: a computer list** with system and last check-in, search, select all, a running count, and "Test first" that includes the computer.
 - **API:** configuration changes through the API follow the pages' permission rule, and a credential without a stored password is returned with an empty password.

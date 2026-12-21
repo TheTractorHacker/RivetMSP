@@ -37,6 +37,11 @@ function key32gen(): string {
     return $key;
 }
 
+/** A rating comment as posted: text only (anything else is no comment), trimmed, at most 1000 characters. */
+function csatCommentInput($value): string {
+    return is_string($value) ? mb_substr(trim(mb_scrub($value, 'UTF-8')), 0, 1000, 'UTF-8') : '';
+}
+
 /** Stored ticket HTML as plain text: tags removed, then entities decoded. The result is text, never markup: escape it again before putting it into HTML. */
 function ticketPlainText(?string $html): string {
     return html_entity_decode(strip_tags((string) $html), ENT_QUOTES | ENT_HTML5, 'UTF-8');
@@ -4110,8 +4115,8 @@ function denyAccess($detail) {
         . '<link rel="stylesheet" href="/plugins/tabler/css/tabler.min.css"><link rel="stylesheet" href="/plugins/fontawesome-free/css/all.min.css"></head>'
         . '<body class="d-flex flex-column" style="min-height:100vh;background:#eef2f2"><div class="page page-center"><div class="container-tight py-4 text-center">'
         . '<div class="empty"><div class="empty-icon text-danger" style="font-size:3rem" aria-hidden="true"><i class="fas fa-lock"></i></div>'
-        . '<h1 class="empty-title">' . $h(WORDING_ROLECHECK_FAILED) . '</h1>'
-        . '<p class="empty-subtitle text-secondary">' . $h($detail) . '</p>'
+        . '<h1 class="empty-title">' . $h("You don't have access to this page") . '</h1>'
+        . '<p class="empty-subtitle text-secondary">' . $h(preg_replace('/^Tell your admin: /', '', (string) $detail)) . '</p>'
         . '<div class="empty-action"><a href="javascript:history.back()" class="btn btn-outline-secondary me-2">Go back</a>'
         . '<a href="/agent/clients.php" class="btn btn-primary">Home</a></div></div></div></div></body></html>';
     exit;
@@ -4432,7 +4437,7 @@ function applyCsatRating(mysqli $mysqli, int $ticket_id, int $rating, string $co
         mysqli_query($mysqli, "INSERT INTO ticket_replies SET ticket_reply = '$note', ticket_reply_type = 'Internal', ticket_reply_by = 0, ticket_reply_ticket_id = $ticket_id");
 
         logAction("Ticket", "Reopened", "Auto-reopened after a low CSAT rating ($rating/5) from $rater_label", $ticket_client_id, $ticket_id);
-        appNotify("Feedback", ucfirst($rater_label) . " rated ticket " . nullable_htmlentities($ticket_prefix) . "$ticket_number $rating/5 — ticket automatically reopened for follow-up (ID: $ticket_id)", "/agent/ticket.php?ticket_id=$ticket_id", $ticket_client_id, $ticket_id);
+        appNotify("Feedback", ucfirst(rivetUnescapeSql($rater_label)) . " rated ticket " . nullable_htmlentities($ticket_prefix) . "$ticket_number $rating/5 — ticket automatically reopened for follow-up (ID: $ticket_id)", "/agent/ticket.php?ticket_id=$ticket_id", $ticket_client_id, $ticket_id);
     }
 
     return true;

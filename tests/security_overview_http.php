@@ -63,6 +63,14 @@ $ok('Threat detections: an older detection is not pushed out by newer findings o
 $ok('Findings: a cut list says how many it shows of how many', (bool) preg_match('/Showing the most severe 200 of 5\d\d\./', $tb));
 $want = (int) $m->query("SELECT COUNT(*) FROM security_finding WHERE client_id = 5 AND status = 'open'")->fetch_row()[0];
 $ok('Findings: the tab badge is the real open count, not the rows shown', $want > 200 && str_contains($tb, '"security_findings.php":' . $want));
+// The link to all deployments is offered only to people who can open that page.
+$m->query("INSERT INTO security_config_deployment SET client_id = 5, revision_id = 1, state = 'draft', created_by = 1, created_at = NOW()");
+[, , $ova] = scratchHttp($app, 'GET', '/agent/security.php?client_id=5', null, 'ada');
+[, , $ovt] = scratchHttp($app, 'GET', '/agent/security.php?client_id=5', null, 'tess');
+$ok('All deployments: an administrator gets the link, a technician does not', str_contains($ova, 'All deployments') && !str_contains($ovt, 'All deployments'));
+[$dst, , $deny] = scratchHttp($app, 'GET', '/admin/config_deployments.php', null, 'tess');
+$ok("the refusal says why in plain words ($dst)", $dst === 403 && str_contains($deny, 'access to this page') && str_contains($deny, 'for administrators only') && !str_contains($deny, 'Tell your admin'));
+$m->query("DELETE FROM security_config_deployment");
 // A connection nothing has checked yet is in the Overview table.
 $m->query("INSERT INTO clients SET client_id = 7, client_name = 'Gamma Co', client_created_at = NOW()");
 $m->query("INSERT INTO security_integration SET client_id = 7, provider = 'wazuh', enabled = 1, created_at = UTC_TIMESTAMP(), updated_at = UTC_TIMESTAMP()");

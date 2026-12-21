@@ -30,7 +30,8 @@ $count = fn () => (int) $m->query('SELECT COUNT(*) FROM security_config_profile'
 [$st] = $make($admin, 'A'); $ok("administrator can ($st)", $st < 300 && $count() === 2);
 $pid = (int) $m->query('SELECT id FROM security_config_profile ORDER BY id LIMIT 1')->fetch_row()[0];
 [$st] = $api($tech, 'DELETE', "endpoint_devices/security_config/profiles/$pid?client_id=5"); $ok("technician cannot delete one ($st)", $st === 403 && $count() === 2);
-[$st] = $api($tech, 'GET', 'endpoint_devices/security_config/profiles?client_id=5'); $ok("reading is unchanged for a technician ($st)", $st !== 403);
+[$st] = $api($tech, 'GET', 'endpoint_devices/security_config/profiles?client_id=5'); $ok("technician cannot read configuration either ($st)", $st === 403);
+[$st] = $api($lead, 'GET', 'endpoint_devices/security_config/profiles?client_id=5'); $ok("manager reads it ($st)", $st === 200);
 $m->query("INSERT INTO credentials SET credential_id = 9, credential_name = 'No password', credential_username = NULL, credential_password = NULL, credential_client_id = 5");
 // a credential read needs the phone's biometric proof: register a test key and sign a fresh challenge
 $key = openssl_pkey_new(['private_key_type' => OPENSSL_KEYTYPE_RSA, 'private_key_bits' => 2048]);

@@ -291,7 +291,7 @@ if (isset($_POST['add_ticket_feedback'], $_POST['url_key'])) {
     $ticket_id = intval($_POST['ticket_id']);
     $url_key = sanitizeInput($_POST['url_key']);
     $rating = intval($_POST['csat_rating'] ?? 0);
-    $comment_raw = substr(trim($_POST['csat_comment'] ?? ''), 0, 1000);
+    $comment_raw = csatCommentInput($_POST['csat_comment'] ?? '');
     $comment = sanitizeInputRaw($comment_raw);
 
     if ($rating < 1 || $rating > 5) {
@@ -321,7 +321,7 @@ if (isset($_POST['add_ticket_csat_comment'], $_POST['url_key'])) {
 
     $ticket_id = intval($_POST['ticket_id']);
     $url_key = sanitizeInput($_POST['url_key']);
-    $comment_raw = substr(trim($_POST['csat_comment'] ?? ''), 0, 1000);
+    $comment_raw = csatCommentInput($_POST['csat_comment'] ?? '');
     $comment = sanitizeInput($comment_raw);
 
     // Only lets someone add a comment to a rating that already exists and has no

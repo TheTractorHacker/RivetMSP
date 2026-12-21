@@ -138,11 +138,12 @@ $sign_url = "https://$config_base_url/guest/outtake_sign.php?token=$ot_token";
                     <?php while ($reply = mysqli_fetch_assoc($sql_replies)) {
                         $by = !empty($reply['user_name']) ? nullable_htmlentities($reply['user_name']) : nullable_htmlentities($reply['contact_name']);
                         $date = date('M j, Y', strtotime($reply['ticket_reply_created_at']));
-                        $excerpt = substr(strip_tags($reply['ticket_reply']), 0, 300);
+                        $plain = ticketPlainText($reply['ticket_reply']);
+                        $excerpt = mb_substr($plain, 0, 300);
                     ?>
                     <div class="border rounded p-2 mb-2 bg-light">
                         <small class="text-secondary"><?= $by ?> — <?= $date ?></small>
-                        <div class="mt-1" style="font-size:13px;"><?= nullable_htmlentities($excerpt) ?><?= strlen(strip_tags($reply['ticket_reply'])) > 300 ? '…' : '' ?></div>
+                        <div class="mt-1" style="font-size:13px;"><?= nullable_htmlentities($excerpt) ?><?= mb_strlen($plain) > 300 ? '…' : '' ?></div>
                     </div>
                     <?php } ?>
                 </div>

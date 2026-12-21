@@ -17,8 +17,8 @@ mysqli_report(MYSQLI_REPORT_OFF);
 if (!empty($legacy_api_key_auth)) {
     api_error(403, 'This endpoint requires a user API token');
 }
-// The same rule as the Configuration management pages: only an administrator or a manager changes anything there.
-if (($segments[1] ?? '') === 'security_config' && ($_SERVER['REQUEST_METHOD'] ?? '') !== 'GET') {
+// The same rule as the Configuration management pages: only an administrator or a manager reads or changes anything there.
+if (($segments[1] ?? '') === 'security_config') {
     require_once $DOCUMENT_ROOT . '/includes/security_roles_guard.php';
     if (!rivetSecConfigAllowed($mysqli, intval($api_user_id))) {
         api_error(403, 'Configuration management is for administrators and managers');
