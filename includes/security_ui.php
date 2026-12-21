@@ -181,6 +181,7 @@ function rivetSecWazuhLastHealth(\mysqli $mysqli, int $clientId): ?array
 }
 
 require_once __DIR__ . '/security_status.php';
+require_once __DIR__ . '/security_roles_guard.php';
 
 /** Where the connection settings live (Administration > Endpoint agent > Security module). */
 const RIVET_SEC_ADMIN_CONNECTIONS = '/admin/settings_security_connections.php';
@@ -657,7 +658,7 @@ function rivetSecOverviewPage(array $vm, array $ctx, array $clients): string
                 'sort' => [(int) $x['id'], $clients[(int) $x['client_id']] ?? '', $devices[(int) ($x['device_id'] ?? 0)]['hostname'] ?? '', (string) $x['state'], strtotime((string) ($x['created_at'] ?? '')) ?: 0], 'filters' => ['state' => (string) $x['state']]];
         }
         $o .= $card('Configuration deployments', '<div class="p-3">' . rmmxDataTable(['toolbar' => count($rows) > 5, 'stack' => true, 'id' => 'sec-deps', 'label' => 'deployments', 'per_page' => 10, 'rows' => $rows,
-            'cols' => [['label' => 'Deployment', 'sort' => 'num'], ['label' => 'Client', 'sort' => 'text'], ['label' => 'Computer', 'sort' => 'text'], ['label' => 'State', 'sort' => 'text'], ['label' => 'Created', 'sort' => 'date']], 'filters' => [['key' => 'state', 'label' => 'State']]]) . '</div>', '<a class="small" href="/admin/config_deployments.php' . ($vm['client_id'] > 0 ? '?client_id=' . $vm['client_id'] : '') . '">All deployments</a>');
+            'cols' => [['label' => 'Deployment', 'sort' => 'num'], ['label' => 'Client', 'sort' => 'text'], ['label' => 'Computer', 'sort' => 'text'], ['label' => 'State', 'sort' => 'text'], ['label' => 'Created', 'sort' => 'date']], 'filters' => [['key' => 'state', 'label' => 'State']]]) . '</div>', (rivetSecConfigAllowed($ctx['mysqli'], (int) $ctx['uid']) ? '<a class="small" href="/admin/config_deployments.php' . ($vm['client_id'] > 0 ? '?client_id=' . $vm['client_id'] : '') . '">All deployments</a>' : ''));
     }
 
     return $o;
@@ -908,7 +909,7 @@ function rivetSecClamavPage(array $vm, array $ctx, array $clients): string
         ['icon' => 'fa-question-circle', 'label' => 'Never checked', 'value' => $never, 'sub' => 'Asked automatically (RivetCore pass)', 'tone' => 'neutral'],
     ]);
     $o .= '<div class="d-flex align-items-center flex-wrap mb-3" style="gap:8px"><h4 class="mb-0 me-auto">Computers</h4>'
-        . rivetRmmAutoActionForm('security', 'clamav_status_all', ['client_id' => $vm['client_id']], $ctx['csrf'], $return, '<i class="fas fa-sync me-1" aria-hidden="true"></i>Check all', 'btn btn-sm btn-primary', '', 'Ask every computer of this client what ClamAV version and signatures it has') . '</div>';
+        . (!$manage ? '' : rivetRmmAutoActionForm('security', 'clamav_status_all', ['client_id' => $vm['client_id']], $ctx['csrf'], $return, '<i class="fas fa-sync me-1" aria-hidden="true"></i>Check all', 'btn btn-sm btn-primary', '', 'Ask every computer of this client what ClamAV version and signatures it has')) . '</div>';
     $rows = [];
     foreach ($vm['devices'] as $d) {
         $name = rmmH($d['hostname'] !== '' ? $d['hostname'] : 'Device ' . $d['device_id']);
@@ -923,8 +924,8 @@ function rivetSecClamavPage(array $vm, array $ctx, array $clients): string
             $sig = $d['sig_age'] === null ? '<span class="text-muted">-</span>' : rmmH(rivetSecAge($d['sig_age'])) . ' old' . ($d['sig_age'] > 259200 ? ' ' . rivetRmmUiPill('warn', 'Stale') : '');
         }
         $stateKey = !$d['reported'] ? 'never' : (($d['health'] === 'ok' && !($d['sig_age'] !== null && $d['sig_age'] > 259200)) ? 'healthy' : 'attention');
-        // A status check only reads (security.view); a scan is security.manage.
-        $check = rivetRmmAutoActionForm('security', 'clamav_status', ['client_id' => $vm['client_id'], 'device_id' => $d['device_id']], $ctx['csrf'], $return, 'Check now', 'btn btn-sm btn-outline-secondary', '', 'Ask the computer what ClamAV version and signatures it has');
+        // Read-only users are offered neither a status check (it queues a job on the computer) nor a scan.
+        $check = !$manage ? '' : rivetRmmAutoActionForm('security', 'clamav_status', ['client_id' => $vm['client_id'], 'device_id' => $d['device_id']], $ctx['csrf'], $return, 'Check now', 'btn btn-sm btn-outline-secondary', '', 'Ask the computer what ClamAV version and signatures it has');
         $scan = '';
         if ($manage) {
             $scan = '<details class="rmmx-pop"><summary class="btn btn-sm btn-outline-secondary">Scan...</summary>'
@@ -938,7 +939,7 @@ function rivetSecClamavPage(array $vm, array $ctx, array $clients): string
         $rows[] = ['cells' => [$host . '<div class="small text-muted">' . rmmH($d['os']) . '</div>', $ver, $state, $sig, $d['last_seen'] !== '' ? rmmxWhen($d['last_seen']) : '<span class="text-muted">-</span>', '<div class="d-flex flex-wrap" style="gap:4px">' . $check . $scan . '</div>'],
             'sort' => [$d['hostname'], (string) ($d['version'] ?? ''), $stateKey, $d['sig_age'] ?? -1, strtotime((string) $d['last_seen']) ?: 0], 'filters' => ['state' => $stateKey, 'os' => (string) $d['os']],
             'detail' => rivetSecDl(['Computer' => $host, 'Operating system' => rmmH((string) $d['os']), 'ClamAV' => $ver, 'State' => $state, 'Signatures' => $sig, 'Last reported' => $d['last_seen'] !== '' ? rmmxWhen($d['last_seen']) : ''])
-                . '<h3 class="h6 mt-3">Actions</h3><div class="d-flex flex-wrap" style="gap:6px">' . $check . '</div>' . ($manage ? '<p class="small text-muted mt-2">Start a scan from the Scan button in the table row.</p>' : '')
+                . ($manage ? '<h3 class="h6 mt-3">Actions</h3><div class="d-flex flex-wrap" style="gap:6px">' . $check . '</div>' : '') . ($manage ? '<p class="small text-muted mt-2">Start a scan from the Scan button in the table row.</p>' : '')
                 . '<p class="mt-3"><a href="/agent/security_findings.php?client_id=' . (int) $vm['client_id'] . '">Findings for this client</a> · <a href="/agent/security_quarantine.php?client_id=' . (int) $vm['client_id'] . '">Quarantine</a></p>', 'title' => $d['hostname'] !== '' ? $d['hostname'] : 'Device ' . $d['device_id']];
     }
     $t = rmmxDataTable(['id' => 'sec-clamav', 'label' => 'computers', 'rows' => $rows, 'per_page' => 25, 'search' => 'Search computers...', 'detail_label' => 'Details',

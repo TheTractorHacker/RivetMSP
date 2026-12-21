@@ -13,7 +13,7 @@ if (!isset($session_is_admin) || !$session_is_admin) {
         $admin_shell_manager = rivetSecConfigAllowed($mysqli, (int) $session_user_id);
     }
     if (!$admin_shell_manager) {
-        denyAccess("Tell your admin: Your role does not have admin access.");
+        denyAccess("Administration is for administrators only. Your role does not have admin access. Ask an administrator if you need something changed.");
     }
 }
 require_once $_SERVER['DOCUMENT_ROOT'] . '/includes/header.php';

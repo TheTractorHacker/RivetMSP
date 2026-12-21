@@ -347,7 +347,7 @@ if (isset($_POST['add_ticket_feedback'])) {
 
     $ticket_id = intval($_POST['ticket_id']);
     $rating = intval($_POST['csat_rating'] ?? 0);
-    $comment_raw = substr(trim($_POST['csat_comment'] ?? ''), 0, 1000);
+    $comment_raw = csatCommentInput($_POST['csat_comment'] ?? '');
     $comment = sanitizeInputRaw($comment_raw);
 
     if ($rating < 1 || $rating > 5) {

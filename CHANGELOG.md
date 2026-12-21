@@ -3,6 +3,9 @@
 This file documents all notable changes made to ITFlow.
 
 ## [Unreleased]
+- **Configuration management through the API follows the pages' permission rule.**
+- **Read-only RMM users** are no longer offered ClamAV status checks, technicians no longer see a deployments link they cannot open, and the refusal page says plainly why.
+- **Comment previews and rating comments:** ampersands read normally, a long comment is cut between characters, and a malformed one is ignored.
 - **API:** configuration changes through the API follow the pages' permission rule, and a credential without a stored password is returned with an empty password.
 - **Feedback comments and signer names are shown as typed in ticket notes**, and a quote or apostrophe in a rating comment is no longer stored with a backslash.
 - Running script and job states read "In progress".
