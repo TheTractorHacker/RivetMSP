@@ -3,6 +3,7 @@
 This file documents all notable changes made to ITFlow.
 
 ## [Unreleased]
+- **Security on phones, and honest numbers.** Filters sit behind a "Filters" button showing how many are active; the tab strip is one row that scrolls to the open tab. Tab badges show the real count (or nothing when the list is cut), and the Overview lists Wazuh connections that were never checked.
 - **One Wazuh status on every Security page.** Not configured, configured but never synced, connected, or down with the reason, on Overview, Wazuh, Managed agents and Security connections; when a switch, the endpoint agent or cron stops the schedule, the page says which.
 - **Findings and Threat detections are easier to scan.** One action in the row with the rest under a menu, computer names on one line, and cards on phones.
 - **ClamAV says which computers need an agent update.** Computers whose agent does not report ClamAV support are counted, marked in the list, and linked to the agent builds page.

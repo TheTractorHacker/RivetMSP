@@ -61,6 +61,16 @@ for ($n = 0; $n < 520; $n++) { $f(5, 12, 'critical', 'vulnerability', "Filler $n
 $ok('Threat detections: an older detection is not pushed out by newer findings of other kinds', str_contains($tb, 'Old buried detection') && !str_contains($tb, 'Filler 1<') && !str_contains($tb, 'No detections'));
 [, , $tb] = scratchHttp($app, 'GET', '/agent/security_findings.php?client_id=5', null, 'tess');
 $ok('Findings: a cut list says how many it shows of how many', (bool) preg_match('/Showing the most severe 200 of 5\d\d\./', $tb));
+$want = (int) $m->query("SELECT COUNT(*) FROM security_finding WHERE client_id = 5 AND status = 'open'")->fetch_row()[0];
+$ok('Findings: the tab badge is the real open count, not the rows shown', $want > 200 && str_contains($tb, '"security_findings.php":' . $want));
+// A connection nothing has checked yet is in the Overview table.
+$m->query("INSERT INTO clients SET client_id = 7, client_name = 'Gamma Co', client_created_at = NOW()");
+$m->query("INSERT INTO security_integration SET client_id = 7, provider = 'wazuh', enabled = 1, created_at = UTC_TIMESTAMP(), updated_at = UTC_TIMESTAMP()");
+[, , $ov] = scratchHttp($app, 'GET', '/agent/security.php', null, 'ada');
+$ok('Overview: a never-checked connection is listed with its state', str_contains($ov, 'Gamma Co') && str_contains($ov, 'Configured, never synced'));
+[, , $ov] = scratchHttp($app, 'GET', '/agent/security.php', null, 'tess');
+$ok('Overview: and never for a client out of the technician\'s scope', !str_contains($ov, 'Gamma Co'));
+$m->query("DELETE FROM security_integration WHERE client_id = 7"); $m->query("DELETE FROM clients WHERE client_id = 7");
 [, , $tb] = scratchHttp($app, 'GET', '/agent/security_findings.php?client_id=6', null, 'tess');
 $ok('Findings: a client outside the technician\'s scope shows nothing of it', !str_contains($tb, 'Beta '));
 $m->query("DELETE FROM security_finding WHERE external_id = 'buried' OR external_id LIKE 'fill%'");
