@@ -3,6 +3,8 @@
 This file documents all notable changes made to ITFlow.
 
 ## [Unreleased]
+- **Drift says which file differs and what it should hold**, and names the revision a computer has when its fingerprint matches one.
+- **New deployment: a computer list** with system and last check-in, search, select all, a running count, and "Test first" that includes the computer.
 - **API:** configuration changes through the API follow the pages' permission rule, and a credential without a stored password is returned with an empty password.
 - **Feedback comments and signer names are shown as typed in ticket notes**, and a quote or apostrophe in a rating comment is no longer stored with a backslash.
 - Running script and job states read "In progress".

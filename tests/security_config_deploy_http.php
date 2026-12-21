@@ -74,6 +74,19 @@ $m->query("INSERT INTO security_config_drift SET client_id = 5, device_id = 12, 
 $dr = (int) $m->insert_id;
 [, , $b] = $page('lee', '/admin/config_drift.php?client_id=5');
 $ok('drift lists the open item with Accept and Ignore', str_contains($b, 'alpha-pc') && str_contains($b, 'config_drift_accept') && str_contains($b, 'config_drift_ignore'));
+// Which file differs, and what it should hold, from the computer's per-file fingerprints.
+$want = str_repeat('a', 64);
+foreach ([['clamd.conf', str_repeat('b', 64), true], ['freshclam.conf', $want, true]] as $i => [$file, $h, $present]) {
+    $jid = sprintf('11111111-1111-4111-8111-%012d', $i + 1);
+    $out = $m->real_escape_string(json_encode(['v' => 1, 'ok' => true, 'file' => $file, 'effective_hash' => $h, 'present' => $present]));
+    $m->query("INSERT INTO endpoint_agent_jobs SET job_id = '$jid', device_id = 12, type = 'sec_config_hash', state = 'succeeded', output = '$out', created_at = UTC_TIMESTAMP()");
+    $m->query("INSERT INTO security_config_job SET job_id = '$jid', batch = '$jid', client_id = 5, device_id = 12, kind = 'hash', profile_id = $pid, file = '$file', created_at = UTC_TIMESTAMP()");
+}
+[, , $db2] = $page('lee', '/admin/config_drift.php?client_id=5');
+$ok('drift says which file changed and which matches', str_contains($db2, 'clamd.conf changed') && !str_contains($db2, 'freshclam.conf changed') && str_contains($db2, 'Changed on the computer') && str_contains($db2, '>Matches<'));
+$ok('and what the changed file should hold, without claiming to see the computer\'s values', str_contains($db2, 'MaxThreads') && str_contains($db2, 'Deployed value') && str_contains($db2, 'fingerprint of each file, not its contents'));
+[, , $dp] = $page('lee', '/admin/config_deployments.php?client_id=5');
+$ok('deployment picker lists each computer with Include and Test first', str_contains($dp, 'data-dp-inc') && str_contains($dp, 'data-dp-test') && str_contains($dp, 'alpha-pc') && str_contains($dp, 'alpha-2') && !str_contains($dp, 'beta-pc'));
 [, , $b] = $page('tess', '/admin/config_drift.php?client_id=5');
 $ok('technician is refused on Drift', !str_contains($b, 'alpha-pc') && !str_contains($b, 'config_drift_accept'));
 [, , $b] = $act('tess', ['action' => 'config_drift_accept', 'client_id' => 5, 'drift_id' => $dr], 'config_drift');

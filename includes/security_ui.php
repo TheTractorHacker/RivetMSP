@@ -1507,6 +1507,38 @@ function rivetSecDepStatePill(string $s): string
     return rivetRmmUiPill($kind, ucfirst(str_replace('_', ' ', $s)));
 }
 
+/**
+ * Computers for a new deployment: one row each with Include and Test first, a search box, "select all shown" and a running count.
+ *
+ * @param array<int,array<string,mixed>> $devs device id => hostname, os, last_checkin_at
+ */
+function rivetSecDevicePicker(array $devs, bool $cut): string
+{
+    $o = '<fieldset class="mb-3" data-dp><legend class="form-label">Computers</legend><div class="form-text mb-2">Computers marked "Test first" get it first; the rest wait until you promote.</div>'
+        . '<div class="d-flex flex-wrap align-items-center mb-2" style="gap:.75rem"><input type="search" class="form-control form-control-sm" style="max-width:18rem" data-dp-search placeholder="Search computers..." aria-label="Search computers" autocomplete="off">'
+        . '<label class="form-check mb-0"><input type="checkbox" class="form-check-input" data-dp-all><span class="form-check-label">Select all shown</span></label><span class="small text-muted" data-dp-count aria-live="polite"></span></div>'
+        . '<div class="table-responsive" style="max-height:20rem;overflow-y:auto"><table class="table table-sm table-vcenter mb-0"><thead><tr><th scope="col">Computer</th><th scope="col" class="rmmx-hide-sm">System</th><th scope="col" class="rmmx-hide-sm">Last check-in</th><th scope="col" class="text-center">Include</th><th scope="col" class="text-center">Test first</th></tr></thead><tbody>';
+    foreach ($devs as $id => $d) {
+        $name = (string) $d['hostname'] !== '' ? (string) $d['hostname'] : 'Device ' . $id;
+        $seen = !empty($d['last_checkin_at']) ? rmmxWhen(str_replace(' ', 'T', (string) $d['last_checkin_at']) . 'Z') : 'never';
+        $o .= '<tr data-dp-row><td>' . rmmH($name) . '</td><td class="rmmx-hide-sm">' . rmmH((string) ($d['os'] ?? '')) . '</td><td class="rmmx-hide-sm">' . $seen . '</td>'
+            . '<td class="text-center"><input type="checkbox" class="form-check-input" name="device_ids[]" value="' . (int) $id . '" data-dp-inc aria-label="Include ' . rmmH($name) . '"></td>'
+            . '<td class="text-center"><input type="checkbox" class="form-check-input" name="test_device_ids[]" value="' . (int) $id . '" data-dp-test aria-label="Test first on ' . rmmH($name) . '"></td></tr>';
+    }
+    $o .= '</tbody></table></div>' . ($cut ? '<p class="small text-muted mt-1">Only the first 300 computers by name are listed.</p>' : '') . '</fieldset>';
+
+    return $o . '<script nonce="' . rmmH($GLOBALS['csp_nonce'] ?? '') . '">document.querySelectorAll("[data-dp]").forEach(function(f){'
+        . 'var rows=[].slice.call(f.querySelectorAll("[data-dp-row]")),all=f.querySelector("[data-dp-all]"),q=f.querySelector("[data-dp-search]"),n=f.querySelector("[data-dp-count]");'
+        . 'function box(r,a){return r.querySelector("["+a+"]");}'
+        . 'function count(){var i=0,t=0;rows.forEach(function(r){if(box(r,"data-dp-inc").checked){i++;if(box(r,"data-dp-test").checked){t++;}}});n.textContent=i+" selected"+(t?", "+t+" first":"");'
+        . 'var shown=rows.filter(function(r){return !r.hidden;});all.checked=shown.length>0&&shown.every(function(r){return box(r,"data-dp-inc").checked;});}'
+        . 'all.addEventListener("change",function(){rows.forEach(function(r){if(!r.hidden){box(r,"data-dp-inc").checked=all.checked;if(!all.checked){box(r,"data-dp-test").checked=false;}}});count();});'
+        . 'q.addEventListener("input",function(){var v=q.value.trim().toLowerCase();rows.forEach(function(r){r.hidden=v!==""&&r.textContent.toLowerCase().indexOf(v)<0;});count();});'
+        . 'f.addEventListener("change",function(e){var r=e.target.closest("[data-dp-row]");if(r){if(e.target.hasAttribute("data-dp-test")&&e.target.checked){box(r,"data-dp-inc").checked=true;}'
+        . 'if(e.target.hasAttribute("data-dp-inc")&&!e.target.checked){box(r,"data-dp-test").checked=false;}}count();});'
+        . 'count();});</script>';
+}
+
 function rivetSecCfgDeploymentsPage(array $ctx, array $clients, int $clientId, int $depId): string
 {
     $page = '/admin/config_deployments.php';
@@ -1562,16 +1594,18 @@ function rivetSecCfgDeploymentsPage(array $ctx, array $clients, int $clientId, i
         }
     }
     $devs = [];
-    $st = $ctx['mysqli']->prepare("SELECT device_id, hostname FROM endpoint_agent_devices WHERE client_id = ? AND link_state = 'linked' ORDER BY hostname LIMIT 300");
+    $st = $ctx['mysqli']->prepare("SELECT device_id, hostname, os, last_checkin_at FROM endpoint_agent_devices WHERE client_id = ? AND link_state = 'linked' AND revoked_at IS NULL AND retired_at IS NULL ORDER BY hostname LIMIT 301");
     if ($st) {
         $st->bind_param('i', $clientId);
         $st->execute();
         $res = $st->get_result();
         while ($res && ($row = $res->fetch_assoc())) {
-            $devs[(int) $row['device_id']] = (string) $row['hostname'];
+            $devs[(int) $row['device_id']] = $row;
         }
         $st->close();
     }
+    $cut = count($devs) > 300;
+    $devs = array_slice($devs, 0, 300, true);
     if ($revs === [] || $devs === []) {
         return $o . '<div class="card"><div class="card-body text-muted">To deploy you need an approved revision (Revisions) and at least one enrolled computer of this client.</div></div>';
     }
@@ -1580,12 +1614,8 @@ function rivetSecCfgDeploymentsPage(array $ctx, array $clients, int $clientId, i
     foreach ($revs as [$p, $v]) {
         $o .= '<option value="' . (int) $v['id'] . '">' . rmmH((string) $p['name']) . ' (' . rmmH((string) $p['provider']) . ') revision ' . (int) $v['number'] . '</option>';
     }
-    $o .= '</select></div><fieldset class="mb-3"><legend class="form-label">Computers</legend><div class="form-text mb-1">Tick "Test first" to send to those computers first; the rest wait until you promote.</div>';
-    foreach ($devs as $id => $h) {
-        $o .= '<div class="d-flex align-items-center" style="gap:16px"><label class="form-check mb-1"><input class="form-check-input" type="checkbox" name="device_ids[]" value="' . $id . '"><span class="form-check-label">' . rmmH($h !== '' ? $h : 'Device ' . $id) . '</span></label>'
-            . '<label class="form-check mb-1 text-muted small"><input class="form-check-input" type="checkbox" name="test_device_ids[]" value="' . $id . '"><span class="form-check-label">Test first</span></label></div>';
-    }
-    $o .= '</fieldset><button class="btn btn-primary"><i class="fas fa-plus me-1" aria-hidden="true"></i>Create draft deployment</button><div class="form-text">Creating does not send anything. Start it from the deployment page.</div></form></div></div>';
+    $o .= '</select></div>' . rivetSecDevicePicker($devs, $cut);
+    $o .= '<button class="btn btn-primary"><i class="fas fa-plus me-1" aria-hidden="true"></i>Create draft deployment</button><div class="form-text">Creating does not send anything. Start it from the deployment page.</div></form></div></div>';
 
     return $o;
 }
@@ -1649,6 +1679,95 @@ function rivetSecCfgDeploymentDetail(array $ctx, int $clientId, int $depId, bool
     return $o;
 }
 
+/**
+ * What a computer's last drift check said about each managed file: 'matches', 'changed' or 'missing'. The agent sends a fingerprint per file, never its contents.
+ *
+ * @return array<string,string> file => state; empty when no report is stored
+ */
+function rivetSecDriftFiles(\mysqli $mysqli, int $clientId, int $deviceId, int $profileId, string $expected): array
+{
+    $r = mysqli_query($mysqli, "SELECT c.file, e.output FROM security_config_job c JOIN endpoint_agent_jobs e ON e.job_id = c.job_id
+        WHERE c.client_id = $clientId AND c.device_id = $deviceId AND c.profile_id = $profileId AND c.kind = 'hash' AND e.state = 'succeeded' ORDER BY c.created_at DESC, c.job_id DESC LIMIT 20");
+    $out = [];
+    while ($r && ($x = mysqli_fetch_assoc($r))) {
+        $file = (string) $x['file'];
+        if (isset($out[$file])) {
+            continue;
+        }
+        try {
+            $p = \RivetCore\Security\Config\ConfigAgentJobs::parseReport((string) $x['output']);
+        } catch (\Throwable) {
+            continue;
+        }
+        $out[$file] = !$p['ok'] || !$p['present'] || $p['effective_hash'] === '' ? 'missing' : (hash_equals($expected, $p['effective_hash']) ? 'matches' : 'changed');
+    }
+    ksort($out);
+
+    return $out;
+}
+
+/** The settings a revision puts into one managed file, as a small table ('' when the body names none for it). */
+function rivetSecFileSettings(string $body, string $file): string
+{
+    $all = json_decode($body, true);
+    $prefix = preg_replace('/\.conf$/', '', $file) . '.';
+    $rows = '';
+    foreach (is_array($all) ? $all : [] as $k => $v) {
+        if (str_starts_with((string) $k, $prefix)) {
+            $rows .= '<tr><td class="font-monospace">' . rmmH(substr((string) $k, strlen($prefix))) . '</td><td class="font-monospace">' . rmmH(is_scalar($v) ? (is_bool($v) ? ($v ? 'yes' : 'no') : (string) $v) : (string) json_encode($v)) . '</td></tr>';
+        }
+    }
+
+    return $rows === '' ? '' : '<table class="table table-sm mb-2"><thead><tr><th>Setting</th><th>Deployed value</th></tr></thead><tbody>' . $rows . '</tbody></table>';
+}
+
+/** The "which settings differ" part of one drift item. @return array{0:string,1:string} [short text for the row, HTML for the drawer] */
+function rivetSecDriftDetail(array $ctx, int $clientId, array $x): array
+{
+    $expected = (string) $x['expected_hash'];
+    $rv = rivetSecApi($ctx, 'GET', ['security_config', 'revisions', (int) $x['revision_id']], ['client_id' => (string) $clientId]);
+    $rev = $rv['ok'] && is_array($rv['data']) ? $rv['data'] : null;
+    $body = (string) ($rev['body'] ?? '');
+    $number = $rev !== null ? (int) $rev['number'] : 0;
+    $files = rivetSecDriftFiles($ctx['mysqli'], $clientId, (int) $x['device_id'], (int) $x['profile_id'], $expected);
+    $words = ['matches' => ['ok', 'Matches'], 'changed' => ['warn', 'Changed on the computer'], 'missing' => ['crit', 'Missing or unreadable']];
+    $short = [];
+    $html = '<h3 class="h6 mt-3">What differs</h3>';
+    // A fingerprint that equals another revision of this profile says exactly which settings the computer has.
+    $match = null;
+    $list = rivetSecApi($ctx, 'GET', ['security_config', 'profiles', (int) $x['profile_id'], 'revisions'], ['client_id' => (string) $clientId]);
+    foreach ($list['ok'] && is_array($list['data']['items'] ?? null) ? $list['data']['items'] : [] as $v) {
+        if ((int) $v['id'] !== (int) $x['revision_id'] && hash_equals((string) $v['content_hash'], (string) $x['reported_hash'])) {
+            $match = $v;
+            break;
+        }
+    }
+    if ($match !== null) {
+        $other = rivetSecApi($ctx, 'GET', ['security_config', 'revisions', (int) $match['id']], ['client_id' => (string) $clientId]);
+        $short[] = 'Has revision ' . (int) $match['number'];
+        $html .= '<p>The computer has <strong>revision ' . (int) $match['number'] . '</strong>, not the deployed revision ' . $number . '.</p>'
+            . ($other['ok'] ? rivetSecLineDiff($body, (string) ($other['data']['body'] ?? '')) : '');
+    }
+    foreach ($files as $file => $state) {
+        [$kind, $word] = $words[$state];
+        if ($state !== 'matches') {
+            $short[] = $file . ($state === 'missing' ? ' missing' : ' changed');
+        }
+        $html .= '<p class="mb-1"><span class="font-monospace">' . rmmH($file) . '</span> ' . rivetRmmUiPill($kind, $word) . '</p>';
+        if ($state !== 'matches' && $match === null) {
+            $html .= rivetSecFileSettings($body, $file) ?: '<p class="small text-muted">Revision ' . $number . ' sets nothing in this file.</p>';
+        }
+    }
+    if ($files === [] && $match === null) {
+        $html .= '<p class="small">No per-file report is stored for this computer.</p>' . ($body !== '' ? '<p class="small mb-1">Revision ' . $number . ' sets:</p><pre>' . rmmH($body) . '</pre>' : '');
+    }
+    if ($match === null) {
+        $html .= '<p class="small text-muted">The computer sends a fingerprint of each file, not its contents, so the changed lines cannot be shown. The values above are what the file should hold.</p>';
+    }
+
+    return [$short !== [] ? implode(', ', $short) : 'Settings differ', $html];
+}
+
 function rivetSecCfgDriftPage(array $ctx, array $clients, int $clientId, string $status): string
 {
     $page = '/admin/config_drift.php';
@@ -1683,15 +1802,16 @@ function rivetSecCfgDriftPage(array $ctx, array $clients, int $clientId, string 
         }
         $hn = $names[(int) $x['device_id']]['hostname'] ?? '';
         $stt = (string) $x['status'];
-        $trs[] = ['cells' => [rivetSecDeviceLink($names, (int) $x['device_id']), '<span class="font-monospace small">' . rmmH(substr((string) $x['expected_hash'], 0, 12)) . '</span>', '<span class="font-monospace small">' . rmmH(substr((string) $x['reported_hash'], 0, 12)) . '</span>', rmmxWhen($x['last_seen'] ?? null), rivetSecCfgStatusPill($stt), $acts],
-            'sort' => [$hn, (string) $x['expected_hash'], (string) $x['reported_hash'], strtotime((string) ($x['last_seen'] ?? '')) ?: 0, $stt], 'filters' => ['state' => $stt],
+        [$differs, $why] = rivetSecDriftDetail($ctx, $clientId, $x);
+        $trs[] = ['cells' => [rivetSecDeviceLink($names, (int) $x['device_id']), rmmH($differs), rmmxWhen($x['last_seen'] ?? null), rivetSecCfgStatusPill($stt), '<div class="d-flex flex-wrap" style="gap:4px">' . $acts . '</div>'],
+            'sort' => [$hn, $differs, strtotime((string) ($x['last_seen'] ?? '')) ?: 0, $stt], 'filters' => ['state' => $stt],
             'detail' => '<div class="mb-3">' . rivetSecCfgStatusPill($stt) . '</div>' . rivetSecDl(['Computer' => rivetSecDeviceLink($names, (int) $x['device_id']), 'Expected fingerprint' => '<span class="font-monospace">' . rmmH((string) $x['expected_hash']) . '</span>', 'Reported fingerprint' => '<span class="font-monospace">' . rmmH((string) $x['reported_hash']) . '</span>', 'Last seen' => rmmxWhen($x['last_seen'] ?? null)])
-                . '<p class="small text-muted">The expected fingerprint is the revision deployed to this computer; the reported one is what the computer says it has now.</p>' . rivetSecExtraFields($x, ['id', 'device_id', 'expected_hash', 'reported_hash', 'last_seen', 'status', 'client_id'])
+                . $why . rivetSecExtraFields($x, ['id', 'profile_id', 'revision_id', 'device_id', 'expected_hash', 'reported_hash', 'last_seen', 'status', 'client_id'])
                 . ($acts !== '' ? '<h3 class="h6 mt-3">Decision</h3><div class="d-flex flex-wrap" style="gap:6px">' . $acts . '</div>' : ''), 'title' => $hn !== '' ? $hn : 'Device ' . (int) $x['device_id']];
     }
 
-    return $o . rmmxTabCounts(['config_drift.php' => count($trs) < 100 ? count($trs) : null]) . rmmxDataTable(['id' => 'cfg-drift', 'label' => 'drifted computers', 'rows' => $trs, 'search' => 'Search computers...',
-        'cols' => [['label' => 'Computer', 'sort' => 'text'], ['label' => 'Expected', 'hide' => true], ['label' => 'Reported', 'hide' => true], ['label' => 'Last seen', 'sort' => 'date', 'hide' => true], ['label' => 'State', 'sort' => 'text'], ['label' => 'Decision', 'hide' => true]]]);
+    return $o . rmmxTabCounts(['config_drift.php' => count($trs) < 100 ? count($trs) : null]) . rmmxDataTable(['stack' => true, 'id' => 'cfg-drift', 'label' => 'drifted computers', 'rows' => $trs, 'search' => 'Search computers...',
+        'cols' => [['label' => 'Computer', 'sort' => 'text'], ['label' => 'What differs', 'sort' => 'text', 'class' => 'rmmx-msg'], ['label' => 'Last seen', 'sort' => 'date', 'hide' => true], ['label' => 'State', 'sort' => 'text'], ['label' => 'Decision', 'hide' => true]]]);
 }
 
 
