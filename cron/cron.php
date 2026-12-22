@@ -1471,7 +1471,7 @@ if ($config_backup_auto_enabled) {
             // true: copied, null: off or not set up, false: failed (the administrator is alerted, see BackupStatus::noteOffsite()).
             $s3_uploaded = backup_upload_to_s3($result['path'], $result['name']);
             echo gmdate('Y-m-d\TH:i:s\Z') . " cron: auto-backup built {$result['name']}"
-                . ($s3_uploaded === null ? ', off-site copy is off' : ($s3_uploaded ? ', uploaded to S3' : ', S3 upload FAILED: ' . $GLOBALS['backup_s3_last_reason'])) . "\n";
+                . ($s3_uploaded === null ? ', ' . \RivetMSP\Recovery\OffsiteStatus::offText((bool) $config_backup_s3_enabled, (string) $config_backup_s3_bucket) : ($s3_uploaded ? ', uploaded to S3' : ', S3 upload FAILED: ' . $GLOBALS['backup_s3_last_reason'])) . "\n";
         }
     }
 }

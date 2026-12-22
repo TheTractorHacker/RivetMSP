@@ -23,6 +23,12 @@ final class RecoveryAlerts
     /** Reminder interval for backup problems that stay as they are (off-site copy failing, no backup ever made). */
     public const WEEKLY_HOURS = 168;
 
+    /** The repeat window as the mail footer words it. */
+    public static function windowText(int $hours): string
+    {
+        return $hours === self::WEEKLY_HOURS ? '7 days' : "$hours hours";
+    }
+
     /** One alert when the problem starts, then a weekly reminder while it continues. */
     public static function raiseWeekly(\mysqli $db, string $key, string $subject, string $body, string $event, array $payload = []): bool
     {
@@ -176,7 +182,7 @@ final class RecoveryAlerts
             return;   // no sender configured: the in-app notification still went out
         }
         $fromName = (string) ($row['config_mail_from_name'] ?? '') ?: (defined('APP_NAME') ? APP_NAME : 'RivetMSP');
-        $html = '<p>' . nl2br(htmlspecialchars($body, ENT_QUOTES, 'UTF-8')) . '</p><p style="color:#888">Sent by the ' . (defined('APP_NAME') ? APP_NAME : 'RivetMSP') . ' recovery monitor. The same alert is not repeated for ' . ($repeatHours ?? self::repeatHours($db)) . ' hours.</p>';
+        $html = '<p>' . nl2br(htmlspecialchars($body, ENT_QUOTES, 'UTF-8')) . '</p><p style="color:#888">Sent by the ' . (defined('APP_NAME') ? APP_NAME : 'RivetMSP') . ' recovery monitor. The same alert is not repeated for ' . self::windowText($repeatHours ?? self::repeatHours($db)) . '.</p>';
         $queue = [];
         foreach ($to as $addr) {
             $queue[] = ['from' => $from, 'from_name' => $fromName, 'recipient' => $addr, 'recipient_name' => $addr,

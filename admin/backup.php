@@ -37,10 +37,20 @@ $backup_ready = $backup_passphrase_ready;
 </div>
 <?php endif; ?>
 
-<?php if (\RivetMSP\Recovery\OffsiteStatus::localOnly($mysqli)): ?>
+<?php
+$s3_no_bucket = !empty($config_backup_s3_enabled) && empty($config_backup_s3_bucket);
+$backup_local_only = \RivetMSP\Recovery\OffsiteStatus::localOnly($mysqli);
+?>
+<?php if ($s3_no_bucket && !$backup_local_only): ?>
+<div class="alert alert-info" role="status">
+    <i class="fas fa-info-circle me-2"></i>Off-site copy is on, but no bucket is set. <a href="#remote-storage" class="alert-link">Off-site storage settings</a>.
+</div>
+<?php endif; ?>
+<?php if ($backup_local_only): ?>
 <div class="alert alert-info" role="status">
     <i class="fas fa-info-circle me-2"></i><strong>Backups are only on this server.</strong>
     No off-site copy has been made in the last <?= \RivetMSP\Recovery\OffsiteStatus::RECENT_DAYS ?> days.
+    <?php if ($s3_no_bucket): ?>Off-site copy is on, but no bucket is set.<?php endif; ?>
     <a href="#remote-storage" class="alert-link">Off-site storage settings</a>.
     Backed up some other way? <a href="#external-backups" class="alert-link">Say so here</a>.
 </div>
