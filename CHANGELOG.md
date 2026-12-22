@@ -4,10 +4,11 @@ This file documents all notable changes made to ITFlow.
 
 ## [Unreleased]
 - **Wazuh:** after the update, "Link all matching computers" (Administration > Security connections, To confirm) links every clear match at once, each one checked as usual.
-- **Before updating:** if the installer made this server, check that the database user may create views (see [docs/UPDATING.md](docs/UPDATING.md)). Update the code and run Update Database **first**, and only then update the endpoint agents. Until its agent is updated a computer keeps scanning, but its ClamAV findings read "unverified", quarantine is not offered and Linux ClamAV settings cannot be sent to it.
+- **Before updating (Security module):** if the installer made this server, check that the database user may create views (see [docs/UPDATING.md](docs/UPDATING.md)). Update the server first and run Update Database, then update the endpoint agents. Until its agent is updated a computer keeps scanning, but its ClamAV findings read "unverified", quarantine is not offered and Linux ClamAV settings cannot be sent to it. Virus findings recorded before this update stay "unverified" until an updated agent scans again.
+- **Wazuh links made before this update are hidden** until a sync brings suggestions and an administrator confirms which computer they belong to ("Link all matching computers" does every clear match at once). Findings and alerts are kept. Computers with the same name at two clients are never linked again automatically: link them by hand. Wazuh 5.0.0 or newer is required.
 - **Wazuh:** Sync now, the last sync with what could not be read, a warning when the server looks restored or rebuilt (nothing is imported until an administrator accepts it), suggested matches, group mapping, hidden links and an "All clients" view. Wazuh 5.0.0 or newer is required. Tested against a simulated manager only.
 - **ClamAV:** findings are marked confirmed, unverified or not listed; a result that could not be saved is shown so the computer can be scanned again.
-- **Configuration:** the editor shows the saved draft against the newest revision before publishing, and nobody approves what they wrote.
+- **Configuration:** the editor shows the saved draft against the newest revision before publishing, and nobody approves what they wrote. When a revision builds on somebody's revision that is not approved yet, approve that one first.
 - CSV export of software or payments for one client, and of invoices without dates, no longer fails. A ticket that does not exist or is not yours says so.
 - Locations: "Use" next to a seen public IP no longer sits inside the bulk actions form.
 - **A user whose client access names no client now sees no client,** and an administrator is never limited.
