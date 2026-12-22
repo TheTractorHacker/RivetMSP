@@ -191,52 +191,6 @@ if (isset($_POST['restore'])) {
         }
     }
 
-    if (!function_exists('importSqlFile')) {
-        /**
-         * Import a SQL file via mysqli, supports DELIMITER and multi statements.
-         */
-        function importSqlFile(mysqli $mysqli, string $path): void {
-            if (!is_file($path) || !is_readable($path)) {
-                throw new RuntimeException("SQL file not found or unreadable: $path");
-            }
-            $fh = fopen($path, 'r');
-            if (!$fh) throw new RuntimeException("Failed to open SQL file");
-
-            $delimiter = ';';
-            $statement = '';
-
-            while (($line = fgets($fh)) !== false) {
-                $trim = trim($line);
-
-                // Skip comments/empty
-                if ($trim === '' || str_starts_with($trim, '--') || str_starts_with($trim, '#')) {
-                    continue;
-                }
-
-                // Handle DELIMITER changes
-                if (preg_match('/^DELIMITER\s+(.+)$/i', $trim, $m)) {
-                    $delimiter = $m[1];
-                    continue;
-                }
-
-                $statement .= $line;
-
-                // End of statement?
-                if (substr(rtrim($statement), -strlen($delimiter)) === $delimiter) {
-                    $sql = substr($statement, 0, -strlen($delimiter));
-                    if ($mysqli->multi_query($sql) === false) {
-                        fclose($fh);
-                        throw new RuntimeException("SQL error: " . $mysqli->error);
-                    }
-                    // Flush any result sets
-                    while ($mysqli->more_results() && $mysqli->next_result()) { /* discard */ }
-                    $statement = '';
-                }
-            }
-            fclose($fh);
-        }
-    }
-
     // ---------- 1) Validate uploaded backup ----------
     if (!isset($_FILES['backup_zip']) || $_FILES['backup_zip']['error'] !== UPLOAD_ERR_OK) {
         die("No backup file uploaded or upload failed.");
@@ -297,70 +251,26 @@ if (isset($_POST['restore'])) {
     $zip->close();
     @unlink($tempZip);
 
-    // ---------- 4) Restore SQL (via PHP, no CLI) ----------
+    // ---------- 4) Check the whole archive before anything on this server is changed ----------
     $sqlPath = "$tempDir/db.sql";
-    if (file_exists($sqlPath)) {
-        // Drop-all first (foreign key safe)
-        mysqli_query($mysqli, "SET FOREIGN_KEY_CHECKS = 0");
-        $tables = mysqli_query($mysqli, "SHOW TABLES");
-        if ($tables) {
-            while ($row = mysqli_fetch_row($tables)) {
-                mysqli_query($mysqli, "DROP TABLE IF EXISTS `" . $row[0] . "`");
-            }
-        }
-        mysqli_query($mysqli, "SET FOREIGN_KEY_CHECKS = 1");
-
-        try {
-            importSqlFile($mysqli, $sqlPath);
-        } catch (Throwable $e) {
-            deleteDir($tempDir);
-            die("SQL import failed: " . htmlspecialchars($e->getMessage(), ENT_QUOTES, 'UTF-8'));
-        }
-        // M5-5: setup wrote a genesis anchor for the (now replaced) database; move it aside so the restored chain is "anchor missing, re-anchor"
-        if (function_exists('setupAuditAnchorAside')) {
-            setupAuditAnchorAside();
-        }
-    } else {
+    $uploadsZip = "$tempDir/uploads.zip";
+    if (!file_exists($sqlPath)) {
         deleteDir($tempDir);
         die("Missing db.sql in the backup archive.");
     }
-
-    // ---------- 5) Restore uploads directory ----------
-    $uploadDir  = rtrim(__DIR__ . "/../uploads", '/\\') . '/';
-    $uploadsZip = "$tempDir/uploads.zip";
-
     if (!file_exists($uploadsZip)) {
         deleteDir($tempDir);
         die("Missing uploads.zip in the backup archive.");
     }
-
     $uploads = new ZipArchive;
     if ($uploads->open($uploadsZip) !== TRUE) {
         deleteDir($tempDir);
         die("Failed to open uploads.zip in backup.");
     }
-
-    // Ensure uploads dir exists then clean it
-    if (!is_dir($uploadDir)) {
-        if (!mkdir($uploadDir, 0750, true)) {
-            $uploads->close();
-            deleteDir($tempDir);
-            die("Failed to create uploads directory.");
-        }
-    } else {
-        foreach (new RecursiveIteratorIterator(
-            new RecursiveDirectoryIterator($uploadDir, FilesystemIterator::SKIP_DOTS),
-            RecursiveIteratorIterator::CHILD_FIRST
-        ) as $item) {
-            $item->isDir() ? @rmdir($item->getPathname()) : @unlink($item->getPathname());
-        }
-    }
-
-    // Extract uploads.zip into /uploads with full validation - boundary/zip-slip,
-    // dangerous file extensions, and executable/script content are all checked before
-    // anything is written (see setup/setup_functions.php). Replaces the old inline
-    // check that only caught zip-slip and let any file type through.
-    $extractResult = extractUploadsZipWithValidationReport($uploads, $uploadDir);
+    // uploads.zip is validated into a staging folder - boundary/zip-slip, dangerous file extensions, and executable/script content are all
+    // checked (see setup/setup_functions.php) - and only copied into /uploads after the database is in.
+    $stagedUploads = "$tempDir/uploads_staged";
+    $extractResult = extractUploadsZipWithValidationReport($uploads, $stagedUploads);
     $uploads->close();
 
     if (!$extractResult['ok']) {
@@ -368,25 +278,49 @@ if (isset($_POST['restore'])) {
         $reasons = array_map(function ($issue) {
             return htmlspecialchars($issue['path'], ENT_QUOTES, 'UTF-8') . ': ' . htmlspecialchars($issue['reason'], ENT_QUOTES, 'UTF-8');
         }, $extractResult['issues'] ?? []);
-        die("uploads.zip failed validation and was not restored:<br>" . implode("<br>", array_slice($reasons, 0, 25)));
+        die("uploads.zip failed validation and nothing was restored:<br>" . implode("<br>", array_slice($reasons, 0, 25)));
     }
 
-    // Verify uploads isn’t empty
-    $hasFiles = false;
-    $fileCount = 0; $dirCount = 0;
-    if (is_dir($uploadDir)) {
-        $it = new RecursiveIteratorIterator(
-            new RecursiveDirectoryIterator($uploadDir, FilesystemIterator::SKIP_DOTS),
-            RecursiveIteratorIterator::SELF_FIRST
-        );
-        foreach ($it as $node) {
-            if ($node->isDir()) $dirCount++;
-            else { $fileCount++; $hasFiles = true; }
+    // ---------- 5) Restore SQL (via PHP, no CLI) ----------
+    // Drop-all first (foreign key safe)
+    mysqli_query($mysqli, "SET FOREIGN_KEY_CHECKS = 0");
+    $tables = mysqli_query($mysqli, "SHOW FULL TABLES");
+    if ($tables) {
+        while ($row = mysqli_fetch_row($tables)) {
+            $kind = $row[1] === 'VIEW' ? 'VIEW' : 'TABLE';
+            mysqli_query($mysqli, "DROP $kind IF EXISTS `" . str_replace('`', '``', $row[0]) . "`");
         }
     }
-    if (!$hasFiles) {
+    mysqli_query($mysqli, "SET FOREIGN_KEY_CHECKS = 1");
+
+    $retryNote = "<br>The database is now incomplete. Drop and recreate it on the database server, then run the restore again.";
+    try {
+        $inventory = importSqlFile($mysqli, $sqlPath);
+        $problems = setupRestoreProblems($mysqli, $inventory, "$tempDir/table-snapshot.json");
+    } catch (Throwable $e) {
         deleteDir($tempDir);
-        die("Uploads restore appears empty after extraction.");
+        die("SQL import failed: " . htmlspecialchars($e->getMessage(), ENT_QUOTES, 'UTF-8') . $retryNote);
+    }
+    if ($problems) {
+        deleteDir($tempDir);
+        die("Restore incomplete, the database is missing part of what the backup lists:<br>" . htmlspecialchars(implode(', ', $problems), ENT_QUOTES, 'UTF-8') . $retryNote);
+    }
+    // M5-5: setup wrote a genesis anchor for the (now replaced) database; move it aside so the restored chain is "anchor missing, re-anchor"
+    if (function_exists('setupAuditAnchorAside')) {
+        setupAuditAnchorAside();
+    }
+
+    // ---------- 5a) Restore uploads directory ----------
+    $uploadDir = rtrim(__DIR__ . "/../uploads", '/\\') . '/';
+    if (!is_dir($uploadDir) && !mkdir($uploadDir, 0750, true)) {
+        deleteDir($tempDir);
+        die("Failed to create uploads directory.");
+    }
+    try {
+        [$fileCount, $dirCount] = setupReplaceUploads($stagedUploads, $uploadDir);
+    } catch (Throwable $e) {
+        deleteDir($tempDir);
+        die("The database was restored but uploads/ was not: " . htmlspecialchars($e->getMessage(), ENT_QUOTES, 'UTF-8'));
     }
 
     // ---------- 5b) Recover settings_enc_key from the backup's manifest ----------

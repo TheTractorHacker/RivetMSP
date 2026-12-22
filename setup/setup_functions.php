@@ -49,60 +49,107 @@ if (!function_exists('deleteDir')) {
 // ------------------------------
 // importSqlFile
 // ------------------------------
+require_once __DIR__ . '/../deploy/lib/sql_restore.php';
+
 if (!function_exists('importSqlFile')) {
     /**
-     * Import a SQL file via mysqli, supporting custom DELIMITER and multi statements.
-     * Executes a trailing, non-delimited statement at EOF (if present).
+     * Import a SQL dump via mysqli, one statement at a time (deploy/lib/sql_restore.php splits it). DEFINER=`user`@`host` headers become
+     * CURRENT_USER, so a backup from another server imports. A view that reads a not-yet-created view is retried after the rest.
+     * Returns what the dump creates, for setupRestoreProblems().
      */
-    function importSqlFile(mysqli $mysqli, string $path): void {
+    function importSqlFile(mysqli $mysqli, string $path): array {
         if (!is_file($path) || !is_readable($path)) {
             throw new RuntimeException("SQL file not found or unreadable: $path");
         }
         $fh = fopen($path, 'r');
         if (!$fh) throw new RuntimeException("Failed to open SQL file");
 
-        $delimiter = ';';
-        $statement = '';
-
-        while (($line = fgets($fh)) !== false) {
-            $trim = trim($line);
-
-            // skip comments and empty lines
-            if ($trim === '' || str_starts_with($trim, '--') || str_starts_with($trim, '#')) {
-                continue;
+        $run = static function (string $sql) use ($mysqli): ?string {
+            try {
+                $result = $mysqli->query($sql);
+                if ($result instanceof mysqli_result) { $result->free(); }
+                return $result === false ? $mysqli->error : null;
+            } catch (mysqli_sql_exception $e) {
+                return $e->getMessage();
             }
-
-            // handle DELIMITER changes
-            if (preg_match('/^DELIMITER\s+(.+)$/i', $trim, $m)) {
-                $delimiter = $m[1];
-                continue;
-            }
-
-            $statement .= $line;
-
-            // end of statement?
-            if (substr(rtrim($statement), -strlen($delimiter)) === $delimiter) {
-                $sql = substr($statement, 0, -strlen($delimiter));
-                if ($mysqli->multi_query($sql) === false) {
-                    fclose($fh);
-                    throw new RuntimeException("SQL error: " . $mysqli->error);
+        };
+        $inventory = ['objects' => [], 'rows' => []];
+        $retry = [];
+        try {
+            foreach (rivetSqlStatements($fh) as $piece) {
+                if (!$piece['head']) { continue; }   // DELIMITER lines, comments
+                rivetSqlInventory($piece, $inventory);
+                $sql = rivetSqlRewriteDefiner($piece);
+                $sql = substr($sql, 0, strlen($sql) - strlen($piece['delimiter']));
+                if (($error = $run($sql)) === null) { continue; }
+                if (!preg_match('/\bVIEW\b/i', implode(' ', array_column($piece['head'], 1)))) {
+                    throw new RuntimeException("SQL error: " . $error);
                 }
-                while ($mysqli->more_results() && $mysqli->next_result()) { /* flush */ }
-                $statement = '';
+                $retry[] = $sql;
             }
+            while ($retry) {
+                $failed = [];
+                $error = '';
+                foreach ($retry as $sql) {
+                    if (($e = $run($sql)) !== null) { $failed[] = $sql; $error = $e; }
+                }
+                if (count($failed) === count($retry)) {
+                    throw new RuntimeException("SQL error: " . $error);
+                }
+                $retry = $failed;
+            }
+        } finally {
+            fclose($fh);
         }
 
-        // Trailing statement at EOF (no delimiter)
-        $trimStmt = trim($statement);
-        if ($trimStmt !== '') {
-            if ($mysqli->multi_query($trimStmt) === false) {
-                fclose($fh);
-                throw new RuntimeException("SQL error (EOF): " . $mysqli->error);
+        return $inventory;
+    }
+}
+
+if (!function_exists('setupRestoreProblems')) {
+    /** What the backup lists (the dump's CREATE statements and its table snapshot) and the restored database does not have. */
+    function setupRestoreProblems(mysqli $mysqli, array $inventory, string $snapshotFile): array {
+        $actual = $mysqli->query(rivetSqlObjectsQuery())->fetch_all(MYSQLI_NUM);
+
+        return rivetSqlCheck($inventory, $actual, rivetSqlSnapshotObjects($snapshotFile));
+    }
+}
+
+/** index.php / .htaccess inside uploads/ are the install's own guard files: a restore keeps them and never takes them from an archive. */
+if (!function_exists('setupIsUploadGuard')) {
+    function setupIsUploadGuard(string $name): bool {
+        return in_array(strtolower(basename($name)), ['index.php', '.htaccess'], true);
+    }
+}
+
+if (!function_exists('setupReplaceUploads')) {
+    /**
+     * Replaces the contents of uploads/ with an already validated staging directory, keeping the guard files that are there and giving every
+     * first-level folder its empty index.php (as deploy/install.sh does). Returns the number of files and folders now present.
+     */
+    function setupReplaceUploads(string $staged, string $uploadDir): array {
+        $walk = static fn(string $dir, int $mode) => new RecursiveIteratorIterator(new RecursiveDirectoryIterator($dir, FilesystemIterator::SKIP_DOTS), $mode);
+        foreach ($walk($uploadDir, RecursiveIteratorIterator::CHILD_FIRST) as $item) {
+            if ($item->isDir()) { @rmdir($item->getPathname()); }   // fails, as wanted, while a guard file is inside
+            elseif (!setupIsUploadGuard($item->getPathname())) { @unlink($item->getPathname()); }
+        }
+        foreach ($walk($staged, RecursiveIteratorIterator::SELF_FIRST) as $item) {
+            $target = rtrim($uploadDir, '/') . substr($item->getPathname(), strlen(rtrim($staged, '/')));
+            $ok = $item->isDir() ? (is_dir($target) || mkdir($target, 0750, true)) : copy($item->getPathname(), $target);
+            if (!$ok) {
+                throw new RuntimeException('could not write ' . $target);
             }
-            while ($mysqli->more_results() && $mysqli->next_result()) { /* flush */ }
+            if (!$item->isDir()) { @chmod($target, 0640); }
+        }
+        $files = 0; $dirs = 0;
+        foreach (array_merge([rtrim($uploadDir, '/')], glob(rtrim($uploadDir, '/') . '/*', GLOB_ONLYDIR) ?: []) as $dir) {
+            if (!is_file("$dir/index.php")) { @touch("$dir/index.php"); }
+        }
+        foreach ($walk($uploadDir, RecursiveIteratorIterator::SELF_FIRST) as $node) {
+            $node->isDir() ? $dirs++ : $files++;
         }
 
-        fclose($fh);
+        return [$files, $dirs];
     }
 }
 
@@ -423,6 +470,9 @@ if (!function_exists('extractUploadsZipWithValidationReport')) {
 
             // Directories: defer creation to commit phase
             if (str_ends_with($name, '/')) continue;
+
+            // The app's own backups include uploads/' guard files: never written from an archive (the install keeps its own).
+            if (setupIsUploadGuard($name)) continue;
 
             $stream = $zip->getStream($name);
             if ($stream === false) {

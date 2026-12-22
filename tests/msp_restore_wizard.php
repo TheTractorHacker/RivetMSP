@@ -1,0 +1,63 @@
+<?php
+// The setup wizard's restore of an in-app backup: REAL dump_database_streaming() -> REAL importSqlFile() keeps views and triggers, a dump naming
+// another server's account imports, a missing view is reported, and uploads.zip with the app's own guard files validates and keeps them.
+// Run: SCRATCH_TABLES="settings" bash tests/lib/with_scratch_db.sh php tests/msp_restore_wizard.php
+if (getenv('RIVETMSP_TEST_DB') !== '1' || !preg_match('/scratch/i', (string) getenv('RIVETMSP_TEST_DB_NAME'))) { fwrite(STDERR, "scratch DB only\n"); exit(2); }
+mysqli_report(MYSQLI_REPORT_OFF);
+chdir(__DIR__ . '/../admin');
+define('FROM_POST_HANDLER', true);
+$_SERVER['DOCUMENT_ROOT'] = sys_get_temp_dir();
+require __DIR__ . '/../vendor/autoload.php';
+require __DIR__ . '/../admin/post/backup.php';
+require __DIR__ . '/../setup/setup_functions.php';
+$m = new mysqli('localhost', getenv('RIVETMSP_TEST_DB_USER'), getenv('RIVETMSP_TEST_DB_PASS'), getenv('RIVETMSP_TEST_DB_NAME'));
+$fail = 0; $ok = function (string $n, bool $c) use (&$fail) { echo ($c ? 'ok   ' : 'FAIL ') . $n . "\n"; $fail += $c ? 0 : 1; };
+$tmp = sys_get_temp_dir() . '/wiz_' . bin2hex(random_bytes(4)); mkdir($tmp, 0700);
+$wipe = function () use ($m) {
+    foreach ($m->query('SHOW FULL TABLES')->fetch_all(MYSQLI_NUM) as $r) { $m->query('SET FOREIGN_KEY_CHECKS=0'); $m->query('DROP ' . ($r[1] === 'VIEW' ? 'VIEW' : 'TABLE') . " `$r[0]`"); }
+};
+
+$wipe();
+$m->query('CREATE TABLE notes (id int primary key, body text)');
+$body = "DEFINER=`x`@`y`;\nDELIMITER ;;\nCREATE VIEW v AS select 1;";
+$m->query("INSERT INTO notes VALUES (1, '" . $m->real_escape_string($body) . "')");
+$m->query('CREATE VIEW v_z AS SELECT id FROM notes');
+$m->query('CREATE VIEW v_a AS SELECT id FROM v_z');   // dumped before the view it reads
+$trigger = $m->query('CREATE TRIGGER t_bi BEFORE INSERT ON notes FOR EACH ROW BEGIN SET @a = 1; SET @b = 2; END') === true;
+dump_database_streaming($m, "$tmp/db.sql");
+$sql = file_get_contents("$tmp/db.sql");
+$ok('the in-app dump has no account name in a header', !preg_match('/DEFINER=(?!CURRENT_USER)`[^`]*`@`[^`]*` (SQL|TRIGGER)/', $sql));
+file_put_contents("$tmp/table-snapshot.json", json_encode(\RivetMSP\Recovery\TableSnapshot::build($m)));
+$wipe();
+try { $inv = importSqlFile($m, "$tmp/db.sql"); $err = null; } catch (Throwable $e) { $inv = []; $err = $e->getMessage(); }
+$ok('the dump imports' . ($err ? ": $err" : ''), $err === null);
+$ok('views are back, also one that reads a later view', $m->query('SELECT COUNT(*) FROM v_a') !== false && $m->query('SELECT COUNT(*) FROM v_z') !== false);
+$ok('data byte for byte', $m->query('SELECT body FROM notes')->fetch_row()[0] === $body);
+$ok('nothing is missing', setupRestoreProblems($m, $inv, "$tmp/table-snapshot.json") === []);
+if ($trigger) { $ok('the trigger with two statements is back', $m->query("SHOW TRIGGERS")->num_rows === 1); }
+$m->query('DROP VIEW v_a');
+$ok('a missing view is reported', setupRestoreProblems($m, $inv, "$tmp/table-snapshot.json") === ['missing view v_a']);
+
+// a backup made by older code, on another server: the definer account does not exist here
+$wipe();
+file_put_contents("$tmp/old.sql", "CREATE TABLE `n` (`a` int);\nCREATE ALGORITHM=UNDEFINED DEFINER=`gone`@`localhost` SQL SECURITY DEFINER VIEW `vn` AS select `a` from `n`;\n");
+try { importSqlFile($m, "$tmp/old.sql"); $err = null; } catch (Throwable $e) { $err = $e->getMessage(); }
+$ok('a view dumped under another account imports', $err === null && $m->query('SELECT * FROM vn') !== false);
+$wipe();
+
+// uploads.zip as zip_uploads() writes it: guard files included
+mkdir("$tmp/src/clients/1", 0700, true); mkdir("$tmp/dst/clients", 0700, true); mkdir("$tmp/dst/tickets", 0700, true);
+foreach (['src/index.php' => '', 'src/.htaccess' => 'x', 'src/clients/index.php' => '<?php /* from the archive */', 'src/clients/1/a.txt' => 'hello',
+          'dst/.htaccess' => 'mine', 'dst/clients/index.php' => '', 'dst/tickets/old.txt' => 'old'] as $f => $c) { file_put_contents("$tmp/$f", $c); }
+zip_uploads("$tmp/src", "$tmp/u.zip");
+$z = new ZipArchive(); $z->open("$tmp/u.zip");
+$r = extractUploadsZipWithValidationReport($z, "$tmp/staged"); $z->close();
+$ok('uploads.zip with guard files validates', $r['ok']);
+setupReplaceUploads("$tmp/staged", "$tmp/dst/");
+$ok('files restored, old ones gone', file_get_contents("$tmp/dst/clients/1/a.txt") === 'hello' && !file_exists("$tmp/dst/tickets/old.txt"));
+$ok('guard files are the install\'s own, never the archive\'s', file_get_contents("$tmp/dst/.htaccess") === 'mine' && file_get_contents("$tmp/dst/clients/index.php") === '' && is_file("$tmp/dst/index.php"));
+$z = new ZipArchive(); $z->open("$tmp/bad.zip", ZipArchive::CREATE); $z->addFromString('clients/shell.php', '<?php'); $z->close();
+$z = new ZipArchive(); $z->open("$tmp/bad.zip"); $r = extractUploadsZipWithValidationReport($z, "$tmp/staged2"); $z->close();
+$ok('any other PHP file is still refused', !$r['ok']);
+deleteDir($tmp);
+exit($fail ? 1 : 0);

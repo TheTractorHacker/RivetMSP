@@ -274,6 +274,7 @@ tests/msp_mrr_1.php
 tests/msp_db_privileges.php
 tests/msp_php_requirement.php
 tests/msp_restore_new_server.sh
+tests/msp_restore_wizard.php
 tests/msp_sql_restore.php
 tests/msp_mrr_10.php
 tests/msp_mrr_11.php
