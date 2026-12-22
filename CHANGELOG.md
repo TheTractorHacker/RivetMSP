@@ -3,6 +3,7 @@
 This file documents all notable changes made to ITFlow.
 
 ## [Unreleased]
+- Locations: "Use" next to a seen public IP no longer sits inside the bulk actions form.
 - **A user whose client access names no client now sees no client,** and an administrator is never limited.
 - **API reports and lists follow the same client access as the pages.** Income, expense and profit and loss in the API are limited to the caller's clients and say so (`scope`).
 - **Before updating: install PHP 8.5 first** ([docs/UPDATING.md](docs/UPDATING.md#php-version)). The first update is run by the old script, which cannot stop on PHP 8.4: it reports success and the site is down until PHP 8.5 is in place.
