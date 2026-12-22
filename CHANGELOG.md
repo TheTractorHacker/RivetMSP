@@ -3,6 +3,10 @@
 This file documents all notable changes made to ITFlow.
 
 ## [Unreleased]
+
+### Changed
+- Admin > Backup: a failed off-site copy is shown as a warning beside the last backup run, with a short reason; the raw error is under "Technical details".
+- New page: what to do when the server is gone (docs/RECOVER_A_LOST_SERVER.md), linked from Admin > Backup.
 - **1280px screens:** ticket times on an asset no longer break mid-value, asset names stay on one line, the category is shown in full in the ticket list, and the billable mark is a small outlined $.
 - **ClamAV offers only what a computer can do:** Check now where the agent announces status checks, Scan where it announces scanning and ClamAV is installed. Findings fit at laptop widths.
 - **Phones:** Assets, RMM Assets and Users show one card per row; the Assets filters sit behind a Filters button; Ticket Views is collapsed; on an asset the breadcrumb and New / Link / Manage come first. The ticket list fits 1440px and 1280px screens (below 1600px Board, Billable, CSAT and Tags sit under the subject; the views panel has a Show views button), and RMM Assets uses the shared tiles.

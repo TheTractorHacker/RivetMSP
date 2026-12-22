@@ -145,6 +145,8 @@ skips a box that already has a backup unit for the same app directory. By hand: 
 
 ## 6. Full recovery order
 
+In a hurry after losing a server: start with [What to do when the server is gone](RECOVER_A_LOST_SERVER.md).
+
 Use this for a lost server, a ransomware rebuild, or a restore onto a new host. The order matters: keys before data, schema before
 services, verification before anything talks to the outside world.
 
@@ -156,7 +158,8 @@ services, verification before anything talks to the outside world.
    `deploy/README.md`). With the encrypted archive you can do steps 3 to 5 in one go with `--restore-from=<archive>
    --restore-passphrase-file=<file>`.
 3. **Restore the database.** Encrypted archive: `sudo deploy/restore.sh --app-dir=<app> --backup=<file.enc> --passphrase-file=<pp>
-   --confirm-restore`. In-app zip: `sudo deploy/restore_admin_zip.sh --app-dir=<app> --backup=<zip> --confirm-restore`.
+   --confirm-restore`. An in-app zip is not taken by this script: see
+   [A zip from Admin > Backup](RECOVER_A_LOST_SERVER.md#a-zip-from-admin--backup).
 4. **Restore `uploads/`** (the same scripts do it; check that `uploads/` has files and is owned by the web user).
 5. **Config and keys.** Put `config.php` (or at least `$config_settings_enc_key` and `$installation_id`) from escrow in place **before the
    application serves a request**. If the key is missing the restore "works" but every stored secret reads as empty.
