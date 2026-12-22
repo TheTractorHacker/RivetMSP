@@ -17,12 +17,15 @@ fail=0; ok(){ echo "ok   $1"; }; bad(){ echo "FAIL $1"; fail=1; }
 mkdir "$T/bin"
 cat > "$T/bin/mysql" <<SH
 #!/bin/sh
+case "\$1" in --defaults-extra-file=*) ;; *) [ -e "$T/noroot" ] && exit 1 ;; esac
+case "\$*" in *@@datadir*) echo "$T/"; exit 0 ;; esac
 case "\$1" in
   --defaults-extra-file=*) f="\$1"; shift; exec mariadb "\$f" --socket="$SOCK" "\$@" ;;
   *) exec mariadb --no-defaults --socket="$SOCK" -uroot "\$@" ;;
 esac
 SH
-chmod 755 "$T/bin/mysql"
+printf '#!/bin/sh\n[ -e "%s/full" ] && { echo h; echo "fs 1000 990 10 99%% /"; exit 0; }\nexec /bin/df "$@"\n' "$T" > "$T/bin/df"
+chmod 755 "$T/bin/mysql" "$T/bin/df"
 
 basic="SELECT, INSERT, UPDATE, DELETE, CREATE, ALTER, INDEX, DROP, REFERENCES, LOCK TABLES, CREATE TEMPORARY TABLES, CREATE VIEW, SHOW VIEW"
 q -e "CREATE DATABASE $src; CREATE USER $old@localhost IDENTIFIED BY 'pw'; GRANT ALL ON $src.* TO $old@localhost;
@@ -88,4 +91,46 @@ definers="$(q -e "SELECT DISTINCT d FROM (SELECT definer d FROM information_sche
 reset_target
 out="$(run "$T/broken.sql" 'SKIP_TEST_IMPORT=1; prepare_dump; import_database')"; rc=$?
 [[ "$rc" -ne 0 && "$out" == *"partially restored"* && "$out" != *"Nothing was changed"* ]] && ok "--skip-test-import: a failure says the target is partly restored" || bad "skip: $out"
+reset_target
+: > "$T/full"
+out="$(run "$T/plain.sql" 'prepare_dump; import_database')"; rc=$?
+rm "$T/full"
+untouched "database disk too full" "$out" "$rc"
+[[ "$out" == *"Not enough free space"* ]] && ok "the space problem is named" || bad "space: $out"
+
+reset_target
+out="$(run "$T/plain.sql" 'prepare_dump; DB_HOST=db.example.org; import_database')"; rc=$?
+untouched "database on another machine" "$out" "$rc"
+[[ "$out" == *"--skip-test-import"* && "$out" == *"BEFORE anything has shown"* && "$out" == *"You can:"* ]] && ok "says what to do and what skipping gives up" || bad "remote: $out"
+reset_target
+: > "$T/noroot"
+out="$(run "$T/plain.sql" 'prepare_dump; import_database')"; rc=$?
+rm "$T/noroot"
+[[ "$out" == *"cannot see database"* ]] || bad "no root: $out"
+untouched "no root access to the database" "$out" "$rc"
+out="$(run "$T/plain.sql" 'SKIP_TEST_IMPORT=1; prepare_dump; import_database')"
+[[ "$out" == *"NOT tested first"* && "$out" == *"BEFORE anything has shown"* ]] && ok "--skip-test-import warns when used, also when the import works" || bad "no warning: $out"
+[[ "$(grep -c 'SKIP_TEST_IMPORT=1' "$ROOT/deploy/restore.sh")" == 1 && "$(grep -c -- '--skip-test-import)' "$ROOT/deploy/restore.sh")" == 1 ]] && ! grep -q -- '--skip-test-import' "$ROOT/deploy/install.sh" \
+    && ok "only the command line turns the test off" || bad "something else sets SKIP_TEST_IMPORT"
+
+# Ctrl-C / TERM / HUP during the test import: the signal goes to the whole process group, output through tee as in a real run.
+{ cat "$T/plain.sql"; echo 'SELECT SLEEP(60);'; } > "$T/slow.sql"
+n=60
+for sig in INT TERM HUP; do
+    n=$((n + 1))   # a sleep of its own: a server thread of the previous round may still be running
+    reset_target; rm -rf "$T/x"; mkdir "$T/x"; sed "s/SLEEP(60)/SLEEP($n)/" "$T/slow.sql" > "$T/x/backup.sql"
+    PATH="$T/bin:$PATH" perl -e '$SIG{$_} = "DEFAULT" for qw(INT TERM HUP PIPE); setpgrp; exec @ARGV' bash -c '
+        source "$1/deploy/restore.sh"
+        exec > >(tee -a "$4/../log") 2>&1
+        trap_signals
+        DB_HOST=localhost DB_USER="$2" DB_PASS=pw DB_NAME="$3" EXTRACT_DIR="$4" SQL_FILE="$4/backup.sql" BACKUP_FILE=backup APP_DIR=app
+        prepare_dump; import_database
+    ' _ "$ROOT" "$new" "$dst" "$T/x" >/dev/null 2>&1 &
+    pid=$!
+    for _ in $(seq 300); do [[ "$(q -e "SELECT COUNT(*) FROM information_schema.processlist WHERE user LIKE 'rvt\_restore\_%' AND info LIKE '%SLEEP($n)%'")" == 1 ]] && break; sleep 0.1; done
+    [[ "$(leftovers)" == 2 ]] || bad "$sig: the test import was not running"
+    kill -"$sig" -- "-$pid"
+    for _ in $(seq 900); do [[ "$(leftovers)" == 0 ]] && ! kill -0 "$pid" 2>/dev/null && break; sleep 0.1; done
+    [[ "$(leftovers)" == 0 && "$(marker)" == "keep,7" ]] && ok "$sig during the test import: throwaway database and account removed, target unchanged" || bad "$sig: leftovers=$(leftovers) target=$(marker)"
+done
 exit $fail
