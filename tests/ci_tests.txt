@@ -10,6 +10,7 @@ tests/linux_fleet_http.php
 tests/linux_fleet_model.php
 tests/linux_fleet_page.php
 tests/linux_fleet_view.php
+tests/nested_forms.php
 tests/msp_agent_binaries_version_action.php
 tests/msp_backup_aes_drill.php
 tests/msp_backup_aes_zip.php
