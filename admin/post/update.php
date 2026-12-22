@@ -144,6 +144,11 @@ if (isset($_GET['update'])) {
     require_once __DIR__ . '/../../includes/release_channel.php';
     $release_channel = releaseChannelConfigured($mysqli, dirname(__DIR__, 2));
     $update = releaseApplyUpdate(dirname(__DIR__, 2), $release_channel, isset($_GET['force_update']));
+    if (!empty($update['php_blocked'])) {
+        logApp('Update', 'error', 'Update stopped: the server\'s PHP is too old for the new release');
+        flash_alert('<pre class="small mb-0" style="white-space:pre-wrap">' . htmlspecialchars($update['message'], ENT_QUOTES) . '</pre>', 'error');
+        redirect();
+    }
     if (!$update['ok']) {
         logApp('Update', 'error', 'Update failed: ' . substr($update['message'], 0, 500));
         flash_alert('The update did not run: ' . htmlspecialchars(substr($update['message'], 0, 400), ENT_QUOTES)
