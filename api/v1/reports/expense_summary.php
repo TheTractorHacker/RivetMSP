@@ -12,10 +12,9 @@ for ($m = 1; $m <= 12; $m++) {
 }
 $month_cols_sql = implode(",\n        ", $month_cols);
 
-// A legacy API key deliberately restricted to one client ($api_key_client_id) must never
-// see another client's (or the whole company's) expense totals - an unrestricted key keeps
-// the same company-wide behavior as the classic web report.
-$client_join = !empty($api_key_client_id) ? " AND e.expense_client_id = " . intval($api_key_client_id) : '';
+
+// A caller limited to some clients gets their money only: a payment, revenue or expense without a client is company money and stays out.
+$client_join = api_report_filter('e.expense_client_id');
 
 $sql = mysqli_query($mysqli,
     "SELECT c.category_id, c.category_name,
@@ -45,4 +44,4 @@ while ($row = mysqli_fetch_assoc($sql)) {
     $grand_total += $total;
 }
 
-api_response(200, ['year' => $year, 'categories' => $categories, 'grand_total' => round($grand_total, 2)]);
+api_response(200, ['year' => $year, 'scope' => api_report_clients() === null ? 'all' : 'limited', 'categories' => $categories, 'grand_total' => round($grand_total, 2)]);

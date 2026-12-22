@@ -1221,6 +1221,7 @@ paths:
     get:
       tags: [Reports]
       summary: Income summary for a year
+      description: "Limited to the caller's clients. `scope` in the answer is `all` or `limited`; a limited answer leaves out money without a client, so it is not the company's figure."
       parameters:
         - {$ref: '#/components/parameters/YearParam'}
       responses:
@@ -1229,6 +1230,7 @@ paths:
     get:
       tags: [Reports]
       summary: Expense summary for a year
+      description: "Limited to the caller's clients. `scope` in the answer is `all` or `limited`; a limited answer leaves out money without a client, so it is not the company's figure."
       parameters:
         - {$ref: '#/components/parameters/YearParam'}
       responses:
@@ -1237,6 +1239,7 @@ paths:
     get:
       tags: [Reports]
       summary: Monthly profit and loss for a year
+      description: "Limited to the caller's clients. `scope` in the answer is `all` or `limited`; a limited answer leaves out money without a client, so it is not the company's figure."
       parameters:
         - {$ref: '#/components/parameters/YearParam'}
       responses:
@@ -1247,7 +1250,7 @@ paths:
       summary: Domains or certificates expiring within N days
       parameters:
         - {name: type, in: query, schema: {type: string, enum: [domains, certificates], default: domains}}
-        - {name: days, in: query, schema: {type: integer, default: 30}}
+        - {name: days, in: query, schema: {type: integer, default: 30, minimum: 1, maximum: 365}}
       responses:
         '200': {$ref: '#/components/responses/ReportObject'}
         '400': {$ref: '#/components/responses/BadRequest'}
