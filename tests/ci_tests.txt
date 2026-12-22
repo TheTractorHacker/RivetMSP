@@ -418,3 +418,4 @@ tests/update_fpm_unit.sh
 tests/rmm_alert_text_followups.php
 tests/msp_update_owner_unprivileged.sh
 tests/msp_update_web_reload.sh
+tests/msp_update_single_run.php

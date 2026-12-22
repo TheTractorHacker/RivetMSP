@@ -18,12 +18,19 @@ reload 0; grep -q '^systemctl reload php8.5-fpm$' "$T/log" && ! grep -q '^system
 bash -c 'source "$1/deploy/lib/common.sh"; eval "$(sed -n -e "/^DEFERRED_RELOAD=/p" -e "/^parse_args() {/,/^}/p" "$1/deploy/update.sh")"; parse_args --deferred-reload; [[ $DEFERRED_RELOAD == 1 ]]' _ "$ROOT" >/dev/null 2>&1 && ok "update.sh takes --deferred-reload" || bad "option not parsed"
 grep -q -- '--deferred-reload' "$ROOT/deploy/web-update.sh" && ok "web-update.sh asks for it" || bad "web-update.sh does not pass it"
 
-# one update at a time
-( bash -c 'source "$1/deploy/lib/common.sh"; take_update_lock "$2" && sleep 3' _ "$ROOT" "$T/lock" ) & sleep 1
-r="$(bash -c 'source "$1/deploy/lib/common.sh"; take_update_lock "$2"; echo PASSED' _ "$ROOT" "$T/lock" 2>&1)"; [[ "$r" != *PASSED* && "$r" == *"already running"* ]] && ok "a second update is refused while one runs" || bad "second run: $r"
-wait; r="$(bash -c 'source "$1/deploy/lib/common.sh"; take_update_lock "$2"; echo PASSED' _ "$ROOT" "$T/lock" 2>&1)"; [[ "$r" == *PASSED* ]] && ok "and allowed once it has finished" || bad "after: $r"
-l="$(grep -n '^take_update_lock' "$ROOT/deploy/web-update.sh" | head -1 | cut -d: -f1)"; g="$(grep -n '^g() ' "$ROOT/deploy/web-update.sh" | head -1 | cut -d: -f1)"
-[[ -n "$l" && -n "$g" && "$l" -lt "$g" ]] && ok "web-update.sh locks before it touches the checkout" || bad "lock order ($l / $g)"
+# one update at a time: root side (a root-only lock file, and a note the web side reads)
+mkdir "$T/run" "$T/app"
+take() { bash -c 'source "$1/deploy/lib/common.sh"; take_update_lock "$2" "$3" && { echo PASSED; sleep "${4:-0}"; }' _ "$ROOT" "$T/app" "$T/run" "${1:-0}" 2>&1; }
+take 3 >/dev/null & sleep 1
+r="$(take)"; [[ "$r" != *PASSED* && "$r" == *"already running, started at "* ]] && ok "a second update is told when the first started" || bad "second run: $r"
+note="$(ls "$T"/run/*.running 2>/dev/null)"; [[ -n "$note" && "$(stat -c %a "$note")" == 644 && "$(stat -c %a "${note%.running}.lock")" == 600 ]] && ok "the lock file is private and the note readable" || bad "modes: $(stat -c '%a %n' "$T"/run/*)"
+wait; r="$(take)"; [[ "$r" == *PASSED* ]] && ok "and allowed once it has finished" || bad "after: $r"
+setsid bash -c 'source "$1/deploy/lib/common.sh"; take_update_lock "$2" "$3"; sleep 30' _ "$ROOT" "$T/app" "$T/run" >/dev/null 2>&1 & sleep 1
+p="$(awk '{print $1}' "$T"/run/*.running)"; kill -9 -- "-$p"; sleep 1
+r="$(take)"; [[ "$r" == *PASSED* ]] && ok "a killed update leaves no lock behind" || bad "after kill: $r"
+r="$(bash -c 'source "$1/deploy/lib/common.sh"; take_update_lock "$2" "$3"; exec bash -c "source \"$1/deploy/lib/common.sh\"; take_update_lock \"$2\" \"$3\"; echo PASSED"' _ "$ROOT" "$T/app" "$T/run" 2>&1)"; [[ "$r" == *PASSED* ]] && ok "update.sh started by web-update.sh keeps the lock it was handed" || bad "handover: $r"
+for f in web-update.sh update.sh; do grep -qE '^ *take_update_lock "\$\{APP_DIR\}"' "$ROOT/deploy/$f" && ok "$f takes the lock" || bad "$f takes no lock"; done
+bash -c 'source "$1/deploy/lib/common.sh"; eval "$(sed -n -e "/^IGNORE_LOCK=/p" -e "/^parse_args() {/,/^}/p" "$1/deploy/update.sh")"; parse_args --ignore-lock; [[ $IGNORE_LOCK == 1 ]]' _ "$ROOT" >/dev/null 2>&1 && ok "update.sh takes --ignore-lock" || bad "--ignore-lock not parsed"
 
 if command -v node >/dev/null 2>&1; then node "$ROOT/tests/lib/admin_update_lost_answer.js" "$ROOT/js/admin_update.js" || fail=1; else echo "skip page script checks (no node)"; fi
 exit $fail

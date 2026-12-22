@@ -34,7 +34,6 @@ if [[ -n "${BRANCH}" ]]; then
 fi
 
 require_root
-take_update_lock /run/rivetmsp-web-update.lock
 [[ -f "${CONF}" && ! -L "${CONF}" ]] || die "${CONF} is missing: run deploy/install-web-update.sh as root first."
 [[ "$(stat -c '%U' "${CONF}")" == "root" ]] || die "${CONF} must be owned by root."
 [[ "$(stat -c '%a' "${CONF}" | tail -c 3)" =~ ^[0145][0145]$ ]] || die "${CONF} must not be writable by group or others."
@@ -46,6 +45,8 @@ PASSPHRASE_FILE="$(cfg PASSPHRASE_FILE)"
 NO_BACKUP="$(cfg NO_BACKUP_CONFIRMED)"
 REMOTE="$(cfg RELEASE_REMOTE)"; REMOTE="${REMOTE:-fork}"
 [[ "${APP_DIR}" == /* && -f "${APP_DIR}/scripts/update_cli.php" ]] || die "APP_DIR in ${CONF} is not an installed instance."
+
+take_update_lock "${APP_DIR}"
 
 OWNER="$(stat -c '%U' "${APP_DIR}/scripts/update_cli.php")"
 require_unprivileged_owner "${OWNER}"

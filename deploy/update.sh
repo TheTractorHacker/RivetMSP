@@ -63,6 +63,12 @@ OWNER=""
 # 1 when the web page started this run (deploy/web-update.sh): the PHP-FPM reload must not cut the request that is waiting for it.
 DEFERRED_RELOAD=0
 
+# 1 with --ignore-lock: go ahead although the database says an update is running (that lock can be held by anything with the app's database
+# account; the root lock of this script cannot, and is never ignored).
+IGNORE_LOCK=0
+# Extra arguments and environment for the update_cli.php steps of this run.
+CLI_LOCK_ARGS=()
+
 print_help() {
     cat <<'EOF'
 RivetMSP — safe update wrapper
@@ -105,6 +111,7 @@ parse_args() {
             --no-backup-confirmed)   NO_BACKUP_CONFIRMED=1 ;;
             --unattended)             UNATTENDED=1 ;;
             --deferred-reload)       DEFERRED_RELOAD=1 ;;
+            --ignore-lock)           IGNORE_LOCK=1 ;;
             --help|-h)
                 print_help
                 exit 0
@@ -154,6 +161,17 @@ setup_logging() {
     fi
 }
 
+# check_app_lock(): refuse while Update Database or update_cli.php runs (includes/update_lock.php). Skipped on an update_cli.php too old to know.
+check_app_lock() {
+    grep -q "lock_check" "${APP_DIR}/scripts/update_cli.php" || return 0
+    if [[ "${IGNORE_LOCK}" -eq 1 ]]; then
+        CLI_LOCK_ARGS=(--ignore_lock)
+        return 0
+    fi
+    sudo -u "${OWNER}" env "${RIVETMSP_GIT_SAFE_ENV[@]}" RIVETMSP_UPDATE_RUN=1 php "${APP_DIR}/scripts/update_cli.php" --lock_check \
+        || die "Not starting the update (see above). If you know no update is running, start it again with --ignore-lock."
+}
+
 # run_pre_update_backup(): implements the mandatory-backup-or-explicit-
 # opt-out gate. validate_args() already guarantees exactly one of
 # PASSPHRASE_FILE / NO_BACKUP_CONFIRMED is set by the time this runs.
@@ -193,7 +211,7 @@ run_git_pull() {
     sudo -u "${OWNER}" env "${RIVETMSP_GIT_SAFE_ENV[@]}" git -C "${APP_DIR}" checkout -- vendor/composer 2>/dev/null || true
 
     announce "Running scripts/update_cli.php --update (git pull) as ${OWNER}."
-    if ! sudo -u "${OWNER}" env "${RIVETMSP_GIT_SAFE_ENV[@]}" php "${APP_DIR}/scripts/update_cli.php" --update; then
+    if ! sudo -u "${OWNER}" env "${RIVETMSP_GIT_SAFE_ENV[@]}" RIVETMSP_UPDATE_RUN=1 php "${APP_DIR}/scripts/update_cli.php" --update "${CLI_LOCK_ARGS[@]}"; then
         die "scripts/update_cli.php --update failed (see its output above). Database migrations were NOT run."
     fi
 
@@ -240,7 +258,7 @@ ensure_settings_key() {
 
 run_db_migrations() {
     announce "Running scripts/update_cli.php --update_db as ${OWNER}."
-    if ! sudo -u "${OWNER}" env "${RIVETMSP_GIT_SAFE_ENV[@]}" php "${APP_DIR}/scripts/update_cli.php" --update_db; then
+    if ! sudo -u "${OWNER}" env "${RIVETMSP_GIT_SAFE_ENV[@]}" RIVETMSP_UPDATE_RUN=1 php "${APP_DIR}/scripts/update_cli.php" --update_db "${CLI_LOCK_ARGS[@]}"; then
         die "scripts/update_cli.php --update_db failed (see its output above). Code was already updated by the previous step — the database schema may now be behind the code. Investigate before running the app."
     fi
 }
@@ -321,7 +339,9 @@ main() {
     # determine_owner() and read by every run_*() step below — same
     # single-script "populated later in main()" convention install.sh uses
     # for DB_PASSWORD, not a scoping accident.
+    take_update_lock "${APP_DIR}"
     determine_owner
+    check_app_lock
     ensure_updater_remote "${APP_DIR}" "${OWNER}"
     run_preflight
     run_pre_update_backup

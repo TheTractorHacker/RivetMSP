@@ -521,11 +521,23 @@ set_tooling_modes() {
     chmod -R u=rwX,go=rX "$1"
 }
 
-# take_update_lock <lock file>: one update at a time. The lock is held until the process (and what it starts) ends.
+# take_update_lock <app dir> [run dir]: one root update at a time (see includes/update_lock.php). The lock file is root-only, because anyone
+# who can open a file can hold a lock on it; the note beside it is what the web side reads. The lock goes when the process and what it started
+# end. A process started by the one holding it (web-update.sh -> update.sh) keeps it.
 take_update_lock() {
+    local app="$1" run="${2:-/run}" key lock note since start
     command -v flock >/dev/null 2>&1 || return 0
-    exec 9>>"$1" || die "Cannot open the update lock $1."
-    flock -n 9 || die "An update is already running on this server. Wait for it to finish, then look at the Update page."
+    key="$(printf '%s' "$(realpath -- "${app}")" | sha256sum | cut -c1-16)"
+    lock="${run}/rivetmsp-update-${key}.lock"; note="${run}/rivetmsp-update-${key}.running"
+    [[ "$(readlink /proc/self/fd/9 2>/dev/null)" == "${lock}" ]] && return 0
+    ( umask 077; : >> "${lock}" ) || die "Cannot open the update lock ${lock}."
+    exec 9<"${lock}"
+    if ! flock -n 9; then
+        since="$(awk '{print $3}' "${note}" 2>/dev/null)"
+        die "An update is already running${since:+, started at $(date -d "@${since}" '+%Y-%m-%d %H:%M %Z')}. Nothing was done."
+    fi
+    start="$(sed 's/.*) //' "/proc/$$/stat" | awk '{print $20}')"
+    printf '%s %s %s\n' "$$" "${start}" "$(date +%s)" > "${note}" && chmod 0644 "${note}"
 }
 
 # require_unprivileged_owner <user>: update_cli.php and composer load config.php and other files of the application, which the web user can
