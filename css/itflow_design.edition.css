@@ -583,6 +583,7 @@ form:has(#scr_from) .btn { height: 2.4rem; display: inline-flex; align-items: ce
     .card .table.tk-table tbody td.text-nowrap { white-space: normal !important; }
     .card .table.tk-table .tkt-pill-badge.tk-dot, .card .table.tk-table .tkt-pill-badge.tk-person { max-width: 5.75rem; overflow: hidden; text-overflow: ellipsis; }
     .card .table.tk-table .tkt-pill-badge.tk-dot { max-width: 7.5rem; }
+    .card .table.tk-table .tkt-pill-badge { padding-left: .3rem; padding-right: .3rem; }
 }
 
 /* Assets: a device name is one word to the reader, so it does not break at its hyphens. */
