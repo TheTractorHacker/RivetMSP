@@ -348,7 +348,8 @@ empty instance, then point this at the backup to restore into it.
    target ends up an exact match. The app's own DB user already holds the `CREATE`/`DROP` grants this
    needs (see `install.sh`'s `provision_database`). The object list is checked again afterwards; anything missing
    makes the run end with `Restore INCOMPLETE`.
-6. **Replace `uploads/`** (files that could run on the server are left out and listed; guard files are written by the tooling) with the backup's (`rsync -a --delete`), then restore
+6. **Replace `uploads/`** (files whose name could run on the server go to a root-only quarantine folder next to the restore log,
+   `/var/log/itflow-restore-quarantine/`, and are listed; content is never judged; guard files are written by the tooling) with the backup's (`rsync -a --delete`), then restore
    `www-data:www-data`/`750`/`640` ownership and permissions.
 7. **Apply the recovered `config_settings_enc_key`** to the target's `config.php`, if the manifest had
    one and it differs from what's already there. Without this step, any setting

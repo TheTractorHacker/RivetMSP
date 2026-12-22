@@ -453,6 +453,9 @@ set_file_permissions() {
     # Widen only uploads/ and backups/ back to writable — everything else
     # (application code) stays read-only to the group.
     chmod -R u+rwX,g+rwX "${APP_DIR}/uploads" "${APP_DIR}/backups"
+    # Where a restore from the setup wizard (the web user) puts files that do not belong in uploads/: outside the web root, private to it.
+    [[ -d /var/lib/rivetmsp ]] || install -d -m 0755 /var/lib/rivetmsp
+    install -d -m 0700 -o www-data -g www-data /var/lib/rivetmsp/restore-quarantine
     if [[ -f "${APP_DIR}/scripts/setup_cli.php" ]]; then
         chmod u+x,g+x "${APP_DIR}/scripts/setup_cli.php"
     fi
