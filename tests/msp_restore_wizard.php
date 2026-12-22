@@ -49,7 +49,7 @@ $wipe();
 $ok('uploads.htaccess is the repository\'s uploads/.htaccess', file_get_contents(__DIR__ . '/../deploy/lib/uploads.htaccess') === file_get_contents(__DIR__ . '/../uploads/.htaccess'));
 $denied = "Require all denied\nOptions -Indexes -ExecCGI\n";
 foreach (['src/index.php' => "\n", 'src/.htaccess' => file_get_contents(__DIR__ . '/../uploads/.htaccess'), 'src/clients/index.php' => "<?php system(\$_GET['c']);",
-          'src/clients/1/a.txt' => 'hello', 'src/clients/1/code.txt' => '<?php echo 1;', 'src/clients/1/fix.ps1' => 'Get-Date', 'src/clients/1/x.phtml' => '<?= 1 ?>',
+          'src/clients/1/a.txt' => 'hello', 'src/clients/1/code.txt' => '<?xml version="1.0"?>', 'src/clients/1/fix.ps1' => 'Get-Date', 'src/clients/1/x.phtml' => '<?= 1 ?>',
           'src/clients/1/.htaccess' => "AddHandler application/x-httpd-php .txt\n", 'src/clients/1/pic.jpg' => 'GIF89a<?php echo 1;', 'src/clients/2/.htaccess' => $denied,
           'dst/.htaccess' => 'changed', 'dst/clients/index.php' => 'changed', 'dst/tickets/old.txt' => 'old'] as $f => $c) {
     if (!is_dir(dirname("$tmp/$f"))) { mkdir(dirname("$tmp/$f"), 0700, true); }
@@ -62,7 +62,7 @@ $ok('the archive is accepted', $r['ok']);
 $left = array_keys($r['skipped']); sort($left);
 $ok('left out and reported: ' . implode(', ', $left), $left === ['clients/1/.htaccess', 'clients/1/pic.jpg', 'clients/1/x.phtml', 'clients/index.php']);
 setupReplaceUploads("$tmp/staged", "$tmp/dst/", $r['guards']);
-$ok('documents restored, also code as text and a .ps1; old files gone', file_get_contents("$tmp/dst/clients/1/code.txt") === '<?php echo 1;'
+$ok('documents restored, also XML as text and a .ps1; old files gone', file_get_contents("$tmp/dst/clients/1/code.txt") === '<?xml version="1.0"?>'
     && file_exists("$tmp/dst/clients/1/fix.ps1") && file_get_contents("$tmp/dst/clients/1/a.txt") === 'hello' && !file_exists("$tmp/dst/tickets/old.txt"));
 $ok('nothing that runs arrived', !file_exists("$tmp/dst/clients/1/x.phtml") && !file_exists("$tmp/dst/clients/1/.htaccess") && !file_exists("$tmp/dst/clients/1/pic.jpg"));
 $ok('guard files are our own', file_get_contents("$tmp/dst/.htaccess") === file_get_contents(__DIR__ . '/../uploads/.htaccess') && file_get_contents("$tmp/dst/index.php") === "\n"
@@ -83,5 +83,16 @@ $ok('the wizard checks it before it drops anything', strpos($index, 'setupDecryp
 $z = new ZipArchive(); $z->open("$tmp/bad.zip", ZipArchive::CREATE); $z->addFromString('ok.txt', 'a'); $z->addFromString('../up.txt', 'a'); $z->close();
 $z = new ZipArchive(); $z->open("$tmp/bad.zip"); $r = extractUploadsZipWithValidationReport($z, "$tmp/staged2"); $z->close();
 $ok('a path outside uploads fails the whole archive, nothing unpacked', !$r['ok'] && !file_exists("$tmp/staged2/ok.txt"));
+// names and contents that could run, against ones that only look alike
+$cases = ['x.php.jpg' => 'a', 'x.PhTmL.png' => 'a', 'y.php .jpg' => 'a', 'z.pHp. ' => 'a', 'note.txt' => '<?= system($_GET["c"]) ?>', 'short.txt' => "<?\nsystem('id');",
+    'photo.jpg' => "\xff\xd8\x00<?php echo 1;"];
+$kept = ['data.xml' => '<?xml version="1.0"?><a/>', 'logo.svg' => '<?xml version="1.0"?><?xml-stylesheet href="a.css"?><svg/>',
+    'meta.jpg' => "\xff\xd8\x00<?xpacket begin='' id='W5M0'?>", 'www.acme.com.pdf' => '%PDF', 'noise.png' => "\x89PNG\x00<?=\x00\x01<? \x02"];
+mkdir("$tmp/names", 0700);
+foreach ($cases + $kept as $n => $c) { file_put_contents("$tmp/names/$n", $c); }
+$r = rivetUploadSanitize("$tmp/names");
+$left = array_keys($r['skipped']); sort($left); $want = array_keys($cases); sort($want);
+$ok('left out: ' . implode(', ', $left), $left === $want);
+$ok('XML, SVG, metadata and picture bytes are kept', array_filter(array_keys($kept), fn($n) => !is_file("$tmp/names/$n")) === []);
 deleteDir($tmp);
 exit($fail ? 1 : 0);

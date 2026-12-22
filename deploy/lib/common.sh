@@ -272,8 +272,8 @@ apply_real_ip_block() {
 require_trusted_tooling() {
     local caller="${1:-}" lib why f msg
     lib="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-    for f in "${lib}/common.sh" "${caller}"; do
-        [[ -n "${f}" ]] || continue
+    for f in "${lib}/common.sh" "${caller}" "${lib}/sql_restore.php" "${lib}/upload_guard.php"; do
+        [[ -n "${f}" && ( "${f}" != *.php || -e "${f}" ) ]] || continue
         [[ "${f}" == /* ]] || f="$(cd "$(dirname "${f}")" && pwd)/$(basename "${f}")"
         if ! why="$(rivetmsp_path_trusted "${f}")"; then
             if [[ "${RIVETMSP_ALLOW_UNTRUSTED_TOOLING:-}" == "1" ]]; then
@@ -456,6 +456,13 @@ write_web_user_conf() {
 _app_exec_user() {
     if _rivetmsp_root_mode; then rivetmsp_web_user "$1"; return; fi
     return 0
+}
+
+# run_tool_php <file in deploy/lib> <args...>: PHP that is part of this tooling (not of the application), taken from the directory this file was
+# loaded from, so it is as protected as the script itself (require_trusted_tooling checks it).
+run_tool_php() {
+    local file="$1"; shift
+    php -d memory_limit=1G "$(dirname "${BASH_SOURCE[0]}")/${file}" "$@"
 }
 
 # run_app_php <app_dir> <php args...>: MSP-DS-34. Application PHP (config.php, scripts/*.php, the app's own bootstrap, vendor/) is writable by

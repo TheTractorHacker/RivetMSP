@@ -279,7 +279,7 @@ EOF
     # The rewrite turns DEFINER=`user`@`host` in view/trigger/routine headers into CURRENT_USER, so the dump imports under any account.
     if ! mysqldump --defaults-extra-file="${defaults_file}" \
         --single-transaction --quick --routines --triggers \
-        "${DB_NAME}" | php -d memory_limit=1G "${SCRIPT_DIR}/lib/sql_restore.php" rewrite > "${sql_file}"; then
+        "${DB_NAME}" | run_tool_php sql_restore.php rewrite > "${sql_file}"; then
         die "mysqldump failed for database '${DB_NAME}'. No encrypted backup was produced this run; the (600, root-only) partial dump will be shredded on exit."
     fi
     success "Database dump complete ($(du -h "${sql_file}" | awk '{print $1}'))."
