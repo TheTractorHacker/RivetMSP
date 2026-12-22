@@ -108,10 +108,16 @@ function rivetSecAppsComputers(\mysqli $mysqli, array $items, array $clientIds, 
     return $out;
 }
 
+/** Above this many one-computer approvals nothing is started: each is a call to Core, and with a second-person rule a request of its own. */
+const RIVET_SEC_APPS_SINGLE_MAX = 50;
+
 /**
  * Approve one update on exactly the computers its row counted: those the page showed (`$posted`) that are still on this person's list. A computer that is retired,
  * belongs to an archived client or to none, or appeared since the page was shown is not touched. One call to Core per client when that reaches the same computers,
  * else one per computer; Core checks the right, records and applies the second-person rule in each.
+ *
+ * A bridge: in the next RivetCore release `approve` selects like this page (active computers, no archived clients; the tenancy adapter implements
+ * RmmArchivedClientsInterface) and returns the real number. Then one call to Core is enough and this function goes.
  *
  * @param list<int> $posted
  * @return array{ok:bool,error:string,approved:int,pending:int,listed:int}
@@ -145,22 +151,49 @@ function rivetSecAppsApprove(array $ctx, string $updateId, int $clientId, array 
     foreach ($targets as $d) {
         $byClient[$d['client_id']][] = $d['device_id'];
     }
+    $calls = [];
+    $single = 0;
+    $others = [];   // computers a client-wide approval would also reach
     foreach ($byClient as $cid => $devices) {
         // every computer a client-wide approval of this update would reach (Core also takes declined and failed ones, retired computers included)
         $r = mysqli_query($mysqli, "SELECT device_id FROM rmm_patch_available WHERE update_id = $id AND client_id = " . (int) $cid . " AND status IN ('available','declined','failed')");
         $reach = $r ? array_map('intval', array_column(mysqli_fetch_all($r, MYSQLI_ASSOC), 'device_id')) : [];
-        $same = array_diff($reach, $devices) === [] && array_diff($devices, $reach) === [];
-        foreach ($same ? [['client_id' => (int) $cid, 'n' => count($devices)]] : array_map(static fn (int $d): array => ['device_id' => $d, 'n' => 1], $devices) as $call) {
-            $n = $call['n'];
-            unset($call['n']);
-            $a = rivetRmmPatchApi($ctx, 'POST', ['patches', 'approve'], [], ['update_ids' => [$updateId]] + $call);
-            if (!$a['ok']) {
-                $out['error'] = $a['error'] !== '' ? $a['error'] : 'The update could not be approved.';
-
-                return $out;
-            }
-            $out[($a['data']['state'] ?? '') === 'pending_approval' ? 'pending' : 'approved'] += $n;
+        if (array_diff($reach, $devices) === [] && array_diff($devices, $reach) === []) {
+            $calls[] = ['client_id' => (int) $cid, 'n' => count($devices)];
+            continue;
         }
+        $single += count($devices);
+        $others = array_merge($others, array_diff($reach, $devices));
+        foreach ($devices as $d) {
+            $calls[] = ['device_id' => $d, 'n' => 1];
+        }
+    }
+    if ($single > RIVET_SEC_APPS_SINGLE_MAX) {
+        $why = 'This would take ' . $single . ' separate approvals, so nothing was approved. ';
+        if ($clientId === 0) {
+            $out['error'] = $why . 'Choose a client and approve it there.';
+
+            return $out;
+        }
+        $names = [];
+        $r = $others === [] ? false : mysqli_query($mysqli, 'SELECT hostname FROM endpoint_agent_devices WHERE device_id IN (' . implode(',', array_map('intval', $others)) . ') AND client_id = ' . $clientId . ' ORDER BY hostname LIMIT 5');
+        while ($r && ($x = mysqli_fetch_row($r))) {
+            $names[] = (string) $x[0];
+        }
+        $out['error'] = $why . 'These computers have the update but are not on this list (retired, or new since the page was loaded): ' . implode(', ', $names) . (count($others) > 5 ? ' and ' . (count($others) - 5) . ' more' : '') . '. Remove them or reload the page.';
+
+        return $out;
+    }
+    foreach ($calls as $call) {
+        $n = $call['n'];
+        unset($call['n']);
+        $a = rivetRmmPatchApi($ctx, 'POST', ['patches', 'approve'], [], ['update_ids' => [$updateId]] + $call);
+        if (!$a['ok']) {
+            $out['error'] = $a['error'] !== '' ? $a['error'] : 'The update could not be approved.';
+
+            return $out;
+        }
+        $out[($a['data']['state'] ?? '') === 'pending_approval' ? 'pending' : 'approved'] += $n;
     }
     $out['ok'] = true;
 

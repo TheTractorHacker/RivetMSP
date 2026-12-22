@@ -150,6 +150,20 @@ $v(1, 'Zip Tool', 'CVE-1'); $v(2, 'zip tool ', 'CVE-2');
 [, , $b] = $get('/agent/security_apps.php');
 preg_match_all('/<span hidden>([^<]*)<\/span>/', $b, $hidden);
 $ok('both computers are behind the one app', (bool) array_filter($hidden[1], static fn (string $h): bool => str_contains($h, 'alpha-pc') && str_contains($h, 'zulu-pc') && !str_contains($h, 'srv')) && substr_count($b, 'data-title="Zip Tool') + substr_count($b, 'data-title="zip tool') === 1);
+// one computer at a time is only done for a few: past 50 single approvals nothing is started
+for ($d = 101; $d <= 151; $d++) { $q("INSERT INTO endpoint_agent_devices SET device_id = $d, install_id = UUID(), hostname = 'bulk-$d', client_id = 5, link_state = 'linked', first_seen_at = NOW()"); $patch($d, 5, 'libbulk', 'Bulk update', 'low'); }
+$q("INSERT INTO endpoint_agent_devices SET device_id = 200, install_id = UUID(), hostname = 'retired-bulk', client_id = 5, link_state = 'linked', first_seen_at = NOW(), retired_at = NOW()"); $patch(200, 5, 'libbulk', 'Bulk update', 'low');
+$bulk = static fn () => (int) $m->query("SELECT COUNT(*) FROM rmm_patch_available WHERE update_id = 'libbulk' AND status = 'approved'")->fetch_row()[0];
+[$fields] = $form($get('/agent/security_apps.php')[2], 'libbulk');
+$r = $postAs('ada', $csrf, $fields);
+$ok('all clients, 51 single approvals needed: nothing starts, says to choose a client (' . substr($r, 0, 100) . ')', str_contains($r, '"success":false') && str_contains($r, 'Choose a client') && $bulk() === 0);
+[$fields] = $form($get('/agent/security_apps.php?client_id=5')[2], 'libbulk');
+$r = $postAs('ada', $csrf, $fields);
+$ok('one client: the retired computer that causes it is named', str_contains($r, '"success":false') && str_contains($r, 'retired-bulk') && $bulk() === 0);
+$r = $postAs('ada', $csrf, ['devices' => implode(',', range(101, 150))] + $fields);
+$ok('50 single approvals are still done', str_contains($r, '"success":true') && $bulk() === 50);
+$q("DELETE FROM rmm_patch_available WHERE update_id = 'libbulk'"); $q("DELETE FROM endpoint_agent_devices WHERE device_id BETWEEN 101 AND 200");
+
 // the list of vulnerable apps stops at 100: then the headline says "at least"
 for ($i = 0; $i < 101; $i++) { $v(1, "App $i", "MANY-$i"); }
 $t = $text($get('/agent/security_apps.php')[2]);
