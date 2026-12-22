@@ -65,6 +65,7 @@ foreach (['/agent/security_agents.php?client_id=1', "$conn&view=suggestions"] as
 }
 [, $body] = $reads('/agent/security_agents.php?client_id=1');
 $ok('the groups of the linked agents are still offered and counted', str_contains($body, 'site1 <span class="opacity-75">1</span>') && str_contains($body, '<option value="site1">site1</option>') && !str_contains($body, 'site2'));
+$ok('a group every client is in counts only this client\'s agents', str_contains($body, 'default <span class="opacity-75">1</span>'));
 [, $body, $n] = $reads("$conn&view=groups");
 $ok("the mapping view asks nothing on load ($n)", $n === 0);
 $ok('it still suggests the mapped group, and offers to read the others', str_contains($body, '<option value="site2"></option>') && !str_contains($body, '<option value="site7"></option>') && str_contains($body, 'names=1'));

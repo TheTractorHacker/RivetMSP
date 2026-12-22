@@ -395,7 +395,7 @@ function rivetSecSevPill(string $sev): string
 {
     return match ($sev) {
         'critical' => rivetRmmUiPill('crit', 'Critical'),
-        'high' => rivetRmmUiPill('crit', 'High'),
+        'high' => '<span class="badge rmmx-pill-sev-high"><i class="fas fa-exclamation-circle me-1" aria-hidden="true"></i>High</span>',
         'medium' => rivetRmmUiPill('warn', 'Medium'),
         'low' => rivetRmmUiPill('info', 'Low'),
         default => rivetRmmUiPill('off', ucfirst($sev !== '' ? $sev : 'info')),
@@ -609,8 +609,11 @@ function rivetSecOverviewPage(array $vm, array $ctx, array $clients): string
     }
     $down = (int) ($ps['down'] ?? 0) + (int) ($ps['degraded'] ?? 0) + count(array_filter($unchecked, static fn (array $p): bool => $p['enabled']));
     $pct = $cov['percent'] ?? null;
+    // green only when every connection is healthy: red when one is down, orange when one is degraded, grey while some have not answered yet
+    $healthy = (int) ($ps['ok'] ?? 0);
+    $tone = (int) ($ps['down'] ?? 0) > 0 ? 'danger' : ((int) ($ps['degraded'] ?? 0) > 0 ? 'warn' : ($providers !== [] && $healthy === count($providers) ? 'ok' : 'neutral'));
     $o .= rmmxKpiGrid([
-        ['icon' => 'fa-plug', 'value' => (string) (int) ($ps['ok'] ?? 0) . '/' . count($providers), 'label' => 'Connections healthy', 'tone' => $down > 0 ? 'warn' : 'ok', 'sub' => $down > 0 ? $down . ' need attention' : ''],
+        ['icon' => 'fa-plug', 'value' => $healthy . '/' . count($providers), 'label' => 'Connections healthy', 'tone' => $tone, 'sub' => $down > 0 ? $down . ($down === 1 ? ' needs attention' : ' need attention') : ''],
         ['icon' => 'fa-desktop', 'value' => $pct === null ? '-' : rtrim(rtrim(number_format((float) $pct, 1), '0'), '.') . '%', 'label' => 'Devices covered', 'tone' => 'neutral',
             'sub' => (int) ($cov['devices_covered'] ?? 0) . ' of ' . (int) ($cov['devices_total'] ?? 0)],
         ['icon' => 'fa-bug', 'value' => (string) (int) ($sev['critical'] ?? 0), 'label' => 'Critical findings', 'tone' => (int) ($sev['critical'] ?? 0) > 0 ? 'danger' : 'neutral', 'sub' => (int) ($sev['high'] ?? 0) . ' high'],
@@ -620,9 +623,14 @@ function rivetSecOverviewPage(array $vm, array $ctx, array $clients): string
     ]);
     $o .= rivetSecClamavLine($clam);
     $wz = is_array($cov['providers']['wazuh'] ?? null) ? $cov['providers']['wazuh'] : null;
-    if ($wz !== null) {
-        $o .= '<p class="mb-3"><strong>Wazuh on computers:</strong> ' . (int) $wz['installed_ok'] . ' working, ' . (int) $wz['installed_problem'] . ' with a problem, ' . (int) $wz['not_installed'] . ' not installed, '
-            . (int) $wz['never_checked'] . ' never checked, ' . (int) $wz['unsupported'] . ' not supported.</p>';
+    $counts = [];
+    foreach (['installed_ok' => 'working', 'installed_problem' => 'with a problem', 'not_installed' => 'not installed', 'never_checked' => 'never checked', 'unsupported' => 'not supported'] as $k => $word) {
+        if ($wz !== null && (int) ($wz[$k] ?? 0) > 0) {
+            $counts[] = (int) $wz[$k] . ' ' . $word;
+        }
+    }
+    if ($counts !== []) {
+        $o .= '<p class="mb-3"><strong>Wazuh on computers:</strong> ' . implode(', ', $counts) . '.</p>';
     }
     $o .= rivetSecSeverityBar($sev);
     $why = array_filter($providers, static fn (array $p): bool => $p['provider'] === 'wazuh') !== [] ? rivetSecSchedulerBlockers($ctx['mysqli']) : [];

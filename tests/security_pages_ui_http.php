@@ -24,7 +24,7 @@ $patch = fn (int $d, int $c, string $u, string $title, string $sev, string $ver 
 $patch(1, 5, '100', 'Shared cumulative update', 'critical', '1.0');
 $patch(2, 6, '100', 'Shared cumulative update', 'critical', '9.9-zulu');
 $patch(3, 6, '200', 'Zulu only update', 'important');
-$patch(1, 5, '300', 'Alpha low update', 'low');
+$patch(1, 5, 'libalpha', 'Alpha low update', 'low');
 $f = fn (int $c, int $d, string $title) => $q("INSERT INTO security_finding SET client_id = $c, device_id = $d, provider = 'wazuh', external_id = UUID(), severity = 'critical', kind = 'vulnerability', title = '$title', first_seen = NOW(), last_seen = NOW(), status = 'open'");
 $f(5, 1, '12 vulnerabilities (3 critical, 9 high) (Wazuh agent 007)');
 $f(6, 2, '44 vulnerabilities (44 critical) (Wazuh agent 008)');
@@ -65,10 +65,63 @@ foreach (['security', 'security_findings', 'security_threats', 'security_agents'
     [, , $b] = $get("/agent/$p.php?client_id=6", 'tess');
     $ok("limited to Alpha Co: nothing of the other client on $p", !preg_match('/zulu|44 vulnerabilit/i', $b));
 }
+// ---- the computers behind a row, and approving it there
+$q("UPDATE endpoint_agent_devices SET last_checkin_at = NOW() - INTERVAL 9 DAY WHERE device_id = 1");
+[, , $b] = $get('/agent/security_apps.php');
+$ok('computers link to the computer and say when it was last seen', str_contains($b, '/agent/rmm_agent_device.php?device_id=1#rmm-patches') && str_contains($text($b), 'last seen 9 d'));
+preg_match('/<ul class="secx-hosts">.*?<\/ul>/s', $b, $list);
+$ok('computers are sorted by client', strpos($list[0] ?? '', 'alpha-pc') !== false && strpos($list[0], 'alpha-pc') < strpos($list[0], 'zulu-pc'));
+$ok('each system update can be approved from its row', str_contains($b, 'action="/agent/post/rmm_patch.php"') && str_contains($b, 'name="update_ids[]" value="100"'));
+$q("INSERT INTO user_roles SET role_id = 4, role_name = 'ViewOnly', role_is_admin = 0, role_description = ''");
+$q("INSERT INTO user_role_permissions SET user_role_id = 4, module_id = $mod, user_role_permission_level = 1");
+$view = scratchMkUser($app, 'Vic', 'vic@scratch.test', $pw); $q("UPDATE users SET user_role_id = 4 WHERE user_id = $view");
+scratchHttp($app, 'POST', '/login.php', ['login' => 1, 'email' => 'vic@scratch.test', 'password' => $pw], 'vic');
+[, , $b] = $get('/agent/security_apps.php', 'vic');
+$ok('a person who may only look gets no approve button', str_contains($b, 'Shared cumulative update') && !str_contains($b, 'name="update_ids[]"') && !str_contains($b, 'Approve updates'));
+
+$ok('approving without a chosen client says it applies to every client the person sees', str_contains($b = $get('/agent/security_apps.php')[2], 'in every client you can see') && str_contains($get('/agent/security_apps.php?client_id=5')[2], 'in Alpha Co that is missing it'));
+
+// the row button really approves, through the same handler as Patch approvals
+preg_match('/name="csrf_token" value="([^"]+)"/', $get('/agent/security_apps.php')[2], $cc);
+$r = scratchHttp($app, 'POST', '/agent/post/rmm_patch.php', ['csrf_token' => $cc[1] ?? '', 'return' => '/agent/security_apps.php', 'action' => 'approve', 'update_ids' => ['libalpha'], 'client_id' => 5, 'fleet' => 1], 'ada', '127.0.0.1', ['Accept: application/json', 'Referer: ' . $app['base'] . '/agent/security_apps.php'])[2];
+$ok("approve from the row (" . trim(substr($r, 0, 90)) . ')', str_contains($r, '"success":true') && $m->query("SELECT status FROM rmm_patch_available WHERE device_id = 1 AND update_id = 'libalpha'")->fetch_row()[0] === 'approved');
+$q("UPDATE rmm_patch_available SET status = 'available' WHERE update_id = 'libalpha'");
+
+// ---- overview wording and colours
+[, , $b] = $get('/agent/security.php');
+$ok('zero counts are left out of the Wazuh line', !preg_match('/Wazuh on computers:[^.]*\b0 /', $text($b)));
+$f(5, 1, 'x'); $q("UPDATE security_finding SET severity = 'high' WHERE title = 'x'");
+$q("INSERT INTO security_integration SET client_id = 5, provider = 'wazuh', enabled = 1, settings_json = '{}', created_at = NOW(), updated_at = NOW()");
+[, , $b] = $get('/agent/security_findings.php?client_id=5');
+$ok('a High finding is orange, Critical stays red', str_contains($b, 'rmmx-pill-sev-high') && str_contains($b, 'text-bg-danger'));
+[, , $b] = $get('/agent/security.php');
+$ok('connections that never answered are grey, not green', (bool) preg_match('/rmmx-tone-neutral[^>]*>(?:(?!rmmx-kpi-label).)*?<[^>]*rmmx-kpi-value[^>]*>0\/\d/s', $b));
+
+// ---- the number shown is the number of computers listed: a retired computer that still has a row is in neither
+$q("INSERT INTO endpoint_agent_devices SET device_id = 4, install_id = UUID(), hostname = 'gone-pc', client_id = 5, link_state = 'linked', first_seen_at = NOW(), retired_at = NOW()");
+$patch(4, 5, 'libalpha', 'Alpha low update', 'low');
+$patch(4, 5, '400', 'Only on a retired computer', 'critical');
+[, , $b] = $get('/agent/security_apps.php?client_id=5');
+$t = $text($b);
+$ok('a retired computer is not counted and a row with no computer left is not listed', str_contains($t, '2 items need updating on 1 computer, 1 critical.') && !str_contains($t, 'Only on a retired computer') && !str_contains($b, '<strong>2</strong>'));
+// a name written with other case or spaces still finds its computers
+$features($base + ['patching' => true, 'inventory_software' => true, 'vulnerability_scan' => true]);
+$v = fn (int $d, string $name, string $adv) => $q("INSERT INTO rmm_vuln_finding SET device_id = $d, software_key = SHA1('$d$adv'), advisory_id = '$adv', software_name = '$name', installed_version = '1', severity = 'high', status = 'open', first_seen_at = NOW(), last_seen_at = NOW()");
+$v(1, 'Zip Tool', 'CVE-1'); $v(2, 'zip tool ', 'CVE-2');
+[, , $b] = $get('/agent/security_apps.php');
+preg_match_all('/<span hidden>([^<]*)<\/span>/', $b, $hidden);
+$ok('both computers are behind the one app', (bool) array_filter($hidden[1], static fn (string $h): bool => str_contains($h, 'alpha-pc') && str_contains($h, 'zulu-pc') && !str_contains($h, 'srv')) && substr_count($b, 'data-title="Zip Tool') + substr_count($b, 'data-title="zip tool') === 1);
 $features($base);
 [$st, , $b] = $get('/agent/security_apps.php');
 $ok("nothing feeds the list: says what to switch on, no empty table ($st)", $st === 200 && str_contains($b, 'Nothing can be listed yet') && !str_contains($b, 'sec-apps'));
 $features(['security_config' => true]);
 [, , $b] = $get('/agent/security_apps.php');
 $ok('security providers off: the page says so and lists nothing', !str_contains($b, 'Shared cumulative update'));
+// a list that reached its limit says "at least", and keeps a row whose computers were all past the limit
+require_once dirname(__DIR__) . '/vendor/autoload.php';
+require_once dirname(__DIR__) . '/includes/security_apps.php';
+$item = static fn (string $k, int $n): array => ['source' => 'updates', 'key' => $k, 'name' => $k, 'ref' => '', 'rank' => 1, 'exploited' => false, 'computers' => $n, 'reboot' => false];
+$rows = rivetSecAppsRows([$item('a', 9), $item('b', 7)], ['by' => ['updates|a' => [1 => ['hostname' => 'x']]], 'cut' => ['updates' => true]]);
+$by = array_column($rows, null, 'key');
+$ok('past the limit: "at least" what was found, else the source\'s own number', $by['a']['computers'] === 1 && $by['a']['atleast'] && $by['b']['computers'] === 7 && !$by['b']['atleast']);
 echo $fail ? "FAILED $fail\n" : "ALL PASS\n"; exit($fail ? 1 : 0);
