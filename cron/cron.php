@@ -1468,9 +1468,10 @@ if ($config_backup_auto_enabled) {
             prune_backups($backup_dir, $config_backup_retain_count);
             logApp('Backup', 'info', "Auto-backup completed: {$result['name']}");
             appNotify('Backup', "Auto-backup saved: {$result['name']}", '/admin/backup.php');
-            if (function_exists('backup_upload_to_s3')) {
-                backup_upload_to_s3($result['path'], $result['name']);
-            }
+            // true: copied, null: off or not set up, false: failed (the administrator is alerted, see BackupStatus::noteOffsite()).
+            $s3_uploaded = backup_upload_to_s3($result['path'], $result['name']);
+            echo gmdate('Y-m-d\TH:i:s\Z') . " cron: auto-backup built {$result['name']}"
+                . ($s3_uploaded === null ? ', off-site copy is off' : ($s3_uploaded ? ', uploaded to S3' : ', S3 upload FAILED: ' . $GLOBALS['backup_s3_last_reason'])) . "\n";
         }
     }
 }
