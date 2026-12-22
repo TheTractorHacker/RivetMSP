@@ -513,20 +513,20 @@ SQL
 }
 
 # ensure_app_grants(defaults_file): the instance's database account must hold on its own database what deploy/install.sh grants today (an
-# account made by an earlier install, or by hand, may not: CREATE VIEW and SHOW VIEW). Added as root where root administers the database;
-# where it cannot, nothing happens here and the checks below say what is missing.
+# account made by an earlier install may not: CREATE VIEW and SHOW VIEW). Added as root where root administers the database, on the grant
+# entry the account already uses (lib/sql_restore.php rivetSqlGrantSql), so nothing it had is narrowed.
 ensure_app_grants() {
-    local defaults_file="$1" grants missing account
-    [[ "${DB_HOST}" == "localhost" || "${DB_HOST}" == "127.0.0.1" ]] || return 0
+    local defaults_file="$1" host="${DB_HOST}" db="${DB_NAME}"
+    local grants account sql
     grants="$(mysql --defaults-extra-file="${defaults_file}" -N -r -e "SHOW GRANTS")" || return 0
-    missing="$(run_tool_php sql_restore.php missing "${DB_NAME}" <<< "${grants}")" || return 0
-    [[ -n "${missing}" ]] || return 0
     account="$(mysql --defaults-extra-file="${defaults_file}" -N -r -e "SELECT CURRENT_USER()")" || return 0
     [[ "${account}" != *[\'\\]* && "${account}" == *@* ]] || return 0
-    if mysql -e "GRANT ${missing} ON \`${DB_NAME}\`.* TO '${account%@*}'@'${account##*@}';" 2>/dev/null; then
-        info "Granted the database account ${account} what it lacked on '${DB_NAME}': ${missing}."
+    sql="$(run_tool_php sql_restore.php grant-sql "${db}" "${account}" <<< "${grants}")" || return 0
+    [[ -n "${sql}" ]] || return 0
+    if [[ "${host}" == "localhost" || "${host}" == "127.0.0.1" ]] && mysql -e "${sql}" 2>/dev/null; then
+        info "Granted the database account ${account} what it lacked on '${db}': ${sql}"
     else
-        warn "The database account ${account} lacks ${missing} on '${DB_NAME}' and 'mysql' as root could not grant it."
+        warn "The database account ${account} lacks privileges on '${db}' and 'mysql' as root could not add them. On the database server run: sudo mysql -e '${sql}'"
     fi
 }
 
@@ -538,12 +538,12 @@ import_database() {
 
     ensure_app_grants "${defaults_file}"
 
-    # Views in the dump: make sure this account may create them BEFORE the database is dropped (accounts made by an earlier install.sh may not).
+    # Views in the dump: make sure this account may create them BEFORE the database is dropped.
     # (An account that cannot be asked, for example an unreachable server, is left to the steps below to report.)
     local grants
     if grep -q '"view":' "${SQL_INVENTORY}" && grants="$(mysql --defaults-extra-file="${defaults_file}" -N -r -e "SHOW GRANTS")" \
-        && ! db_grants_allow_views "${DB_NAME}" <<< "${grants}"; then
-        die "The database account '${DB_USER}' lacks CREATE VIEW / SHOW VIEW on '${DB_NAME}', which this backup needs. Nothing was changed. Run 'sudo mysql' and enter: GRANT CREATE VIEW, SHOW VIEW ON \`${DB_NAME}\`.* TO '${DB_USER}'@'localhost';  then restore again."
+        && [[ "$(run_tool_php sql_restore.php missing "${DB_NAME}" <<< "${grants}")" == *VIEW* ]]; then
+        die "The database account '${DB_USER}' lacks CREATE VIEW / SHOW VIEW on '${DB_NAME}', which this backup needs, and it could not be added (see the command above). Nothing was changed."
     fi
 
     test_import

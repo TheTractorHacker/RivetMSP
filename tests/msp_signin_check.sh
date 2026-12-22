@@ -33,4 +33,12 @@ check "and is named" "${out}" "already used by openssl"
 p="$(free_port)"; openssl s_server -quiet -accept "127.0.0.2:${p}" -cert "${d}/crt" -key "${d}/key" </dev/null >/dev/null 2>&1 & pids+=($!); listening "${p}"
 out="$(run "${p}")"; check "a program on 127.0.0.2 only is found" "${out}" "port ${p} is already used by openssl"
 p="$(free_port)"; out="$(run "${p}")"; check "nothing listening is said" "${out}" "nothing is listening on port ${p}"
+# a second instance: the shared nginx snippet names another PHP than the one being installed
+mkdir "${d}/sites"
+printf 'fastcgi_pass unix:/run/php/php8.4-fpm.sock;\n' > "${d}/snippet"
+printf 'include snippets/itflow-locations.conf;\n' > "${d}/sites/first.example.test.conf"
+moved() { bash -c 'source "$1"; shift; nginx_snippet_shared_move "$@"' _ "${common}" "${d}/snippet" "$1" "${d}/sites" "$2"; }
+check "another site that would move is named" "$(moved 8.5 second.example.test)" '^first.example.test.conf$'
+check "a re-run of the only site moves nobody else" "x$(moved 8.5 first.example.test)" '^x$'
+check "same PHP version: nothing to ask" "x$(moved 8.4 second.example.test)" '^x$'
 exit ${fail}

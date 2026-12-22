@@ -154,15 +154,40 @@ service_is_active() {
 }
 
 # command_exists(name): thin wrapper kept for readability at call sites.
-# db_grants_allow_views DB: reads SHOW GRANTS output on stdin; succeeds when it gives CREATE VIEW and SHOW VIEW (or ALL PRIVILEGES) on DB
-# or on *.*. Accounts made by an earlier install.sh have neither.
-db_grants_allow_views() {
-    local db="$1" line held=""
-    while IFS= read -r line; do
-        line="${line//\\/}"
-        [[ "${line}" == *" ON *.* TO "* || "${line}" == *" ON \`${db}\`.* TO "* ]] && held+=" ${line%% ON *},"
+# db_account_reusable APP_DIR NAME [CONFIG_GLOB]: before install.sh gives an EXISTING database or user NAME a new password (a re-run after
+# a failure), make sure nothing else uses them: no other instance's config.php names them, the account has no rights anywhere else and no
+# open connection, and the database is empty. Stops with the reason; changes nothing. NAME is [a-z0-9_] only.
+db_account_reusable() {
+    local app="$1" name="$2" glob="${3:-/var/www/*/config.php}" f grants line scope
+    # shellcheck disable=SC2086
+    for f in ${glob}; do
+        [[ -f "${f}" && "${f%/config.php}" != "${app%/}" ]] || continue
+        if grep -qE "^[[:space:]]*\\\$(dbusername|database)[[:space:]]*=[[:space:]]*['\"]${name}['\"]" "${f}"; then
+            die "The database or user '${name}' is used by ${f}. Pick another with --db-name; nothing was changed."
+        fi
     done
-    [[ "${held}" == *"ALL PRIVILEGES"* ]] || [[ "${held}" == *"CREATE VIEW"* && "${held}" == *"SHOW VIEW"* ]]
+    grants="$(mysql -u root -N -r -e "SHOW GRANTS FOR '${name}'@'localhost'" 2>/dev/null || true)"
+    while IFS= read -r line; do
+        [[ "${line}" == "GRANT "* && "${line}" != "GRANT USAGE ON *.*"* ]] || continue
+        scope="${line#* ON }"; scope="${scope%% TO *}"; scope="${scope//\\/}"
+        [[ "${scope}" == "\`${name}\`."* ]] || die "The database user '${name}' already exists with rights beyond '${name}' (${line%% IDENTIFIED*}), so another application may use it. Pick another --db-name, or remove that user yourself; nothing was changed."
+    done <<<"${grants}"
+    [[ "$(mysql -u root -N -e "SELECT COUNT(*) FROM information_schema.processlist WHERE user = '${name}'")" == 0 ]] \
+        || die "The database user '${name}' has open connections, so something is using it. Stop that first, or pick another --db-name; nothing was changed."
+    [[ "$(mysql -u root -N -e "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = '${name}'")" == 0 ]] \
+        || die "The database '${name}' already has tables but ${app} has no config.php, so it may hold data. Pick another --db-name, or drop it yourself if it is a failed install's leftover; nothing was changed."
+}
+
+# nginx_snippet_shared_move SNIPPET PHP_VERSION VHOST_DIR OWN_DOMAIN: the sites that would move to PHP_VERSION if the shared locations
+# snippet (which names one PHP-FPM socket) were replaced. Prints nothing when no other site is affected.
+nginx_snippet_shared_move() {
+    local snippet="$1" version="$2" dir="$3" own="$4" f
+    [[ -f "${snippet}" ]] || return 0
+    grep -E '^[[:space:]]*fastcgi_pass[[:space:]]+unix:' "${snippet}" | grep -qvF "php${version}-fpm.sock" || return 0
+    for f in "${dir}"/*; do
+        [[ -f "${f}" && "${f##*/}" != "${own}.conf" ]] || continue
+        if grep -qE '^[[:space:]]*include[[:space:]].*itflow-locations\.conf' "${f}"; then printf '%s\n' "${f##*/}"; fi
+    done
 }
 
 # php_fpm_unit(): print the name of the active PHP-FPM systemd unit, or nothing (exit 1) when none is active. A source-built PHP
@@ -717,6 +742,10 @@ trap _cleanup_tmpfiles EXIT
 verify_signin_page() {
     local domain="$1" port="$2"
     shift 2
+    if ! command -v curl >/dev/null 2>&1; then
+        warn "curl is not installed, so the sign-in page was not checked: open https://${domain}/login.php yourself."
+        return 0
+    fi
     local url="https://${domain}/login.php" body code="" try p holder
     local -a to=(--noproxy '*' --connect-to "${domain}:443:127.0.0.1:${port}" --max-time 20)
     body="$(mktemp)"
