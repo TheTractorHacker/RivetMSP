@@ -3,6 +3,7 @@
 This file documents all notable changes made to ITFlow.
 
 ## [Unreleased]
+- **Wazuh:** after the update, "Link all matching computers" (Administration > Security connections, To confirm) links every clear match at once, each one checked as usual.
 - **Before updating:** if the installer made this server, check that the database user may create views (see [docs/UPDATING.md](docs/UPDATING.md)). Update the code and run Update Database **first**, and only then update the endpoint agents. Until its agent is updated a computer keeps scanning, but its ClamAV findings read "unverified", quarantine is not offered and Linux ClamAV settings cannot be sent to it.
 - **Wazuh:** Sync now, the last sync with what could not be read, a warning when the server looks restored or rebuilt (nothing is imported until an administrator accepts it), suggested matches, group mapping, hidden links and an "All clients" view. Wazuh 5.0.0 or newer is required. Tested against a simulated manager only.
 - **ClamAV:** findings are marked confirmed, unverified or not listed; a result that could not be saved is shown so the computer can be scanned again.

@@ -6,6 +6,8 @@
  * Included by includes/security_ui.php.
  */
 
+require_once __DIR__ . '/security_wazuh_bulk.php';
+
 const RIVET_SEC_WAZUH_KINDS = ['vulnerability' => 'Vulnerabilities', 'sca' => 'Configuration checks', 'fim' => 'File changes'];
 const RIVET_SEC_WAZUH_WHY = ['index_missing' => 'the Indexer has no index for it', 'read_failed' => 'the last read did not finish', 'manager_degraded' => 'the manager is not healthy'];
 
@@ -240,6 +242,10 @@ function rivetSecWazuhDecisionsPage(array $ctx, array $clients, string $view): s
     };
     if ($view === 'suggestions') {
         $o .= '<h3 class="h5">Agents and computers to confirm</h3><p>Nothing is linked until you choose Link. A pair you turned down stays here, so it can still be linked.</p><p class="text-muted small">' . RIVET_SEC_WAZUH_HAND_HELP . '</p>';
+        $bulk = rivetSecWazuhBulkList($ctx);
+        if (is_array($bulk) && ($bulk['rows'] !== [] || isset($_SESSION['wazuh_bulk']))) {
+            $o .= '<p><a class="btn btn-primary" href="' . RIVET_SEC_ADMIN_CONNECTIONS . '?client_id=0&amp;view=bulk"><i class="fas fa-link me-1" aria-hidden="true"></i>Link all matching computers (' . count($bulk['rows']) . ')</a></p>';
+        }
         foreach (['pending' => 'Waiting', 'rejected' => 'Turned down'] as $st => $title) {
             [$items, $error] = $read(['wazuh', 'suggestions'], ['state' => $st]);
             $o .= '<h3 class="h5 mt-3">' . $title . '</h3>';

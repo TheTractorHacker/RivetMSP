@@ -39,9 +39,9 @@ $sel = rivetSecClient($ctx, $_GET);
 if (rivetSecIsSuperAdmin($mysqli, (int) $session_user_id) && (!isset($_GET['client_id']) || $_GET['client_id'] === '0')) {
     $sel['id'] = 0;
 }
-$view = isset($_GET['view']) && is_string($_GET['view']) && isset(RIVET_SEC_WAZUH_VIEWS[$_GET['view']]) ? $_GET['view'] : 'connection';
+$view = isset($_GET['view']) && is_string($_GET['view']) && (isset(RIVET_SEC_WAZUH_VIEWS[$_GET['view']]) || $_GET['view'] === 'bulk') ? $_GET['view'] : 'connection';
 if ($sel['id'] === 0 && $view !== 'connection' && rivetSecIsSuperAdmin($mysqli, (int) $session_user_id)) {
-    echo rivetSecWazuhDecisionsPage($ctx, $sel['clients'], $view);
+    echo $view === 'bulk' ? rivetSecWazuhBulkPage($ctx, $sel['clients']) : rivetSecWazuhDecisionsPage($ctx, $sel['clients'], $view);
 } else {
     echo ($sel['id'] === 0 ? rivetSecWazuhViewTabs('connection') : '') . rivetSecWazuhAdminPage(rivetSecWazuhView($ctx, $sel['id']), $ctx, $sel['clients']);
 }

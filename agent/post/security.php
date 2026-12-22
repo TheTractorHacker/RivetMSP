@@ -152,6 +152,44 @@ if (in_array($action, ['wazuh_link_restore', 'wazuh_link_discard'], true)) {
     $r = rivetSecApi($ctx, 'POST', ['wazuh', 'hidden_links', $dev, $op], [], ['client_id' => $client]);
     rivetRmmAutoDone($r, $op === 'restore' ? 'Restored. The link and its findings are shown again.' : 'Discarded.', $ret);
 }
+if (in_array($action, ['wazuh_bulk_start', 'wazuh_bulk_continue', 'wazuh_bulk_stop'], true)) {
+    // "Link all matching computers": administrators only; each row goes through Core's own confirm.
+    if (empty($session_is_admin) || !rivetSecIsSuperAdmin($mysqli, $ctx['uid'])) {
+        rivetRmmAutoDone(['ok' => false, 'status' => 403, 'error' => 'Only an administrator links computers.'], '', $ret);
+    }
+    $page = RIVET_SEC_ADMIN_CONNECTIONS . '?client_id=0&view=bulk';
+    if ($action === 'wazuh_bulk_stop') {
+        unset($_SESSION['wazuh_bulk']);
+        rivetRmmAutoDone(['ok' => true, 'status' => 200, 'data' => []], 'Closed. Computers already linked stay linked.', $page);
+    }
+    if ($action === 'wazuh_bulk_start') {
+        $list = rivetSecWazuhBulkList($ctx);
+        if (is_string($list)) {
+            rivetRmmAutoDone(['ok' => false, 'status' => 502, 'error' => $list], '', $page);
+        }
+        $todo = [];
+        $gone = [];
+        $names = rivetRmmPatchClients($mysqli, $ctx['uid']);
+        foreach (array_slice(is_array($_POST['pick'] ?? null) ? $_POST['pick'] : [], 0, 500) as $pick) {
+            if (!is_string($pick) || preg_match('/^(\d{1,18}):([0-9a-f]{40})$/D', $pick, $p) !== 1) {
+                continue;
+            }
+            $x = $list['rows'][(int) $p[1]] ?? null;
+            if ($x === null) {
+                $gone[] = ['Suggestion ' . (int) $p[1], 'It changed since the list was shown, or it is no longer a clear match. Look at it under To confirm.'];
+                continue;
+            }
+            $todo[(int) $p[1]] = [$p[2], ($names[(int) $x['client_id']] ?? 'Client #' . (int) $x['client_id']) . ': ' . $x['device_hostname'] . ' - agent ' . $x['current_agent_name'] . ' (' . ((string) ($x['current_agent_ip'] ?? '') !== '' ? $x['current_agent_ip'] : 'no address') . ')'];
+        }
+        if ($todo === [] && $gone === []) {
+            rivetRmmAutoDone(['ok' => false, 'status' => 422, 'error' => 'Tick at least one computer.'], '', $page);
+        }
+        $_SESSION['wazuh_bulk'] = ['todo' => $todo, 'linked' => [], 'refused' => $gone, 'total' => count($todo) + count($gone)];
+    }
+    rivetSecWazuhBulkStep($ctx);
+    $job = $_SESSION['wazuh_bulk'] ?? ['linked' => [], 'refused' => [], 'todo' => []];
+    rivetRmmAutoDone(['ok' => true, 'status' => 200, 'data' => []], count($job['linked']) . ' linked, ' . count($job['refused']) . ' refused, ' . count($job['todo']) . ' to go.', $page);
+}
 if ($action === 'wazuh_link_by_hand') {
     // RivetCore rc.91: an administrator picks the agent of a computer, the way out when a restore or a confirmation is refused. Core checks and audits it.
     $dev = rivetRmmAutoInt('device_id') ?? 0;
