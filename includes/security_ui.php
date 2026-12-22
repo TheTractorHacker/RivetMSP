@@ -213,16 +213,6 @@ function rivetSecConnField(string $name, array $f, ?array $cur, array $settings,
     return $o . ($help !== '' ? '<div class="form-text">' . rmmH(trim($help)) . '</div>' : '');
 }
 
-/** The row version of a connection, so a save over somebody else's change is refused. 0 when there is none. */
-function rivetSecConnectionVersion(array $ctx, int $clientId): int
-{
-    try {
-        return (int) (rivetRmmModule($ctx['mysqli'])->securityIntegrations()?->get($ctx['uid'], $clientId, 'wazuh')?->version ?? 0);
-    } catch (\Throwable $e) {
-        return 0;
-    }
-}
-
 /** The connection form and its actions: the Administration page (administrators only; agent/post/security.php checks again). */
 function rivetSecWazuhAdminPage(array $vm, array $ctx, array $clients): string
 {
@@ -274,7 +264,7 @@ function rivetSecWazuhAdminPage(array $vm, array $ctx, array $clients): string
 
     // ---- the form, in four steps
     $help = [
-        'manager_url' => 'The Wazuh server API, usually https://host:55000.',
+        'manager_url' => 'The Wazuh server API, usually https://host:55000. Wazuh 5.0.0 or newer is required.',
         'api_user' => 'An API user with read access (and group edit only if Rivet should manage groups).',
         'api_password' => 'Stored sealed; never shown again.',
         'indexer_url' => 'Optional. Needed for findings (vulnerabilities and alerts). Usually https://host:9200.',
@@ -292,8 +282,7 @@ function rivetSecWazuhAdminPage(array $vm, array $ctx, array $clients): string
         ['4', 'Network and certificate', 'How the connection is allowed to leave this server.', ['ca_pem', 'allowed_networks']],
     ];
     $o .= '<form method="post" action="/agent/post/security.php" autocomplete="off">' . rivetRmmAutoHidden($ctx['csrf'], $return)
-        . '<input type="hidden" name="action" value="save_integration"><input type="hidden" name="provider" value="wazuh"><input type="hidden" name="client_id" value="' . (int) $vm['client_id'] . '">' . ($global ? '<input type="hidden" name="scope" value="global">' : '')
-        . ($cur !== null ? '<input type="hidden" name="version" value="' . (int) rivetSecConnectionVersion($ctx, $vm['client_id']) . '">' : '');
+        . '<input type="hidden" name="action" value="save_integration"><input type="hidden" name="provider" value="wazuh"><input type="hidden" name="client_id" value="' . (int) $vm['client_id'] . '">' . ($global ? '<input type="hidden" name="scope" value="global">' : '');
     foreach ($steps as [$n, $title, $sub, $names]) {
         $o .= '<div class="card mb-3 rmmx-step"><div class="card-header"><span class="rmmx-step-n" aria-hidden="true">' . $n . '</span><div><h4 class="card-title mb-0">' . rmmH($title) . '</h4><div class="small text-muted">' . rmmH($sub) . '</div></div></div><div class="card-body"><div class="row g-3">';
         foreach ($names as $name) {
@@ -1348,13 +1337,44 @@ function rivetSecCfgEditorPage(array $ctx, array $clients, int $clientId, int $p
         . '<form method="post" action="/agent/post/config_mgmt.php" autocomplete="off">' . rivetRmmAutoHidden($ctx['csrf'], $return) . '<input type="hidden" name="client_id" value="' . $clientId . '"><input type="hidden" name="profile_id" value="' . $profileId . '">'
         . '<label class="form-label" for="cfg_body">Settings</label><textarea class="form-control font-monospace" id="cfg_body" name="body" rows="16"' . ($edit ? '' : ' readonly') . ' spellcheck="false">' . rmmH((string) $p['body']) . '</textarea>' . $hint;
     if ($edit) {
+        // Publish sends the fingerprint of the draft shown here, so a draft somebody changed meanwhile is not published unseen; the button says when publishing also approves.
+        $by = rivetSecApi($ctx, 'GET', ['security_config', 'profiles', $profileId, 'publish_outcome'], ['client_id' => (string) $clientId]);
+        $publish = $by['ok'] && ($by['data']['outcome'] ?? '') === \RivetCore\Security\Config\ConfigApprovalService::APPROVED ? 'Approve and publish' : 'Publish';
+        $o .= '<input type="hidden" name="content_hash" value="' . rmmH((string) ($p['content_hash'] ?? '')) . '">' . rivetSecCfgDraftDiff($ctx, $clientId, $profileId, (string) $p['body']);
         $o .= '<div class="mt-3 d-flex flex-wrap" style="gap:8px"><button class="btn btn-primary" name="action" value="config_profile_save"><i class="fas fa-save me-1" aria-hidden="true"></i>Save draft</button>'
             . '<button class="btn btn-outline-secondary" name="action" value="config_profile_validate">Validate</button>'
-            . '<button class="btn btn-outline-success" name="action" value="config_profile_publish" title="Make a numbered revision from the saved draft">Publish revision</button></div>'
+            . '<button class="btn btn-outline-success" name="action" value="config_profile_publish" title="Make a numbered revision from the saved draft">' . $publish . '</button></div>'
             . '<div class="form-text">Validate and Publish use the saved draft: save first.</div>';
     }
 
     return $o . '</form></div></div>';
+}
+
+/** What publishing would change: the saved draft against the newest revision. */
+function rivetSecCfgDraftDiff(array $ctx, int $clientId, int $profileId, string $draft): string
+{
+    $q = ['client_id' => (string) $clientId];
+    $list = rivetSecApi($ctx, 'GET', ['security_config', 'profiles', $profileId, 'revisions'], $q);
+    if (!$list['ok']) {
+        return '<p class="alert alert-warning mt-3">The newest revision could not be read, so the draft is not compared with it.</p>';
+    }
+    $newest = null;
+    foreach ((array) ($list['data']['items'] ?? []) as $v) {
+        if ($newest === null || (int) $v['number'] > (int) $newest['number']) {
+            $newest = $v;
+        }
+    }
+    if ($newest === null) {
+        return '<p class="small text-muted mt-3">Not published yet: publishing makes revision 1.</p>';
+    }
+    $rev = rivetSecApi($ctx, 'GET', ['security_config', 'revisions', (int) $newest['id']], $q);
+    if (!$rev['ok']) {
+        return '<p class="alert alert-warning mt-3">Revision ' . (int) $newest['number'] . ' could not be read, so the draft is not compared with it.</p>';
+    }
+    $old = (string) ($rev['data']['body'] ?? '');
+    $diff = str_replace("\r", '', $old) === str_replace("\r", '', $draft) ? '<p class="text-muted small mb-0">The same as revision ' . (int) $newest['number'] . '.</p>' : rivetSecLineDiff($old, $draft);
+
+    return '<details class="mt-3"' . ($diff !== '' && str_contains($diff, '<pre>') ? ' open' : '') . '><summary>Saved draft compared with revision ' . (int) $newest['number'] . '</summary><div class="mt-2">' . $diff . '</div></details>';
 }
 
 /** A line diff of two texts as escaped HTML (added lines green, removed red). A text of over 20,000 lines, or a very large changed part, is not compared and says so. */
@@ -1536,9 +1556,9 @@ function rivetSecCfgApprovalsPage(array $ctx, array $clients, int $clientId): st
         if ($own) {
             $act = '<span class="text-muted small">Your own change: someone else decides.</span>';
         } elseif ($decide) {
-            $act = '<form method="post" action="/agent/post/config_mgmt.php" class="d-flex align-items-center" style="gap:6px">' . rivetRmmAutoHidden($ctx['csrf'], $return) . '<input type="hidden" name="client_id" value="' . $clientId . '"><input type="hidden" name="revision_id" value="' . (int) $v['id'] . '">'
+            $act = !empty($p['gone']) ? '<span class="text-muted small">Profile deleted: there is nothing to decide.</span>' : '<form method="post" action="/agent/post/config_mgmt.php" class="d-flex align-items-center" style="gap:6px">' . rivetRmmAutoHidden($ctx['csrf'], $return) . '<input type="hidden" name="client_id" value="' . $clientId . '"><input type="hidden" name="revision_id" value="' . (int) $v['id'] . '">'
                 . '<label class="visually-hidden" for="rs' . (int) $v['id'] . '">Reason</label><input class="form-control form-control-sm" id="rs' . (int) $v['id'] . '" name="reason" maxlength="200" placeholder="Reason (optional)">'
-                . (!empty($p['gone']) ? '<span class="text-muted small">Profile deleted: it can only be rejected.</span>' : '<button class="btn btn-sm btn-success" name="action" value="config_revision_approve">Approve</button>') . '<button class="btn btn-sm btn-outline-danger" name="action" value="config_revision_reject">Reject</button></form>';
+                . '<button class="btn btn-sm btn-success" name="action" value="config_revision_approve">Approve</button><button class="btn btn-sm btn-outline-danger" name="action" value="config_revision_reject">Reject</button></form>';
         }
         $role = (string) ($v['created_by_role'] ?? '');
         $trs[] = ['cells' => [rmmH((string) $p['name']) . '<div class="small text-muted">' . rmmH(rivetSecProvLabel((string) $p['provider'])) . '</div>', '#' . (int) $v['number'], rmmH($role), rmmxWhen($v['created_at'] ?? null), '<div class="d-flex flex-wrap align-items-center" style="gap:6px">' . $view . $act . '</div>'],
@@ -1731,7 +1751,7 @@ function rivetSecCfgDeploymentDetail(array $ctx, int $clientId, int $depId, bool
                     . rivetSecExtraFields($x, ['device_id', 'wave', 'state', 'error']) . ($acts !== '' ? '<h3 class="h6 mt-3">Actions</h3><div class="d-flex flex-wrap" style="gap:6px">' . $acts . '</div>' : ''), 'title' => $hn !== '' ? $hn : 'Device ' . $did];
         }
         $o .= rmmxDataTable(['id' => 'cfg-dep-devices', 'label' => 'computers', 'rows' => $trs, 'search' => 'Search computers...',
-            'cols' => [['label' => 'Computer', 'sort' => 'text'], ['label' => 'Wave', 'sort' => 'text', 'hide' => true], ['label' => 'State', 'sort' => 'text'], ['label' => 'Result', 'class' => 'rmmx-msg', 'hide' => true], ['label' => 'Actions', 'hide' => true]],
+            'cols' => [['label' => 'Computer', 'sort' => 'text'], ['label' => 'Wave', 'sort' => 'text', 'hide' => true], ['label' => 'State', 'sort' => 'text'], ['label' => 'Result', 'class' => 'rmmx-msg'], ['label' => 'Actions', 'hide' => true]],
             'filters' => [['key' => 'state', 'label' => 'State'], ['key' => 'wave', 'label' => 'Wave']]]) . rivetRmmAutoConfirmModal();
     }
 

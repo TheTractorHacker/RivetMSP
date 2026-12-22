@@ -105,10 +105,7 @@ $b = $get('ada', '/agent/security_agents.php?client_id=5');
 $ok('agents page offers Sync now and Unlink', str_contains($b, 'value="wazuh_sync_now"') && str_contains($b, 'value="wazuh_unlink"'));
 [$s, $x] = $act('ada', ['action' => 'wazuh_unlink', 'client_id' => 5, 'device_id' => 12]);
 $ok("unlink ($x)", str_contains($x, '"success":true') && (int) $m->query('SELECT COUNT(*) FROM security_wazuh_link WHERE device_id = 12')->fetch_row()[0] === 0);
-[$s, , $b] = scratchHttp($app, 'GET', $conn, null, 'ada');
-$ok('the connection form carries its version', str_contains($b, 'name="version"'));
-[$s, $x] = $act('ada', ['action' => 'save_integration', 'provider' => 'wazuh', 'scope' => 'global', 'client_id' => 0, 'version' => 999, 'enabled' => 1, 'manager_url' => $url, 'api_user' => 'other', 'ca_pem' => $pem, 'allowed_networks' => $net]);
-$ok('saving over a newer version is refused', str_contains($x, 'Somebody else changed this connection'));
+$ok('the connection form states the minimum Wazuh version', str_contains($get('ada', $conn), 'Wazuh 5.0.0 or newer is required'));
 $setFeatures(['security_config' => true, 'security_providers' => true]);
 foreach (['/agent/security_wazuh.php?client_id=0', "$conn&view=suggestions"] as $p) { $ok("Wazuh switched off: $p shows nothing", !str_contains($get('ada', $p), 'wazuh_sync_now')); }
 echo $fail ? "FAILED $fail\n" : "ALL PASS\n"; exit($fail ? 1 : 0);

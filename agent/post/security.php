@@ -228,10 +228,6 @@ switch ($action) {
         if ($secrets !== []) {
             $body['secrets'] = $secrets;
         }
-        $seen = rivetRmmAutoInt('version') ?? 0;
-        if ($exists && $seen !== rivetSecConnectionVersion($ctx, $client)) {
-            rivetRmmAutoDone(['ok' => false, 'status' => 409, 'error' => 'Somebody else changed this connection. Reload it.'], '', $ret);
-        }
         if ($exists) {
             $r = rivetSecApi($ctx, 'PUT', $segments, $global ? $scopeQuery : [], $body);
         } else {

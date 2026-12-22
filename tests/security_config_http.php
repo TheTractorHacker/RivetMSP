@@ -56,6 +56,9 @@ $ok('profile stored', $pid > 0);
 $ok('list shows it, name escaped', str_contains($b, 'Base &lt;b&gt;') && !str_contains($b, 'Base <b>'));
 [, , $b] = scratchHttp($app, 'GET', "/admin/config_editor.php?client_id=5&profile_id=$pid", null, 'lee');
 $ok('editor shows the body and buttons', str_contains($b, 'clamd.MaxThreads') && str_contains($b, 'config_profile_publish'));
+$ok('editor sends the fingerprint of the shown draft and says it is not published yet', (bool) preg_match('/name="content_hash" value="[0-9a-f]{64}"/', $b) && str_contains($b, 'Not published yet'));
+[, , $b] = $act('lee', ['action' => 'config_profile_publish', 'client_id' => 5, 'profile_id' => $pid, 'content_hash' => str_repeat('a', 64)], 'config_editor');
+$ok('publishing a draft somebody else changed is refused', str_contains($b, 'Somebody changed this draft'));
 [, , $b] = scratchHttp($app, 'GET', "/admin/config_editor.php?client_id=6&profile_id=$pid", null, 'lee');
 $ok('asking for Beta Co (out of scope) falls back to Alpha Co, never shows Beta', !str_contains($b, 'Beta Co'));
 [, , $b] = $act('lee', ['action' => 'config_profile_save', 'client_id' => 5, 'profile_id' => $pid, 'body' => 'not json'], 'config_editor');
@@ -74,8 +77,11 @@ $rid = (int) $m->insert_id;
 $m->query("INSERT INTO security_config_approval SET client_id = 5, revision_id = $rid, status = 'pending', requested_by = $tid, requested_role = 'technician', created_at = NOW()");
 [, , $b] = scratchHttp($app, 'GET', '/admin/config_approvals.php', null, 'lee');
 $ok('manager sees the technician-origin change with Approve', str_contains($b, 'config_revision_approve'));
+// Core rc.91: whoever wrote the draft this revision comes from cannot decide it (the manager saved it above); an administrator who did not can.
 [, , $b] = $act('lee', ['action' => 'config_revision_approve', 'client_id' => 5, 'revision_id' => $rid], 'config_approvals');
-$ok('manager approves a technician-origin change (' . trim(substr($b, 0, 120)) . ')', str_contains($b, '"success":true') && (string) $m->query("SELECT status FROM security_config_approval WHERE revision_id = $rid")->fetch_row()[0] === 'approved');
+$ok('the manager who wrote the draft cannot approve it', str_contains($b, '"success":false') && str_contains($b, 'content they wrote'));
+[, , $b] = $act('ada', ['action' => 'config_revision_approve', 'client_id' => 5, 'revision_id' => $rid], 'config_approvals');
+$ok('an administrator approves a technician-origin change (' . trim(substr($b, 0, 120)) . ')', str_contains($b, '"success":true') && (string) $m->query("SELECT status FROM security_config_approval WHERE revision_id = $rid")->fetch_row()[0] === 'approved');
 // Nobody approves their own: the manager's own publish (if it waits) is not approvable by the manager; the super admin publishes without a second approval.
 [, , $b] = $act('lee', ['action' => 'config_profile_publish', 'client_id' => 5, 'profile_id' => $pid], 'config_editor');
 $mgrWaits = str_contains($b, 'waits for approval');
@@ -86,9 +92,17 @@ if ($mgrWaits) {
 } else {
     $ok('a manager change needs no approval', str_contains($b, '"success":true'));
 }
+// Core rc.91: a publish carries everything written since the last approved revision, so the manager's waiting one is approved first.
+if ($mgrWaits) {
+    [, , $b] = $act('ada', ['action' => 'config_revision_approve', 'client_id' => 5, 'revision_id' => $rid2], 'config_approvals');
+    $ok('the administrator approves the manager\'s revision', str_contains($b, '"success":true'));
+}
 [, , $b] = $act('ada', ['action' => 'config_profile_save', 'client_id' => 5, 'profile_id' => $pid, 'body' => '{"clamd.MaxThreads": 6}'], 'config_editor');
 $ok('admin edits', str_contains($b, '"success":true'));
-[, , $b] = $act('ada', ['action' => 'config_profile_publish', 'client_id' => 5, 'profile_id' => $pid], 'config_editor');
+[, , $b] = scratchHttp($app, 'GET', "/admin/config_editor.php?client_id=5&profile_id=$pid", null, 'ada');
+preg_match('/name="content_hash" value="([0-9a-f]{64})"/', $b, $hm);
+$ok('the editor shows the draft against the newest revision', str_contains($b, 'compared with revision'));
+[, , $b] = $act('ada', ['action' => 'config_profile_publish', 'client_id' => 5, 'profile_id' => $pid, 'content_hash' => $hm[1] ?? ''], 'config_editor');
 $ok('super admin publish needs no approval', str_contains($b, '"success":true') && !str_contains($b, 'waits for approval'));
 // More than 15 revisions: the newest 15 carry a diff (the 15th included), older ones link to theirs.
 for ($n = 101; $n <= 120; $n++) {
@@ -114,12 +128,12 @@ $m->query("INSERT INTO security_config_revision SET client_id = 5, profile_id = 
 $gone = (int) $m->insert_id;
 $m->query("INSERT INTO security_config_approval SET client_id = 5, revision_id = $gone, status = 'pending', requested_by = $tid, requested_role = 'technician', created_at = NOW()");
 [, , $b] = scratchHttp($app, 'GET', '/admin/config_approvals.php?client_id=5', null, 'lee');
-$ok('removed profile: says it can only be rejected', str_contains($b, 'Profile removed') && str_contains($b, 'it can only be rejected'));
+$ok('removed profile: Core leaves it out of the pending list', !str_contains($b, 'name="revision_id" value="' . $gone . '"') && !str_contains($b, 'Profile removed'));
 [, , $b] = $act('lee', ['action' => 'config_revision_approve', 'client_id' => 5, 'revision_id' => $gone], 'config_approvals');
 $status = fn () => (string) $m->query("SELECT status FROM security_config_approval WHERE revision_id = $gone")->fetch_row()[0];
-$ok('and approving it is refused', str_contains($b, '"success":false') && $status() === 'pending');
+$ok('approving it is refused', str_contains($b, '"success":false') && $status() === 'pending');
 [, , $b] = $act('lee', ['action' => 'config_revision_reject', 'client_id' => 5, 'revision_id' => $gone], 'config_approvals');
-$ok('rejecting it works', $status() === 'rejected');
+$ok('and so is rejecting it', str_contains($b, '"success":false') && $status() === 'pending');
 [, , $b] = $act('lee', ['action' => 'nope', 'client_id' => 5]);
 $ok('unknown action refused', str_contains($b, '"success":false'));
 [, , $b] = $act('lee', ['action' => 'config_profile_delete', 'client_id' => 5, 'profile_id' => $pid]);
