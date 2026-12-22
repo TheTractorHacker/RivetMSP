@@ -22,7 +22,7 @@ Administration > Update runs `git fetch`/`git pull` as the web user (`www-data`)
 
 If the folder belongs to an administrator account, choose one of these:
 
-1. **Give the folder to the web user** (or to another account without sudo rights): `sudo chown -R www-data: <app folder>`. `deploy/update.sh` and Update App then work.
+1. **Move to a folder owned by the web user** (or by another account without sudo rights). Make a fresh clone of the official repository as that account, then copy `config.php` and `uploads/` into it, also as that account, and point the web server at the new folder. `deploy/update.sh` and Update App then work. Do not change the owner of the old folder in place: the web user can write parts of it, so a recursive change there can hand over files that were planted in it.
 2. **Keep the administrator as owner and update from the web page only.** Set up the [shared group arrangement](#shared-group-arrangement) and use Administration > Update > Update App, which then runs as the web user. This works only without the Update App helper: if it was installed, remove `/etc/sudoers.d/rivetmsp-web-update` and `/etc/rivetmsp/web-update.conf`. Do not run git, `update_cli.php` or composer in that folder with the administrator account.
 
 **After an update, refresh the installed tools.** Update App, and backups run from `/usr/local/lib/rivetmsp-deploy`, use a root-owned copy of `deploy/` that an app update does not change. To bring it up to date, run as root from the app folder:

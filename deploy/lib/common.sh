@@ -521,7 +521,7 @@ require_unprivileged_owner() {
     local u="${1:?owner}" uid
     uid="$(id -u "${u}" 2>/dev/null)" || die "The code owner '${u}' is not a user account on this server."
     if [[ "${u}" != "root" && "${uid}" != "0" ]] && ! _rivetmsp_user_privileged "${u}"; then return 0; fi
-    die "Refusing to update: the application files are owned by '${u}', which is root or has sudo rights, and the update would run application code as that account. Give the application folder to the web user (for example: sudo chown -R www-data: <app folder>) and run the update again."
+    die "Refusing to update: the application files are owned by '${u}', which is root or has sudo rights, and the update would run application code as that account. See \"Who owns the application folder\" in docs/UPDATING.md for what to do."
 }
 
 # write_web_user_conf <user>: install-time half of rivetmsp_web_user (root only): /etc/rivetmsp/web-user.conf, root:root 0644.
