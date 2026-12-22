@@ -73,7 +73,9 @@ switch ($action) {
             $r['error'] = 'Somebody changed this draft. Reload it.';
         }
         $unchanged = !empty($r['data']['unchanged']);
-        rivetRmmAutoDone($r, $unchanged ? 'Nothing changed since the last revision, so no new revision was made.' : 'Revision ' . (int) ($r['data']['number'] ?? 0) . ' published.' . (($r['data']['approval']['status'] ?? '') === 'pending' ? ' It waits for approval.' : ''),
+        $first = ($r['data']['approval']['status'] ?? '') === 'pending' ? rivetSecCfgWaitsOn($ctx, $client, $pid) : null;
+        $why = $first === null ? '' : ' Approve ' . $first['who'] . ' revision #' . $first['number'] . ' first; then somebody other than you can approve this one.';
+        rivetRmmAutoDone($r, $unchanged ? 'Nothing changed since the last revision, so no new revision was made.' : 'Revision ' . (int) ($r['data']['number'] ?? 0) . ' published.' . (($r['data']['approval']['status'] ?? '') === 'pending' ? ' It waits for approval.' . $why : ''),
             $r['ok'] ? '/admin/config_revisions.php?client_id=' . $client . '&profile_id=' . $pid : $editor);
 
     case 'config_profile_delete':

@@ -1348,6 +1348,11 @@ function rivetSecCfgEditorPage(array $ctx, array $clients, int $clientId, int $p
         $by = rivetSecApi($ctx, 'GET', ['security_config', 'profiles', $profileId, 'publish_outcome'], ['client_id' => (string) $clientId]);
         $publish = $by['ok'] && ($by['data']['outcome'] ?? '') === \RivetCore\Security\Config\ConfigApprovalService::APPROVED ? 'Approve and publish' : 'Publish';
         $o .= '<input type="hidden" name="content_hash" value="' . rmmH((string) ($p['content_hash'] ?? '')) . '">' . rivetSecCfgDraftDiff($ctx, $clientId, $profileId, (string) $p['body']);
+        $first = $by['ok'] && ($by['data']['outcome'] ?? '') === \RivetCore\Security\Config\ConfigApprovalService::PENDING ? rivetSecCfgWaitsOn($ctx, $clientId, $profileId) : null;
+        if ($first !== null) {
+            $o .= '<div class="alert alert-warning mt-3 mb-0" role="status">' . rmmH('Approve ' . $first['who'] . ' revision #' . $first['number'] . ' first.') . ' Publishing now would wait for approval, and you cannot approve your own change. '
+                . '<a href="/admin/config_revisions.php?client_id=' . $clientId . '&amp;profile_id=' . $profileId . '&amp;revision_id=' . $first['id'] . '#rmmx-revision">See the revision</a> · <a href="/admin/config_approvals.php?client_id=' . $clientId . '">Pending approvals</a></div>';
+        }
         $o .= '<div class="mt-3 d-flex flex-wrap" style="gap:8px"><button class="btn btn-primary" name="action" value="config_profile_save"><i class="fas fa-save me-1" aria-hidden="true"></i>Save draft</button>'
             . '<button class="btn btn-outline-secondary" name="action" value="config_profile_validate">Validate</button>'
             . '<button class="btn btn-outline-success" name="action" value="config_profile_publish" title="Make a numbered revision from the saved draft">' . $publish . '</button></div>'
@@ -1355,6 +1360,29 @@ function rivetSecCfgEditorPage(array $ctx, array $clients, int $clientId, int $p
     }
 
     return $o . '</form></div></div>';
+}
+
+/**
+ * For a super administrator whose publish would wait: the newest revision somebody else published that is still unapproved. A publish carries everything
+ * written since the last approved revision, so that one has to be approved first. null when nothing of the sort is in the way.
+ *
+ * @return array{id:int,number:int,who:string}|null
+ */
+function rivetSecCfgWaitsOn(array $ctx, int $clientId, int $profileId): ?array
+{
+    if (rivetSecConfigRole($ctx['mysqli'], $ctx['uid']) !== 'super_admin') {
+        return null;
+    }
+    $list = rivetSecApi($ctx, 'GET', ['security_config', 'profiles', $profileId, 'revisions'], ['client_id' => (string) $clientId]);
+    $found = null;
+    foreach ($list['ok'] ? (array) ($list['data']['items'] ?? []) : [] as $v) {
+        if (($v['approval']['status'] ?? '') === 'pending' && (int) $v['created_by'] !== $ctx['uid'] && ($found === null || (int) $v['number'] > $found['number'])) {
+            $who = ($v['created_by_role'] ?? '') === 'manager' ? "the manager's" : "the technician's";
+            $found = ['id' => (int) $v['id'], 'number' => (int) $v['number'], 'who' => $who];
+        }
+    }
+
+    return $found;
 }
 
 /** What publishing would change: the saved draft against the newest revision. */

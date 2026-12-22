@@ -92,13 +92,23 @@ if ($mgrWaits) {
 } else {
     $ok('a manager change needs no approval', str_contains($b, '"success":true'));
 }
-// Core rc.91: a publish carries everything written since the last approved revision, so the manager's waiting one is approved first.
-if ($mgrWaits) {
-    [, , $b] = $act('ada', ['action' => 'config_revision_approve', 'client_id' => 5, 'revision_id' => $rid2], 'config_approvals');
-    $ok('the administrator approves the manager\'s revision', str_contains($b, '"success":true'));
-}
 [, , $b] = $act('ada', ['action' => 'config_profile_save', 'client_id' => 5, 'profile_id' => $pid, 'body' => '{"clamd.MaxThreads": 6}'], 'config_editor');
 $ok('admin edits', str_contains($b, '"success":true'));
+// Core rc.91: a publish carries everything written since the last approved revision, so the page says to approve the manager's waiting one first.
+[, , $b] = scratchHttp($app, 'GET', "/admin/config_editor.php?client_id=5&profile_id=$pid", null, 'ada');
+$ok('the editor says to approve the manager\'s revision first', $mgrWaits && str_contains($b, 'Approve the manager&#039;s revision') && str_contains($b, "revision_id=$rid2"));
+$act('lee', ['action' => 'config_profile_create', 'client_id' => 5, 'name' => 'Second', 'provider' => 'clamav', 'body' => $good], 'config_editor');
+$p2 = (int) $m->query("SELECT id FROM security_config_profile WHERE name = 'Second'")->fetch_row()[0];
+$act('lee', ['action' => 'config_profile_publish', 'client_id' => 5, 'profile_id' => $p2], 'config_editor');
+$act('ada', ['action' => 'config_profile_save', 'client_id' => 5, 'profile_id' => $p2, 'body' => '{"clamd.MaxThreads": 3}'], 'config_editor');
+[, , $b] = scratchHttp($app, 'GET', "/admin/config_editor.php?client_id=5&profile_id=$p2", null, 'ada');
+preg_match('/name="content_hash" value="([0-9a-f]{64})"/', $b, $h2);
+[, , $b] = $act('ada', ['action' => 'config_profile_publish', 'client_id' => 5, 'profile_id' => $p2, 'content_hash' => $h2[1] ?? ''], 'config_editor');
+$ok('publishing anyway says why it waits (' . substr($b, 0, 200) . ')', str_contains($b, 'It waits for approval') && str_contains($b, "manager's revision #1"));
+[, , $b] = $act('ada', ['action' => 'config_revision_approve', 'client_id' => 5, 'revision_id' => $rid2], 'config_approvals');
+$ok('the administrator approves the manager\'s revision', str_contains($b, '"success":true'));
+[, , $b] = scratchHttp($app, 'GET', "/admin/config_editor.php?client_id=5&profile_id=$pid", null, 'ada');
+$ok('and the advice is gone', !str_contains($b, 'Approve the manager&#039;s revision'));
 [, , $b] = scratchHttp($app, 'GET', "/admin/config_editor.php?client_id=5&profile_id=$pid", null, 'ada');
 preg_match('/name="content_hash" value="([0-9a-f]{64})"/', $b, $hm);
 $ok('the editor shows the draft against the newest revision', str_contains($b, 'compared with revision'));
