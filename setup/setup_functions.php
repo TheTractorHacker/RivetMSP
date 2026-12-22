@@ -46,6 +46,46 @@ if (!function_exists('deleteDir')) {
     }
 }
 
+if (!function_exists('setupDecryptManifest')) {
+    /**
+     * Decrypts backup-manifest.json.enc with the backup passphrase into a private temp file (the caller deletes it); null when the
+     * passphrase does not open it.
+     */
+    function setupDecryptManifest(string $enc, string $passphrase): ?string {
+        $passFile = tempnam(sys_get_temp_dir(), 'restman_pass_');
+        @chmod($passFile, 0600);
+        file_put_contents($passFile, $passphrase);
+        $plain = tempnam(sys_get_temp_dir(), 'restman_dec_');
+        @chmod($plain, 0600);
+        // The app encrypts the manifest with 600000 PBKDF2 iterations; manifests from before that (and deploy/backup.sh archives
+        // of older versions) used OpenSSL's default. Try the new count first, then the old one.
+        $found = false;
+        foreach (['-iter 600000', ''] as $iterArg) {
+            $cmd = sprintf(
+                'openssl enc -d -aes-256-cbc -pbkdf2 %s -salt -in %s -out %s -pass file:%s 2>&1',
+                $iterArg,
+                escapeshellarg($enc),
+                escapeshellarg($plain),
+                escapeshellarg($passFile)
+            );
+            $out = [];
+            exec($cmd, $out, $exitCode);
+            clearstatcache();
+            if ($exitCode === 0 && is_array(json_decode((string) file_get_contents($plain), true))) {
+                $found = true;
+                break;
+            }
+        }
+        @unlink($passFile);
+        if (!$found) {
+            @unlink($plain);
+            return null;
+        }
+
+        return $plain;
+    }
+}
+
 // ------------------------------
 // importSqlFile
 // ------------------------------
@@ -511,32 +551,8 @@ if (!function_exists('applyManifestSettingsEncKey')) {
             if ($passphrase === null || $passphrase === '') {
                 return ['status' => 'passphrase_needed', 'message' => "This backup's manifest is encrypted (the backup passphrase set in Admin > Backup when it was taken) - enter that passphrase to recover its settings-encryption key, or SMTP/IMAP passwords, RMM/webhook secrets and the credential vault will not decrypt after this restore."];
             }
-            $passFile = tempnam(sys_get_temp_dir(), 'restman_pass_');
-            @chmod($passFile, 0600);
-            file_put_contents($passFile, $passphrase);
-            $decryptedTmp = tempnam(sys_get_temp_dir(), 'restman_dec_');
-            @chmod($decryptedTmp, 0600);
-            // The app encrypts the manifest with 600000 PBKDF2 iterations; manifests from before that (and deploy/backup.sh archives
-            // of older versions) used OpenSSL's default. Try the new count first, then the old one.
-            $exitCode = 1;
-            foreach (['-iter 600000', ''] as $iterArg) {
-                $cmd = sprintf(
-                    'openssl enc -d -aes-256-cbc -pbkdf2 %s -salt -in %s -out %s -pass file:%s 2>&1',
-                    $iterArg,
-                    escapeshellarg($enc),
-                    escapeshellarg($decryptedTmp),
-                    escapeshellarg($passFile)
-                );
-                $out = [];
-                exec($cmd, $out, $exitCode);
-                if ($exitCode === 0 && is_file($decryptedTmp) && filesize($decryptedTmp) > 0 && is_array(json_decode((string) file_get_contents($decryptedTmp), true))) {
-                    break;
-                }
-                $exitCode = 1;
-            }
-            @unlink($passFile);
-            if ($exitCode !== 0 || !is_file($decryptedTmp) || filesize($decryptedTmp) === 0) {
-                @unlink($decryptedTmp);
+            $decryptedTmp = setupDecryptManifest($enc, $passphrase);
+            if ($decryptedTmp === null) {
                 return ['status' => 'decrypt_failed', 'message' => "This backup's manifest (backup-manifest.json.enc) could not be decrypted with the passphrase entered - it's either wrong, or the file is corrupt. Settings-encryption-key recovery was skipped; SMTP/IMAP passwords, RMM/webhook secrets and the credential vault may not decrypt correctly."];
             }
             $manifestFile = $decryptedTmp;

@@ -66,7 +66,20 @@ $ok('documents restored, also code as text and a .ps1; old files gone', file_get
     && file_exists("$tmp/dst/clients/1/fix.ps1") && file_get_contents("$tmp/dst/clients/1/a.txt") === 'hello' && !file_exists("$tmp/dst/tickets/old.txt"));
 $ok('nothing that runs arrived', !file_exists("$tmp/dst/clients/1/x.phtml") && !file_exists("$tmp/dst/clients/1/.htaccess") && !file_exists("$tmp/dst/clients/1/pic.jpg"));
 $ok('guard files are our own', file_get_contents("$tmp/dst/.htaccess") === file_get_contents(__DIR__ . '/../uploads/.htaccess') && file_get_contents("$tmp/dst/index.php") === "\n"
-    && file_get_contents("$tmp/dst/clients/index.php") === "<?php\nhttp_response_code(403);\n" && file_get_contents("$tmp/dst/clients/2/.htaccess") === $denied);
+    && file_get_contents("$tmp/dst/clients/index.php") === '' && file_get_contents("$tmp/dst/clients/2/.htaccess") === $denied);
+// a new server, uploads/ empty: a guard in every upload folder, also in those the backup had no file for
+preg_match('/^UPLOAD_SUBDIRS=\(([^)]*)\)/m', file_get_contents(__DIR__ . '/../deploy/install.sh'), $mm);
+$ok('the folder list is install.sh\'s', explode(' ', $mm[1]) === RIVET_UPLOAD_FOLDERS);
+mkdir("$tmp/empty/a", 0700, true); mkdir("$tmp/new", 0700); file_put_contents("$tmp/empty/a/f.txt", 'x');
+setupReplaceUploads("$tmp/empty", "$tmp/new/", []);
+$ok('every upload folder has its guard', array_filter(array_merge(RIVET_UPLOAD_FOLDERS, ['a', '.']), fn($f) => !is_file("$tmp/new/$f/index.php")) === []);
+// the backup passphrase opens the encrypted manifest, a wrong or empty one does not
+file_put_contents("$tmp/man.json", '{"settings_enc_key":"ab"}'); file_put_contents("$tmp/pass", 'correct horse battery staple 1');
+exec('openssl enc -aes-256-cbc -pbkdf2 -iter 600000 -salt -in ' . escapeshellarg("$tmp/man.json") . ' -out ' . escapeshellarg("$tmp/man.enc") . ' -pass file:' . escapeshellarg("$tmp/pass"));
+$opened = setupDecryptManifest("$tmp/man.enc", 'correct horse battery staple 1');
+$ok('manifest opens with the passphrase only', $opened !== null && setupDecryptManifest("$tmp/man.enc", 'wrong') === null && setupDecryptManifest("$tmp/man.enc", '') === null);
+$index = file_get_contents(__DIR__ . '/../setup/index.php');
+$ok('the wizard checks it before it drops anything', strpos($index, 'setupDecryptManifest($manifestEnc') < strpos($index, '"DROP $kind IF EXISTS'));
 $z = new ZipArchive(); $z->open("$tmp/bad.zip", ZipArchive::CREATE); $z->addFromString('ok.txt', 'a'); $z->addFromString('../up.txt', 'a'); $z->close();
 $z = new ZipArchive(); $z->open("$tmp/bad.zip"); $r = extractUploadsZipWithValidationReport($z, "$tmp/staged2"); $z->close();
 $ok('a path outside uploads fails the whole archive, nothing unpacked', !$r['ok'] && !file_exists("$tmp/staged2/ok.txt"));

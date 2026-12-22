@@ -290,6 +290,18 @@ if (isset($_POST['restore'])) {
         die("Nothing was restored: " . htmlspecialchars($e->getMessage(), ENT_QUOTES, 'UTF-8'));
     }
 
+    // The backup passphrase is what opens the manifest (the settings key). Checked before anything changes: without it the restore would
+    // succeed with every saved secret unreadable, so going on is an explicit choice.
+    $manifestEnc = "$tempDir/backup-manifest.json.enc";
+    if (is_file($manifestEnc) && empty($_POST['restore_without_settings_key'])) {
+        $opened = setupDecryptManifest($manifestEnc, trim((string) ($_POST['backup_passphrase'] ?? '')));
+        if ($opened === null) {
+            deleteDir($tempDir);
+            die("Nothing was restored: the backup passphrase is missing or wrong (it does not open this backup's manifest). Enter the passphrase that was set when the backup was taken. Only if it is lost, tick \"Restore without the settings key\" on the restore page.");
+        }
+        @unlink($opened);
+    }
+
     // ---------- 5) Restore SQL (via PHP, no CLI) ----------
     // Drop-all first (foreign key safe)
     mysqli_query($mysqli, "SET FOREIGN_KEY_CHECKS = 0");
@@ -1269,7 +1281,12 @@ if (isset($_POST['add_telemetry'])) {
                                                placeholder="The passphrase set in Admin &rarr; Backup when this .zip was taken">
                                         <p class="text-muted mt-1 mb-0"><small>The backup's manifest (<code>backup-manifest.json.enc</code>) is encrypted with it. Enter it so this
                                         restore can recover <code>settings_enc_key</code> and keep SMTP/IMAP passwords, API keys, TOTP seeds and the credential vault
-                                        decrypting correctly. Not needed when restoring straight back onto this backup's own original config.php.</small></p>
+                                        decrypting correctly. A wrong or missing passphrase restores nothing.</small></p>
+                                        <div class="form-check mt-2">
+                                            <input type="checkbox" class="form-check-input" name="restore_without_settings_key" id="restore_without_settings_key" value="1">
+                                            <label class="form-check-label" for="restore_without_settings_key">Restore without the settings key (the passphrase is lost). Saved SMTP/IMAP
+                                            passwords, API keys, 2FA seeds and the credential vault will <strong>not</strong> be readable afterwards.</label>
+                                        </div>
                                     </div>
                                     <div class="form-group mt-3">
                                         <label>Original settings key <span class="text-muted">(only for a backup whose manifest has no key)</span></label>

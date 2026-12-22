@@ -12,6 +12,10 @@ declare(strict_types=1);
  *   php upload_guard.php guards <uploads dir> <guards.json>              writes the guard files
  */
 
+/** The upload folders an install has (deploy/install.sh UPLOAD_SUBDIRS; a test keeps them equal). */
+const RIVET_UPLOAD_FOLDERS = ['contracts', 'clients', 'custom', 'documents', 'document_templates', 'expenses', 'recurring_tickets', 'settings',
+    'users', 'tmp', 'tickets', 'ticket_templates'];
+
 /** index.php contents the app and this repository write. */
 const RIVET_UPLOAD_INDEX_GUARDS = ['', "\n", "<?php\nhttp_response_code(403);\n"];
 
@@ -89,15 +93,23 @@ function rivetUploadSanitize(string $dir): array
 }
 
 /**
- * Writes the guard files: those the backup held in a known form, then uploads/.htaccess and an index.php in uploads/ and each first-level
- * folder where the backup had none. A file or link already at such a path is replaced.
+ * Writes the guard files: those the backup held in a known form; then uploads/.htaccess, and an empty index.php (what deploy/install.sh
+ * makes) in uploads/, in every upload folder, existing or not, and in every other folder found there. A file or link already at such a
+ * path is replaced.
  */
 function rivetUploadWriteGuards(string $uploadDir, array $guards): void
 {
     $uploadDir = rtrim($uploadDir, '/');
-    $guards += ['.htaccess' => rivetUploadHtaccessGuards()[0], 'index.php' => RIVET_UPLOAD_INDEX_GUARDS[2]];
-    foreach (glob("$uploadDir/*", GLOB_ONLYDIR) ?: [] as $dir) {
-        $guards += [basename($dir) . '/index.php' => RIVET_UPLOAD_INDEX_GUARDS[2]];
+    $folders = array_merge([''], array_map(static fn (string $f): string => "$f/", RIVET_UPLOAD_FOLDERS));
+    $walk = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($uploadDir, FilesystemIterator::SKIP_DOTS), RecursiveIteratorIterator::SELF_FIRST);
+    foreach ($walk as $item) {
+        if (!$item->isLink() && $item->isDir()) {
+            $folders[] = substr($item->getPathname(), strlen($uploadDir) + 1) . '/';
+        }
+    }
+    $guards += ['.htaccess' => rivetUploadHtaccessGuards()[0]];
+    foreach ($folders as $folder) {
+        $guards += [$folder . 'index.php' => ''];
     }
     foreach ($guards as $name => $content) {
         $target = "$uploadDir/$name";

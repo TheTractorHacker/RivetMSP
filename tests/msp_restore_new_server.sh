@@ -143,6 +143,5 @@ ln -s /etc/passwd "$T/up/clients/1/link"
 out="$(run "$T/plain.sql" "APP_DIR='$T/app'; cp -a '$T/up' \"\$EXTRACT_DIR/uploads\"; prepare_uploads; restore_uploads")"; rc=$?
 [[ "$rc" -eq 0 && "$out" == *"clients/index.php (server configuration"* && "$out" == *"x.phtml"* && "$out" == *"clients/1/.htaccess"* && "$out" == *"clients/1/link"* ]] && ok "restore.sh lists what it leaves out" || bad "report: $out"
 [[ "$(cat "$T/app/uploads/clients/1/a.txt")" == hello && ! -e "$T/app/uploads/clients/1/x.phtml" && ! -e "$T/app/uploads/clients/1/.htaccess" && ! -e "$T/app/uploads/clients/1/link" ]] && ok "restore.sh: nothing that runs arrives" || bad "files"
-cmp -s "$T/app/uploads/.htaccess" "$ROOT/uploads/.htaccess" && [[ "$(cat "$T/app/uploads/clients/index.php")" == "<?php
-http_response_code(403);" ]] && ok "restore.sh writes its own guard files" || bad "guards"
+cmp -s "$T/app/uploads/.htaccess" "$ROOT/uploads/.htaccess" && [[ -f "$T/app/uploads/clients/index.php" && ! -s "$T/app/uploads/clients/index.php" && -f "$T/app/uploads/contracts/index.php" ]] && ok "restore.sh writes its own guard files" || bad "guards"
 exit $fail
