@@ -16,7 +16,7 @@ set -E; trap 'echo "FAILED (exit $?) at ${BASH_SOURCE[0]##*/}:$LINENO: ${BASH_CO
 
 install_server() {  # install_server <domain> [extra install.sh flags]: the real installer, unattended
   local domain="$1"; shift
-  timed "install.sh" "$src/deploy/install.sh" --domain="$domain" --app-dir="$app" --skip-tls --skip-firewall --no-build-host --non-interactive \
+  timed "install.sh" "$src/deploy/install.sh" --domain="$domain" --app-dir="$app" --skip-tls --skip-firewall --no-build-host --non-interactive --install-backup-timers \
     --admin-name="Drill Admin" --admin-email=admin@example.test --admin-password="$pw" --locale=en_US --timezone=UTC --currency=USD \
     --company-name=Drill --country="United States" "$@"
 }
