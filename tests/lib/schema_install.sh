@@ -76,11 +76,13 @@ case "${mode}" in
     upgrade)
         [[ -n "${FROM_REF}" ]] || fail "set FROM_REF to the current release tag"
         new="$(git -C "${repo}" rev-parse HEAD)"; old="$(git -C "${repo}" rev-parse "${FROM_REF}^{commit}")"
-        git -C "${app}" checkout -q -B beta "${old}"
+        # the branch a server on the default (production) channel is on
+        branch="$(git -C "${repo}" show "${old}:includes/release_channel.php" | sed -n -E "s/.*define\('RELEASE_BRANCH_PRODUCTION', *'([^']+)'\).*/\1/p" | head -n 1)"
+        git -C "${app}" checkout -q -B "${branch}" "${old}"
         git init -q --bare "${work}/remote.git"
-        git -C "${app}" push -q "${work}/remote.git" "${old}:refs/heads/beta" "${old}:refs/heads/master"
+        git -C "${app}" push -q "${work}/remote.git" "${old}:refs/heads/${branch}"
         git -C "${app}" remote add fork "${work}/remote.git" 2>/dev/null || git -C "${app}" remote set-url fork "${work}/remote.git"
-        git -C "${app}" fetch -q fork && git -C "${app}" branch -q --set-upstream-to=fork/beta beta
+        git -C "${app}" fetch -q fork && git -C "${app}" branch -q --set-upstream-to="fork/${branch}" "${branch}"
         libs
         privs="$(grants "${old}")"
         echo "== ${FROM_REF} installed with its own grants: ${privs}"
@@ -90,7 +92,7 @@ case "${mode}" in
             root -e "REVOKE CREATE VIEW, SHOW VIEW ON ${db}.* FROM ${db}@localhost"
         fi
         update_db || echo "== (${FROM_REF} stops here, as released)"
-        git -C "${repo}" push -q "${work}/remote.git" "+${new}:refs/heads/beta" "+${new}:refs/heads/master"
+        git -C "${repo}" push -q "${work}/remote.git" "+${new}:refs/heads/${branch}"
 
         echo "== update with ${FROM_REF}'s own updater"
         rc=0

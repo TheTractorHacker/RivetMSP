@@ -31,13 +31,14 @@ $ok('shell: root accepted', $shell($all));
 $ok('shell: other database refused', !$shell($other));
 
 $d = sys_get_temp_dir() . '/pre_' . bin2hex(random_bytes(4));
-mkdir("$d/.git", 0777, true);
+mkdir("$d/.git/logs", 0777, true);
 file_put_contents("$d/composer.json", '{"require":{"php":">=8.5"}}');
 file_put_contents("$d/composer.lock", '{"packages":[{"require":{"php":"^7.4 || ^8.0"}}]}');
 $ok('old PHP is named with the packages to install', str_contains(updatePhpProblem($d, '8.4.2'), 'php8.5-fpm'));
 $ok('new enough PHP passes', updatePhpProblem($d, '8.5.0') === '');
 $ok('no recorded previous version: no go-back text', updateGoBack($d, false) === '');
-file_put_contents("$d/.git/ORIG_HEAD", str_repeat('a', 40) . "\n");
+$line = static fn(string $from, string $to): string => str_repeat($from, 40) . ' ' . str_repeat($to, 40) . " A <a@example.test> 1 +0000\tx\n";
+file_put_contents("$d/.git/logs/HEAD", $line('0', 'a') . $line('a', 'b') . $line('b', 'b'));
 $ok('go back names the previous commit', str_contains(updateGoBack($d, false), 'reset --keep ' . str_repeat('a', 40)) && !str_contains(updateGoBack($d, false), 'composer install'));
 shell_exec('rm -rf ' . escapeshellarg($d));
 

@@ -83,14 +83,20 @@ function updatePhpProblem(string $dir, string $phpVersion = PHP_VERSION): string
 }
 
 /**
- * How to return to the code this server ran before the last update, or '' when git did not record one. git writes ORIG_HEAD on every
- * pull and reset, so it is there after an update made by an OLD updater too (which is when this matters: the new code is already in
+ * How to return to the code this server ran before its last change, or '' when git did not record one. The HEAD reflog has it after a
+ * pull, a reset or a channel switch, also when an OLD updater made the change (which is when this matters: the new code is already in
  * place and only the database step can still refuse). $composer: the edition does not track vendor/.
  */
 function updateGoBack(string $dir, bool $composer): string
 {
-    $previous = trim((string) @file_get_contents($dir . '/.git/ORIG_HEAD'));
-    if (!preg_match('/^[0-9a-f]{40,64}$/', $previous)) {
+    $previous = '';
+    foreach (array_reverse(@file($dir . '/.git/logs/HEAD') ?: []) as $line) {
+        if (preg_match('/^([0-9a-f]{40,64}) ([0-9a-f]{40,64}) /', $line, $m) && $m[1] !== $m[2] && trim($m[1], '0') !== '') {
+            $previous = $m[1];
+            break;
+        }
+    }
+    if ($previous === '') {
         return '';
     }
     $owner = 'www-data';
