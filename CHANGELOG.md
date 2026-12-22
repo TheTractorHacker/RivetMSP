@@ -7,6 +7,9 @@ This file documents all notable changes made to ITFlow.
 - **Wazuh:** Sync now, the last sync with what could not be read, a warning when the server looks restored or rebuilt (nothing is imported until an administrator accepts it), suggested matches, group mapping, hidden links and an "All clients" view. Wazuh 5.0.0 or newer is required. Tested against a simulated manager only.
 - **ClamAV:** findings are marked confirmed, unverified or not listed; a result that could not be saved is shown so the computer can be scanned again.
 - **Configuration:** the editor shows the saved draft against the newest revision before publishing, and nobody approves what they wrote.
+- CSV export of software or payments for one client, and of invoices without dates, no longer fails. A ticket that does not exist or is not yours says so.
+- Locations: "Use" next to a seen public IP no longer sits inside the bulk actions form.
+- **A user whose client access names no client now sees no client,** and an administrator is never limited.
 - **API reports and lists follow the same client access as the pages.** Income, expense and profit and loss in the API are limited to the caller's clients and say so (`scope`).
 - **Before updating: install PHP 8.5 first** ([docs/UPDATING.md](docs/UPDATING.md#php-version)). The first update is run by the old script, which cannot stop on PHP 8.4: it reports success and the site is down until PHP 8.5 is in place.
 - **Before updating:** the app's database account needs `CREATE VIEW` and `SHOW VIEW`, which earlier installers did not grant. On the server, with `$database` and `$dbusername` from `config.php`: ``sudo mysql -e 'GRANT CREATE VIEW, SHOW VIEW ON `your_database`.* TO "your_user"@"localhost";'``. If `SHOW GRANTS` shows the account's rights on a pattern (such as `itflow\_%`), name that pattern instead, or the account loses its other rights on this database.

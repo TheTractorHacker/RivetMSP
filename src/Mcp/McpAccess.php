@@ -47,7 +47,7 @@ final class McpAccess
     public static function clientScope(string $clientColumn): string
     {
         return "(NOT EXISTS (SELECT 1 FROM user_client_permissions ucp WHERE ucp.user_id = ?)
-                 OR EXISTS (SELECT 1 FROM user_client_permissions ucp WHERE ucp.user_id = ? AND ucp.client_id = $clientColumn))";
+                 OR EXISTS (SELECT 1 FROM user_client_permissions ucp WHERE ucp.user_id = ? AND ucp.client_id > 0 AND ucp.client_id = $clientColumn))";
     }
 
     /** A client that opted out of AI access is excluded for every caller. */
