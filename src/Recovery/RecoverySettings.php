@@ -24,6 +24,8 @@ final class RecoverySettings
         'sync_interval_rmm'        => '15',      // minutes; stale = no run in 3x. 0 turns the watch off for that source
         'sync_interval_unifi'      => 'auto',    // 'auto' = infer from its own scheduled runs; a number = minutes; 0 = off
         'sync_dormant_days'        => '14',      // an integration whose newest run is older than this is "dormant": no email, shown as dormant (0 = never dormant)
+        'external_backups'         => '0',       // '1': backups are made outside the application (no "never backed up" alert, no local-only notice)
+        'backup_watch_since'       => '0',       // first watcher run, used only when the install date cannot be read
         'alert_repeat_hours'       => '24',      // the same problem is mailed at most once per this many hours (was a fixed 6)
         'alert_email'              => '',        // blank: every active administrator
     ];

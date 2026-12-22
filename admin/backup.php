@@ -37,6 +37,25 @@ $backup_ready = $backup_passphrase_ready;
 </div>
 <?php endif; ?>
 
+<?php
+$s3_no_bucket = !empty($config_backup_s3_enabled) && empty($config_backup_s3_bucket);
+$backup_local_only = \RivetMSP\Recovery\OffsiteStatus::localOnly($mysqli);
+?>
+<?php if ($s3_no_bucket && !$backup_local_only): ?>
+<div class="alert alert-info" role="status">
+    <i class="fas fa-info-circle me-2"></i>Off-site copy is on, but no bucket is set. <a href="#remote-storage" class="alert-link">Off-site storage settings</a>.
+</div>
+<?php endif; ?>
+<?php if ($backup_local_only): ?>
+<div class="alert alert-info" role="status">
+    <i class="fas fa-info-circle me-2"></i><strong>Backups are only on this server.</strong>
+    No off-site copy has been made in the last <?= \RivetMSP\Recovery\OffsiteStatus::RECENT_DAYS ?> days.
+    <?php if ($s3_no_bucket): ?>Off-site copy is on, but no bucket is set.<?php endif; ?>
+    <a href="#remote-storage" class="alert-link">Off-site storage settings</a>.
+    Backed up some other way? <a href="#external-backups" class="alert-link">Say so here</a>.
+</div>
+<?php endif; ?>
+
 <!-- ── Hero card ─────────────────────────────────────────────────────────── -->
 <div class="card card-dark mb-3" style="border-top:3px solid #007bff;">
     <div class="card-body">
@@ -198,7 +217,7 @@ $backup_ready = $backup_passphrase_ready;
 </div>
 
 <!-- ── Remote Storage (S3-compatible) ─────────────────────────────────────── -->
-<div class="card card-dark mb-3">
+<div class="card card-dark mb-3" id="remote-storage">
     <div class="card-header py-2">
         <h3 class="card-title"><i class="fas fa-fw fa-cloud-upload-alt me-2"></i>Remote Storage (S3-compatible)</h3>
     </div>
@@ -293,6 +312,21 @@ $backup_ready = $backup_passphrase_ready;
             <button type="submit" name="backup_s3_test" class="btn btn-outline-secondary btn-sm">
                 <i class="fas fa-plug me-1"></i>Test Connection
             </button>
+        </form>
+    </div>
+</div>
+
+<!-- ── Backups made outside the application ──────────────────────────────── -->
+<div class="card mb-3" id="external-backups">
+    <div class="card-body py-3">
+        <form action="post.php" method="post" class="m-0">
+            <input type="hidden" name="csrf_token" value="<?= $_SESSION['csrf_token'] ?>">
+            <div class="form-check form-switch mb-2">
+                <input type="checkbox" class="form-check-input" id="external_backups" name="external_backups" value="1" <?= \RivetMSP\Recovery\OffsiteStatus::externalDeclared($mysqli) ? 'checked' : '' ?>>
+                <label class="form-check-label" for="external_backups">Backups are made outside RivetMSP</label>
+            </div>
+            <p class="text-muted small mb-2">For example virtual machine snapshots or a backup agent. This turns off the "Backups are only on this server" notice and the "No successful backup has been made" alert. Failures of backups taken here are still reported.</p>
+            <button type="submit" name="save_external_backups" class="btn btn-outline-secondary btn-sm">Save</button>
         </form>
     </div>
 </div>
