@@ -25,11 +25,13 @@ If the folder belongs to an administrator account, choose one of these:
 1. **Move to a folder owned by the web user** (or by another account without sudo rights). Make a fresh clone of the official repository as that account, then copy `config.php` and `uploads/` into it, also as that account, and point the web server at the new folder. `deploy/update.sh` and Update App then work. Do not change the owner of the old folder in place: the web user can write parts of it, so a recursive change there can hand over files that were planted in it.
 2. **Keep the administrator as owner and update from the web page only.** Set up the [shared group arrangement](#shared-group-arrangement) and use Administration > Update > Update App, which then runs as the web user. This works only without the Update App helper: if it was installed, remove `/etc/sudoers.d/rivetmsp-web-update` and `/etc/rivetmsp/web-update.conf`. Do not run git, `update_cli.php` or composer in that folder with the administrator account.
 
-**After an update, refresh the installed tools.** Update App, and backups run from `/usr/local/lib/rivetmsp-deploy`, use a root-owned copy of `deploy/` that an app update does not change. To bring it up to date, run as root from the app folder:
+**After an update, refresh the installed tools.** Update App, and backups run from `/usr/local/lib/rivetmsp-deploy`, use a root-owned copy of `deploy/` that an app update does not change. To bring it up to date, run as root from a fresh copy of the official repository that only root can write, never from the app folder (the web user can write there). Use the tag of the release you are running:
 
 ```
-sudo deploy/install-web-update.sh --app-dir=<app folder> --web-user=www-data --passphrase-file=<file>   # Update App (or --no-backup-confirmed)
-sudo deploy/install-trusted-tooling.sh --web-user=www-data                                              # backup tools only
+sudo -i
+d=$(mktemp -d /root/rivetmsp.XXXXXX) && git clone --depth 1 --branch <release tag> https://github.com/TheTractorHacker/RivetMSP.git "$d"
+bash "$d"/deploy/install-web-update.sh --app-dir=<app folder> --web-user=www-data --passphrase-file=<file>   # Update App (or --no-backup-confirmed)
+bash "$d"/deploy/install-trusted-tooling.sh --web-user=www-data                                              # backup tools only
 ```
 
 ## PHP version
