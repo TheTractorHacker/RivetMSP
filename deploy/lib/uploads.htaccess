@@ -1,0 +1,20 @@
+Options -ExecCGI -Indexes
+# RT1121-R5: php_flag exists only under mod_php; with PHP-FPM an unguarded php_flag is an HTTP 500 (Invalid command)
+<IfModule mod_php.c>
+  php_flag engine off
+</IfModule>
+<IfModule mod_php7.c>
+  php_flag engine off
+</IfModule>
+RemoveHandler .php .phtml .phar .phps
+RemoveType .php .phtml .phar .phps
+<FilesMatch "\.(php|phtml|phar|phps|cgi|pl|sh)$">
+  Require all denied
+</FilesMatch>
+# MSP-DS-144/175/177: uploads are user-supplied content. Never let a navigated upload (svg, xml, html) run script at the app origin:
+# force a download, forbid MIME sniffing and sandbox anything the browser still renders. <img src> embedding is unaffected.
+# RT1121-R7: deliberately NOT wrapped in <IfModule mod_headers.c>: without mod_headers (not enabled by default on Debian/Ubuntu: `a2enmod headers`) the guard
+# would skip these lines silently and serve uploads inline. Unguarded, a host without the module answers HTTP 500 under /uploads/ (fail closed) and says why in the error log.
+Header always set Content-Disposition "attachment"
+Header always set X-Content-Type-Options "nosniff"
+Header always set Content-Security-Policy "default-src 'none'; sandbox"

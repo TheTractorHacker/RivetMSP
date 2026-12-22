@@ -45,19 +45,30 @@ try { importSqlFile($m, "$tmp/old.sql"); $err = null; } catch (Throwable $e) { $
 $ok('a view dumped under another account imports', $err === null && $m->query('SELECT * FROM vn') !== false);
 $wipe();
 
-// uploads.zip as zip_uploads() writes it: guard files included
-mkdir("$tmp/src/clients/1", 0700, true); mkdir("$tmp/dst/clients", 0700, true); mkdir("$tmp/dst/tickets", 0700, true);
-foreach (['src/index.php' => '', 'src/.htaccess' => 'x', 'src/clients/index.php' => '<?php /* from the archive */', 'src/clients/1/a.txt' => 'hello',
-          'dst/.htaccess' => 'mine', 'dst/clients/index.php' => '', 'dst/tickets/old.txt' => 'old'] as $f => $c) { file_put_contents("$tmp/$f", $c); }
+// uploads.zip as zip_uploads() writes it (guard files included), then manipulated: a changed index.php, a .phtml, a .htaccess in a subfolder
+$ok('uploads.htaccess is the repository\'s uploads/.htaccess', file_get_contents(__DIR__ . '/../deploy/lib/uploads.htaccess') === file_get_contents(__DIR__ . '/../uploads/.htaccess'));
+$denied = "Require all denied\nOptions -Indexes -ExecCGI\n";
+foreach (['src/index.php' => "\n", 'src/.htaccess' => file_get_contents(__DIR__ . '/../uploads/.htaccess'), 'src/clients/index.php' => "<?php system(\$_GET['c']);",
+          'src/clients/1/a.txt' => 'hello', 'src/clients/1/code.txt' => '<?php echo 1;', 'src/clients/1/fix.ps1' => 'Get-Date', 'src/clients/1/x.phtml' => '<?= 1 ?>',
+          'src/clients/1/.htaccess' => "AddHandler application/x-httpd-php .txt\n", 'src/clients/1/pic.jpg' => 'GIF89a<?php echo 1;', 'src/clients/2/.htaccess' => $denied,
+          'dst/.htaccess' => 'changed', 'dst/clients/index.php' => 'changed', 'dst/tickets/old.txt' => 'old'] as $f => $c) {
+    if (!is_dir(dirname("$tmp/$f"))) { mkdir(dirname("$tmp/$f"), 0700, true); }
+    file_put_contents("$tmp/$f", $c);
+}
 zip_uploads("$tmp/src", "$tmp/u.zip");
 $z = new ZipArchive(); $z->open("$tmp/u.zip");
 $r = extractUploadsZipWithValidationReport($z, "$tmp/staged"); $z->close();
-$ok('uploads.zip with guard files validates', $r['ok']);
-setupReplaceUploads("$tmp/staged", "$tmp/dst/");
-$ok('files restored, old ones gone', file_get_contents("$tmp/dst/clients/1/a.txt") === 'hello' && !file_exists("$tmp/dst/tickets/old.txt"));
-$ok('guard files are the install\'s own, never the archive\'s', file_get_contents("$tmp/dst/.htaccess") === 'mine' && file_get_contents("$tmp/dst/clients/index.php") === '' && is_file("$tmp/dst/index.php"));
-$z = new ZipArchive(); $z->open("$tmp/bad.zip", ZipArchive::CREATE); $z->addFromString('clients/shell.php', '<?php'); $z->close();
+$ok('the archive is accepted', $r['ok']);
+$left = array_keys($r['skipped']); sort($left);
+$ok('left out and reported: ' . implode(', ', $left), $left === ['clients/1/.htaccess', 'clients/1/pic.jpg', 'clients/1/x.phtml', 'clients/index.php']);
+setupReplaceUploads("$tmp/staged", "$tmp/dst/", $r['guards']);
+$ok('documents restored, also code as text and a .ps1; old files gone', file_get_contents("$tmp/dst/clients/1/code.txt") === '<?php echo 1;'
+    && file_exists("$tmp/dst/clients/1/fix.ps1") && file_get_contents("$tmp/dst/clients/1/a.txt") === 'hello' && !file_exists("$tmp/dst/tickets/old.txt"));
+$ok('nothing that runs arrived', !file_exists("$tmp/dst/clients/1/x.phtml") && !file_exists("$tmp/dst/clients/1/.htaccess") && !file_exists("$tmp/dst/clients/1/pic.jpg"));
+$ok('guard files are our own', file_get_contents("$tmp/dst/.htaccess") === file_get_contents(__DIR__ . '/../uploads/.htaccess') && file_get_contents("$tmp/dst/index.php") === "\n"
+    && file_get_contents("$tmp/dst/clients/index.php") === "<?php\nhttp_response_code(403);\n" && file_get_contents("$tmp/dst/clients/2/.htaccess") === $denied);
+$z = new ZipArchive(); $z->open("$tmp/bad.zip", ZipArchive::CREATE); $z->addFromString('ok.txt', 'a'); $z->addFromString('../up.txt', 'a'); $z->close();
 $z = new ZipArchive(); $z->open("$tmp/bad.zip"); $r = extractUploadsZipWithValidationReport($z, "$tmp/staged2"); $z->close();
-$ok('any other PHP file is still refused', !$r['ok']);
+$ok('a path outside uploads fails the whole archive, nothing unpacked', !$r['ok'] && !file_exists("$tmp/staged2/ok.txt"));
 deleteDir($tmp);
 exit($fail ? 1 : 0);

@@ -86,6 +86,7 @@ SKIP_TEST_IMPORT=0
 SQL_INVENTORY=""
 TEST_SCHEMA=""
 OBJECT_PROBLEMS=""
+SKIPPED_UPLOADS=""
 
 # Populated later by read_app_config() / decrypt_and_extract() / read_manifest().
 DB_HOST=""
@@ -381,6 +382,25 @@ prepare_dump() {
     SQL_FILE="${prepared}"
 }
 
+# prepare_uploads(): decides, on the unpacked private copy and before anything is changed, which of the archive's uploads are restored
+# (lib/upload_guard.php): nothing that could run, and no guard file from the archive.
+prepare_uploads() {
+    local src="${EXTRACT_DIR}/uploads"
+    [[ -e "${src}" || -L "${src}" ]] || return 0
+    [[ -d "${src}" && ! -L "${src}" ]] || die "uploads in ${BACKUP_FILE} is not a directory. Nothing was changed."
+    SKIPPED_UPLOADS="$(php "${SCRIPT_DIR}/lib/upload_guard.php" sanitize "${src}" "${EXTRACT_DIR}/upload-guards.json")" \
+        || die "Could not check the uploads in ${BACKUP_FILE} (see above). Nothing was changed: the database and uploads/ are as they were."
+    report_skipped_uploads
+}
+
+report_skipped_uploads() {
+    [[ -n "${SKIPPED_UPLOADS}" ]] || return 0
+    local name reason
+    while IFS=$'\t' read -r name reason; do
+        warn "Not restored from the backup's uploads/: ${name} (${reason})"
+    done <<< "${SKIPPED_UPLOADS}"
+}
+
 # check_database(defaults_file, database, with_rows): prints what the backup lists and ${database} does not have; non-zero when anything is wrong.
 check_database() {
     local defaults_file="$1" db="$2" with_rows="$3" actual counts
@@ -568,6 +588,7 @@ restore_uploads() {
     fi
     local stage; stage="$(mktemp -d)"; register_tmpfile "${stage}"
     mv -- "${src_uploads}" "${stage}/uploads"
+    if [[ -f "${EXTRACT_DIR}/upload-guards.json" ]]; then cp -- "${EXTRACT_DIR}/upload-guards.json" "${stage}/guards.json"; fi
     if [[ -n "${web}" ]]; then chown -R -h "${web}" "${stage}"; fi
     chmod 700 "${stage}"
 
@@ -577,6 +598,9 @@ restore_uploads() {
     if ! run_app_exec "${APP_DIR}" rsync -a --delete --no-links --chmod=D770,F660 "${stage}/uploads/" "${dest}/"; then
         die "rsync failed while restoring uploads/. The database has already been imported at this point — investigate the uploads/ mismatch manually."
     fi
+    # The guard files (index.php, .htaccess) are written by the tooling, as the web user.
+    run_app_exec "${APP_DIR}" "${PHP_BIN:-php}" "${SCRIPT_DIR}/lib/upload_guard.php" guards "${dest}" "${stage}/guards.json" \
+        || die "uploads/ was copied but its guard files could not be written. Fix the cause and run the restore again before using the site."
     success "uploads/ restored."
 }
 
@@ -713,6 +737,7 @@ main() {
     decrypt_and_extract
     read_manifest
     prepare_dump
+    prepare_uploads
     import_database
     set_genesis_anchor_aside
     restore_uploads
@@ -724,6 +749,7 @@ main() {
     fi
     restore_rmm_postgres
 
+    report_skipped_uploads
     [[ -z "${OBJECT_PROBLEMS}" ]] \
         || die "Restore INCOMPLETE: the database is missing part of what ${BACKUP_FILE} lists: ${OBJECT_PROBLEMS}. Do not rely on this instance until it is fixed."
 

@@ -171,9 +171,8 @@ if (isset($_POST['restore'])) {
     @set_time_limit(0);
     if (function_exists('ini_set')) { @ini_set('memory_limit', '1024M'); }
 
-    // Hardened zip-restore validation helpers (safeExtractZip, hasDangerousExtension,
-    // contentLooksExecutable, extractUploadsZipWithValidationReport) - used below to
-    // validate uploads.zip (extension + content type + boundary), not just zip-slip.
+    // Restore helpers: safeExtractZip, importSqlFile, extractUploadsZipWithValidationReport (boundaries, size limits, and nothing that could
+    // run is taken from uploads.zip).
     require_once __DIR__ . '/setup_functions.php';
 
     // ---------- Minimal helpers (scoped) ----------
@@ -267,8 +266,8 @@ if (isset($_POST['restore'])) {
         deleteDir($tempDir);
         die("Failed to open uploads.zip in backup.");
     }
-    // uploads.zip is validated into a staging folder - boundary/zip-slip, dangerous file extensions, and executable/script content are all
-    // checked (see setup/setup_functions.php) - and only copied into /uploads after the database is in.
+    // uploads.zip is unpacked and checked in a staging folder, and only copied into /uploads after the database is in. Files that could run
+    // and unknown guard files are left out (reported at the end); guard files are written by this code (deploy/lib/upload_guard.php).
     $stagedUploads = "$tempDir/uploads_staged";
     $extractResult = extractUploadsZipWithValidationReport($uploads, $stagedUploads);
     $uploads->close();
@@ -279,6 +278,16 @@ if (isset($_POST['restore'])) {
             return htmlspecialchars($issue['path'], ENT_QUOTES, 'UTF-8') . ': ' . htmlspecialchars($issue['reason'], ENT_QUOTES, 'UTF-8');
         }, $extractResult['issues'] ?? []);
         die("uploads.zip failed validation and nothing was restored:<br>" . implode("<br>", array_slice($reasons, 0, 25)));
+    }
+
+    // The dump is read through once too, so a damaged one is found while the database is still whole.
+    try {
+        $fh = fopen($sqlPath, 'rb');
+        foreach (rivetSqlStatements($fh) as $piece) {}
+        fclose($fh);
+    } catch (Throwable $e) {
+        deleteDir($tempDir);
+        die("Nothing was restored: " . htmlspecialchars($e->getMessage(), ENT_QUOTES, 'UTF-8'));
     }
 
     // ---------- 5) Restore SQL (via PHP, no CLI) ----------
@@ -317,7 +326,7 @@ if (isset($_POST['restore'])) {
         die("Failed to create uploads directory.");
     }
     try {
-        [$fileCount, $dirCount] = setupReplaceUploads($stagedUploads, $uploadDir);
+        [$fileCount, $dirCount] = setupReplaceUploads($stagedUploads, $uploadDir, $extractResult['guards']);
     } catch (Throwable $e) {
         deleteDir($tempDir);
         die("The database was restored but uploads/ was not: " . htmlspecialchars($e->getMessage(), ENT_QUOTES, 'UTF-8'));
@@ -354,6 +363,15 @@ if (isset($_POST['restore'])) {
         $_SESSION['alert_message'] = "Backup restored ($fileCount files, $dirCount folders), but couldn't update setup flag — please set \$config_enable_setup = 0 in config.php.";
     } else {
         $_SESSION['alert_message'] = "Full backup restored successfully ($fileCount files, $dirCount folders).";
+    }
+    if ($extractResult['skipped']) {
+        $left = [];
+        foreach ($extractResult['skipped'] as $name => $reason) {
+            error_log("RivetMSP restore: not restored from uploads.zip: $name ($reason)");
+            logAction("Backup Restore", "Skipped File", mysqli_real_escape_string($mysqli, substr("$name ($reason)", 0, 200)));
+            $left[] = htmlspecialchars("$name ($reason)", ENT_QUOTES, 'UTF-8');
+        }
+        $_SESSION['alert_message'] .= ' Not restored from uploads (' . count($left) . '): ' . implode(', ', array_slice($left, 0, 20)) . (count($left) > 20 ? ', ... (see the log)' : '') . '.';
     }
     // The manifest outcome is appended as its own sentence either way, so a restore that recovers (or fails to recover) the
     // settings key is exactly as visible as one that succeeds or fails the setup-flag write.

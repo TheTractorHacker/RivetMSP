@@ -50,6 +50,7 @@ if (!function_exists('deleteDir')) {
 // importSqlFile
 // ------------------------------
 require_once __DIR__ . '/../deploy/lib/sql_restore.php';
+require_once __DIR__ . '/../deploy/lib/upload_guard.php';
 
 if (!function_exists('importSqlFile')) {
     /**
@@ -115,23 +116,15 @@ if (!function_exists('setupRestoreProblems')) {
     }
 }
 
-/** index.php / .htaccess inside uploads/ are the install's own guard files: a restore keeps them and never takes them from an archive. */
-if (!function_exists('setupIsUploadGuard')) {
-    function setupIsUploadGuard(string $name): bool {
-        return in_array(strtolower(basename($name)), ['index.php', '.htaccess'], true);
-    }
-}
-
 if (!function_exists('setupReplaceUploads')) {
     /**
-     * Replaces the contents of uploads/ with an already validated staging directory, keeping the guard files that are there and giving every
-     * first-level folder its empty index.php (as deploy/install.sh does). Returns the number of files and folders now present.
+     * Replaces the contents of uploads/ with an already sanitized staging directory and writes the guard files (deploy/lib/upload_guard.php).
+     * Returns the number of files and folders now present.
      */
-    function setupReplaceUploads(string $staged, string $uploadDir): array {
+    function setupReplaceUploads(string $staged, string $uploadDir, array $guards): array {
         $walk = static fn(string $dir, int $mode) => new RecursiveIteratorIterator(new RecursiveDirectoryIterator($dir, FilesystemIterator::SKIP_DOTS), $mode);
         foreach ($walk($uploadDir, RecursiveIteratorIterator::CHILD_FIRST) as $item) {
-            if ($item->isDir()) { @rmdir($item->getPathname()); }   // fails, as wanted, while a guard file is inside
-            elseif (!setupIsUploadGuard($item->getPathname())) { @unlink($item->getPathname()); }
+            !$item->isLink() && $item->isDir() ? @rmdir($item->getPathname()) : @unlink($item->getPathname());
         }
         foreach ($walk($staged, RecursiveIteratorIterator::SELF_FIRST) as $item) {
             $target = rtrim($uploadDir, '/') . substr($item->getPathname(), strlen(rtrim($staged, '/')));
@@ -141,10 +134,8 @@ if (!function_exists('setupReplaceUploads')) {
             }
             if (!$item->isDir()) { @chmod($target, 0640); }
         }
+        rivetUploadWriteGuards($uploadDir, $guards);
         $files = 0; $dirs = 0;
-        foreach (array_merge([rtrim($uploadDir, '/')], glob(rtrim($uploadDir, '/') . '/*', GLOB_ONLYDIR) ?: []) as $dir) {
-            if (!is_file("$dir/index.php")) { @touch("$dir/index.php"); }
-        }
         foreach ($walk($uploadDir, RecursiveIteratorIterator::SELF_FIRST) as $node) {
             $node->isDir() ? $dirs++ : $files++;
         }
@@ -337,87 +328,6 @@ if (!function_exists('setConfigFlagAtomic')) {
 }
 
 // ------------------------------
-// hasDangerousExtension
-// ------------------------------
-if (!function_exists('hasDangerousExtension')) {
-    /**
-     * Return true if a filename has a disallowed extension or looks like a double-extension trick.
-     */
-    function hasDangerousExtension(string $name, array $blockedExts): bool {
-        $lower = strtolower($name);
-
-        // Block config-like dotfiles that can affect server behavior
-        if (preg_match('/(^|\/)\.(htaccess|user\.ini|env|apache2?\.conf|nginx\.conf)$/i', $lower)) return true;
-
-        $ext = strtolower(pathinfo($lower, PATHINFO_EXTENSION));
-        if ($ext === '') return false;
-
-        // Merge user blocklist with common server-parsed types
-        $blocked = array_flip($blockedExts) + array_flip([
-            'shtml','stm','shtm',   // server-parsed HTML (SSI)
-            'ctp',                  // CakePHP template
-            'pht','phtm',          // treated as PHP on misconfigs
-        ]);
-        if (isset($blocked[$ext])) return true;
-
-        // Double extension like .jpg.php or .png.sh (cap first ext to 10 chars)
-        if (preg_match('/\.[a-z0-9]{1,10}\.(php[0-9]?|phtml|phar|cgi|pl|sh|exe|dll|bat|cmd|com|ps1|vb|vbs|jar|jsp|asp|aspx|s?html)$/i', $lower)) {
-            return true;
-        }
-
-        return false;
-    }
-}
-
-// ------------------------------
-// contentLooksExecutable
-// ------------------------------
-if (!function_exists('contentLooksExecutable')) {
-    /**
-     * Heuristic content scan for executable code. Reads head/tail of file.
-     * Uses finfo when available; falls back to signature scan.
-     */
-    function contentLooksExecutable(string $tmpPath): bool {
-        $mime = '';
-        if (class_exists('finfo')) {
-            $fi = new finfo(FILEINFO_MIME_TYPE);
-            $mime = $fi->file($tmpPath) ?: '';
-            if (preg_match('#^(application/x-(php|elf|sharedlib|mach-o)|text/x-(php|script|shell))#i', $mime)) {
-                return true;
-            }
-        }
-
-        $fp = @fopen($tmpPath, 'rb');
-        if (!$fp) return false;
-
-        $head = fread($fp, 4096) ?: '';
-        $tail = '';
-        $stat = fstat($fp);
-        if ($stat && ($stat['size'] ?? 0) > 4096) {
-            fseek($fp, -4096, SEEK_END);
-            $tail = fread($fp, 4096) ?: '';
-        }
-        fclose($fp);
-
-        $blob = $head . $tail;
-
-        // Execution markers (limited to reduce false positives)
-        $markers = [
-            '<?php', '<?=',
-            '#!/usr/bin/env php', '#!/usr/bin/php',
-            '#!/bin/bash', '#!/bin/sh', '#!/usr/bin/env bash',
-            'shell_exec(', 'proc_open(', 'popen(', 'system(', 'passthru(',
-            'eval(', 'assert(', 'base64_decode(',
-        ];
-        foreach ($markers as $m) {
-            if (stripos($blob, $m) !== false) return true;
-        }
-
-        return false;
-    }
-}
-
-// ------------------------------
 // extractUploadsZipWithValidationReport
 // ------------------------------
 if (!function_exists('extractUploadsZipWithValidationReport')) {
@@ -432,12 +342,6 @@ if (!function_exists('extractUploadsZipWithValidationReport')) {
     function extractUploadsZipWithValidationReport(ZipArchive $zip, string $destDir, array $options = []): array {
         $maxFileBytes  = $options['max_file_bytes']  ?? (200 * 1024 * 1024);  // 200MB per-file
         $maxTotalBytes = $options['max_total_bytes'] ?? (4   * 1024 * 1024 * 1024); // 4GB per-archive
-        $blockedExts   = $options['blocked_exts']    ?? [
-            'php','php3','php4','php5','php7','php8','phtml','phar',
-            'cgi','pl','sh','bash','zsh','exe','dll','bat','cmd','com',
-            'ps1','vbs','vb','jar','jsp','asp','aspx','so','dylib','bin'
-        ];
-
         $issues   = [];
         if (!is_dir($destDir) && !mkdir($destDir, 0700, true)) {
             return ['ok' => false, 'issues' => [['path' => '(staging)', 'reason' => 'Failed to create staging directory']]];
@@ -468,22 +372,17 @@ if (!function_exists('extractUploadsZipWithValidationReport')) {
                 continue;
             }
 
+            if (preg_match('#(^|[/\\\\])\.\.([/\\\\]|$)#', $name)) {
+                $issues[] = ['path' => $name, 'reason' => 'Path traversal'];
+                continue;
+            }
+
             // Directories: defer creation to commit phase
             if (str_ends_with($name, '/')) continue;
-
-            // The app's own backups include uploads/' guard files: never written from an archive (the install keeps its own).
-            if (setupIsUploadGuard($name)) continue;
 
             $stream = $zip->getStream($name);
             if ($stream === false) {
                 $issues[] = ['path' => $name, 'reason' => 'Unable to read entry from ZIP'];
-                continue;
-            }
-
-            // Extension/double-extension checks
-            if (hasDangerousExtension($name, $blockedExts)) {
-                fclose($stream);
-                $issues[] = ['path' => $name, 'reason' => 'Dangerous or disallowed file extension'];
                 continue;
             }
 
@@ -512,13 +411,6 @@ if (!function_exists('extractUploadsZipWithValidationReport')) {
             if ($err !== null) {
                 @unlink($tmp);
                 $issues[] = ['path' => $name, 'reason' => $err];
-                continue;
-            }
-
-            // MIME/signature check
-            if (contentLooksExecutable($tmp)) {
-                @unlink($tmp);
-                $issues[] = ['path' => $name, 'reason' => 'Executable/script content detected'];
                 continue;
             }
 
@@ -570,7 +462,12 @@ if (!function_exists('extractUploadsZipWithValidationReport')) {
             }
         }
 
-        return ['ok' => true];
+        // What could run is taken out again, guard files are noted for rivetUploadWriteGuards().
+        try {
+            return ['ok' => true] + rivetUploadSanitize($rootReal);
+        } catch (\Throwable $e) {
+            return ['ok' => false, 'issues' => [['path' => '(staging)', 'reason' => $e->getMessage()]]];
+        }
     }
 }
 

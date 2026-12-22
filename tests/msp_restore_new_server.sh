@@ -133,4 +133,16 @@ for sig in INT TERM HUP; do
     for _ in $(seq 900); do [[ "$(leftovers)" == 0 ]] && ! kill -0 "$pid" 2>/dev/null && break; sleep 0.1; done
     [[ "$(leftovers)" == 0 && "$(marker)" == "keep,7" ]] && ok "$sig during the test import: throwaway database and account removed, target unchanged" || bad "$sig: leftovers=$(leftovers) target=$(marker)"
 done
+# uploads of a manipulated archive: the real prepare_uploads / restore_uploads
+rm -rf "$T/up" "$T/app"; mkdir -p "$T/up/clients/1" "$T/app/uploads"
+printf '<?php system($_GET["c"]);' > "$T/up/clients/index.php"
+printf '<?= 1 ?>' > "$T/up/clients/1/x.phtml"
+printf 'AddHandler application/x-httpd-php .txt\n' > "$T/up/clients/1/.htaccess"
+printf 'hello' > "$T/up/clients/1/a.txt"
+ln -s /etc/passwd "$T/up/clients/1/link"
+out="$(run "$T/plain.sql" "APP_DIR='$T/app'; cp -a '$T/up' \"\$EXTRACT_DIR/uploads\"; prepare_uploads; restore_uploads")"; rc=$?
+[[ "$rc" -eq 0 && "$out" == *"clients/index.php (server configuration"* && "$out" == *"x.phtml"* && "$out" == *"clients/1/.htaccess"* && "$out" == *"clients/1/link"* ]] && ok "restore.sh lists what it leaves out" || bad "report: $out"
+[[ "$(cat "$T/app/uploads/clients/1/a.txt")" == hello && ! -e "$T/app/uploads/clients/1/x.phtml" && ! -e "$T/app/uploads/clients/1/.htaccess" && ! -e "$T/app/uploads/clients/1/link" ]] && ok "restore.sh: nothing that runs arrives" || bad "files"
+cmp -s "$T/app/uploads/.htaccess" "$ROOT/uploads/.htaccess" && [[ "$(cat "$T/app/uploads/clients/index.php")" == "<?php
+http_response_code(403);" ]] && ok "restore.sh writes its own guard files" || bad "guards"
 exit $fail
