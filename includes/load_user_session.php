@@ -58,6 +58,12 @@ while ($row = mysqli_fetch_assoc($user_client_access_result)) {
     $client_access_array[] = $row['client_id'];
 }
 
+// A user with rows that name no real client is limited to none: keeping only the 0 gave the string "0", which is false, so pages read it as
+// "no limit". -1 is true and matches no client. An administrator is never limited, whatever rows exist (as enforceClientAccess()).
+$client_access_array = array_values(array_filter(array_map('intval', $client_access_array), static fn (int $id): bool => $id > 0)) ?: ($client_access_array ? [-1] : []);
+if ($session_is_admin) {
+    $client_access_array = [];
+}
 $client_access_string = implode(',', $client_access_array);
 $access_permission_query = "";
 if ($client_access_string && !$session_is_admin) {

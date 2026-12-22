@@ -48,7 +48,7 @@ $result = mysqli_query($mysqli,
        -- R7: the same client scoping as enforceClientAccess(): an internal ticket, an unrestricted user, an admin role, or a client on the user's permission list
        AND (t.ticket_client_id = 0
             OR NOT EXISTS (SELECT 1 FROM user_client_permissions ucp_all WHERE ucp_all.user_id = $user_id)
-            OR EXISTS (SELECT 1 FROM user_client_permissions ucp_this WHERE ucp_this.user_id = $user_id AND ucp_this.client_id = t.ticket_client_id)
+            OR EXISTS (SELECT 1 FROM user_client_permissions ucp_this WHERE ucp_this.user_id = $user_id AND ucp_this.client_id > 0 AND ucp_this.client_id = t.ticket_client_id)
             OR EXISTS (SELECT 1 FROM users ua JOIN user_roles ur ON ur.role_id = ua.user_role_id WHERE ua.user_id = $user_id AND ur.role_is_admin = 1))
      ORDER BY t.ticket_schedule ASC"
 );
