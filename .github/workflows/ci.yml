@@ -106,3 +106,7 @@ jobs:
         run: bash tests/lib/schema_install.sh fresh
       - name: Update from the current release with its own updater
         run: bash tests/lib/schema_install.sh upgrade
+      - name: The same from a release that was fully up to date (the way back must work)
+        run: bash tests/lib/schema_install.sh upgrade-current
+      - name: View privileges and installer re-runs against this MariaDB, for several kinds of accounts
+        run: php tests/lib/db_grants_real.php

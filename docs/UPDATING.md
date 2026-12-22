@@ -20,7 +20,7 @@ Administration > Update runs `git fetch`/`git pull` as the web user (`www-data`)
 
 This release needs PHP 8.5 or newer (`composer.json`). `deploy/update.sh`, `scripts/update_cli.php --update` / `--force_update` and Update App read the requirement from the incoming release and stop, before any app file or database change, when the command-line PHP or the PHP-FPM serving the site is older.
 
-**A server's first update to a release with this check still runs its old scripts, so nothing stops it.** Before updating a server from an older release, run `php -v` and look at the site's `fastcgi_pass` socket; if either is below 8.5, do the steps here first. A server that was already updated on 8.4 answers every page with "Composer detected issues in your platform": the same steps fix it, then run the update again.
+**Install PHP 8.5 first.** A server's first update to this release runs its OLD update script, and nothing in the new release can stop it. On PHP 8.4 that update ends by saying everything was updated, but the site is down: every page answers "Composer detected issues in your platform". The database has not been touched and `update_cli.php --update_db` changes nothing. So before updating, run `php -v` and look at the site's `fastcgi_pass` socket; if either is below 8.5, do the steps below first. If it has already happened, either do the steps and run the update again, or put the previous code back as the app's owner: `git -C <app> checkout -- vendor/composer && git -C <app> reset --keep 'HEAD@{1}'` (check `git -C <app> reflog` shows the old release there), then reload PHP-FPM.
 
 The root-owned copy of the tooling in `/usr/local/lib/rivetmsp-deploy` is not refreshed by an update: re-run `deploy/install-web-update.sh` (or `deploy/install-trusted-tooling.sh`) after updating.
 
@@ -48,7 +48,9 @@ Updates need the app's database account to hold `CREATE VIEW` and `SHOW VIEW` (t
 GRANT CREATE VIEW, SHOW VIEW ON `<database>`.* TO '<user>'@'localhost';
 ```
 
-Without it (for example on the first update to this check), "Update Database" stops with `CREATE VIEW command denied`: run the statement, then `scripts/update_cli.php --update_db` again.
+Check `SHOW GRANTS FOR '<user>'@'localhost';` first. MariaDB uses only the most specific database entry, so name exactly what is already there (for example `` `itflow\_%` `` if the account's rights are on a pattern): a narrower name would replace the pattern for this database and the account would lose its other rights. The updater prints the right statement for your account.
+
+Without it the update stops before the first database step (also on the first update, when the old update script has already pulled the new files) and prints the statement: run it, then run the update again.
 
 ## Shared group arrangement
 

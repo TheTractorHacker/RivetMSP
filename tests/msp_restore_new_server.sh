@@ -137,8 +137,15 @@ done
 q -e "REVOKE CREATE VIEW, SHOW VIEW ON $dst.* FROM $new@localhost"
 reset_target
 out="$(run "$T/plain.sql" 'prepare_dump; import_database; [[ -z "$OBJECT_PROBLEMS" ]]')"; rc=$?
-[[ "$rc" -eq 0 && "$out" == *"Granted the database account $new@localhost"*"CREATE VIEW, SHOW VIEW."* && "$(q -e "SHOW GRANTS FOR $new@localhost")" == *"CREATE VIEW, SHOW VIEW"* ]] \
+[[ "$rc" -eq 0 && "$out" == *"Granted the database account $new@localhost"*"GRANT CREATE VIEW, SHOW VIEW ON"* && "$(q -e "SHOW GRANTS FOR $new@localhost")" == *"CREATE VIEW, SHOW VIEW"* ]] \
     && ok "missing view privileges are granted before the import" || bad "grants: $out"
+
+# the account's only entry is a pattern: the privileges go onto that entry, so nothing it had is lost (a new exact entry would replace it)
+q -e "REVOKE ALL PRIVILEGES ON $dst.* FROM $new@localhost; GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, ALTER, INDEX, DROP, REFERENCES, LOCK TABLES, CREATE TEMPORARY TABLES, TRIGGER, CREATE ROUTINE, ALTER ROUTINE, EXECUTE, EVENT ON \`rvt\_dst%\`.* TO $new@localhost"
+reset_target
+out="$(run "$T/plain.sql" 'prepare_dump; import_database; [[ -z "$OBJECT_PROBLEMS" ]]')"; rc=$?
+grants="$(q -e "SHOW GRANTS FOR $new@localhost")"
+[[ "$rc" -eq 0 && "$grants" == *'CREATE VIEW'*'ON `rvt\_dst%`.*'* && "$grants" != *"ON \`rvt\\_dst\\_"* ]] && ok "a pattern grant is extended in place" || bad "pattern: $rc $grants $out"
 
 # uploads of a manipulated archive: the real prepare_uploads / restore_uploads
 rm -rf "$T/up" "$T/app"; mkdir -p "$T/up/clients/1" "$T/app/uploads"

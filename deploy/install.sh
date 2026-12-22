@@ -37,7 +37,7 @@ PHP_SOCK="/run/php/php${PHP_VERSION}-fpm.sock"
 # install.sh is run from inside an already-cloned checkout (see
 # provision_app_code). Both are near-universally preinstalled on Ubuntu, but
 # are listed explicitly so a minimal/container base image still works.
-REQUIRED_BASE_PACKAGES=(nginx mariadb-server redis-server certbot python3-certbot-nginx ufw fail2ban git composer openssl unattended-upgrades gettext-base rsync)
+REQUIRED_BASE_PACKAGES=(nginx mariadb-server redis-server certbot python3-certbot-nginx ufw fail2ban git composer openssl unattended-upgrades gettext-base rsync curl iproute2)
 
 # php8.5-mysqli is not a real ondrej/php package name — mysqli/pdo_mysql
 # ship together in php8.5-mysql. php8.5-sodium does not exist either:
@@ -365,6 +365,19 @@ apt_install_if_missing() {
     fi
 }
 
+# Every instance on a box includes one nginx snippet that names one PHP-FPM socket, so installing this one can move the others to
+# PHP ${PHP_VERSION}. Say so and ask, before anything changes.
+confirm_shared_snippet_move() {
+    local moved answer=""
+    moved="$(nginx_snippet_shared_move /etc/nginx/snippets/itflow-locations.conf "${PHP_VERSION}" /etc/nginx/sites-enabled "${DOMAIN}")"
+    [[ -n "${moved}" ]] || return 0
+    warn "These other sites on this server will also move to PHP ${PHP_VERSION} (shared nginx snippet; cron's /usr/bin/php may change too): ${moved//$'\n'/, }"
+    warn "Update each of them to a release that runs on PHP ${PHP_VERSION} (docs/UPDATING.md)."
+    [[ "${NON_INTERACTIVE}" -eq 0 && -t 0 ]] || die "Not continuing without a confirmation. Run the installer in a terminal and answer the question; nothing was changed."
+    read -r -p "Move them too and continue? [y/N] " answer
+    [[ "${answer}" =~ ^[Yy]([Ee][Ss])?$ ]] || die "Stopped; nothing was changed."
+}
+
 # Enables and starts a unit this install cannot do without, and says which one failed and where to look.
 ensure_service() {
     systemctl enable --now "$1" || die "Could not enable and start $1. Check 'systemctl status $1' and 'journalctl -u $1', fix it, then re-run the installer."
@@ -474,10 +487,17 @@ set_file_permissions() {
 # 3. Database
 # ---------------------------------------------------------------------------
 provision_database() {
-    if mysql -u root -e "SHOW DATABASES LIKE '${DB_NAME}';" 2>/dev/null | grep -q "${DB_NAME}"; then
-        info "Database '${DB_NAME}' already exists — leaving it and its user alone (re-run against an already-set-up instance)."
+    if [[ -f "${APP_DIR}/config.php" ]]; then
+        info "config.php exists in ${APP_DIR} — leaving its database and user alone (re-run against an already-set-up instance)."
         return 0
     fi
+    # No config.php: a new install, or a re-run after one that failed before writing it. A user or database left by that run gets the new
+    # password and grants, but only when nothing else is using them.
+    local existing
+    existing="$(mysql -u root -N -e "SELECT (SELECT COUNT(*) FROM mysql.user WHERE user = '${DB_NAME}') + (SELECT COUNT(*) FROM information_schema.schemata WHERE schema_name = '${DB_NAME}')")"
+    [[ "${existing}" == 0 ]] || db_account_reusable "${APP_DIR}" "${DB_NAME}"
+    # "_" is a wildcard in a grant's database name (ex_com would also cover exacom): escape it.
+    local db_grant="${DB_NAME//_/\\_}"
 
     info "Creating database and user '${DB_NAME}'..."
     local defaults_file
@@ -493,9 +513,14 @@ provision_database() {
     mysql -u root <<SQL
 CREATE DATABASE IF NOT EXISTS \`${DB_NAME}\`;
 CREATE USER IF NOT EXISTS '${DB_NAME}'@'localhost' IDENTIFIED BY '${DB_PASSWORD}';
-GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, ALTER, INDEX, DROP, REFERENCES, LOCK TABLES, CREATE TEMPORARY TABLES, CREATE VIEW, SHOW VIEW ON \`${DB_NAME}\`.* TO '${DB_NAME}'@'localhost';
+ALTER USER '${DB_NAME}'@'localhost' IDENTIFIED BY '${DB_PASSWORD}';
+GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, ALTER, INDEX, DROP, REFERENCES, LOCK TABLES, CREATE TEMPORARY TABLES, CREATE VIEW, SHOW VIEW ON \`${db_grant}\`.* TO '${DB_NAME}'@'localhost';
 FLUSH PRIVILEGES;
 SQL
+    # a wildcard grant an earlier installer made for this same user is replaced by the escaped one above
+    if [[ "${db_grant}" != "${DB_NAME}" ]] && mysql -u root -N -r -e "SHOW GRANTS FOR '${DB_NAME}'@'localhost'" | grep -qF "ON \`${DB_NAME}\`.*"; then
+        mysql -u root -e "REVOKE ALL PRIVILEGES ON \`${DB_NAME}\`.* FROM '${DB_NAME}'@'localhost'"
+    fi
     rm -f "${defaults_file}"
     success "Database '${DB_NAME}' and user '${DB_NAME}'@'localhost' ready."
 }
@@ -959,6 +984,7 @@ main() {
     setup_logging
 
     info "=== RivetMSP install starting: domain=${DOMAIN} app-dir=${APP_DIR} db-name=${DB_NAME} ==="
+    confirm_shared_snippet_move
 
     install_packages
     configure_redis
