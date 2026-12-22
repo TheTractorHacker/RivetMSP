@@ -7,7 +7,7 @@ fail=0; ok(){ echo "ok   $1"; }; bad(){ echo "FAIL $1"; fail=1; }
 for f in web-update.sh update.sh backup.sh restore.sh restore_drill.sh; do
     snippet="$(sed -n '/^for _rv_v in/,/^unset _rv_v/p' "$ROOT/deploy/$f")"
     [[ -n "$snippet" ]] || { bad "$f has no hook-unset block"; continue; }
-    out="$(RIVETMSP_TRUST_TEST_NONROOT=1 RIVETMSP_TRUST_UID=1 RIVETMSP_TRUST_STOP=/ RIVETMSP_TEST_PRIV_SKIP=1 RIVETMSP_TEST_AS_ROOT=1 RIVETMSP_ETC_DIR=/tmp/evil RIVETMSP_ALLOW_UNTRUSTED_TOOLING=1 RIVETMSP_ALLOW_UNTRUSTED_GIT=1 RIVETMSP_WEB_UPDATE_CONF=/tmp/evil.conf \
+    out="$(env -i PATH="$PATH" RIVETMSP_TRUST_TEST_NONROOT=1 RIVETMSP_TRUST_UID=1 RIVETMSP_TRUST_STOP=/ RIVETMSP_TEST_PRIV_SKIP=1 RIVETMSP_TEST_AS_ROOT=1 RIVETMSP_ETC_DIR=/tmp/evil RIVETMSP_ALLOW_UNTRUSTED_TOOLING=1 RIVETMSP_ALLOW_UNTRUSTED_GIT=1 RIVETMSP_WEB_UPDATE_CONF=/tmp/evil.conf \
         bash -c "$snippet"'; env | grep -E "^RIVETMSP_" | sort')"
     if [[ "$f" == web-update.sh ]]; then
         [[ -z "$out" ]] && ok "$f drops every RIVETMSP_ test/override variable (incl. ALLOW_UNTRUSTED_*, WEB_UPDATE_CONF)" || bad "$f left: $out"
