@@ -113,10 +113,10 @@ function rivetSecWazuhAllPage(array $ctx, array $clients): string
             $holds .= rivetSecHoldWarning($ctx, $s, $page . '?client_id=all', $shared ? 'company-wide connection' : $name);
         }
         $hidden = (int) ($s['hidden_links'] ?? 0) + (int) ($s['missing_agents'] ?? 0);
-        $matched = ($s['agents_matched'] ?? null) === null ? '-' : (int) $s['agents_matched'] . (($s['agents_total'] ?? null) !== null ? ' of ' . (int) $s['agents_total'] : '');
+        $matched = ($s['agents_matched'] ?? null) === null ? '-' : (int) $s['agents_matched'] . (($s['agents_total'] ?? null) !== null ? ' of ' . (int) $s['agents_total'] : '') . ' matched';
         $link = '<a href="' . rmmH($page . '?client_id=' . $id) . '">' . rmmH($name) . '</a>';
         $rows[] = ['cells' => [$link, $shared ? 'Company-wide' : 'Own', rivetRmmUiPill($now['kind'], $now['label']) . (is_array($s['hold'] ?? null) ? ' ' . rivetRmmUiPill('crit', 'Held') : ''), $matched,
-            $hidden > 0 ? '<span class="text-warning">' . $hidden . '</span>' : '0', rmmxWhen($s['last_attempt_at'] ?? null)],
+            $hidden > 0 ? '<span class="text-warning">' . $hidden . ' hidden or missing</span>' : 'None hidden', rmmxWhen($s['last_attempt_at'] ?? null)],
             'sort' => [$name, $shared ? 'Company-wide' : 'Own', $now['label'], (int) ($s['agents_matched'] ?? -1), $hidden, strtotime((string) ($s['last_attempt_at'] ?? '')) ?: 0], 'filters' => ['state' => $now['label']]];
     }
     if ($rows === []) {
@@ -187,7 +187,7 @@ function rivetSecWazuhDecisionsPage(array $ctx, array $clients, string $view): s
             $host = (string) ($x['device_hostname'] ?? '') !== '' ? (string) $x['device_hostname'] : 'Computer #' . (int) $x['device_id'];
             $f = ['client_id' => (int) $x['client_id'], 'device_id' => (int) $x['device_id']];
             $why = ($x['reason'] ?? '') === 'identity' ? 'The agent is not the one that was linked' : 'Made before the update';
-            $rows[] = ['cells' => [rmmH((string) $x['agent_name']) . ' <span class="small text-muted">' . rmmH((string) $x['agent_id']) . '</span>', rmmH($host), rmmH($name((int) $x['client_id'])), rmmH($why), (string) (int) $x['findings_hidden'],
+            $rows[] = ['cells' => [rmmH((string) $x['agent_name']) . ' <span class="small text-muted">' . rmmH((string) $x['agent_id']) . '</span>', rmmH($host), rmmH($name((int) $x['client_id'])), rmmH($why), (int) $x['findings_hidden'] . ' finding' . ((int) $x['findings_hidden'] === 1 ? '' : 's'),
                 rivetRmmAutoActionForm('security', 'wazuh_link_restore', $f, $ctx['csrf'], $return, 'Restore', 'btn btn-sm btn-outline-success', 'Link Wazuh agent ' . $x['agent_name'] . ' to ' . $host . ' again and show its findings?')
                 . ' ' . rivetRmmAutoActionForm('security', 'wazuh_link_discard', $f, $ctx['csrf'], $return, 'Discard', 'btn btn-sm btn-outline-danger', 'End this link and resolve its hidden findings? The same pair is not linked again unless you confirm it under Suggested matches.')],
                 'sort' => [(string) $x['agent_name'], $host, $name((int) $x['client_id']), $why, (int) $x['findings_hidden'], ''], 'filters' => []];
