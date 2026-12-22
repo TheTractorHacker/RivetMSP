@@ -1759,8 +1759,8 @@ if (isset($_GET['asset_id'])) {
                         <h3 class="card-title"><i class="fa fa-fw fa-life-ring me-2"></i>Tickets</h3>
                     </div>
                     <div class="card-body">
-                        <div class="table-responsive-sm">
-                            <table class="table table-striped table-borderless table-hover">
+                        <div class="table-responsive">
+                            <table class="table-sm asset-tickets table table-striped table-borderless table-hover">
                                 <thead class="text-dark">
                                 <tr>
                                     <th>Number</th>
@@ -1793,7 +1793,7 @@ if (isset($_GET['asset_id'])) {
                                             $ticket_updated_at_display = "<p class='text-danger'>Never</p>";
                                         }
                                     } else {
-                                        $ticket_updated_at_display = $ticket_updated_at;
+                                        $ticket_updated_at_display = '<span class="text-nowrap">' . str_replace(' ', '</span> <span class="text-nowrap">', $ticket_updated_at) . '</span>';
                                     }
                                     $ticket_closed_at = nullable_htmlentities($row['ticket_closed_at']);
 
@@ -1820,15 +1820,15 @@ if (isset($_GET['asset_id'])) {
                                     ?>
 
                                     <tr>
-                                        <td><a href="ticket.php?client_id=<?= $client_id; ?>&ticket_id=<?= $ticket_id; ?>"><span class="badge rounded-pill text-bg-secondary p-3"><?= "$ticket_prefix$ticket_number"; ?></span></a></td>
-                                        <td><a href="ticket.php?client_id=<?= $client_id; ?>&ticket_id=<?= $ticket_id; ?>"><?= $ticket_subject; ?></a></td>
+                                        <td><a href="ticket.php?client_id=<?= $client_id; ?>&ticket_id=<?= $ticket_id; ?>"><span class="badge rounded-pill text-bg-secondary p-2"><?= "$ticket_prefix$ticket_number"; ?></span></a></td>
+                                        <td class="asset-ticket-subject"><a href="ticket.php?client_id=<?= $client_id; ?>&ticket_id=<?= $ticket_id; ?>"><?= $ticket_subject; ?></a></td>
                                         <td><?= $ticket_priority_display; ?></td>
                                         <td>
                                             <span class='badge rounded-pill <?= tagTextClass($ticket_status_color) ?> p-2' style="background-color: <?= $ticket_status_color; ?>"><?= $ticket_status_name; ?></span>
                                         </td>
                                         <td><?= $ticket_assigned_to_display; ?></td>
                                         <td><?= $ticket_updated_at_display; ?></td>
-                                        <td><?= $ticket_created_at; ?></td>
+                                        <td><span class="text-nowrap"><?= str_replace(' ', '</span> <span class="text-nowrap">', $ticket_created_at); ?></span></td>
                                     </tr>
 
                                     <?php
