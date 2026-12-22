@@ -376,15 +376,7 @@ if (isset($_POST['restore'])) {
     } else {
         $_SESSION['alert_message'] = "Full backup restored successfully ($fileCount files, $dirCount folders).";
     }
-    if ($extractResult['skipped']) {
-        $left = [];
-        foreach ($extractResult['skipped'] as $name => $reason) {
-            error_log("RivetMSP restore: not restored from uploads.zip: $name ($reason)");
-            logAction("Backup Restore", "Skipped File", mysqli_real_escape_string($mysqli, substr("$name ($reason)", 0, 200)));
-            $left[] = htmlspecialchars("$name ($reason)", ENT_QUOTES, 'UTF-8');
-        }
-        $_SESSION['alert_message'] .= ' Not restored from uploads (' . count($left) . '): ' . implode(', ', array_slice($left, 0, 20)) . (count($left) > 20 ? ', ... (see the log)' : '') . '.';
-    }
+    $_SESSION['alert_message'] .= htmlspecialchars(setupQuarantineReport($mysqli, $extractResult['skipped'], $extractResult['quarantine']), ENT_QUOTES, 'UTF-8');
     // The manifest outcome is appended as its own sentence either way, so a restore that recovers (or fails to recover) the
     // settings key is exactly as visible as one that succeeds or fails the setup-flag write.
     $_SESSION['alert_message'] .= ' ' . $manifestResult['message'];

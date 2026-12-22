@@ -57,14 +57,14 @@ foreach (['src/index.php' => "\n", 'src/.htaccess' => file_get_contents(__DIR__ 
 }
 zip_uploads("$tmp/src", "$tmp/u.zip");
 $z = new ZipArchive(); $z->open("$tmp/u.zip");
-$r = extractUploadsZipWithValidationReport($z, "$tmp/staged"); $z->close();
+$r = extractUploadsZipWithValidationReport($z, "$tmp/staged", ['quarantine' => "$tmp/q0"]); $z->close();
 $ok('the archive is accepted', $r['ok']);
 $left = array_keys($r['skipped']); sort($left);
-$ok('left out and reported: ' . implode(', ', $left), $left === ['clients/1/.htaccess', 'clients/1/pic.jpg', 'clients/1/x.phtml', 'clients/index.php']);
+$ok('left out and reported: ' . implode(', ', $left), $left === ['clients/1/.htaccess', 'clients/1/x.phtml', 'clients/index.php']);
 setupReplaceUploads("$tmp/staged", "$tmp/dst/", $r['guards']);
 $ok('documents restored, also XML as text and a .ps1; old files gone', file_get_contents("$tmp/dst/clients/1/code.txt") === '<?xml version="1.0"?>'
     && file_exists("$tmp/dst/clients/1/fix.ps1") && file_get_contents("$tmp/dst/clients/1/a.txt") === 'hello' && !file_exists("$tmp/dst/tickets/old.txt"));
-$ok('nothing that runs arrived', !file_exists("$tmp/dst/clients/1/x.phtml") && !file_exists("$tmp/dst/clients/1/.htaccess") && !file_exists("$tmp/dst/clients/1/pic.jpg"));
+$ok('nothing that runs arrived', !file_exists("$tmp/dst/clients/1/x.phtml") && !file_exists("$tmp/dst/clients/1/.htaccess"));
 $ok('guard files are our own', file_get_contents("$tmp/dst/.htaccess") === file_get_contents(__DIR__ . '/../uploads/.htaccess') && file_get_contents("$tmp/dst/index.php") === "\n"
     && file_get_contents("$tmp/dst/clients/index.php") === '' && file_get_contents("$tmp/dst/clients/2/.htaccess") === $denied);
 // a new server, uploads/ empty: a guard in every upload folder, also in those the backup had no file for
@@ -83,16 +83,35 @@ $ok('the wizard checks it before it drops anything', strpos($index, 'setupDecryp
 $z = new ZipArchive(); $z->open("$tmp/bad.zip", ZipArchive::CREATE); $z->addFromString('ok.txt', 'a'); $z->addFromString('../up.txt', 'a'); $z->close();
 $z = new ZipArchive(); $z->open("$tmp/bad.zip"); $r = extractUploadsZipWithValidationReport($z, "$tmp/staged2"); $z->close();
 $ok('a path outside uploads fails the whole archive, nothing unpacked', !$r['ok'] && !file_exists("$tmp/staged2/ok.txt"));
-// names and contents that could run, against ones that only look alike
-$cases = ['x.php.jpg' => 'a', 'x.PhTmL.png' => 'a', 'y.php .jpg' => 'a', 'z.pHp. ' => 'a', 'note.txt' => '<?= system($_GET["c"]) ?>', 'short.txt' => "<?\nsystem('id');",
-    'photo.jpg' => "\xff\xd8\x00<?php echo 1;"];
-$kept = ['data.xml' => '<?xml version="1.0"?><a/>', 'logo.svg' => '<?xml version="1.0"?><?xml-stylesheet href="a.css"?><svg/>',
-    'meta.jpg' => "\xff\xd8\x00<?xpacket begin='' id='W5M0'?>", 'www.acme.com.pdf' => '%PDF', 'noise.png' => "\x89PNG\x00<?=\x00\x01<? \x02"];
-mkdir("$tmp/names", 0700);
-foreach ($cases + $kept as $n => $c) { file_put_contents("$tmp/names/$n", $c); }
-$r = rivetUploadSanitize("$tmp/names");
-$left = array_keys($r['skipped']); sort($left); $want = array_keys($cases); sort($want);
-$ok('left out: ' . implode(', ', $left), $left === $want);
-$ok('XML, SVG, metadata and picture bytes are kept', array_filter(array_keys($kept), fn($n) => !is_file("$tmp/names/$n")) === []);
+// the promise, both ways. Every extension the app itself accepts (read from its own allow-lists) comes back in place, byte for byte, whatever the file holds
+$root = dirname(__DIR__);
+$sources = [...glob("$root/{functions.php,agent/*.php,agent/post/*.php,agent/user/post/*.php,client/*.php,api/v1/*.php,guest/*.php,admin/post/*.php}", GLOB_BRACE)];
+$accepted = [];
+foreach ($sources as $source) {
+    preg_match_all("/(?:\\\$allowed\\w*\\s*=\\s*|check(?:File|Image)Upload\\([^\\n]*?,\\s*|function ticketAttachmentAllowedExtensions\\(\\): array \\{\\s*return\\s+)(?:array\\(|\\[)((?:\\s*'[a-z0-9]{1,8}'\\s*,?)+)\\s*[\\)\\]]/i", file_get_contents($source), $lists);
+    foreach ($lists[1] as $list) {
+        if (preg_match("/'(pdf|png|csv|zip|docx|ico)'/", $list)) { preg_match_all("/'([a-z0-9]+)'/i", $list, $x); $accepted += array_fill_keys($x[1], true); }
+    }
+}
+$ok('the app\'s allow-lists were found (' . count($accepted) . ' extensions)', isset($accepted['pdf'], $accepted['ovpn'], $accepted['ps1'], $accepted['xlsm']) && count($accepted) > 30);
+mkdir("$tmp/promise/clients/1", 0700, true);
+$want = [];
+foreach (array_keys($accepted) as $ext) {
+    foreach (["r4nd0mName.$ext", 'r4nd0mNam2.' . strtoupper($ext)] as $n) {
+        $want["clients/1/$n"] = "#!/bin/sh\n<?php system(1); ?><?= 1 ?>" . random_bytes(2000);
+        file_put_contents("$tmp/promise/clients/1/$n", $want["clients/1/$n"]);
+    }
+}
+$r = rivetUploadSanitize("$tmp/promise", "$tmp/q1");
+$lost = array_filter(array_keys($want), fn($n) => !is_file("$tmp/promise/$n") || file_get_contents("$tmp/promise/$n") !== $want[$n]);
+$ok('every accepted upload stays, byte for byte' . ($lost || $r['skipped'] ? ': lost ' . implode(', ', $lost ?: array_keys($r['skipped'])) : ''), !$lost && !$r['skipped'] && !is_dir("$tmp/q1"));
+// runnable names go to quarantine with their path and bytes, never into uploads/
+$run = ['a.php', 'x.php.jpg', 'x.PhTmL.png', 'y.php .jpg', 'z.pHp. ', 'b.phar', 'c.cgi.txt', 'd.shtml', '.htaccess', '.user.ini', 'index.php'];
+mkdir("$tmp/run/clients/1", 0700, true);
+foreach ($run as $n) { file_put_contents("$tmp/run/clients/1/$n", "content of $n"); }
+$r = rivetUploadSanitize("$tmp/run", "$tmp/q2");
+$left = array_filter($run, fn($n) => is_file("$tmp/run/clients/1/$n") || @file_get_contents("$tmp/q2/clients/1/$n") !== "content of $n");
+$ok('runnable names are quarantined, not restored' . ($left ? ': ' . implode(', ', $left) : ''), !$left && count($r['skipped']) === count($run));
+$ok('the quarantine is private', (fileperms("$tmp/q2") & 0077) === 0 && (fileperms("$tmp/q2/clients/1/a.php") & 0077) === 0);
 deleteDir($tmp);
 exit($fail ? 1 : 0);

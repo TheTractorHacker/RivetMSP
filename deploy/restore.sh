@@ -87,6 +87,7 @@ SQL_INVENTORY=""
 TEST_SCHEMA=""
 OBJECT_PROBLEMS=""
 SKIPPED_UPLOADS=""
+QUARANTINE_DIR=""
 
 # Populated later by read_app_config() / decrypt_and_extract() / read_manifest().
 DB_HOST=""
@@ -383,12 +384,13 @@ prepare_dump() {
 }
 
 # prepare_uploads(): decides, on the unpacked private copy and before anything is changed, which of the archive's uploads are restored
-# (lib/upload_guard.php): nothing that could run, and no guard file from the archive.
+# (lib/upload_guard.php, by name only): files that could run go to a root-only quarantine folder next to the restore log, not into uploads/.
 prepare_uploads() {
     local src="${EXTRACT_DIR}/uploads"
     [[ -e "${src}" || -L "${src}" ]] || return 0
     [[ -d "${src}" && ! -L "${src}" ]] || die "uploads in ${BACKUP_FILE} is not a directory. Nothing was changed."
-    SKIPPED_UPLOADS="$(run_tool_php upload_guard.php sanitize "${src}" "${EXTRACT_DIR}/upload-guards.json")" \
+    QUARANTINE_DIR="${LOG_FILE%.log}-quarantine/$(date -u +%Y%m%dT%H%M%SZ)-$$"
+    SKIPPED_UPLOADS="$(run_tool_php upload_guard.php sanitize "${src}" "${EXTRACT_DIR}/upload-guards.json" "${QUARANTINE_DIR}")" \
         || die "Could not check the uploads in ${BACKUP_FILE} (see above). Nothing was changed: the database and uploads/ are as they were."
     report_skipped_uploads
 }
@@ -396,9 +398,21 @@ prepare_uploads() {
 report_skipped_uploads() {
     [[ -n "${SKIPPED_UPLOADS}" ]] || return 0
     local name reason
+    warn "Not put back into uploads/, kept in ${QUARANTINE_DIR} (same relative paths):"
     while IFS=$'\t' read -r name reason; do
-        warn "Not restored from the backup's uploads/: ${name} (${reason})"
+        warn "  ${name} (${reason})"
     done <<< "${SKIPPED_UPLOADS}"
+}
+
+# report_quarantine_records(defaults_file, database): which records point at the quarantined files (best effort, after the import).
+report_quarantine_records() {
+    [[ -n "${SKIPPED_UPLOADS}" && -d "${QUARANTINE_DIR}" ]] || return 0
+    local columns sql name record
+    columns="$(run_tool_php upload_guard.php columns-query | mysql --defaults-extra-file="$1" -N -r "$2")" || return 0
+    sql="$(run_tool_php upload_guard.php records-query "${QUARANTINE_DIR}" <<< "${columns}")" || return 0
+    mysql --defaults-extra-file="$1" -N -r "$2" <<< "${sql}" | while IFS=$'\t' read -r name record; do
+        warn "  quarantined ${name//[^[:print:]]/?} belongs to ${record}"
+    done || true
 }
 
 # check_database(defaults_file, database, with_rows): prints what the backup lists and ${database} does not have; non-zero when anything is wrong.
@@ -562,6 +576,7 @@ import_database() {
     else
         success "Database import complete."
     fi
+    report_quarantine_records "${defaults_file}" "${DB_NAME}"
 }
 
 # set_genesis_anchor_aside(): M5-5. install.sh --restore-from, the Docker entrypoint and an existing instance all run setup (which writes a
