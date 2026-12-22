@@ -4,6 +4,7 @@ This file documents all notable changes made to ITFlow.
 
 ## [Unreleased]
 - **1280px screens:** ticket times on an asset no longer break mid-value, asset names stay on one line, the category is shown in full in the ticket list, and the billable mark is a small outlined $.
+- **ClamAV offers only what a computer can do:** Check now where the agent announces status checks, Scan where it announces scanning and ClamAV is installed. Findings fit at laptop widths.
 - **Phones:** Assets, RMM Assets and Users show one card per row; the Assets filters sit behind a Filters button; Ticket Views is collapsed; on an asset the breadcrumb and New / Link / Manage come first. The ticket list fits 1440px and 1280px screens (below 1600px Board, Billable, CSAT and Tags sit under the subject; the views panel has a Show views button), and RMM Assets uses the shared tiles.
 - **A revision whose profile was deleted can be rejected but not approved**, from the page or the API.
 - **Smaller Security fixes:** the Wazuh tab shows matched computers and gives administrators a Test button, Scan history can be searched by computer name, and Drift says when no per-file report has arrived.
