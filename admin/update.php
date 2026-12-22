@@ -18,7 +18,7 @@ $git_log_raw = shell_exec("git log HEAD.." . escapeshellarg(RELEASE_REMOTE . '/'
 $channel_status = $updates->channel_status;
 $channels = releaseChannels();
 
-$update_checks = updateChecks(dirname(__DIR__), defined('CURRENT_DATABASE_VERSION') ? (string) CURRENT_DATABASE_VERSION : null, (string) LATEST_DATABASE_VERSION);
+$update_checks = updateChecks(dirname(__DIR__), defined('CURRENT_DATABASE_VERSION') ? (string) CURRENT_DATABASE_VERSION : null, (string) LATEST_DATABASE_VERSION, $mysqli);
 $check_problems = count(array_filter($update_checks, static fn($c) => $c['status'] === 'fail'));
 $check_warnings = count(array_filter($update_checks, static fn($c) => $c['status'] === 'warn'));
 
@@ -59,7 +59,11 @@ $csrf_url = urlencode($_SESSION['csrf_token']);
 $h = static fn($v): string => htmlspecialchars((string) $v, ENT_QUOTES);
 $short_hash = static fn($hash): string => strlen((string) $hash) > 12 ? substr((string) $hash, 0, 9) : (string) $hash;
 
-if ($db_update_pending && $db_cmp === 0) {
+require_once "../includes/db_privileges.php";
+$db_problem = dbPrivilegeProblem($mysqli);
+if ($db_problem !== '') {
+    $status = updateDatabaseHeadline($core_check, $db_problem);
+} elseif ($db_update_pending && $db_cmp === 0) {
     $status = ['warn', 'Database update needed', count($core_pending) . ' RivetCore migration' . (count($core_pending) === 1 ? ' has' : 's have') . ' not been applied yet. Run the database update to finish installing this release.'];
 } elseif ($db_update_pending) {
     $status = ['warn', 'Database update needed', 'The code on this server expects database version ' . $db_latest . ', but the database is at ' . $db_current . '. Run the database update to finish installing this release.'];
@@ -68,10 +72,10 @@ if ($db_update_pending && $db_cmp === 0) {
         . ($latest_version_tag !== $current_version_tag ? ': ' . $current_version_tag . ' to ' . $latest_version_tag . '.' : ' (newer commits, no new release number yet).')];
 } elseif ($db_cmp < 0) {
     $status = ['crit', 'Database is newer than this code', 'The database (' . $db_current . ') is ahead of this code (' . $db_latest . '). Do not run more updates; see Checks below.'];
+} elseif (($db_headline = updateDatabaseHeadline($core_check, '')) !== null) {
+    $status = $db_headline;
 } elseif ($fetch_failed) {
     $status = ['warn', 'Could not check for updates', 'The update source could not be reached, so this page cannot tell whether a newer release exists. What is installed is shown below.'];
-} elseif ($core_check === null) {
-    $status = ['warn', 'Could not check for pending migrations', 'This page could not ask RivetCore which migrations have been applied, so it cannot say the database is up to date. Check the PHP error log, and that the PHP libraries are installed.'];
 } else {
     $status = ['ok', 'Up to date', 'This server runs the latest release on the ' . $channel_label . ' channel.'];
 }
@@ -194,6 +198,8 @@ $render_check = static function (array $chk) use ($h, $pill, $check_kind, $check
                             <?= $pill('warn', $db_cmp === 0 ? 'Core migrations waiting' : 'Needs ' . $db_latest) ?>
                         <?php } elseif ($db_cmp < 0) { ?>
                             <?= $pill('crit', 'Newer than code (' . $db_latest . ')') ?>
+                        <?php } elseif ($core_check === null) { ?>
+                            <?= $pill('warn', 'Could not check') ?>
                         <?php } else { ?>
                             <?= $pill('ok', 'Matches the code') ?>
                         <?php } ?>

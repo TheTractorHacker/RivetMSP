@@ -10,10 +10,47 @@ Administration > Update runs `git fetch`/`git pull` as the web user (`www-data`)
 | The web user can write to the app files | app folder, `includes`, `admin`, `vendor/composer`, the DB-version files | `chmod -R g+rwX <app>` with the shared group |
 | The update source is set | `remote.fork.url` (config only); for SSH, a readable key for the web user | add the remote; create a read-only deploy key |
 | Updates have been downloaded before | `refs/remotes/fork/<branch>` exists, `FETCH_HEAD` time | fix the items above, reload |
+| PHP is new enough for the next release | `require.php` in the fetched `composer.json` against this PHP and `/usr/bin/php` | [install the newer PHP](#php-version) |
 | Composer files are clean | `git status` of `vendor/composer` | nothing: Update App resets them itself |
 | No hand-edited files | other modified tracked files | commit/stash, or FORCE Update App |
 | Database matches the code | `LATEST_DATABASE_VERSION` vs the stored one | press Update Database; never run code older than the database |
 | PHP libraries are present | `vendor/autoload.php`, Composer (informational) | `composer install --no-dev` |
+
+## PHP version
+
+This release needs PHP 8.5 or newer (`composer.json`). `deploy/update.sh`, `scripts/update_cli.php --update` / `--force_update` and Update App read the requirement from the incoming release and stop, before any app file or database change, when the command-line PHP or the PHP-FPM serving the site is older.
+
+**Install PHP 8.5 first.** A server's first update to this release runs its OLD update script, and nothing in the new release can stop it. On PHP 8.4 that update ends by saying everything was updated, but the site is down: every page answers "Composer detected issues in your platform". The database has not been touched and `update_cli.php --update_db` changes nothing. So before updating, run `php -v` and look at the site's `fastcgi_pass` socket; if either is below 8.5, do the steps below first. If it has already happened, either do the steps and run the update again, or put the previous code back as the app's owner: `git -C <app> checkout -- vendor/composer && git -C <app> reset --keep 'HEAD@{1}'` (check `git -C <app> reflog` shows the old release there), then reload PHP-FPM.
+
+The root-owned copy of the tooling in `/usr/local/lib/rivetmsp-deploy` is not refreshed by an update: re-run `deploy/install-web-update.sh` (or `deploy/install-trusted-tooling.sh`) after updating.
+
+As root, with `<app>` the install folder:
+
+```bash
+# Ubuntu 24.04 only (26.04 ships PHP 8.5 itself)
+add-apt-repository -y ppa:ondrej/php
+apt-get update
+apt-get install php8.5-fpm php8.5-cli php8.5-mysql php8.5-curl php8.5-gd php8.5-mbstring php8.5-intl php8.5-xml php8.5-zip php8.5-bcmath
+cp <app>/deploy/templates/php-hardening.ini /etc/php/8.5/fpm/conf.d/99-itflow-hardening.ini
+systemctl enable --now php8.5-fpm
+update-alternatives --set php /usr/bin/php8.5      # cron jobs run /usr/bin/php
+sed -i 's#php8\.4-fpm\.sock#php8.5-fpm.sock#g' /etc/nginx/snippets/itflow-locations.conf
+nginx -t && systemctl reload nginx
+```
+
+The nginx snippet is shared by every RivetMSP instance on the box, and `/usr/bin/php` by every cron job: move them together. Copy any settings you changed in the old version's `php.ini` or pool file, and check other nginx files (`grep -r fpm.sock /etc/nginx`), for example a hand-added `/mcp` block.
+
+## Database privileges
+
+Updates need the app's database account to hold `CREATE VIEW` and `SHOW VIEW` (the `rpt_*` reporting views). Accounts created by an earlier `deploy/install.sh` have neither. The update tools and the Update page check this first and print the exact statement; on a server you can also run it ahead of time in `sudo mysql` (database and user names are in `config.php`):
+
+```sql
+GRANT CREATE VIEW, SHOW VIEW ON `<database>`.* TO '<user>'@'localhost';
+```
+
+Check `SHOW GRANTS FOR '<user>'@'localhost';` first. MariaDB uses only the most specific database entry, so name exactly what is already there (for example `` `itflow\_%` `` if the account's rights are on a pattern): a narrower name would replace the pattern for this database and the account would lose its other rights. The updater prints the right statement for your account.
+
+Without it the update stops before the first database step (also on the first update, when the old update script has already pulled the new files) and prints the statement: run it, then run the update again.
 
 ## Shared group arrangement
 

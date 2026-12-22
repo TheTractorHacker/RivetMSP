@@ -198,6 +198,15 @@ function releaseApplyUpdate(string $dir, string $channel, bool $force): array
     $ref = RELEASE_REMOTE . '/' . $branch;
     releaseGit($dir, ['fetch', RELEASE_REMOTE]);
 
+    // Before the branch switch or pull: the release must run on this server's PHP (vendor/ is tracked, so a pull takes effect at once).
+    require_once __DIR__ . '/php_requirement.php';
+    $php = phpRequirementCheck($dir, $ref);
+    if (!$php['ok']) {
+        $res['message'] = $php['message'];
+        $res['php_blocked'] = true;
+        return $res;
+    }
+
     $ensure = releaseChannelEnsureBranch($dir, $channel);
     if (!$ensure['ok']) {
         $res['message'] = $ensure['message'];

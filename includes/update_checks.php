@@ -10,6 +10,8 @@
  */
 
 require_once __DIR__ . '/release_channel.php';
+require_once __DIR__ . '/php_requirement.php';
+require_once __DIR__ . '/db_privileges.php';
 
 /**
  * Run git in $dir with a time limit. Arguments are passed one per element and escaped by releaseGitCommand(), never as a raw string.
@@ -35,7 +37,7 @@ function updateCheckWebUser(): string
 }
 
 /** @return list<array{id:string,title:string,status:string,detail:string,fix:string}> */
-function updateChecks(string $dir, ?string $currentDbVersion = null, ?string $latestDbVersion = null): array
+function updateChecks(string $dir, ?string $currentDbVersion = null, ?string $latestDbVersion = null, ?mysqli $db = null): array
 {
     $dir = rtrim($dir, '/');
     $user = updateCheckWebUser();
@@ -148,6 +150,16 @@ function updateChecks(string $dir, ?string $currentDbVersion = null, ?string $la
             $add('fetched', 'Updates have been downloaded before', 'warn', 'The branch ' . $ref . ' has never been fetched on this server.', 'Open this page again after fixing any red item above; if it stays like this, check the remote address and that the server can reach it (firewall, DNS, SSH key).');
         } else {
             $add('fetched', 'Updates have been downloaded before', 'ok', $ref . ' is known' . ($last ? ', last fetch ' . date('Y-m-d H:i', $last) . '.' : '.'));
+
+            // The PHP the downloaded release needs, against this server
+            $php = phpRequirementCheck($dir, $ref);
+            if (!$php['ok']) {
+                $add('php', 'PHP is new enough for the next release', 'fail', 'The release on ' . $ref . ' needs PHP ' . $php['required'] . ' or newer.', $php['message']);
+            } elseif ($php['warning'] !== '') {
+                $add('php', 'PHP is new enough for the next release', 'warn', $php['warning']);
+            } else {
+                $add('php', 'PHP is new enough for the next release', 'ok', 'It needs PHP ' . $php['required'] . ' or newer; this page runs ' . PHP_VERSION . '.');
+            }
         }
     }
 
@@ -194,6 +206,12 @@ function updateChecks(string $dir, ?string $currentDbVersion = null, ?string $la
         } else {
             $add('dbversion', 'Database matches the code', 'ok', 'Both are at ' . $currentDbVersion . '.');
         }
+    }
+
+    // The database account can create the views the schema needs
+    if ($db !== null) {
+        $problem = dbPrivilegeProblem($db);
+        $add('dbgrants', 'The database account can take updates', $problem === '' ? 'ok' : 'fail', $problem === '' ? 'It can create and read views.' : 'It lacks a privilege that updates need.', $problem);
     }
 
     // 9. Composer: informational. The release ships its vendor/ folder, so the server does not need it to update.
