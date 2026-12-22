@@ -28,7 +28,9 @@ REPO_BRANCH="master"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 TEMPLATES_DIR="${SCRIPT_DIR}/templates"
 LOG_FILE="/var/log/itflow-install.log"
-PHP_SOCK="/run/php/php8.5-fpm.sock"
+# The PHP this installs; must satisfy composer.json's require.php (tests/lib/check_php_version.sh fails CI when it does not).
+PHP_VERSION="8.5"
+PHP_SOCK="/run/php/php${PHP_VERSION}-fpm.sock"
 
 # Base packages needed regardless of PHP version. gettext-base provides
 # envsubst (used to render the nginx vhost template); rsync is used when
@@ -41,7 +43,7 @@ REQUIRED_BASE_PACKAGES=(nginx mariadb-server redis-server certbot python3-certbo
 # ship together in php8.5-mysql. php8.5-sodium does not exist either:
 # libsodium has been a PHP core (bundled) extension since PHP 7.2, so it
 # comes for free with php8.5-common (a dependency of every package below).
-REQUIRED_PHP_PACKAGES=(php8.5-fpm php8.5-cli php8.5-mysql php8.5-curl php8.5-gd php8.5-mbstring php8.5-intl php8.5-xml php8.5-zip php8.5-bcmath)
+REQUIRED_PHP_PACKAGES=("php${PHP_VERSION}-fpm" "php${PHP_VERSION}-cli" "php${PHP_VERSION}-mysql" "php${PHP_VERSION}-curl" "php${PHP_VERSION}-gd" "php${PHP_VERSION}-mbstring" "php${PHP_VERSION}-intl" "php${PHP_VERSION}-xml" "php${PHP_VERSION}-zip" "php${PHP_VERSION}-bcmath")
 
 # Every uploads/* subdirectory the application writes to, all already
 # tracked in git with a placeholder `index.php` (denies directory listing)
@@ -372,8 +374,9 @@ install_packages() {
     info "Refreshing apt package index..."
     apt-get update -qq
 
-    if ! apt-cache show php8.5-fpm >/dev/null 2>&1; then
-        info "php8.5-fpm not available from this box's configured repos — adding the ondrej/php PPA."
+    if ! apt-cache show php${PHP_VERSION}-fpm >/dev/null 2>&1; then
+        info "php${PHP_VERSION}-fpm not available from this box's configured repos — adding the ondrej/php PPA."
+        [[ "${OS_ID}" != "debian" ]] || die "PHP ${PHP_VERSION} is not in this Debian release's repositories and the ondrej/php PPA is Ubuntu only. Supported: Ubuntu 26.04 and 24.04."
         package_installed software-properties-common || apt-get install -y software-properties-common
         add-apt-repository -y ppa:ondrej/php
         apt-get update -qq
@@ -382,7 +385,7 @@ install_packages() {
     apt_install_if_missing "${REQUIRED_BASE_PACKAGES[@]}" "${REQUIRED_PHP_PACKAGES[@]}"
 
     # A package that was already installed may be stopped or disabled, so do not rely on apt having started it.
-    ensure_service php8.5-fpm
+    ensure_service "php${PHP_VERSION}-fpm"
     ensure_service mariadb
     ensure_service nginx
     success "Packages ready."
@@ -636,16 +639,16 @@ maybe_run_certbot() {
 #    see deploy/README.md for why install.sh doesn't just call harden.sh)
 # ---------------------------------------------------------------------------
 apply_php_hardening() {
-    local dest="/etc/php/8.5/fpm/conf.d/99-itflow-hardening.ini"
+    local dest="/etc/php/${PHP_VERSION}/fpm/conf.d/99-itflow-hardening.ini"
     if [[ -f "${dest}" ]] && cmp -s "${TEMPLATES_DIR}/php-hardening.ini" "${dest}"; then
         info "PHP-FPM hardening already up to date at ${dest}."
         return 0
     fi
     install -o root -g root -m 0644 "${TEMPLATES_DIR}/php-hardening.ini" "${dest}"
-    if ! php-fpm8.5 -t; then
-        die "php-fpm8.5 -t failed after installing ${dest}. Not restarting php8.5-fpm with a config that fails to validate — inspect the file and re-run."
+    if ! php-fpm${PHP_VERSION} -t; then
+        die "php-fpm${PHP_VERSION} -t failed after installing ${dest}. Not restarting php${PHP_VERSION}-fpm with a config that fails to validate — inspect the file and re-run."
     fi
-    systemctl restart php8.5-fpm || die "Could not restart php8.5-fpm. Check 'journalctl -u php8.5-fpm', fix it, then re-run the installer."
+    systemctl restart php${PHP_VERSION}-fpm || die "Could not restart php${PHP_VERSION}-fpm. Check 'journalctl -u php${PHP_VERSION}-fpm', fix it, then re-run the installer."
     success "PHP-FPM hardening applied."
 }
 

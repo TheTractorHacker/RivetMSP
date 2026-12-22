@@ -85,7 +85,8 @@ Options:
                               this flag, output goes to both.
   --help                       Show this help and exit.
 
-Steps performed, in order: pre-update backup (or confirmed skip) -> git
+Steps performed, in order: PHP version check against the incoming release (stops
+before anything changes) -> pre-update backup (or confirmed skip) -> git
 pull via scripts/update_cli.php --update (run as that file's owner) ->
 database migrations via scripts/update_cli.php --update_db -> composer
 install (if composer.json exists) -> PHP-FPM reload (php<full version>-fpm, else php<major.minor>-fpm).
@@ -199,6 +200,19 @@ run_git_pull() {
     fi
 }
 
+# check_incoming_php(): the new release must run on this server's PHP (command line and the PHP-FPM serving the site). Fetches and reads the
+# incoming composer.json; no file or database changes before it passes. The check lives in includes/php_requirement.php.
+check_incoming_php() {
+    if ! grep -q "check_php" "${APP_DIR}/scripts/update_cli.php"; then
+        warn "This instance's update_cli.php cannot check the PHP version yet; check 'php -v' against the new release's composer.json yourself."
+        return 0
+    fi
+    announce "Checking that this server's PHP satisfies the incoming release."
+    if ! sudo -u "${OWNER}" env "${RIVETMSP_GIT_SAFE_ENV[@]}" php "${APP_DIR}/scripts/update_cli.php" --check_php; then
+        die "Update stopped by the PHP check (see above). No app file and no database was changed."
+    fi
+}
+
 # ensure_settings_key(): an instance set up before the settings key existed has no $config_settings_enc_key in config.php, and the
 # database update that wraps stored secrets (2.6.79) leaves them as they are without one. Mint it here, once, before the migrations. An instance
 # that already has a key is never touched. Back config.php up with the key: it cannot be recovered.
@@ -289,14 +303,14 @@ main() {
 
     info "=== RivetMSP update starting for ${APP_DIR} ==="
 
-    run_pre_update_backup
-
     # OWNER is intentionally a plain (non-local) global here, set by
     # determine_owner() and read by every run_*() step below — same
     # single-script "populated later in main()" convention install.sh uses
     # for DB_PASSWORD, not a scoping accident.
     determine_owner
     ensure_updater_remote "${APP_DIR}" "${OWNER}"
+    check_incoming_php
+    run_pre_update_backup
     ignore_git_filemode "${APP_DIR}" "${OWNER}"
 
     run_git_pull

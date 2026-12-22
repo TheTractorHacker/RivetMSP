@@ -56,9 +56,9 @@ function updateHelperRun(string $branch): array
     $code = 1;
     @set_time_limit(900);
     exec($cmd, $out, $code);
-    $text = trim(implode("\n", array_slice($out, -12)));
+    $text = trim(implode("\n", array_slice($out, -30)));
     // never echo anything that looks like a secret back to the page
     $text = (string) preg_replace('/(pass(word|phrase)?|token|secret|key)\s*[=:]\s*\S+/i', '$1=[hidden]', $text);
 
-    return ['ok' => $code === 0, 'code' => $code, 'tail' => substr($text, -1500)];
+    return ['ok' => $code === 0, 'code' => $code, 'tail' => substr($text, -3000)];
 }
