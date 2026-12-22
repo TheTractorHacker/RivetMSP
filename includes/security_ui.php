@@ -328,7 +328,7 @@ function rivetSecWazuhPage(array $vm, array $ctx, array $clients): string
     }
     $settings = is_array($cur['settings'] ?? null) ? $cur['settings'] : [];
     $live = 'FROM endpoint_agent_devices d WHERE d.client_id = ' . (int) $vm['client_id'] . " AND d.revoked_at IS NULL AND d.retired_at IS NULL AND d.link_state <> 'panel'";
-    $n = mysqli_query($ctx['mysqli'], 'SELECT COUNT(*), COALESCE(SUM(EXISTS (SELECT 1 FROM security_wazuh_link l WHERE l.client_id = d.client_id AND l.device_id = d.device_id)), 0) ' . $live);
+    $n = mysqli_query($ctx['mysqli'], 'SELECT COUNT(*), COALESCE(SUM(EXISTS (SELECT 1 FROM security_wazuh_link l WHERE l.client_id = d.client_id AND l.device_id = d.device_id AND l.suspended_at IS NULL AND l.missing_count = 0)), 0) ' . $live);
     [$computers, $matched] = $n ? mysqli_fetch_row($n) : [0, 0];
     // Test uses the Administration handler's rule: an administrator, and a super administrator for the company-wide connection.
     $test = $isAdmin && (!$shared || $vm['super']) ? rivetRmmAutoActionForm('security', 'test_integration', ['provider' => 'wazuh', 'client_id' => $shared ? 0 : $vm['client_id']] + ($shared ? ['scope' => 'global'] : []), $ctx['csrf'], $page . '?client_id=' . $vm['client_id'],
@@ -336,8 +336,9 @@ function rivetSecWazuhPage(array $vm, array $ctx, array $clients): string
     $o .= '<div class="card mb-3"><div class="card-header d-flex align-items-center"><h4 class="card-title mb-0 me-auto">' . ($shared ? 'Company-wide connection' : 'Connection for ' . rmmH((string) ($clients[$vm['client_id']] ?? 'this client'))) . '</h4>'
         . '</div><div class="card-body">'
         . ($shared ? '<p class="small text-muted">This client has no connection of its own, so it uses the company-wide one.</p>' : '')
-        . '<dl class="row mb-3"><dt class="col-sm-3">Manager</dt><dd class="col-sm-9">' . rmmH((string) ($settings['manager_url'] ?? '-')) . '</dd>'
-        . '<dt class="col-sm-3">API user</dt><dd class="col-sm-9">' . rmmH((string) ($settings['api_user'] ?? '-')) . '</dd>'
+        // Core gives the company-wide connection's address and user to administrators only: it serves every client
+        . '<dl class="row mb-3">' . ($settings === [] ? '' : '<dt class="col-sm-3">Manager</dt><dd class="col-sm-9">' . rmmH((string) ($settings['manager_url'] ?? '-')) . '</dd>'
+        . '<dt class="col-sm-3">API user</dt><dd class="col-sm-9">' . rmmH((string) ($settings['api_user'] ?? '-')) . '</dd>')
         . '<dt class="col-sm-3">Computers matched</dt><dd class="col-sm-9">' . (int) $matched . ' of ' . (int) $computers . '</dd></dl>'
         . ($adminLink !== '' ? $test . $adminLink : '<p class="small text-muted mb-0">Changing or testing the connection is done by an administrator under Administration > Endpoint agent > Security module.</p>')
         . '</div></div>';
@@ -557,11 +558,7 @@ function rivetSecOverviewPage(array $vm, array $ctx, array $clients): string
     $stale = is_array($d['stale'] ?? null) ? $d['stale'] : [];
     $providers = is_array($d['providers'] ?? null) ? $d['providers'] : [];
     $scope = $vm['client_id'] > 0 ? [$vm['client_id']] : array_keys($clients);
-    // ClamAV and coverage are counted here: Core's numbers treat a computer that answered "not installed" as covered.
     $clam = rivetSecClamavCounts(rivetSecClamavComputers($ctx['mysqli'], $scope));
-    $total = (int) ($cov['devices_total'] ?? 0);
-    $covered = min(rivetSecCoveredComputers($ctx['mysqli'], $scope), $total);
-    $cov = ['devices_total' => $total, 'devices_covered' => $covered, 'percent' => $total > 0 ? round(100 * $covered / $total, 1) : null] + $cov;
     $unchecked = rivetSecUncheckedConnections($ctx['mysqli'], $scope, $providers);
     $providers = array_merge($providers, $unchecked);
     if ($providers === [] && (int) ($cov['devices_covered'] ?? 0) === 0 && $clam['missing'] === 0 && (int) ($fin['open_total'] ?? 0) === 0) {
@@ -711,7 +708,7 @@ function rivetSecFindingsView(array $ctx, array $get, int $clientId, bool $threa
     }
     [$vm['items'], $vm['total']] = $read;
     // The tab badge: every open finding (detection) of the client, whatever the filters show.
-    $q = mysqli_query($ctx['mysqli'], "SELECT COUNT(*) FROM security_finding WHERE client_id = " . $clientId . " AND status = 'open'" . ($threats ? " AND kind IN ('" . implode("','", RIVET_SEC_THREAT_KINDS) . "')" : ''));
+    $q = mysqli_query($ctx['mysqli'], "SELECT COUNT(*) FROM security_finding WHERE client_id = " . $clientId . " AND suspended_at IS NULL AND status = 'open'" . ($threats ? " AND kind IN ('" . implode("','", RIVET_SEC_THREAT_KINDS) . "')" : ''));
     $vm['open'] = $q ? (int) mysqli_fetch_row($q)[0] : null;
     $vm['capped'] = $vm['total'] > count($vm['items']);
 
@@ -747,7 +744,7 @@ function rivetSecFindingRows(\mysqli $mysqli, int $clientId, array $f, bool $thr
     }
     $sql = ' FROM security_finding WHERE ' . implode(' AND ', $where);
     $count = mysqli_query($mysqli, 'SELECT COUNT(*)' . $sql);
-    $res = mysqli_query($mysqli, 'SELECT id, client_id, device_id, provider, severity, kind, title, ref_url, status, first_seen, last_seen' . $sql
+    $res = mysqli_query($mysqli, 'SELECT id, client_id, device_id, provider, severity, kind, title, ref_url, status, first_seen, last_seen, external_id' . $sql
         . ' ORDER BY FIELD(severity, ' . $quote(RIVET_SEC_SEVERITIES) . '), last_seen DESC, id DESC LIMIT ' . RIVET_SEC_FINDINGS_SHOWN);
     if (!$count || !$res) {
         return null;
@@ -763,6 +760,27 @@ function rivetSecFindingRows(\mysqli $mysqli, int $clientId, array $f, bool $thr
     }
 
     return [$items, (int) mysqli_fetch_row($count)[0]];
+}
+
+const RIVET_SEC_MARKS = ['confirmed' => ['crit', 'Confirmed'], 'unverified' => ['warn', 'Unverified'], 'unlisted' => ['off', 'Not listed']];
+
+/**
+ * What Core says about one ClamAV finding row: its mark, and why its file cannot be quarantined (null = it can).
+ *
+ * @param array<string,mixed> $x
+ * @return array{0:string,1:?string}
+ */
+function rivetSecClamavFinding(array $x): array
+{
+    $at = static fn (?string $t): \DateTimeImmutable => new \DateTimeImmutable($t ?? 'now', new \DateTimeZone('UTC'));
+    $f = new \RivetCore\Security\SecurityFinding('clamav', (int) $x['client_id'], isset($x['device_id']) ? (int) $x['device_id'] : null,
+        \RivetCore\Security\Severity::tryFrom((string) $x['severity']) ?? \RivetCore\Security\Severity::Info, (string) $x['kind'], (string) $x['title'], (string) ($x['ref'] ?? ''),
+        $at($x['first_seen'] ?? null), $at($x['last_seen'] ?? null), (string) ($x['external_id'] ?? ''),
+        \RivetCore\Security\FindingStatus::tryFrom((string) $x['status']) ?? \RivetCore\Security\FindingStatus::Open, (int) $x['id']);
+    $clam = rivetRmmModule()->clamAv();
+    $dev = $f->deviceId === null ? null : rivetRmmModule()->devices()->find($f->deviceId);
+
+    return [$clam->findingMark($f), $dev === null ? \RivetCore\Security\ClamAv\FindingOutcome::BLOCK_NOT_CLAMAV : $clam->canQuarantine($dev, $f)];
 }
 
 function rivetSecFindingsPage(array $vm, array $ctx, array $clients, bool $threats): string
@@ -797,7 +815,11 @@ function rivetSecFindingsPage(array $vm, array $ctx, array $clients, bool $threa
         $status = (string) $x['status'];
         $sev = (string) $x['severity'];
         $dev = $devices[(int) ($x['device_id'] ?? 0)]['hostname'] ?? '';
-        $cells = [rivetSecSevPill($sev), rmmH((string) $x['title']) . rivetSecRefLink((string) ($x['ref'] ?? '')) . '<div class="small text-muted">' . rmmH((string) ($x['kind'] ?? '')) . '</div>', rivetSecDeviceLink($devices, (int) ($x['device_id'] ?? 0)),
+        [$mark, $block] = $x['provider'] === 'clamav' ? rivetSecClamavFinding($x) : ['', null];
+        $markPill = $mark !== '' ? ' ' . rivetRmmUiPill(...RIVET_SEC_MARKS[$mark]) : '';
+        $canAct = $x['provider'] === 'clamav' && (int) ($x['device_id'] ?? 0) > 0 && ($status === 'open' || $status === 'acknowledged') && ($x['kind'] ?? '') !== \RivetCore\Security\ClamAv\ClamAvService::KIND_RESULT_LOST;
+        $why = $manage && $canAct && $block !== null ? '<div class="small text-muted mt-1">' . rmmH(\RivetCore\Security\ClamAv\FindingOutcome::blockText($block)) . '</div>' : '';
+        $cells = [rivetSecSevPill($sev), rmmH((string) $x['title']) . $markPill . rivetSecRefLink((string) ($x['ref'] ?? '')) . '<div class="small text-muted">' . rmmH((string) ($x['kind'] ?? '')) . '</div>' . $why, rivetSecDeviceLink($devices, (int) ($x['device_id'] ?? 0)),
             rmmH(ucfirst((string) $x['provider'])), rivetSecStatusPill($status), rmmxWhen($x['last_seen'] ?? null)];
         $acts = [];
         if ($manage) {
@@ -813,17 +835,17 @@ function rivetSecFindingsPage(array $vm, array $ctx, array $clients, bool $threa
             } else {
                 $acts[] = $btn('open', 'Reopen', 'btn-outline-secondary');
             }
-            if ($x['provider'] === 'clamav' && (int) ($x['device_id'] ?? 0) > 0 && ($status === 'open' || $status === 'acknowledged')) {
+            if ($canAct && $block === null) {
                 $acts[] = rivetRmmAutoActionForm('security', 'finding_quarantine', ['client_id' => (int) $x['client_id'], 'finding_id' => (int) $x['id']], $ctx['csrf'], $return, 'Quarantine', 'btn btn-sm btn-outline-danger', 'Move the file this finding names into quarantine on the computer? You can restore it later.');
                 $confirmUsed = true;
             }
             // one action in sight, the rest behind "More" (all of them are in the row's drawer too)
             $cells[] = '<div class="d-flex align-items-start" style="gap:4px">' . ($acts[0] ?? '') . (count($acts) > 1 ? '<details class="rmmx-pop"><summary class="btn btn-sm btn-outline-secondary" aria-label="More actions"><i class="fas fa-ellipsis-h" aria-hidden="true"></i></summary><div class="rmmx-menu">' . implode('', array_slice($acts, 1)) . '</div></details>' : '') . '</div>';
         }
-        $detail = '<div class="mb-3">' . rivetSecSevPill($sev) . ' ' . rivetSecStatusPill($status) . '</div><p class="fw-semibold">' . rmmH((string) $x['title']) . '</p>'
+        $detail = '<div class="mb-3">' . rivetSecSevPill($sev) . ' ' . rivetSecStatusPill($status) . $markPill . '</div><p class="fw-semibold">' . rmmH((string) $x['title']) . '</p>' . $why
             . rivetSecDl(['Computer' => rivetSecDeviceLink($devices, (int) ($x['device_id'] ?? 0)), 'Client' => rmmH($clients[(int) $x['client_id']] ?? ''), 'Tool' => rmmH(rivetSecProvLabel((string) $x['provider'])), 'Kind' => rmmH((string) ($x['kind'] ?? '')),
                 'First seen' => rmmxWhen($x['first_seen'] ?? null), 'Last seen' => rmmxWhen($x['last_seen'] ?? null), 'In the tool' => ($x['ref'] ?? '') !== '' ? (rivetSecRefLink((string) $x['ref']) ?: rmmH((string) $x['ref'])) : ''])
-            . rivetSecExtraFields($x, ['title', 'severity', 'status', 'provider', 'kind', 'ref', 'first_seen', 'last_seen', 'client_id', 'device_id'])
+            . rivetSecExtraFields($x, ['title', 'severity', 'status', 'provider', 'kind', 'ref', 'first_seen', 'last_seen', 'client_id', 'device_id', 'external_id'])
             . ($acts !== [] ? '<h3 class="h6 mt-3">Actions</h3><div class="d-flex flex-wrap" style="gap:6px">' . implode('', $acts) . '</div>' : '');
         $rows[] = ['cells' => $cells, 'sort' => [$rank[$sev] ?? 0, (string) $x['title'], $dev, (string) $x['provider'], $status, strtotime((string) ($x['last_seen'] ?? '')) ?: 0], 'filters' => ['severity' => $sev, 'status' => $status, 'tool' => (string) $x['provider'], 'computer' => $dev, 'kind' => (string) ($x['kind'] ?? '')],
             'detail' => $detail, 'title' => (string) $x['title'], 'class' => in_array($sev, ['critical', 'high'], true) ? 'rmmx-row-crit' : ''];
@@ -1849,6 +1871,9 @@ function rivetSecScanRows(\mysqli $mysqli, int $clientId, string $kind, string $
         $k = substr((string) $x['type'], 7);   // clamav_scan -> scan
         $x['kind'] = $k;
         $x['summary'] = $k === 'scan' && $x['scanned_files'] !== null ? sprintf('%d files scanned, %d infected', $x['scanned_files'], $x['infected_files'] ?? 0) : (string) ($x['result'] ?? $x['state'] ?? '');
+        if (($x['result'] ?? '') === 'apply_failed') {
+            $x['summary'] = 'Result could not be saved - scan again';
+        }
         $x['requested_at'] = str_replace(' ', 'T', (string) $x['created_at']) . 'Z';   // stored in UTC
         $rows[] = $x;
     }
@@ -1902,6 +1927,9 @@ function rivetSecScansPage(array $ctx, array $clients, int $clientId, array $get
         $st = (string) ($x['state'] ?? '');
         $word = $st === '' ? 'Unknown' : ucfirst(str_replace('_', ' ', $st));
         $pill = rivetRmmUiPill(match ($st) { 'succeeded' => 'ok', 'failed', 'timed_out', 'refused' => 'crit', '' => 'off', default => 'warn' }, $word);
+        if (($x['result'] ?? '') === 'apply_failed') {
+            $pill = rivetRmmUiPill('crit', 'Result not saved');
+        }
         $inf = $x['infected_files'];
         $files = $x['scanned_files'] !== null ? (int) $x['scanned_files'] . ($inf ? ' <span class="text-danger">(' . (int) $inf . ' infected)</span>' : '') : '-';
         $computer = $names[(int) $x['device_id']]['hostname'] ?? '';

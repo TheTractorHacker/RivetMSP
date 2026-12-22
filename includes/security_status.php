@@ -173,20 +173,3 @@ function rivetSecClamavLine(array $b): string
 
     return '<p class="mb-3 rmmx-clamav-line"><strong>ClamAV is installed on ' . $b['installed'] . ' of ' . $b['total'] . ' computers.</strong> <span class="text-muted">' . rmmH(implode(' · ', $parts)) . '</span></p>';
 }
-
-/**
- * Computers some security tool actually covers. A ClamAV row that says "not installed" covers nothing.
- *
- * @param list<int> $clientIds
- */
-function rivetSecCoveredComputers(\mysqli $mysqli, array $clientIds): int
-{
-    $ids = implode(',', array_map('intval', $clientIds));
-    if ($ids === '') {
-        return 0;
-    }
-    $r = mysqli_query($mysqli, "SELECT COUNT(DISTINCT s.device_id) FROM security_device_state s JOIN endpoint_agent_devices d ON d.device_id = s.device_id AND d.client_id = s.client_id
-        WHERE s.client_id IN ($ids) AND d.revoked_at IS NULL AND d.retired_at IS NULL AND d.link_state <> 'panel' AND NOT (s.provider = 'clamav' AND COALESCE(s.installed_version, '') = '')");
-
-    return $r ? (int) mysqli_fetch_row($r)[0] : 0;
-}
