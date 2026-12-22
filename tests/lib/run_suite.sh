@@ -69,7 +69,9 @@ run_one() {
 export -f run_one
 # RT1121-R7: counts come from the pipeline's own output (a summary file that could not be written no longer reads as "0 failures"); rc 78 (environment: schema did not load) is
 # counted apart from real failures; a run that executed no test is not green.
-list="$(ls $pat 2>/dev/null | grep -E 'tests/(msp|it|security)_.*\.php$')"
+# RIVET_SUITE_LIST=<file> (CI): run exactly the tests listed in it, one path per line, "#" comments allowed, instead of the pattern.
+if [[ -n "${RIVET_SUITE_LIST:-}" ]]; then list="$(sed -e 's/#.*//' -e 's/[[:space:]]*$//' "$RIVET_SUITE_LIST" | grep -v '^$')"
+else list="$(ls $pat 2>/dev/null | grep -E 'tests/(msp|it|security)_.*\.php$')"; fi
 if [[ -z "$list" ]]; then echo "SUITE: 0 tests matched '$pat'; nothing was run"; exit 1; fi
 results="$(printf '%s\n' "$list" | xargs -P "$jobs" -I{} bash -c 'run_one {}' | sort -k2 | tee "$OUT/summary.txt" 2>/dev/null)"
 printf '%s\n' "$results"
