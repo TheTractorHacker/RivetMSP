@@ -420,3 +420,4 @@ tests/security_wazuh_status_scratch.php
 tests/ticket_change_client_contacts.php
 tests/update_fpm_unit.sh
 tests/security_provider_reads_http.php
+tests/security_pages_ui_http.php

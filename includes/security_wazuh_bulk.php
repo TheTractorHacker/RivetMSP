@@ -103,7 +103,7 @@ function rivetSecWazuhBulkPage(array $ctx, array $clients): string
 {
     $return = RIVET_SEC_ADMIN_CONNECTIONS . '?client_id=0&view=bulk';
     $back = '<a class="btn btn-outline-secondary" href="' . RIVET_SEC_ADMIN_CONNECTIONS . '?client_id=0&amp;view=suggestions">Back to To confirm</a>';
-    $o = rmmxHead('link', 'Link all matching computers', 'Only clear matches are listed: one Wazuh agent, one computer, the same host name, and no other computer of any client with that name.')
+    $o = rivetSecPageHead('link', 'Link all matching computers', 'Only clear matches are listed: one Wazuh agent, one computer, the same host name, and no other computer of any client with that name.')
         . rivetSecWazuhViewTabs('suggestions');
     $job = $_SESSION['wazuh_bulk'] ?? null;
     $button = static fn (string $action, string $text, string $class, string $id = '') => '<form method="post" action="/agent/post/security.php" class="d-inline me-2"' . ($id !== '' ? ' id="' . $id . '"' : '') . '>' . rivetRmmAutoHidden($ctx['csrf'], $return)

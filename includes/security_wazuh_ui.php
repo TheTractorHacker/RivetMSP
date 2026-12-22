@@ -254,7 +254,7 @@ function rivetSecWazuhDecisionsPage(array $ctx, array $clients, string $view): s
     $return = RIVET_SEC_ADMIN_CONNECTIONS . '?client_id=0&view=' . $view;
     $name = static fn (int $id): string => trim((string) ($clients[$id] ?? '')) !== '' ? (string) $clients[$id] : 'Client #' . $id;
     $state = rivetSecWazuhState($ctx, 0);
-    $o = rmmxHead('shield-alt', 'Security connections: Wazuh', 'Decisions about the company-wide connection: which Wazuh agent is which computer. These lists show computers of every client.')
+    $o = rivetSecPageHead('shield-alt', 'Security connections: Wazuh', 'Decisions about the company-wide connection: which Wazuh agent is which computer. These lists show computers of every client.')
         . rivetSecWazuhViewTabs($view) . rivetSecHoldWarning($ctx, $state, $return, 'company-wide connection') . rivetSecWazuhSyncCard($ctx, 0, $state, true, $return);
     $list = static fn (array $r): array => $r['ok'] ? [(array) ($r['data']['items'] ?? []), ''] : [[], $r['error'] !== '' ? $r['error'] : 'That could not be read.'];
     $read = static fn (array $segments, array $query = []): array => $list(rivetSecApi($ctx, 'GET', $segments, $query));

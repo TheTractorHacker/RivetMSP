@@ -341,3 +341,16 @@ body.rmmx-drawer-open { overflow: hidden; }
 }
 /* Scan history is paged by the server: the table's own "Showing 1-50 of 50" would contradict the total. */
 #sec-scans .rmmx-dt-foot { display: none; }
+
+/* Security pages: the explanation behind a "?" beside the title, severity chips of a finding, and the computers behind an "Apps to update" row. */
+.secx-about { position: relative; }
+.secx-about > summary { list-style: none; width: 2rem; }
+.secx-about > summary::-webkit-details-marker { display: none; }
+.secx-about-pop { position: absolute; right: 0; top: calc(100% + .35rem); z-index: 1030; width: min(24rem, 85vw); padding: .75rem .9rem; font-size: .85rem; font-weight: 400; line-height: 1.5; background: var(--bs-body-bg, #fff); border: 1px solid var(--bs-border-color, #dadfe5); border-radius: .5rem; box-shadow: 0 .5rem 1.25rem rgba(0, 0, 0, .18); }
+@media (max-width: 575.98px) { .secx-about-pop { right: auto; left: 0; } }
+.secx-count-chips { display: flex; flex-wrap: wrap; gap: .25rem .75rem; margin-top: .15rem; font-size: .8rem; color: var(--bs-secondary-color, #5d6f76); }
+.secx-count-chip { display: inline-flex; align-items: center; gap: .3rem; white-space: nowrap; }
+.secx-count-chip > i { width: .55rem; height: .55rem; border-radius: 50%; display: inline-block; }
+.secx-headline { font-size: 1.05rem; font-weight: 600; margin: 0 0 .75rem; }
+.secx-hosts { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(16rem, 100%), 1fr)); gap: .35rem 1.5rem; }
+.secx-hosts li { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
