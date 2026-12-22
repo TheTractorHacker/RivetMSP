@@ -377,7 +377,7 @@ prepare_dump() {
     local prepared="${EXTRACT_DIR}/restore.prepared"
     SQL_INVENTORY="${EXTRACT_DIR}/restore.inventory.json"
     info "Reading $(basename "${SQL_FILE}")..."
-    php -d memory_limit=1G "${SCRIPT_DIR}/lib/sql_restore.php" prepare "${SQL_FILE}" "${prepared}" "${SQL_INVENTORY}" \
+    run_tool_php sql_restore.php prepare "${SQL_FILE}" "${prepared}" "${SQL_INVENTORY}" \
         || die "Could not read the database dump in ${BACKUP_FILE} (see above). Nothing was changed: the database and uploads/ are as they were."
     SQL_FILE="${prepared}"
 }
@@ -388,7 +388,7 @@ prepare_uploads() {
     local src="${EXTRACT_DIR}/uploads"
     [[ -e "${src}" || -L "${src}" ]] || return 0
     [[ -d "${src}" && ! -L "${src}" ]] || die "uploads in ${BACKUP_FILE} is not a directory. Nothing was changed."
-    SKIPPED_UPLOADS="$(php "${SCRIPT_DIR}/lib/upload_guard.php" sanitize "${src}" "${EXTRACT_DIR}/upload-guards.json")" \
+    SKIPPED_UPLOADS="$(run_tool_php upload_guard.php sanitize "${src}" "${EXTRACT_DIR}/upload-guards.json")" \
         || die "Could not check the uploads in ${BACKUP_FILE} (see above). Nothing was changed: the database and uploads/ are as they were."
     report_skipped_uploads
 }
@@ -404,14 +404,14 @@ report_skipped_uploads() {
 # check_database(defaults_file, database, with_rows): prints what the backup lists and ${database} does not have; non-zero when anything is wrong.
 check_database() {
     local defaults_file="$1" db="$2" with_rows="$3" actual counts
-    actual="$(php "${SCRIPT_DIR}/lib/sql_restore.php" query objects | mysql --defaults-extra-file="${defaults_file}" -N -r "${db}")" || return 1
+    actual="$(run_tool_php sql_restore.php query objects | mysql --defaults-extra-file="${defaults_file}" -N -r "${db}")" || return 1
     if [[ "${with_rows}" -eq 1 ]]; then
         # A missing table would make the count query fail, so it only runs once every object is there.
-        php "${SCRIPT_DIR}/lib/sql_restore.php" check "${SQL_INVENTORY}" "--snapshot=${EXTRACT_DIR}/table-snapshot.json" <<< "${actual}" || return 1
-        counts="$(php "${SCRIPT_DIR}/lib/sql_restore.php" query rows "${SQL_INVENTORY}" | mysql --defaults-extra-file="${defaults_file}" -N -r "${db}")" || return 1
+        run_tool_php sql_restore.php check "${SQL_INVENTORY}" "--snapshot=${EXTRACT_DIR}/table-snapshot.json" <<< "${actual}" || return 1
+        counts="$(run_tool_php sql_restore.php query rows "${SQL_INVENTORY}" | mysql --defaults-extra-file="${defaults_file}" -N -r "${db}")" || return 1
         actual+=$'\n'"${counts}"
     fi
-    php "${SCRIPT_DIR}/lib/sql_restore.php" check "${SQL_INVENTORY}" "--snapshot=${EXTRACT_DIR}/table-snapshot.json" <<< "${actual}"
+    run_tool_php sql_restore.php check "${SQL_INVENTORY}" "--snapshot=${EXTRACT_DIR}/table-snapshot.json" <<< "${actual}"
 }
 
 # write_client_file(path, user, password, host): a 0600 mysql defaults file for the database server in config.php.
@@ -474,7 +474,7 @@ test_import() {
     local app_file test_file privileges password
     app_file="$(mktemp)"; register_tmpfile "${app_file}"
     write_client_file "${app_file}" "${DB_USER}" "${DB_PASS}" "${DB_HOST}"
-    privileges="$(mysql --defaults-extra-file="${app_file}" -N -r -e "SHOW GRANTS" | php "${SCRIPT_DIR}/lib/sql_restore.php" privileges "${DB_NAME}")" \
+    privileges="$(mysql --defaults-extra-file="${app_file}" -N -r -e "SHOW GRANTS" | run_tool_php sql_restore.php privileges "${DB_NAME}")" \
         || die "Could not read the privileges of database account '${DB_USER}'. ${how}"
     [[ -n "${privileges}" ]] || die "Database account '${DB_USER}' holds no privileges on '${DB_NAME}'. ${how}"
 
@@ -505,7 +505,7 @@ ensure_app_grants() {
     local defaults_file="$1" grants missing account
     [[ "${DB_HOST}" == "localhost" || "${DB_HOST}" == "127.0.0.1" ]] || return 0
     grants="$(mysql --defaults-extra-file="${defaults_file}" -N -r -e "SHOW GRANTS")" || return 0
-    missing="$(php "${SCRIPT_DIR}/lib/sql_restore.php" missing "${DB_NAME}" <<< "${grants}")" || return 0
+    missing="$(run_tool_php sql_restore.php missing "${DB_NAME}" <<< "${grants}")" || return 0
     [[ -n "${missing}" ]] || return 0
     account="$(mysql --defaults-extra-file="${defaults_file}" -N -r -e "SELECT CURRENT_USER()")" || return 0
     [[ "${account}" != *[\'\\]* && "${account}" == *@* ]] || return 0
