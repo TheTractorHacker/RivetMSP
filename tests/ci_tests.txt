@@ -5,6 +5,7 @@ tests/config_admin_pages_http.php
 tests/core_pending_migrations_i95.php
 tests/csat_note_text.php
 tests/db_hot_query_indexes_i96.php
+tests/it_sec_xss_modal_js.js
 tests/linux_fleet_http.php
 tests/linux_fleet_model.php
 tests/linux_fleet_page.php
@@ -48,6 +49,7 @@ tests/msp_ds2_66.php
 tests/msp_ds2_67.php
 tests/msp_ds2_77.php
 tests/msp_ds2_91.php
+tests/msp_ds2_95.sh
 tests/msp_ds2_97.php
 tests/msp_ds2_98.php
 tests/msp_ds2_migration_141.php
@@ -130,6 +132,8 @@ tests/msp_ds_29_kb_list_scope.php
 tests/msp_ds_2_cron_overdue_once.php
 tests/msp_ds_30_modal_client_and_service_links.php
 tests/msp_ds_33_inbound_routing.php
+tests/msp_ds_34_deploy_root_exec.sh
+tests/msp_ds_34_trusted_tooling.sh
 tests/msp_ds_35_ach_processing_reported.php
 tests/msp_ds_36_pax8_one_invoice_per_client.php
 tests/msp_ds_38_credential_restore_sql.php
@@ -192,18 +196,25 @@ tests/msp_ds_login_throttle.php
 tests/msp_ds_mobile_contract_me_search.php
 tests/msp_ds_regressions_5_73_83_137.php
 tests/msp_ds_review_R10_stripe_minor_sites.php
+tests/msp_ds_review_R11_table_snapshot_stage.sh
+tests/msp_ds_review_R12_git_hooks_off.sh
 tests/msp_ds_review_R13_barcode_clamps.php
 tests/msp_ds_review_R14_edit_ticket_rotate.php
 tests/msp_ds_review_R15_negative_line.php
 tests/msp_ds_review_R16_api_time_worked.php
 tests/msp_ds_review_R17_calendar_client_scope.php
 tests/msp_ds_review_R18_R19_profile_identity.php
+tests/msp_ds_review_R1_ajax_json_callers.js
 tests/msp_ds_review_R20_editor_upload_permission.php
 tests/msp_ds_review_R22_R23_admin_reauth.php
 tests/msp_ds_review_R24_R25_R26_R27_api.php
 tests/msp_ds_review_R29_webhook_foreign_intent.php
+tests/msp_ds_review_R2_sidecar_symlink.sh
 tests/msp_ds_review_R30_R31_portal_session.php
 tests/msp_ds_review_R32_R33_portal_claim.php
+tests/msp_ds_review_R34_tooling_exec_bit.sh
+tests/msp_ds_review_R3_vendor_scripts_not_root.sh
+tests/msp_ds_review_R4_pg_env_real_output.sh
 tests/msp_ds_review_R5_plaintext_autoload.php
 tests/msp_ds_review_R6_recurring_edit_preselect.php
 tests/msp_ds_review_R7_R21_csv_roundtrip.php
@@ -212,9 +223,15 @@ tests/msp_ds_review_R9_vault_row_soft.php
 tests/msp_ds_review_RR10_change_client_rotate.php
 tests/msp_ds_review_RR11_calendar_edit_client_scope.php
 tests/msp_ds_review_RR12_edit_user_2fa_reauth.php
+tests/msp_ds_review_RR1_web_user_failopen.sh
+tests/msp_ds_review_RR2_git_tree_trusted.sh
+tests/msp_ds_review_RR3_sidecar_fifo_device.sh
+tests/msp_ds_review_RR4_restore_symlinks.sh
+tests/msp_ds_review_RR5_string_callers.js
 tests/msp_ds_review_RR6_bulk_gate_once.php
 tests/msp_ds_review_RR7_RR8_pdf_sanitizer.php
 tests/msp_ds_review_RR9_portal_doc_render_time.php
+tests/msp_ds_review_entry_hooks_and_sudoers.sh
 tests/msp_ds_xss_test.php
 tests/msp_exec_hardening_rc80.php
 tests/msp_m3_1.php
@@ -289,6 +306,7 @@ tests/msp_rt1121_data_3_5_uploads.php
 tests/msp_rt1121_data_4_htaccess_parity.php
 tests/msp_rt1121_data_6_html_headers.php
 tests/msp_rt1121_data_7_credential_restore_grammar.php
+tests/msp_rt1121_modal_url.js
 tests/msp_rt1121_money_1.php
 tests/msp_rt1121_money_2.php
 tests/msp_rt1121_money_3.php
@@ -354,6 +372,7 @@ tests/msp_setup_restore_drill.php
 tests/msp_setup_restore_zip_pass.php
 tests/msp_ticket_attachment_scope.php
 tests/msp_ticket_attachment_serve_core.php
+tests/prefix_apostrophe_http.php
 tests/rmm_alert_ticket_text.php
 tests/rmm_asset_panel_lazy_trends.php
 tests/rmm_assets_nav_http.php
@@ -387,3 +406,4 @@ tests/security_wazuh_global_http.php
 tests/security_wazuh_http.php
 tests/security_wazuh_status_scratch.php
 tests/ticket_change_client_contacts.php
+tests/update_fpm_unit.sh

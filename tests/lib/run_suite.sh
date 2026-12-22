@@ -59,6 +59,8 @@ run_one() {
     # the command is on the "// Run: ..." line, or on the next comment line when "Run:" ends one ("// ... Run:" then "//   SCRATCH_TABLES=... php ...")
     line="$(awk '/^\/\/ Run: /{sub(/^\/\/ Run: /,""); print; exit} /^\/\/.*Run:[[:space:]]*$/{getline; sub(/^\/\/[[:space:]]*/,""); print; exit}' "$t" | sed -E 's#[[:space:]]{2,}\(.*$##')"
     if [[ -n "$line" ]]; then out="$(timeout 1800 bash -c "$line" 2>&1)"; rc=$?
+    elif [[ "$t" == *.sh ]]; then out="$(timeout 1800 bash "$t" 2>&1)"; rc=$?
+    elif [[ "$t" == *.js ]]; then out="$(timeout 1800 node "$t" 2>&1)"; rc=$?
     else
         out="$(timeout 1800 php "$t" 2>&1)"; rc=$?
         if [[ $rc -eq 2 ]]; then out="$(timeout 1800 bash tests/lib/with_scratch_db.sh php "$t" 2>&1)"; rc=$?; fi

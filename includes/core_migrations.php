@@ -20,6 +20,8 @@ if (!function_exists('rivetmspCoreMigrationsPending')) {
                 new \RivetCore\Support\SystemClock()
             ))->pending();
         } catch (\Throwable $e) {
+            error_log('Could not check for pending RivetCore migrations: ' . $e->getMessage());
+
             return null;
         }
     }
