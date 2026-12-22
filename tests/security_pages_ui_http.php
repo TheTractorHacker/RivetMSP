@@ -71,21 +71,58 @@ $q("UPDATE endpoint_agent_devices SET last_checkin_at = NOW() - INTERVAL 9 DAY W
 $ok('computers link to the computer and say when it was last seen', str_contains($b, '/agent/rmm_agent_device.php?device_id=1#rmm-patches') && str_contains($text($b), 'last seen 9 d'));
 preg_match('/<ul class="secx-hosts">.*?<\/ul>/s', $b, $list);
 $ok('computers are sorted by client', strpos($list[0] ?? '', 'alpha-pc') !== false && strpos($list[0], 'alpha-pc') < strpos($list[0], 'zulu-pc'));
-$ok('each system update can be approved from its row', str_contains($b, 'action="/agent/post/rmm_patch.php"') && str_contains($b, 'name="update_ids[]" value="100"'));
+$ok('each system update can be approved from its row', str_contains($b, 'action="/agent/post/rmm_patch.php"') && str_contains($b, 'name="update_id" value="100"'));
 $q("INSERT INTO user_roles SET role_id = 4, role_name = 'ViewOnly', role_is_admin = 0, role_description = ''");
 $q("INSERT INTO user_role_permissions SET user_role_id = 4, module_id = $mod, user_role_permission_level = 1");
 $view = scratchMkUser($app, 'Vic', 'vic@scratch.test', $pw); $q("UPDATE users SET user_role_id = 4 WHERE user_id = $view");
 scratchHttp($app, 'POST', '/login.php', ['login' => 1, 'email' => 'vic@scratch.test', 'password' => $pw], 'vic');
 [, , $b] = $get('/agent/security_apps.php', 'vic');
-$ok('a person who may only look gets no approve button', str_contains($b, 'Shared cumulative update') && !str_contains($b, 'name="update_ids[]"') && !str_contains($b, 'Approve updates'));
+$ok('a person who may only look gets no approve button', str_contains($b, 'Shared cumulative update') && !str_contains($b, 'name="update_id"') && !str_contains($b, 'Approve updates'));
 
-$ok('approving without a chosen client says it applies to every client the person sees', str_contains($b = $get('/agent/security_apps.php')[2], 'in every client you can see') && str_contains($get('/agent/security_apps.php?client_id=5')[2], 'in Alpha Co that is missing it'));
 
-// the row button really approves, through the same handler as Patch approvals
-preg_match('/name="csrf_token" value="([^"]+)"/', $get('/agent/security_apps.php')[2], $cc);
-$r = scratchHttp($app, 'POST', '/agent/post/rmm_patch.php', ['csrf_token' => $cc[1] ?? '', 'return' => '/agent/security_apps.php', 'action' => 'approve', 'update_ids' => ['libalpha'], 'client_id' => 5, 'fleet' => 1], 'ada', '127.0.0.1', ['Accept: application/json', 'Referer: ' . $app['base'] . '/agent/security_apps.php'])[2];
-$ok("approve from the row (" . trim(substr($r, 0, 90)) . ')', str_contains($r, '"success":true') && $m->query("SELECT status FROM rmm_patch_available WHERE device_id = 1 AND update_id = 'libalpha'")->fetch_row()[0] === 'approved');
+// the row button approves exactly the computers its row counts: not a retired one, an archived client's, one without a client, or one that appeared since
+preg_match('/name="csrf_token" value="([^"]+)"/', $get('/agent/security_apps.php')[2], $cc); $csrf = $cc[1] ?? '';
+$q("INSERT INTO clients SET client_id = 7, client_name = 'Old Archived', client_created_at = NOW(), client_archived_at = NOW()");
+foreach ([[10, 7, 'old-pc'], [11, 0, 'nobody-pc'], [12, 5, 'late-pc']] as [$d, $c, $h]) { $q("INSERT INTO endpoint_agent_devices SET device_id = $d, install_id = UUID(), hostname = '$h', client_id = $c, link_state = 'linked', first_seen_at = NOW()"); }
+foreach ([[10, 7], [11, 0]] as [$d, $c]) { $patch($d, $c, 'libalpha', 'Alpha low update', 'low'); }
+$form = static function (string $html, string $u): array {
+    preg_match_all('/<form method="post" action="\/agent\/post\/rmm_patch\.php".*?<\/form>/s', $html, $forms);
+    foreach ($forms[0] as $f) {
+        if (str_contains($f, 'name="update_id" value="' . $u . '"')) {
+            preg_match_all('/name="([a-z_]+)" value="([^"]*)"/', $f, $in);
+            preg_match('/data-rmm-confirm="([^"]*)"/', $f, $say);
+            return [array_combine($in[1], $in[2]), html_entity_decode($say[1] ?? '')];
+        }
+    }
+    return [[], ''];
+};
+$postAs = function (string $who, string $token, array $fields) use (&$app): string {
+    return scratchHttp($app, 'POST', '/agent/post/rmm_patch.php', ['csrf_token' => $token] + $fields, $who, '127.0.0.1', ['Accept: application/json', 'Referer: ' . $app['base'] . '/agent/security_apps.php'])[2];
+};
+$approved = static fn (): array => array_map('intval', array_column($m->query("SELECT device_id FROM rmm_patch_available WHERE update_id = 'libalpha' AND status = 'approved' ORDER BY device_id")->fetch_all(MYSQLI_ASSOC), 'device_id'));
+[$fields, $say] = $form($get('/agent/security_apps.php')[2], 'libalpha');
+$ok("the dialog says how many computers, and that number is what is posted ($say)", str_contains($say, 'on 1 computer') && ($fields['devices'] ?? '') === '1' && str_contains($say, 'in every client you can see'));
+$patch(12, 5, 'libalpha', 'Alpha low update', 'low');   // appears after the page was shown
+$r = $postAs('ada', $csrf, $fields);
+$ok('only the computers the dialog counted are approved (' . implode(',', $approved()) . ")", str_contains($r, '"success":true') && $approved() === [1]);
 $q("UPDATE rmm_patch_available SET status = 'available' WHERE update_id = 'libalpha'");
+// a posted computer that is not on the list for this person is never approved
+$r = $postAs('ada', $csrf, ['devices' => '1,4,10,11'] + $fields);
+$ok('posting other computers adds nothing', $approved() === [1]);
+$q("UPDATE rmm_patch_available SET status = 'available' WHERE update_id = 'libalpha'");
+[, $say] = $form($get('/agent/security_apps.php?client_id=5')[2], 'libalpha');
+$ok('for one client the dialog names it', str_contains($say, 'on 2 computers') && str_contains($say, 'in Alpha Co'));
+$q("DELETE FROM rmm_patch_available WHERE device_id = 12"); $q("DELETE FROM endpoint_agent_devices WHERE device_id = 12");
+// computers that do not agree on what the update is: refused for all clients, as before
+$q("UPDATE rmm_patch_available SET title = 'Something else' WHERE device_id = 2 AND update_id = '100'");
+[$fields] = $form($get('/agent/security_apps.php')[2], '100');
+$r = $postAs('ada', $csrf, $fields);
+$ok('all clients, disagreeing reports: refused (' . substr($r, 0, 80) . ')', str_contains($r, '"success":false') && (int) $m->query("SELECT COUNT(*) FROM rmm_patch_available WHERE update_id = '100' AND status = 'approved'")->fetch_row()[0] === 0);
+$q("UPDATE rmm_patch_available SET title = 'Shared cumulative update' WHERE device_id = 2 AND update_id = '100'");
+scratchHttp($app, 'POST', '/login.php', ['login' => 1, 'email' => 'vic@scratch.test', 'password' => $pw], 'vic2');
+preg_match('/name="csrf_token" value="([^"]+)"/', $get('/agent/security_findings.php', 'vic2')[2], $vc);
+$r = $postAs('vic2', $vc[1] ?? '', ['action' => 'approve_listed', 'update_id' => 'libalpha', 'client_id' => 0, 'devices' => '1']);
+$ok('a person who may only look cannot approve', !str_contains($r, '"success":true') && $approved() === []);
 
 $ok('on a phone the number says what it counts', str_contains($get('/agent/security_apps.php')[2], '<span class="d-md-none"> computers</span>'));
 
@@ -113,6 +150,12 @@ $v(1, 'Zip Tool', 'CVE-1'); $v(2, 'zip tool ', 'CVE-2');
 [, , $b] = $get('/agent/security_apps.php');
 preg_match_all('/<span hidden>([^<]*)<\/span>/', $b, $hidden);
 $ok('both computers are behind the one app', (bool) array_filter($hidden[1], static fn (string $h): bool => str_contains($h, 'alpha-pc') && str_contains($h, 'zulu-pc') && !str_contains($h, 'srv')) && substr_count($b, 'data-title="Zip Tool') + substr_count($b, 'data-title="zip tool') === 1);
+// the list of vulnerable apps stops at 100: then the headline says "at least"
+for ($i = 0; $i < 101; $i++) { $v(1, "App $i", "MANY-$i"); }
+$t = $text($get('/agent/security_apps.php')[2]);
+$ok('at 100 vulnerable apps: "at least"', preg_match('/At least \d+ items need updating on at least \d+ computer/', $t) === 1);
+$q("DELETE FROM rmm_vuln_finding WHERE advisory_id LIKE 'MANY-%'");
+
 $features($base);
 [$st, , $b] = $get('/agent/security_apps.php');
 $ok("nothing feeds the list: says what to switch on, no empty table ($st)", $st === 200 && str_contains($b, 'Nothing can be listed yet') && !str_contains($b, 'sec-apps'));

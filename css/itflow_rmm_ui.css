@@ -368,3 +368,6 @@ body.rmmx-drawer-open { overflow: hidden; }
 /* Small pickers: the text stops before the arrow. */
 .rmmx-client-picker select.form-select, .rmmx-dt select.form-select-sm[name="group"] { padding-right: 2.25rem !important; text-overflow: ellipsis; }
 .rmmx-dt select.form-select-sm[name="group"] { min-width: 10.5rem; }
+/* The confirm dialog must be above the row drawer (z-index 1080), or a confirm asked from inside the drawer opens behind it. */
+#rmmAutoConfirm.modal { z-index: 1095; }
+body.rmmx-drawer-open:has(#rmmAutoConfirm.show) .modal-backdrop { z-index: 1090; }

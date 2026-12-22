@@ -16,7 +16,7 @@ const RIVET_SEC_APP_SEVERITY = [4 => 'critical', 3 => 'high', 2 => 'medium', 1 =
  */
 function rivetSecAppsData(array $ctx, int $clientId): array
 {
-    $out = ['items' => [], 'notes' => [], 'errors' => [], 'capped' => false, 'sources' => 0];
+    $out = ['items' => [], 'notes' => [], 'errors' => [], 'capped' => false, 'capped_vulns' => false, 'sources' => 0];
     $client = $clientId > 0 ? ['client_id' => (string) $clientId] : [];
 
     if (!rivetRmmFeatureOn('patching', $ctx['mysqli'])) {
@@ -47,6 +47,7 @@ function rivetSecAppsData(array $ctx, int $clientId): array
         if (!$r['ok']) {
             $out['errors'][] = 'Vulnerable applications could not be read. ' . (string) $r['error'];
         } else {
+            $out['capped_vulns'] = count((array) ($r['data']['top_software'] ?? [])) >= 100;   // Core returns at most 100
             foreach ((array) ($r['data']['top_software'] ?? []) as $x) {
                 $out['items'][] = ['source' => 'vulns', 'key' => (string) $x['software_name'], 'name' => (string) $x['software_name'], 'ref' => '',
                     'rank' => (int) ($x['severity_rank'] ?? 0), 'exploited' => !empty($x['exploited']), 'computers' => (int) $x['devices'], 'reboot' => false];
@@ -103,6 +104,65 @@ function rivetSecAppsComputers(\mysqli $mysqli, array $items, array $clientIds, 
                 'asset_id' => (int) $x['asset_id'], 'version' => (string) $x['v'], 'seen' => $x['last_checkin_at']];
         }
     }
+
+    return $out;
+}
+
+/**
+ * Approve one update on exactly the computers its row counted: those the page showed (`$posted`) that are still on this person's list. A computer that is retired,
+ * belongs to an archived client or to none, or appeared since the page was shown is not touched. One call to Core per client when that reaches the same computers,
+ * else one per computer; Core checks the right, records and applies the second-person rule in each.
+ *
+ * @param list<int> $posted
+ * @return array{ok:bool,error:string,approved:int,pending:int,listed:int}
+ */
+function rivetSecAppsApprove(array $ctx, string $updateId, int $clientId, array $posted): array
+{
+    $mysqli = $ctx['mysqli'];
+    $out = ['ok' => false, 'error' => '', 'approved' => 0, 'pending' => 0, 'listed' => 0];
+    $clients = rivetRmmPatchClients($mysqli, $ctx['uid']);
+    $scope = $clientId > 0 ? (isset($clients[$clientId]) ? [$clientId] : []) : array_keys($clients);
+    $found = rivetSecAppsComputers($mysqli, [['source' => 'updates', 'key' => $updateId]], $scope)['by']['updates|' . rivetSecAppsKey($updateId)] ?? [];
+    $targets = array_intersect_key($found, array_flip($posted));
+    if ($targets === []) {
+        $out['error'] = 'None of the listed computers is still missing this update.';
+
+        return $out;
+    }
+    $out['listed'] = count($targets);
+    $id = "'" . mysqli_real_escape_string($mysqli, $updateId) . "'";
+    $in = implode(',', array_map('intval', array_keys($targets)));
+    if ($clientId === 0) {
+        // Core refuses an approval for all clients when computers do not agree on what the update is; approving client by client must not skip that
+        $r = mysqli_query($mysqli, "SELECT DISTINCT kind, title, kb, severity FROM rmm_patch_available WHERE update_id = $id AND status = 'available' AND device_id IN ($in)");
+        if (!$r || mysqli_num_rows($r) > 1) {
+            $out['error'] = 'The computers do not agree on what this update is (title, kind, KB or severity). Choose a client and approve it there.';
+
+            return $out;
+        }
+    }
+    $byClient = [];
+    foreach ($targets as $d) {
+        $byClient[$d['client_id']][] = $d['device_id'];
+    }
+    foreach ($byClient as $cid => $devices) {
+        // every computer a client-wide approval of this update would reach (Core also takes declined and failed ones, retired computers included)
+        $r = mysqli_query($mysqli, "SELECT device_id FROM rmm_patch_available WHERE update_id = $id AND client_id = " . (int) $cid . " AND status IN ('available','declined','failed')");
+        $reach = $r ? array_map('intval', array_column(mysqli_fetch_all($r, MYSQLI_ASSOC), 'device_id')) : [];
+        $same = array_diff($reach, $devices) === [] && array_diff($devices, $reach) === [];
+        foreach ($same ? [['client_id' => (int) $cid, 'n' => count($devices)]] : array_map(static fn (int $d): array => ['device_id' => $d, 'n' => 1], $devices) as $call) {
+            $n = $call['n'];
+            unset($call['n']);
+            $a = rivetRmmPatchApi($ctx, 'POST', ['patches', 'approve'], [], ['update_ids' => [$updateId]] + $call);
+            if (!$a['ok']) {
+                $out['error'] = $a['error'] !== '' ? $a['error'] : 'The update could not be approved.';
+
+                return $out;
+            }
+            $out[($a['data']['state'] ?? '') === 'pending_approval' ? 'pending' : 'approved'] += $n;
+        }
+    }
+    $out['ok'] = true;
 
     return $out;
 }
@@ -189,10 +249,11 @@ function rivetSecAppsPage(array $ctx, array $clients, int $clientId): string
         $name = rmmH($i['name']) . ($i['exploited'] ? ' <span class="badge text-bg-danger">Exploited now</span>' : '') . '<div class="small text-muted">' . rmmH(implode(' · ', array_filter([$i['ref'], $i['reboot'] ? 'Needs a restart' : '']))) . '</div>';
         $name .= '<span hidden>' . rmmH(implode(' ', array_column($behind, 'hostname'))) . '</span>';   // the table search reads the row's text: a computer name finds its rows
         $act = '';
-        if ($approve && $i['source'] === 'updates') {
+        if ($approve && $i['source'] === 'updates' && !$i['atleast'] && $behind !== []) {   // a list that was cut cannot say which computers it would reach
             $scope = $clientId > 0 ? 'in ' . ($clients[$clientId] ?? 'the chosen client') : 'in every client you can see';
-            $act = rivetRmmAutoActionForm(RIVET_RMM_PATCH_HANDLER, 'approve', ['update_ids[]' => $i['key'], 'client_id' => $clientId, 'fleet' => 1], $ctx['csrf'], $return, 'Approve', 'btn btn-sm btn-outline-success',
-                'Approve "' . $i['name'] . '" on every computer ' . $scope . ' that is missing it? A second person may be asked to confirm if a policy requires it.');
+            $count = count($behind) . (count($behind) === 1 ? ' computer' : ' computers');
+            $act = rivetRmmAutoActionForm(RIVET_RMM_PATCH_HANDLER, 'approve_listed', ['update_id' => $i['key'], 'client_id' => $clientId, 'devices' => implode(',', array_keys($behind))], $ctx['csrf'], $return, 'Approve', 'btn btn-sm btn-outline-success',
+                'Approve "' . $i['name'] . '" on ' . $count . ' ' . $scope . '? A second person may be asked to confirm if a policy requires it.');
         }
         $cells = [$pill, $name, '<strong>' . ($i['atleast'] ? 'at least ' : '') . (int) $i['computers'] . '</strong><span class="d-md-none"> ' . ((int) $i['computers'] === 1 ? 'computer' : 'computers') . '</span>', rmmH(RIVET_SEC_APP_SOURCES[$i['source']])];
         if ($approve) {
@@ -203,11 +264,12 @@ function rivetSecAppsPage(array $ctx, array $clients, int $clientId): string
             'detail' => '<div class="mb-2">' . $pill . '</div><p class="fw-semibold">' . rmmH($i['name']) . '</p><h3 class="h6">Computers</h3>' . $hosts . ($act !== '' ? '<div class="mt-3">' . $act . '</div>' : ''), 'title' => $i['name'],
             'class' => $i['exploited'] || $i['rank'] === 4 ? 'rmmx-row-crit' : ''];
     }
-    $o .= '<p class="secx-headline">' . count($rows) . (count($rows) === 1 ? ' item needs' : ' items need') . ' updating on ' . ($computers['cut'] !== [] ? 'at least ' : '') . count($all) . (count($all) === 1 ? ' computer' : ' computers')
+    $more = $data['capped'] || $data['capped_vulns'] || $computers['cut'] !== [];
+    $o .= '<p class="secx-headline">' . ($more ? 'At least ' : '') . count($rows) . (count($rows) === 1 && !$more ? ' item needs' : ' items need') . ' updating on ' . ($more ? 'at least ' : '') . count($all) . (count($all) === 1 ? ' computer' : ' computers')
         . ($crit > 0 ? ', <span class="text-danger">' . $crit . ' critical</span>' : '') . '.</p>';
     $o .= rmmxDataTable(['stack' => true, 'id' => 'sec-apps', 'label' => 'items', 'per_page' => 25, 'rows' => $rows, 'search' => 'Search apps, updates, computers...',
         'cols' => array_merge([['label' => 'Severity', 'sort' => 'num'], ['label' => 'App or update', 'sort' => 'text', 'class' => 'rmmx-msg'], ['label' => 'Computers', 'sort' => 'num'], ['label' => 'Source', 'sort' => 'text', 'hide' => true]], $approve ? [['label' => 'Actions']] : []),
         'filters' => [['key' => 'severity', 'label' => 'Severity', 'options' => array_combine(RIVET_SEC_SEVERITIES, array_map('ucfirst', RIVET_SEC_SEVERITIES))], ['key' => 'source', 'label' => 'Source', 'options' => RIVET_SEC_APP_SOURCES]]]);
 
-    return $o . ($approve ? rivetRmmAutoConfirmModal() : '') . ($data['capped'] ? '<p class="small text-muted">Only the first 500 system updates are shown.</p>' : '');
+    return $o . ($approve ? rivetRmmAutoConfirmModal() : '') . ($data['capped'] ? '<p class="small text-muted">Only the first 500 system updates are shown.</p>' : '') . ($data['capped_vulns'] ? '<p class="small text-muted">Only the first 100 vulnerable applications are shown.</p>' : '');
 }

@@ -36,6 +36,14 @@ switch ($action) {
         $r = $api('POST', [$dev, 'patches', 'scan']);
         rivetRmmAutoDone($r, !empty($r['data']['skipped']) ? 'A scan is already waiting for this device.' : 'Scan requested. The device answers at its next check-in. Nothing is downloaded or installed.', $ret);
 
+    case 'approve_listed':   // Security > Apps to update: the computers its row counted, no others
+        require_once $_SERVER['DOCUMENT_ROOT'] . '/includes/security_apps.php';
+        $posted = array_values(array_filter(array_map('intval', explode(',', rivetRmmAutoStr('devices', 200000))), static fn (int $i): bool => $i > 0));
+        $a = rivetSecAppsApprove($ctx, rivetRmmAutoStr('update_id', 120), max(0, rivetRmmAutoInt('client_id') ?? 0), $posted);
+        $done = ($a['approved'] > 0 ? 'Approved on ' . $plural($a['approved'], 'computer') . '.' : '')
+            . ($a['pending'] > 0 ? ' Sent for approval on ' . $plural($a['pending'], 'computer') . '; a second person has to confirm it under Approvals.' : '');
+        rivetRmmAutoDone($a['ok'] ? ['ok' => true] : ['ok' => false, 'status' => 422, 'error' => trim($done . ' ' . $a['error'])], trim($done), $ret);
+
     case 'approve':
     case 'decline':
         $ids = rivetRmmPatchPostIds('update_ids', 200);
