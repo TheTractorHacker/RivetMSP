@@ -1243,7 +1243,7 @@ function rivetSecAgentsPage(array $vm, array $ctx, array $clients, bool $manage,
                 'detail' => rivetSecDl(['Agent' => rmmH((string) ($a['name'] ?? '')), 'Agent id' => rmmH((string) ($a['id'] ?? '')), 'Status' => rivetSecAgentStatusPill($stt), 'Last keep-alive' => rmmxWhen($a['last_keep_alive'] ?? null), 'Address' => rmmH((string) ($a['ip'] ?? '')), 'System' => rmmH((string) ($a['os'] ?? '')), 'Version' => rmmH((string) ($a['version'] ?? '')), 'Groups' => rmmH($grp), 'Computer' => $comp])
                     . rivetSecExtraFields($a, ['name', 'id', 'status', 'last_keep_alive', 'ip', 'os', 'version', 'device_id']), 'title' => (string) ($a['name'] ?? 'Agent')];
         }
-        $o .= '<div class="card-body">' . rmmxDataTable(['id' => 'sec-agents', 'label' => 'agents', 'cols' => $cols, 'rows' => $rows, 'search' => 'Search agent, address, group...',
+        $o .= '<div class="card-body">' . rmmxDataTable(['stack' => true, 'id' => 'sec-agents', 'label' => 'agents', 'cols' => $cols, 'rows' => $rows, 'search' => 'Search agent, address, group...',
             'filters' => [['key' => 'status', 'label' => 'Status'], ['key' => 'linked', 'label' => 'Computer', 'options' => ['linked' => 'Linked', 'unlinked' => 'Not linked']], ['key' => 'os', 'label' => 'System']]]) . '</div></div>' . ($vm['capped'] ? '<p class="small text-muted">Showing the first 500 agents.</p>' : '');
     }
     $o .= '<div class="card mb-3"><div class="card-header"><h4 class="card-title mb-0">Groups</h4></div><div class="card-body">';
