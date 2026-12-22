@@ -186,6 +186,8 @@ runs one), backups, and updates. If you'd rather install manually or use the ups
 [official docs](https://docs.itflow.org/installation) — after installing that way, replace the files
 with this fork's content or clone this repo directly into your web root.
 
+Lost a server? See [What to do when the server is gone](docs/RECOVER_A_LOST_SERVER.md).
+
 Either way, `deploy/backup.sh` (encrypted, scheduled) is the disaster-recovery path, with
 `deploy/restore.sh` as its counterpart for standing a fresh box back up from one of those backups — see
 [`deploy/README.md`](deploy/README.md#restoresh).
