@@ -152,6 +152,13 @@ if (in_array($action, ['wazuh_link_restore', 'wazuh_link_discard'], true)) {
     $r = rivetSecApi($ctx, 'POST', ['wazuh', 'hidden_links', $dev, $op], [], ['client_id' => $client]);
     rivetRmmAutoDone($r, $op === 'restore' ? 'Restored. The link and its findings are shown again.' : 'Discarded.', $ret);
 }
+if ($action === 'wazuh_link_by_hand') {
+    // RivetCore rc.91: an administrator picks the agent of a computer, the way out when a restore or a confirmation is refused. Core checks and audits it.
+    $dev = rivetRmmAutoInt('device_id') ?? 0;
+    $agent = rivetRmmAutoStr('agent_id', 64);
+    $r = rivetSecApi($ctx, 'POST', ['wazuh', 'devices', $dev, 'link'], [], ['client_id' => $client, 'agent_id' => $agent]);
+    rivetRmmAutoDone($r, 'Linked. Findings arrive with the next sync.', $ret);
+}
 if ($action === 'wazuh_accept_rebuild') {
     $r = rivetSecApi($ctx, 'POST', ['wazuh', 'accept_rebuild'], [], ['client_id' => $client]);
     rivetRmmAutoDone($r, 'Accepted. ' . (int) ($r['data']['adopted'] ?? 0) . ' links taken over, ' . (int) ($r['data']['waiting'] ?? 0) . ' waiting under Hidden links. Sync now to import again.', $ret);

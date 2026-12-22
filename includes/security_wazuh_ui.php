@@ -146,6 +146,39 @@ function rivetSecWazuhAllPage(array $ctx, array $clients): string
 
 // ---------------------------------------------------------------- company-wide decisions (administrators)
 
+const RIVET_SEC_WAZUH_HAND_HELP = 'Computers with the same name at two clients (for example two called dc01) are never matched on their own after a rebuild: link each by hand. A link made before names were stored cannot be restored, only linked by hand.';
+
+/** What the Wazuh server lists under this row's agent id now (Core's current_agent_* fields, administrators only). */
+function rivetSecWazuhNow(array $x): string
+{
+    $state = (string) ($x['current_agent_state'] ?? 'unknown');
+    $name = (string) ($x['current_agent_name'] ?? '');
+    $ip = (string) ($x['current_agent_ip'] ?? '');
+    $agent = $name !== '' ? rmmH($name) . ($ip !== '' ? ' <span class="small text-muted">' . rmmH($ip) . '</span>' : '') : '';
+    [$class, $words] = match ($state) {
+        'same' => ['text-muted', 'Same computer'],
+        'different' => ['text-danger fw-semibold', 'This agent is a different computer now'],
+        'gone' => ['text-warning', 'Not on the server any more'],
+        default => ['text-muted', 'Could not be compared'],
+    };
+
+    return ($agent !== '' ? $agent . '<br>' : '') . '<span class="small ' . $class . '">' . $words . '</span>';
+}
+
+/** "Link by hand": offered only when the server's current name for the agent can be shown before asking. */
+function rivetSecWazuhByHand(array $ctx, array $x, string $client, string $host, string $return): string
+{
+    $name = (string) ($x['current_agent_name'] ?? '');
+    if ($name === '' || ($x['current_agent_state'] ?? '') === 'gone') {
+        return '';
+    }
+    $ip = (string) ($x['current_agent_ip'] ?? '');
+    $ask = 'Link by hand? Client: ' . $client . '. Computer: ' . $host . '. Wazuh agent: ' . $name . ' (' . ($ip !== '' ? $ip : 'no address') . ').'
+        . (($x['current_agent_state'] ?? '') === 'different' ? ' This agent is a different computer now than the one linked before.' : '') . ' Only link it if it really is this computer.';
+
+    return ' ' . rivetRmmAutoActionForm('security', 'wazuh_link_by_hand', ['client_id' => (int) $x['client_id'], 'device_id' => (int) $x['device_id'], 'agent_id' => (string) $x['agent_id']], $ctx['csrf'], $return, 'Link by hand', 'btn btn-sm btn-outline-primary', $ask);
+}
+
 const RIVET_SEC_WAZUH_VIEWS = ['connection' => 'Connection', 'suggestions' => 'To confirm', 'groups' => 'Group mapping', 'hidden' => 'Hidden links'];
 
 function rivetSecWazuhViewTabs(string $current): string
@@ -172,7 +205,7 @@ function rivetSecWazuhDecisionsPage(array $ctx, array $clients, string $view): s
         return $r['ok'] ? [(array) ($r['data']['items'] ?? []), ''] : [[], $r['error'] !== '' ? $r['error'] : 'That could not be read.'];
     };
     if ($view === 'suggestions') {
-        $o .= '<h3 class="h5">Agents and computers to confirm</h3><p>Nothing is linked until you choose Link. A pair you turned down stays here, so it can still be linked.</p>';
+        $o .= '<h3 class="h5">Agents and computers to confirm</h3><p>Nothing is linked until you choose Link. A pair you turned down stays here, so it can still be linked.</p><p class="text-muted small">' . RIVET_SEC_WAZUH_HAND_HELP . '</p>';
         foreach (['pending' => 'Waiting', 'rejected' => 'Turned down'] as $st => $title) {
             [$items, $error] = $read(['wazuh', 'suggestions'], ['state' => $st]);
             $o .= '<h3 class="h5 mt-3">' . $title . '</h3>';
@@ -184,15 +217,16 @@ function rivetSecWazuhDecisionsPage(array $ctx, array $clients, string $view): s
             foreach ($items as $x) {
                 $host = (string) ($x['device_hostname'] ?? '') !== '' ? (string) $x['device_hostname'] : 'Computer #' . (int) $x['device_id'];
                 $acts = rivetRmmAutoActionForm('security', 'wazuh_suggestion_confirm', ['suggestion_id' => (int) $x['id']], $ctx['csrf'], $return, 'Link', 'btn btn-sm btn-outline-success', 'Link Wazuh agent ' . $x['agent_name'] . ' to ' . $host . ' of ' . $name((int) $x['client_id']) . '?');
+                $acts .= rivetSecWazuhByHand($ctx, $x, $name((int) $x['client_id']), $host, $return);
                 if ($st === 'pending') {
                     $acts .= ' ' . rivetRmmAutoActionForm('security', 'wazuh_suggestion_reject', ['suggestion_id' => (int) $x['id']], $ctx['csrf'], $return, 'Do not link', 'btn btn-sm btn-outline-secondary');
                 }
-                $rows[] = ['cells' => [rmmH((string) $x['agent_name']) . ' <span class="small text-muted">' . rmmH((string) $x['agent_id']) . '</span>', rmmH($host), rmmH($name((int) $x['client_id'])), rmmxWhen($x['created_at'] ?? null), $acts],
-                    'sort' => [(string) $x['agent_name'], $host, $name((int) $x['client_id']), strtotime((string) ($x['created_at'] ?? '')) ?: 0, ''], 'filters' => []];
+                $rows[] = ['cells' => [rmmH((string) $x['agent_name']) . ' <span class="small text-muted">' . rmmH((string) $x['agent_id']) . '</span>', rivetSecWazuhNow($x), rmmH($host), rmmH($name((int) $x['client_id'])), rmmxWhen($x['created_at'] ?? null), $acts],
+                    'sort' => [(string) $x['agent_name'], (string) ($x['current_agent_name'] ?? ''), $host, $name((int) $x['client_id']), strtotime((string) ($x['created_at'] ?? '')) ?: 0, ''], 'filters' => []];
             }
             $o .= $rows === [] ? '<p class="text-muted">' . ($st === 'pending' ? 'No pair is waiting.' : 'No pair was turned down.') . '</p>'
                 : rmmxDataTable(['stack' => true, 'id' => 'sec-sug-' . $st, 'label' => 'matches', 'per_page' => 25, 'rows' => $rows, 'search' => 'Search agent, computer, client...',
-                    'cols' => [['label' => 'Wazuh agent', 'sort' => 'text'], ['label' => 'Computer', 'sort' => 'text'], ['label' => 'Client', 'sort' => 'text'], ['label' => 'Since', 'sort' => 'date'], ['label' => 'Decide']]]);
+                    'cols' => [['label' => 'Wazuh agent', 'sort' => 'text'], ['label' => 'On the server now', 'sort' => 'text'], ['label' => 'Computer', 'sort' => 'text'], ['label' => 'Client', 'sort' => 'text'], ['label' => 'Since', 'sort' => 'date'], ['label' => 'Decide']]]);
         }
     } elseif ($view === 'hidden') {
         [$items, $error] = $read(['wazuh', 'hidden_links']);
@@ -204,14 +238,16 @@ function rivetSecWazuhDecisionsPage(array $ctx, array $clients, string $view): s
             $host = (string) ($x['device_hostname'] ?? '') !== '' ? (string) $x['device_hostname'] : 'Computer #' . (int) $x['device_id'];
             $f = ['client_id' => (int) $x['client_id'], 'device_id' => (int) $x['device_id']];
             $why = ($x['reason'] ?? '') === 'identity' ? 'The agent is not the one that was linked' : 'Made before the update';
-            $rows[] = ['cells' => [rmmH((string) $x['agent_name']) . ' <span class="small text-muted">' . rmmH((string) $x['agent_id']) . '</span>', rmmH($host), rmmH($name((int) $x['client_id'])), rmmH($why), (int) $x['findings_hidden'] . ' finding' . ((int) $x['findings_hidden'] === 1 ? '' : 's'),
-                rivetRmmAutoActionForm('security', 'wazuh_link_restore', $f, $ctx['csrf'], $return, 'Restore', 'btn btn-sm btn-outline-success', 'Link Wazuh agent ' . $x['agent_name'] . ' to ' . $host . ' again and show its findings?')
+            $rows[] = ['cells' => [rmmH((string) $x['agent_name']) . ' <span class="small text-muted">' . rmmH((string) $x['agent_id']) . '</span>', rivetSecWazuhNow($x), rmmH($host), rmmH($name((int) $x['client_id'])), rmmH($why), (int) $x['findings_hidden'] . ' finding' . ((int) $x['findings_hidden'] === 1 ? '' : 's'),
+                ((string) $x['agent_name'] === '' ? '<span class="small text-muted">No name was stored: link by hand.</span>'
+                    : rivetRmmAutoActionForm('security', 'wazuh_link_restore', $f, $ctx['csrf'], $return, 'Restore', 'btn btn-sm btn-outline-success', 'Link Wazuh agent ' . $x['agent_name'] . ' to ' . $host . ' again and show its findings?'))
+                . rivetSecWazuhByHand($ctx, $x, $name((int) $x['client_id']), $host, $return)
                 . ' ' . rivetRmmAutoActionForm('security', 'wazuh_link_discard', $f, $ctx['csrf'], $return, 'Discard', 'btn btn-sm btn-outline-danger', 'End this link and resolve its hidden findings? The same pair is not linked again unless you confirm it under Administration > Security connections, To confirm.')],
-                'sort' => [(string) $x['agent_name'], $host, $name((int) $x['client_id']), $why, (int) $x['findings_hidden'], ''], 'filters' => []];
+                'sort' => [(string) $x['agent_name'], (string) ($x['current_agent_name'] ?? ''), $host, $name((int) $x['client_id']), $why, (int) $x['findings_hidden'], ''], 'filters' => []];
         }
-        $o .= $rows === [] ? rmmxEmpty('check-circle', 'Nothing hidden', 'Every link is active.') : '<p>A hidden link and its findings are not shown to anyone and do not count as covered until you decide.</p>'
+        $o .= $rows === [] ? rmmxEmpty('check-circle', 'Nothing hidden', 'Every link is active.') : '<p>A hidden link and its findings are not shown to anyone and do not count as covered until you decide.</p><p class="text-muted small">' . RIVET_SEC_WAZUH_HAND_HELP . '</p>'
             . rmmxDataTable(['stack' => true, 'id' => 'sec-hidden', 'label' => 'hidden links', 'per_page' => 25, 'rows' => $rows, 'search' => 'Search agent, computer, client...',
-                'cols' => [['label' => 'Wazuh agent', 'sort' => 'text'], ['label' => 'Computer', 'sort' => 'text'], ['label' => 'Client', 'sort' => 'text'], ['label' => 'Why', 'sort' => 'text'], ['label' => 'Findings', 'sort' => 'num'], ['label' => 'Decide']]]);
+                'cols' => [['label' => 'Linked as', 'sort' => 'text'], ['label' => 'On the server now', 'sort' => 'text'], ['label' => 'Computer', 'sort' => 'text'], ['label' => 'Client', 'sort' => 'text'], ['label' => 'Why', 'sort' => 'text'], ['label' => 'Findings', 'sort' => 'num'], ['label' => 'Decide']]]);
     } else {
         [$map, $error] = $read(['wazuh', 'group_mappings']);
         if ($error !== '') {
