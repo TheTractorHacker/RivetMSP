@@ -9,6 +9,7 @@
 defined('FROM_POST_HANDLER') || die("Direct file access is not allowed");
 
 require_once "../includes/app_version.php";
+require_once __DIR__ . '/../../deploy/lib/sql_restore.php';
 
 @set_time_limit(0);
 @ini_set('memory_limit', '1024M');
@@ -61,7 +62,7 @@ function dump_database_streaming(mysqli $mysqli, string $sqlFile): void {
 
     foreach ($tables as $table) {
         $cr = $mysqli->query("SHOW CREATE TABLE `{$mysqli->real_escape_string($table)}`");
-        if (!$cr) continue;
+        if (!$cr) throw new RuntimeException("Cannot read the definition of table $table: {$mysqli->error}");
         $createSQL = array_values($cr->fetch_assoc())[1] ?? '';
         $cr->close();
         fwrite_ln($fh, "DROP TABLE IF EXISTS `{$table}`;");
@@ -84,14 +85,14 @@ function dump_database_streaming(mysqli $mysqli, string $sqlFile): void {
 
     foreach ($views as $view) {
         $vr = $mysqli->query("SHOW CREATE VIEW `{$mysqli->real_escape_string($view)}`");
-        if ($vr) {
-            $row = $vr->fetch_assoc();
-            $sql = $row['Create View'] ?? '';
-            $vr->close();
-            fwrite_ln($fh, "DROP VIEW IF EXISTS `{$view}`;");
-            fwrite_ln($fh, $sql . ";");
-            fwrite_ln($fh, "");
-        }
+        // A view that cannot be read (no SHOW VIEW) fails the backup: leaving it out would only be noticed at restore time.
+        if (!$vr) throw new RuntimeException("Cannot read the definition of view $view: {$mysqli->error}");
+        $row = $vr->fetch_assoc();
+        $sql = rivetSqlRewriteString($row['Create View'] ?? '');   // no DEFINER account name: imports under any account
+        $vr->close();
+        fwrite_ln($fh, "DROP VIEW IF EXISTS `{$view}`;");
+        fwrite_ln($fh, $sql . ";");
+        fwrite_ln($fh, "");
     }
 
     $tr = $mysqli->query("SHOW TRIGGERS");
@@ -103,7 +104,8 @@ function dump_database_streaming(mysqli $mysqli, string $sqlFile): void {
                 $sql = $row['SQL Original Statement'] ?? ($row['Create Trigger'] ?? '');
                 $cr2->close();
                 fwrite_ln($fh, "DROP TRIGGER IF EXISTS `{$t['Trigger']}`;");
-                fwrite_ln($fh, $sql . ";");
+                // a trigger body holds its own semicolons
+                fwrite_ln($fh, "DELIMITER ;;\n" . rivetSqlRewriteString($sql) . ";;\nDELIMITER ;");
                 fwrite_ln($fh, "");
             }
         }

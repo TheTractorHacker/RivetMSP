@@ -876,7 +876,7 @@ create_key_file() {
 # replaces all of it moments later anyway.
 run_restore_setup() {
     if [[ -f "${APP_DIR}/config.php" ]]; then
-        die "config.php already exists at ${APP_DIR} — --restore-from is for a BRAND NEW instance only. Remove the existing config.php first if you really want to overwrite this instance (deploy/restore.sh can then be run directly against it), or point --app-dir at a fresh location."
+        die "config.php already exists at ${APP_DIR} — --restore-from is for a BRAND NEW instance only. Remove the existing config.php first if you really want to overwrite this instance (/usr/local/lib/rivetmsp-deploy/restore.sh can then be run directly against it), or point --app-dir at a fresh location."
     fi
 
     info "Restore mode: running scripts/setup_cli.php with throwaway placeholder values (overwritten by the real backup in a moment)..."
@@ -915,10 +915,13 @@ run_restore_setup() {
     announce "Running deploy/restore.sh to overwrite the placeholder instance with ${RESTORE_FROM}."
     local -a restore_key_args=()
     [[ -n "${RESTORE_KEY_FILE}" ]] && restore_key_args=(--key-file="${RESTORE_KEY_FILE}")
-    if ! "${SCRIPT_DIR}/restore.sh" --app-dir="${APP_DIR}" --backup="${RESTORE_FROM}" \
+    # restore.sh runs as root and refuses a tree the web user (or anyone but root) can modify, which a clone may be: run the root-owned copy,
+    # installed here whether or not --install-backup-timers was given.
+    bash "${SCRIPT_DIR}/install-trusted-tooling.sh"
+    if ! /usr/local/lib/rivetmsp-deploy/restore.sh --app-dir="${APP_DIR}" --backup="${RESTORE_FROM}" \
         --passphrase-file="${RESTORE_PASSPHRASE_FILE}" --confirm-restore \
         --no-pre-restore-backup-confirmed "${restore_key_args[@]}"; then
-        die "deploy/restore.sh failed (see its output above). ${APP_DIR}/config.php exists but points at a placeholder instance, not the restored one — fix the restore failure and re-run deploy/restore.sh directly against ${APP_DIR} (it no longer needs install.sh once config.php exists)."
+        die "deploy/restore.sh failed (see its output above). ${APP_DIR}/config.php exists but points at a placeholder instance, not the restored one — fix the restore failure and re-run /usr/local/lib/rivetmsp-deploy/restore.sh directly against ${APP_DIR} (it no longer needs install.sh once config.php exists)."
     fi
     success "Restore onto the new instance complete."
 }
