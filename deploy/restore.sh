@@ -68,6 +68,8 @@ unset _rv_v
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=./lib/common.sh
 source "${SCRIPT_DIR}/lib/common.sh"
+# shellcheck source=./lib/version_check.sh
+source "${SCRIPT_DIR}/lib/version_check.sh"
 
 LOG_FILE="/var/log/itflow-restore.log"
 
@@ -134,6 +136,10 @@ Options:
   --no-pre-restore-backup-confirmed
                               Skip taking a safety backup of --app-dir's
                               current state before overwriting it.
+  --restore-even-if-version-unknown
+                              The restore first compares the backup's database version with the installed code: a newer backup is
+                              refused (exit 20, nothing changed), an older one is restored and the database update must be run.
+                              This option restores a backup even when the two versions cannot be compared. It never allows a newer one.
   --unattended                 Cron-friendly: log file only, no terminal echo.
   --skip-test-import          Do not import into a throwaway database first. Only for a database server this
                               machine's root cannot administer. The target database is then dropped before
@@ -141,8 +147,8 @@ Options:
                               or partly restored.
   --help                       Show this help and exit.
 
-Steps performed, in order: pre-restore safety backup (or confirmed skip) ->
-decrypt + extract --backup -> import its database dump into a throwaway database and check it (nothing of
+Steps performed, in order: decrypt + extract --backup -> check its database version -> pre-restore safety
+backup (or confirmed skip) -> import its database dump into a throwaway database and check it (nothing of
 the target is changed until this has passed) -> import it into the target and check it again -> replace
 --app-dir/uploads with its uploads/ -> restore ownership/permissions ->
 apply the backup's settings-encryption key to config.php, if its manifest
@@ -171,6 +177,7 @@ parse_args() {
             --no-pre-restore-backup-confirmed) NO_PRE_RESTORE_BACKUP_CONFIRMED=1 ;;
             --unattended)               UNATTENDED=1 ;;
             --skip-test-import)        SKIP_TEST_IMPORT=1 ;;
+            --restore-even-if-version-unknown) RESTORE_UNKNOWN_VERSION_OK=1 ;;
             --help|-h)
                 print_help
                 exit 0
@@ -768,8 +775,9 @@ main() {
             *) refuse_untrusted_sidecar "${sc_why}" ;;
         esac
     fi
-    run_pre_restore_backup
     decrypt_and_extract
+    check_backup_version "${APP_DIR}" "${SQL_FILE}"
+    run_pre_restore_backup
     read_manifest
     prepare_dump
     prepare_uploads
@@ -790,6 +798,7 @@ main() {
 
     success "=== Restore complete: ${APP_DIR} now reflects ${BACKUP_FILE} ==="
     log "RESTORE OK app_dir=${APP_DIR} backup=${BACKUP_FILE} database=${DB_NAME}"
+    remind_database_update "${APP_DIR}"
     info "Reminder: credential vault data decrypts with each user's own password-derived key, not a separate secret in the dump. If the admin password changed after this backup was taken, that vault data will need the account's password reset to match, or recovery via whatever vault-recovery path the app provides."
 }
 

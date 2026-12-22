@@ -261,6 +261,27 @@ if (isset($_POST['restore'])) {
         deleteDir($tempDir);
         die("Missing uploads.zip in the backup archive.");
     }
+    // The backup passphrase is what opens the manifest (the settings key). Checked before anything changes: without it the restore would
+    // succeed with every saved secret unreadable, so going on is an explicit choice.
+    $manifestEnc = "$tempDir/backup-manifest.json.enc";
+    if (is_file($manifestEnc) && empty($_POST['restore_without_settings_key'])) {
+        $opened = setupDecryptManifest($manifestEnc, trim((string) ($_POST['backup_passphrase'] ?? '')));
+        if ($opened === null) {
+            deleteDir($tempDir);
+            die("Nothing was restored: the backup passphrase is missing or wrong (it does not open this backup's manifest). Enter the passphrase that was set when the backup was taken. Only if it is lost, tick \"Restore without the settings key\" on the restore page.");
+        }
+        @unlink($opened);
+    }
+
+    // Is this backup's database version one this code supports? Checked, like the passphrase above, before uploads.zip is unpacked
+    // (files left out of it go to the quarantine folder) and before the database is touched.
+    require_once __DIR__ . '/../vendor/autoload.php';
+    $versionGate = setupBackupVersionGate("$tempDir/db.sql", dirname(__DIR__), !empty($_POST['restore_even_if_version_unknown']));
+    if ($versionGate['refusal'] !== '') {
+        deleteDir($tempDir);
+        die(htmlspecialchars($versionGate['refusal'], ENT_QUOTES, 'UTF-8'));
+    }
+
     $uploads = new ZipArchive;
     if ($uploads->open($uploadsZip) !== TRUE) {
         deleteDir($tempDir);
@@ -288,18 +309,6 @@ if (isset($_POST['restore'])) {
     } catch (Throwable $e) {
         deleteDir($tempDir);
         die("Nothing was restored: " . htmlspecialchars($e->getMessage(), ENT_QUOTES, 'UTF-8'));
-    }
-
-    // The backup passphrase is what opens the manifest (the settings key). Checked before anything changes: without it the restore would
-    // succeed with every saved secret unreadable, so going on is an explicit choice.
-    $manifestEnc = "$tempDir/backup-manifest.json.enc";
-    if (is_file($manifestEnc) && empty($_POST['restore_without_settings_key'])) {
-        $opened = setupDecryptManifest($manifestEnc, trim((string) ($_POST['backup_passphrase'] ?? '')));
-        if ($opened === null) {
-            deleteDir($tempDir);
-            die("Nothing was restored: the backup passphrase is missing or wrong (it does not open this backup's manifest). Enter the passphrase that was set when the backup was taken. Only if it is lost, tick \"Restore without the settings key\" on the restore page.");
-        }
-        @unlink($opened);
     }
 
     // ---------- 5) Restore SQL (via PHP, no CLI) ----------
@@ -386,6 +395,10 @@ if (isset($_POST['restore'])) {
     }
 
     // ---------- 9) Done ----------
+    if ($versionGate['warning'] !== '') {
+        // Shown here: the login page does not print session messages.
+        exit('<p>Backup restored.</p><p>' . $_SESSION['alert_message'] . '</p><p><strong>' . htmlspecialchars($versionGate['warning'], ENT_QUOTES, 'UTF-8') . '</strong></p><p><a href="../login.php">Continue to sign in</a></p>');
+    }
     header("Location: ../login.php");
     exit;
 }
@@ -1285,6 +1298,11 @@ if (isset($_POST['add_telemetry'])) {
                                         <input type="text" class="form-control font-monospace" name="settings_enc_key"
                                                autocomplete="off" spellcheck="false" placeholder="the old config.php's $config_settings_enc_key value">
                                         <p class="text-muted mt-1 mb-0"><small>Checked against the fingerprint stored in the backup before it is used.</small></p>
+                                    </div>
+                                    <div class="form-check mt-3">
+                                        <input type="checkbox" class="form-check-input" name="restore_even_if_version_unknown" id="restore_even_if_version_unknown" value="1">
+                                        <label class="form-check-label" for="restore_even_if_version_unknown">Restore even if the version is unknown</label>
+                                        <p class="text-muted mb-0"><small>Only if this backup's database version cannot be read. A backup newer than this installation is always refused.</small></p>
                                     </div>
                                     <p class="text-muted mt-2 mb-0"><small>Large restores may take several minutes. Do not close this page.</small></p>
                                     <hr>

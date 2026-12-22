@@ -19,6 +19,8 @@ trap 'echo "[FAIL] install.sh stopped at line ${LINENO}: ${BASH_COMMAND}" >&2' E
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=./lib/common.sh
 source "${SCRIPT_DIR}/lib/common.sh"
+# shellcheck source=./lib/version_check.sh
+source "${SCRIPT_DIR}/lib/version_check.sh"
 
 # ---------------------------------------------------------------------------
 # Constants
@@ -196,6 +198,9 @@ together; every company/localization/admin-user option above is ignored):
                             deploy/backup.sh.
   --restore-passphrase-file=<path>  600-permission file holding the
                             passphrase that backup was encrypted with.
+  --restore-even-if-version-unknown
+                            Passed to deploy/restore.sh: restore even when the backup's database version cannot be
+                            compared with this code. A backup newer than this code is always refused.
   --restore-key-file=<path>         Optional: the offline copy of the Core key
                             file (keys.json) of the instance that was backed up
                             (installed as /etc/rivetmsp/keys.json). Needed when
@@ -246,6 +251,7 @@ parse_args() {
             --restore-from=*)                                   RESTORE_FROM="${arg#*=}" ;;
             --restore-passphrase-file=*)                          RESTORE_PASSPHRASE_FILE="${arg#*=}" ;;
             --restore-key-file=*)                                 RESTORE_KEY_FILE="${arg#*=}" ;;
+            --restore-even-if-version-unknown)                    RESTORE_UNKNOWN_VERSION_OK=1 ;;
             --help|-h)
                 print_help
                 exit 0
@@ -946,9 +952,15 @@ run_restore_setup() {
     # restore.sh runs as root and refuses a tree the web user (or anyone but root) can modify, which a clone may be: run the root-owned copy,
     # installed here whether or not --install-backup-timers was given.
     bash "${SCRIPT_DIR}/install-trusted-tooling.sh"
-    if ! /usr/local/lib/rivetmsp-deploy/restore.sh --app-dir="${APP_DIR}" --backup="${RESTORE_FROM}" \
+    [[ "${RESTORE_UNKNOWN_VERSION_OK}" -eq 1 ]] && restore_key_args+=(--restore-even-if-version-unknown)
+    local rc=0
+    /usr/local/lib/rivetmsp-deploy/restore.sh --app-dir="${APP_DIR}" --backup="${RESTORE_FROM}" \
         --passphrase-file="${RESTORE_PASSPHRASE_FILE}" --confirm-restore \
-        --no-pre-restore-backup-confirmed "${restore_key_args[@]}"; then
+        --no-pre-restore-backup-confirmed "${restore_key_args[@]}" || rc=$?
+    if [[ "${rc}" -eq "${RIVETMSP_EXIT_VERSION}" ]]; then
+        die "The restore was refused because of the backup's version (see the message above). State of this server: RivetMSP is installed in ${APP_DIR} as an EMPTY placeholder instance (user restore-placeholder@example.com, company \"Restoring\"); nothing from the backup was imported. If the backup is newer than this code: update ${APP_DIR} to the beta branch or a newer release, run sudo ${APP_DIR}/deploy/install-trusted-tooling.sh, then sudo /usr/local/lib/rivetmsp-deploy/restore.sh --app-dir=${APP_DIR} with --backup, --passphrase-file and --confirm-restore (or install again on a clean server from the newer code). If the version could not be read and you know the backup is not newer, run that restore.sh command with --restore-even-if-version-unknown."
+    fi
+    if [[ "${rc}" -ne 0 ]]; then
         die "deploy/restore.sh failed (see its output above). ${APP_DIR}/config.php exists but points at a placeholder instance, not the restored one — fix the restore failure and re-run /usr/local/lib/rivetmsp-deploy/restore.sh directly against ${APP_DIR} (it no longer needs install.sh once config.php exists)."
     fi
     success "Restore onto the new instance complete."
