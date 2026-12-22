@@ -338,7 +338,8 @@ empty instance, then point this at the backup to restore into it.
    no root access to it, the script stops and says what you can do. `--skip-test-import` leaves the test out, and then the
    target is dropped before anything has shown that the dump imports; the script never chooses that by itself.
    `DEFINER=` account names in the dump's view/trigger/routine/event headers are replaced by the restoring account on the way
-   (`lib/sql_restore.php`), so a backup from another server imports; row data is not changed.
+   (`lib/sql_restore.php`), so a backup from another server imports; row data is not changed. Before the test, an app
+   account that lacks part of what `install.sh` grants on its database (such as `CREATE VIEW`/`SHOW VIEW`) is given it.
 5. **`DROP DATABASE` + `CREATE DATABASE`, then import the SQL dump** — deliberately NOT a plain import
    into whatever's already there. `mysqldump`'s own per-table `DROP TABLE IF EXISTS` only covers tables
    that exist *in the dump*; a table that exists in the target but not in an older backup (schema drift
@@ -347,7 +348,7 @@ empty instance, then point this at the backup to restore into it.
    target ends up an exact match. The app's own DB user already holds the `CREATE`/`DROP` grants this
    needs (see `install.sh`'s `provision_database`). The object list is checked again afterwards; anything missing
    makes the run end with `Restore INCOMPLETE`.
-6. **Replace `uploads/`** with the backup's (`rsync -a --delete`), then restore
+6. **Replace `uploads/`** (files that could run on the server are left out and listed; guard files are written by the tooling) with the backup's (`rsync -a --delete`), then restore
    `www-data:www-data`/`750`/`640` ownership and permissions.
 7. **Apply the recovered `config_settings_enc_key`** to the target's `config.php`, if the manifest had
    one and it differs from what's already there. Without this step, any setting

@@ -86,6 +86,7 @@ SKIP_TEST_IMPORT=0
 SQL_INVENTORY=""
 TEST_SCHEMA=""
 OBJECT_PROBLEMS=""
+SKIPPED_UPLOADS=""
 
 # Populated later by read_app_config() / decrypt_and_extract() / read_manifest().
 DB_HOST=""
@@ -381,6 +382,25 @@ prepare_dump() {
     SQL_FILE="${prepared}"
 }
 
+# prepare_uploads(): decides, on the unpacked private copy and before anything is changed, which of the archive's uploads are restored
+# (lib/upload_guard.php): nothing that could run, and no guard file from the archive.
+prepare_uploads() {
+    local src="${EXTRACT_DIR}/uploads"
+    [[ -e "${src}" || -L "${src}" ]] || return 0
+    [[ -d "${src}" && ! -L "${src}" ]] || die "uploads in ${BACKUP_FILE} is not a directory. Nothing was changed."
+    SKIPPED_UPLOADS="$(php "${SCRIPT_DIR}/lib/upload_guard.php" sanitize "${src}" "${EXTRACT_DIR}/upload-guards.json")" \
+        || die "Could not check the uploads in ${BACKUP_FILE} (see above). Nothing was changed: the database and uploads/ are as they were."
+    report_skipped_uploads
+}
+
+report_skipped_uploads() {
+    [[ -n "${SKIPPED_UPLOADS}" ]] || return 0
+    local name reason
+    while IFS=$'\t' read -r name reason; do
+        warn "Not restored from the backup's uploads/: ${name} (${reason})"
+    done <<< "${SKIPPED_UPLOADS}"
+}
+
 # check_database(defaults_file, database, with_rows): prints what the backup lists and ${database} does not have; non-zero when anything is wrong.
 check_database() {
     local defaults_file="$1" db="$2" with_rows="$3" actual counts
@@ -478,11 +498,31 @@ SQL
     success "Test import OK: every table, view, trigger and routine the backup lists is there, with the dumped row counts."
 }
 
+# ensure_app_grants(defaults_file): the instance's database account must hold on its own database what deploy/install.sh grants today (an
+# account made by an earlier install, or by hand, may not: CREATE VIEW and SHOW VIEW). Added as root where root administers the database;
+# where it cannot, nothing happens here and the checks below say what is missing.
+ensure_app_grants() {
+    local defaults_file="$1" grants missing account
+    [[ "${DB_HOST}" == "localhost" || "${DB_HOST}" == "127.0.0.1" ]] || return 0
+    grants="$(mysql --defaults-extra-file="${defaults_file}" -N -r -e "SHOW GRANTS")" || return 0
+    missing="$(php "${SCRIPT_DIR}/lib/sql_restore.php" missing "${DB_NAME}" <<< "${grants}")" || return 0
+    [[ -n "${missing}" ]] || return 0
+    account="$(mysql --defaults-extra-file="${defaults_file}" -N -r -e "SELECT CURRENT_USER()")" || return 0
+    [[ "${account}" != *[\'\\]* && "${account}" == *@* ]] || return 0
+    if mysql -e "GRANT ${missing} ON \`${DB_NAME}\`.* TO '${account%@*}'@'${account##*@}';" 2>/dev/null; then
+        info "Granted the database account ${account} what it lacked on '${DB_NAME}': ${missing}."
+    else
+        warn "The database account ${account} lacks ${missing} on '${DB_NAME}' and 'mysql' as root could not grant it."
+    fi
+}
+
 import_database() {
     local defaults_file
     defaults_file="$(mktemp)"
     register_tmpfile "${defaults_file}"
     write_client_file "${defaults_file}" "${DB_USER}" "${DB_PASS}" "${DB_HOST}"
+
+    ensure_app_grants "${defaults_file}"
 
     # Views in the dump: make sure this account may create them BEFORE the database is dropped (accounts made by an earlier install.sh may not).
     # (An account that cannot be asked, for example an unreachable server, is left to the steps below to report.)
@@ -568,6 +608,7 @@ restore_uploads() {
     fi
     local stage; stage="$(mktemp -d)"; register_tmpfile "${stage}"
     mv -- "${src_uploads}" "${stage}/uploads"
+    if [[ -f "${EXTRACT_DIR}/upload-guards.json" ]]; then cp -- "${EXTRACT_DIR}/upload-guards.json" "${stage}/guards.json"; fi
     if [[ -n "${web}" ]]; then chown -R -h "${web}" "${stage}"; fi
     chmod 700 "${stage}"
 
@@ -577,6 +618,9 @@ restore_uploads() {
     if ! run_app_exec "${APP_DIR}" rsync -a --delete --no-links --chmod=D770,F660 "${stage}/uploads/" "${dest}/"; then
         die "rsync failed while restoring uploads/. The database has already been imported at this point — investigate the uploads/ mismatch manually."
     fi
+    # The guard files (index.php, .htaccess) are written by the tooling, as the web user.
+    run_app_exec "${APP_DIR}" "${PHP_BIN:-php}" "${SCRIPT_DIR}/lib/upload_guard.php" guards "${dest}" "${stage}/guards.json" \
+        || die "uploads/ was copied but its guard files could not be written. Fix the cause and run the restore again before using the site."
     success "uploads/ restored."
 }
 
@@ -713,6 +757,7 @@ main() {
     decrypt_and_extract
     read_manifest
     prepare_dump
+    prepare_uploads
     import_database
     set_genesis_anchor_aside
     restore_uploads
@@ -724,6 +769,7 @@ main() {
     fi
     restore_rmm_postgres
 
+    report_skipped_uploads
     [[ -z "${OBJECT_PROBLEMS}" ]] \
         || die "Restore INCOMPLETE: the database is missing part of what ${BACKUP_FILE} lists: ${OBJECT_PROBLEMS}. Do not rely on this instance until it is fixed."
 

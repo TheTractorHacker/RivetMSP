@@ -16,7 +16,7 @@ echo "WEB_USER=$MEN" > "$T/etc/web-user.conf"; chmod 644 "$T/etc/web-user.conf"
 sed -n '/^restore_uploads() {/,/^}/p;/^apply_settings_enc_key() {/,/^}/p' "$ROOT/deploy/restore.sh" > "$T/funcs.sh"
 [[ -s "$T/funcs.sh" ]] || { bad "could not extract the functions"; exit 1; }
 # drive FN in a fresh shell: the real common.sh (die/announce/run_app_exec...), the real function bodies
-drive() { bash -c 'source "$1/deploy/lib/common.sh"; source "$2"; APP_DIR="$3"; EXTRACT_DIR="$4"; BACKUP_FILE=x; SETTINGS_ENC_KEY=old; MANIFEST_SETTINGS_ENC_KEY="$5"; if ( "$6" ); then echo RC=0; else echo RC=$?; fi' _ "$ROOT" "$T/funcs.sh" "$@" 2>&1; }
+drive() { bash -c 'source "$1/deploy/lib/common.sh"; source "$2"; APP_DIR="$3"; EXTRACT_DIR="$4"; SCRIPT_DIR="$1/deploy"; BACKUP_FILE=x; SETTINGS_ENC_KEY=old; MANIFEST_SETTINGS_ENC_KEY="$5"; if ( "$6" ); then echo RC=0; else echo RC=$?; fi' _ "$ROOT" "$T/funcs.sh" "$@" 2>&1; }
 newcase() { C="$T/$1"; rm -rf "$C"; mkdir -p "$C/app" "$C/ex/uploads/sub" "$C/victim"; echo new > "$C/ex/uploads/sub/new.txt"; echo keep > "$C/victim/important"; echo '<?php' > "$C/app/config.php"; }
 
 # --- uploads ---

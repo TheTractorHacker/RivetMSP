@@ -16,12 +16,16 @@ declare(strict_types=1);
  *   php sql_restore.php rewrite                                  stdin -> stdout, definers rewritten
  *   php sql_restore.php prepare <dump> <out> <inventory.json>    the same into <out>, plus the inventory
  *   php sql_restore.php privileges <database>                    SHOW GRANTS on stdin -> the privilege list held on <database>
+ *   php sql_restore.php missing <database>                       SHOW GRANTS on stdin -> what the app's account lacks of what it needs there
  *   php sql_restore.php query objects                            prints the SQL that lists the schema objects of the current database
  *   php sql_restore.php query rows <inventory.json>              prints the SQL that counts the rows of every dumped table
  *   php sql_restore.php check <inventory.json> [--snapshot=<table-snapshot.json>]   query output on stdin; exit 3 and a list if anything is wrong
  */
 
 const RIVET_SQL_OBJECT_TYPES = ['TABLE', 'VIEW', 'TRIGGER', 'PROCEDURE', 'FUNCTION', 'EVENT'];
+/** What the instance's database account holds on its own database (deploy/install.sh grants exactly this; a test keeps them equal). */
+const RIVET_SQL_APP_PRIVILEGES = ['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'CREATE', 'ALTER', 'INDEX', 'DROP', 'REFERENCES', 'LOCK TABLES',
+    'CREATE TEMPORARY TABLES', 'CREATE VIEW', 'SHOW VIEW'];
 /** Significant tokens kept from the start of a statement: enough for any CREATE / DROP / INSERT header. */
 const RIVET_SQL_HEAD = 64;
 
@@ -398,6 +402,11 @@ if (PHP_SAPI === 'cli' && realpath((string) ($_SERVER['SCRIPT_FILENAME'] ?? ''))
                     return 0;
                 case 'privileges':
                     echo rivetSqlHeldPrivileges(explode("\n", (string) stream_get_contents(STDIN)), $argv[2]), "\n";
+
+                    return 0;
+                case 'missing':
+                    $held = rivetSqlHeldPrivileges(explode("\n", (string) stream_get_contents(STDIN)), $argv[2]);
+                    echo $held === 'ALL PRIVILEGES' ? '' : implode(', ', array_diff(RIVET_SQL_APP_PRIVILEGES, explode(', ', $held))), "\n";
 
                     return 0;
                 case 'query':
