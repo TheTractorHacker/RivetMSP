@@ -515,6 +515,12 @@ replace_released_web_rule() {
     fi
 }
 
+# set_tooling_modes <root-owned copy of deploy/>: explicit modes, whatever the app tree had. The web user must be able to enter the folder (the
+# Update page looks for the helper there) and can change nothing in it.
+set_tooling_modes() {
+    chmod -R u=rwX,go=rX "$1"
+}
+
 # require_unprivileged_owner <user>: update_cli.php and composer load config.php and other files of the application, which the web user can
 # write. They run as the owner of the code, so that account must be neither root nor root-equivalent.
 require_unprivileged_owner() {

@@ -69,4 +69,10 @@ rm -f "$R"; released > "$R"; touch "$T/visudo.fails"; swap; rm "$T/visudo.fails"
 rm -f "$R"; swap && [[ ! -e "$R" ]] && ok "no rule file: nothing to do" || bad "missing file case"
 a="$(grep -n '^replace_released_web_rule' "$ROOT/deploy/install-web-update.sh" | head -1 | cut -d: -f1)"; b="$(grep -n '^require_unprivileged_owner' "$ROOT/deploy/install-web-update.sh" | head -1 | cut -d: -f1)"
 [[ -n "$a" && -n "$b" && "$a" -lt "$b" ]] && ok "install-web-update.sh replaces the old rule before it checks" || bad "installer order ($a / $b)"
+# the installed copy must be readable and traversable by the web user (the Update page looks for the helper), whatever modes the app tree has
+mkdir -p "$T/tool/lib"; : > "$T/tool/web-update.sh"; : > "$T/tool/lib/common.sh"; chmod 750 "$T/tool" "$T/tool/lib" "$T/tool/web-update.sh"; chmod 660 "$T/tool/lib/common.sh"
+bash -c 'source "$1/deploy/lib/common.sh"; set_tooling_modes "$2"' _ "$ROOT" "$T/tool" 2>/dev/null
+m="$(cd "$T/tool" && stat -c '%a' . lib web-update.sh lib/common.sh | tr '\n' ' ')"
+[[ "$m" == "755 755 755 644 " ]] && ok "installed tools: readable by all, writable by the owner only" || bad "tool modes: $m"
+grep -q '^set_tooling_modes "\${DEST}.new"' "$ROOT/deploy/install-web-update.sh" && ok "install-web-update.sh sets the modes of the copy" || bad "install-web-update.sh does not set the modes"
 exit $fail
