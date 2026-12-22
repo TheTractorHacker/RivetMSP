@@ -39,10 +39,14 @@ if ($method === 'GET') {
 }
 
 if ($method === 'POST') {
+    // Marking read reaches only what the list above shows this caller.
+    $in_scope = "(notification_client_id = 0 OR " . api_client_scope_sql('notification_client_id') . ")";
+
     if ($sub === 'read-all' || (isset($segments[1]) && $segments[1] === 'read-all')) {
         mysqli_query($mysqli,
             "UPDATE notifications SET notification_dismissed_at = NOW(), notification_dismissed_by = $uid
              WHERE (notification_user_id = $uid OR notification_user_id = 0)
+             AND $in_scope
              AND notification_dismissed_at IS NULL"
         );
         api_response(200, ['ok' => true]);
@@ -51,7 +55,7 @@ if ($method === 'POST') {
     if ($id !== null && $sub === 'read') {
         mysqli_query($mysqli,
             "UPDATE notifications SET notification_dismissed_at = NOW(), notification_dismissed_by = $uid
-             WHERE notification_id = $id AND (notification_user_id = $uid OR notification_user_id = 0)"
+             WHERE notification_id = $id AND (notification_user_id = $uid OR notification_user_id = 0) AND $in_scope"
         );
         api_response(200, ['ok' => true]);
     }
