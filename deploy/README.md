@@ -332,7 +332,11 @@ empty instance, then point this at the backup to restore into it.
 4. **Test import** — the dump is first imported into a throwaway database, as a throwaway account holding the same
    privileges the app's account has, and checked: every table, view, trigger, routine and event the backup lists, and the
    row count of every table. If anything is off, the script stops and the target has not been touched. This needs
-   `mysql` as root on the same machine; `--skip-test-import` leaves it out (for a database server you cannot administer).
+   `mysql` as root on the same machine and, while it runs, free space of about twice the dump on the database's disk
+   (checked first; a data directory that is not visible here, such as a server in a container, is reported as unchecked).
+   The throwaway database is removed afterwards, also after an error or Ctrl-C. With the database on another machine, or
+   no root access to it, the script stops and says what you can do. `--skip-test-import` leaves the test out, and then the
+   target is dropped before anything has shown that the dump imports; the script never chooses that by itself.
    `DEFINER=` account names in the dump's view/trigger/routine/event headers are replaced by the restoring account on the way
    (`lib/sql_restore.php`), so a backup from another server imports; row data is not changed.
 5. **`DROP DATABASE` + `CREATE DATABASE`, then import the SQL dump** — deliberately NOT a plain import

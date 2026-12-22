@@ -134,8 +134,9 @@ Options:
                               current state before overwriting it.
   --unattended                 Cron-friendly: log file only, no terminal echo.
   --skip-test-import          Do not import into a throwaway database first. Only for a database server this
-                              machine's root cannot administer: a dump that does not import then leaves the
-                              target database partly restored.
+                              machine's root cannot administer. The target database is then dropped before
+                              anything has shown that the dump imports, and a failing import leaves it empty
+                              or partly restored.
   --help                       Show this help and exit.
 
 Steps performed, in order: pre-restore safety backup (or confirmed skip) ->
@@ -405,18 +406,50 @@ drop_test_schema() {
     TEST_SCHEMA=""
 }
 
-# test_import(): the whole dump goes into a throwaway database first, as a throwaway account that holds exactly what the app's account holds on
-# its own database, so a statement the real import would refuse is refused here, while the target is still untouched. Needs `mysql` as root.
-test_import() {
-    if [[ "${SKIP_TEST_IMPORT}" -eq 1 ]]; then
-        warn "--skip-test-import: the dump is NOT tested first. If it does not import, '${DB_NAME}' is left partly restored."
+# What --skip-test-import gives up, said the same way wherever it is offered or used.
+skip_test_import_risk() {
+    printf "the restore then drops database '%s' BEFORE anything has shown that the dump imports; if the import then fails, that database is left empty or partly restored" "${DB_NAME}"
+}
+
+# refuse_without_test(why): the test import cannot run here. Says what can be done; the choice to go without it is only ever the operator's.
+refuse_without_test() {
+    die "$1 Nothing was changed: the database and uploads/ are as they were.
+  The dump is first imported into a throwaway database, which needs a database server on this machine that 'sudo mysql' can administer. You can:
+    1. Run the restore on the database's own machine, or give root here that access (check with: sudo mysql -e 'SELECT 1'), then run it again.
+    2. Restore onto a fresh server with a local database (deploy/install.sh --restore-from=...), then move the database from there.
+    3. Run it again with --skip-test-import. What you give up: $(skip_test_import_risk). Keep the safety backup and the original archive."
+}
+
+# check_test_space(): the test copy sits next to the database while it exists, so the server's data directory needs room for about twice the
+# dump. A data directory that is not visible here (a server in a container) cannot be measured; that is said and the restore continues.
+check_test_space() {
+    local datadir have need
+    datadir="$(mysql -N -r -e 'SELECT @@datadir' 2>/dev/null)" || datadir=""
+    if [[ -z "${datadir}" || ! -d "${datadir}" ]]; then
+        warn "Free space for the test import was NOT checked: the database server's data directory '${datadir:-unknown}' is not visible on this machine. If it fills up, the test import fails and '${DB_NAME}' is not touched."
         return 0
     fi
-    local how="Nothing was changed: the database and uploads/ are as they were. (--skip-test-import restores without this test.)"
+    need=$(( $(stat -c %s -- "${SQL_FILE}") * 2 / 1024 + 256 * 1024 ))
+    have="$(df -Pk -- "${datadir}" | awk 'NR==2{print $4}')"
+    [[ "${have}" =~ ^[0-9]+$ ]] || { warn "Free space for the test import was NOT checked: df could not read ${datadir}."; return 0; }
+    [[ "${have}" -ge "${need}" ]] \
+        || die "Not enough free space on the database server's disk (${datadir}) to test the dump first: about $(( need / 1024 )) MB needed, $(( have / 1024 )) MB free. Nothing was changed: the database and uploads/ are as they were. Free some space and run the restore again."
+}
+
+# test_import(): the whole dump goes into a throwaway database first, as a throwaway account that holds exactly what the app's account holds on
+# its own database, so a statement the real import would refuse is refused here, while the target is still untouched. Needs `mysql` as root.
+# The throwaway database and account are removed by an EXIT hook, so also after an error, Ctrl-C, TERM or HUP (only kill -9 leaves them).
+test_import() {
+    if [[ "${SKIP_TEST_IMPORT}" -eq 1 ]]; then
+        warn "--skip-test-import: the dump is NOT tested first, so $(skip_test_import_risk)."
+        return 0
+    fi
+    local how="Nothing was changed: the database and uploads/ are as they were."
     [[ "${DB_HOST}" == "localhost" || "${DB_HOST}" == "127.0.0.1" ]] \
-        || die "The database server is '${DB_HOST}', not this machine, so the dump cannot be test-imported. ${how}"
+        || refuse_without_test "The database server is '${DB_HOST}', not this machine, so the dump cannot be test-imported (nor its disk space checked)."
     [[ -n "$(mysql -N -e "SHOW DATABASES LIKE '${DB_NAME//_/\\_}'" 2>/dev/null)" ]] \
-        || die "'mysql' as root cannot see database '${DB_NAME}', so the dump cannot be test-imported. ${how}"
+        || refuse_without_test "'mysql' as root cannot see database '${DB_NAME}' (a managed database, or root without database access), so the dump cannot be test-imported."
+    check_test_space
 
     local app_file test_file privileges password
     app_file="$(mktemp)"; register_tmpfile "${app_file}"
@@ -452,7 +485,10 @@ import_database() {
     write_client_file "${defaults_file}" "${DB_USER}" "${DB_PASS}" "${DB_HOST}"
 
     # Views in the dump: make sure this account may create them BEFORE the database is dropped (accounts made by an earlier install.sh may not).
-    if grep -q '"view":' "${SQL_INVENTORY}" && ! mysql --defaults-extra-file="${defaults_file}" -N -r -e "SHOW GRANTS" | db_grants_allow_views "${DB_NAME}"; then
+    # (An account that cannot be asked, for example an unreachable server, is left to the steps below to report.)
+    local grants
+    if grep -q '"view":' "${SQL_INVENTORY}" && grants="$(mysql --defaults-extra-file="${defaults_file}" -N -r -e "SHOW GRANTS")" \
+        && ! db_grants_allow_views "${DB_NAME}" <<< "${grants}"; then
         die "The database account '${DB_USER}' lacks CREATE VIEW / SHOW VIEW on '${DB_NAME}', which this backup needs. Nothing was changed. Run 'sudo mysql' and enter: GRANT CREATE VIEW, SHOW VIEW ON \`${DB_NAME}\`.* TO '${DB_USER}'@'localhost';  then restore again."
     fi
 
@@ -641,7 +677,16 @@ restore_rmm_postgres() {
     fi
 }
 
+# A signal must end the run through the EXIT trap (throwaway database, decrypted files). PIPE and a second signal are ignored from then on: with
+# the terminal gone, `tee` is gone too, and a failed write must not stop the cleanup.
+trap_signals() {
+    trap 'trap "" INT TERM HUP PIPE; exit 130' INT
+    trap 'trap "" INT TERM HUP PIPE; exit 143' TERM
+    trap 'trap "" INT TERM HUP PIPE; exit 129' HUP
+}
+
 main() {
+    trap_signals
     parse_args "$@"
     require_root "$@"
     validate_args
