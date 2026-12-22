@@ -415,3 +415,4 @@ tests/security_wazuh_http.php
 tests/security_wazuh_status_scratch.php
 tests/ticket_change_client_contacts.php
 tests/update_fpm_unit.sh
+tests/rmm_alert_text_followups.php

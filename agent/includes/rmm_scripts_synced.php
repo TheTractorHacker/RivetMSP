@@ -508,7 +508,8 @@ function runScriptNow() {
             $('#runModal').modal('hide');
             window.location.href = '/agent/rmm_script_run.php?run_id=' + encodeURIComponent(d.run_id);
         } else {
-            msg.innerHTML = '<div class="alert alert-danger p-2 small">' + (d.error || 'Failed') + '</div>';
+            msg.innerHTML = '<div class="alert alert-danger p-2 small"></div>';
+            msg.firstChild.textContent = d.error || 'Failed';   // the message can echo what the tool sent: text, never markup
         }
     }).catch(() => {
         msg.innerHTML = '<div class="alert alert-danger p-2 small">Network error.</div>';
