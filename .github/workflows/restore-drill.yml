@@ -24,7 +24,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      # The backups must come from the RELEASED code. Its installer cannot install PHP 8.5, so only deploy/install.sh and its templates are swapped.
+      # The backups must come from the RELEASED code. Its installer cannot install PHP 8.5, so the server is installed with the current deploy/ folder,
+      # and backup.sh and restore.sh are then the released ones, kept aside before the swap (DRILL_RELEASED_DEPLOY).
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
@@ -33,9 +34,9 @@ jobs:
       - name: install.sh, data, both kinds of backup (released code), then a same-server restore
         run: |
           mv released "$RUNNER_TEMP/released"
-          cp deploy/install.sh "$RUNNER_TEMP/released/deploy/install.sh"
-          cp -r deploy/templates/. "$RUNNER_TEMP/released/deploy/templates/"
-          sudo env GITHUB_ACTIONS=true DRILL_SRC="$RUNNER_TEMP/released" tests/drill/make_backup.sh "$RUNNER_TEMP/offline"
+          cp -a "$RUNNER_TEMP/released/deploy" "$RUNNER_TEMP/released-deploy"
+          rm -rf "$RUNNER_TEMP/released/deploy" && cp -a deploy "$RUNNER_TEMP/released/deploy"
+          sudo env GITHUB_ACTIONS=true DRILL_SRC="$RUNNER_TEMP/released" DRILL_RELEASED_DEPLOY="$RUNNER_TEMP/released-deploy" tests/drill/make_backup.sh "$RUNNER_TEMP/offline"
       - name: Carry what was kept off the server to the new one
         if: always()
         run: sudo tar -C "$RUNNER_TEMP" -cf offline.tar offline && sudo chown "$(id -u)" offline.tar

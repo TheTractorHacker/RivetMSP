@@ -8,6 +8,11 @@ secret="smtp-secret-$(openssl rand -hex 8)"
 
 step "install.sh: the original server"
 install_server old.example.test
+# the released backup and restore scripts, root-owned so root may run them
+if [ -n "${DRILL_RELEASED_DEPLOY:-}" ]; then
+  rm -rf /root/released-deploy; cp -r "$DRILL_RELEASED_DEPLOY" /root/released-deploy; chown -R root:root /root/released-deploy; chmod -R go-w /root/released-deploy
+  chmod +x /root/released-deploy/*.sh; tools=/root/released-deploy; echo "NOTE  backup and restore use the RELEASED deploy/ scripts"
+fi
 step "Add data, an upload, an encrypted setting, a vault credential and a backup passphrase"
 db="$(dbname)" || true
 [ -n "$db" ] || { echo "could not read the database name from config.php"; command -v php php8.5; php -v; exit 1; }
