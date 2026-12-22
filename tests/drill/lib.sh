@@ -83,7 +83,7 @@ compare() {  # compare <before prefix> <after prefix> <label>
   else
     # A NEWER code base adds tables when it updates an older backup; that alone is not a difference. Changed or missing tables are.
     # settings alone may differ only in: the re-encrypted vault key (the key itself is compared above), the database version and columns a newer code base adds
-    local cols; cols="$(diff <(cut -d' ' -f1-2 "$1.settings" | sort) <(cut -d' ' -f1-2 "$2.settings" | sort) | awk '/^</{print $2}' | grep -vxE 'config_vault_canonical_key|config_current_database_version|config_ticket_next_number' | tr '\n' ' ')"
+    local cols; cols="$(diff <(cut -d' ' -f1-2 "$1.settings" | sort) <(cut -d' ' -f1-2 "$2.settings" | sort) | awk '/^</{print $2}' | { grep -vxE 'config_vault_canonical_key|config_current_database_version|config_ticket_next_number' || true; } | tr '\n' ' ')"
     if ! grep '^<' /tmp/tables.diff | grep -qvE '^< (settings|rivet_core_migrations) ' && [ -z "$cols" ] && diff -q "$1.secret" "$2.secret" >/dev/null; then
       ok "$3: tables match apart from the re-encrypted vault key and what the database update changes (the decrypted key is identical)"
     elif grep -q '^<' /tmp/tables.diff; then fail "$3: tables differ"; grep '^[<>]' /tmp/tables.diff | head -30 || true
