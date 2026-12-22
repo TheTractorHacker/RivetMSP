@@ -37,13 +37,15 @@ install_app() {   # install_app <privileges>: create the account, then the app's
     rm -f "${app}/config.php" "${work}/keys.json"
     ( cd "${app}/scripts" && php setup_cli.php --non-interactive --host=localhost --username="${db}" --password=scratch-only --database="${db}" \
         --base-url=ci.example.test --locale=en_US --timezone=UTC --currency=USD --company-name=CI --country="United States" \
-        --user-name="CI Admin" --user-email=ci@example.test --user-password="Scratch-only-pass-1234" )
+        --user-name="CI Admin" --user-email=ci@example.test --user-password="Scratch-only-pass-1234" </dev/null )
+    # a PHP die("message") exits 0, so look at the result: a setup that stopped partway has no user
+    [[ "$(root -N "${db}" -e "SELECT COUNT(*) FROM users" 2>/dev/null || echo 0)" -ge 1 ]]
 }
 
 update_db() {   # repeat until the updater says there is nothing left; any error stops with a non-zero status
     local i out
     for (( i = 1; i <= 200; i++ )); do
-        out="$( cd "${app}/scripts" && php update_cli.php --update_db 2>&1 )" || { printf '%s\n' "${out}"; return 1; }
+        out="$( cd "${app}/scripts" && php update_cli.php --update_db 2>&1 </dev/null )" || { printf '%s\n' "${out}"; return 1; }
         printf '%s\n' "${out}" | grep -v '^$' | tail -n 4
         grep -q 'already at the latest version' <<<"${out}" && return 0
     done
