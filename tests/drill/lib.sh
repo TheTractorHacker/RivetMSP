@@ -56,8 +56,11 @@ snapshot() {  # snapshot <prefix>: per-table checksums, objects, upload file has
     echo "credential=", $c ? decryptCredentialEntryWithKey((string) $c[0], decryptUserSpecificKey((string) $u[0], getenv("DRILL_PW"))) : "(none)", "\n";' ) > "$1.secret" 2>&1 || true
 }
 
-users_hash() {  # users_hash <column list>: one hash over those columns of every user row
-  M -N "$(dbname)" -e "SET SESSION group_concat_max_len = 100000000; SELECT MD5(GROUP_CONCAT(MD5(CONCAT_WS('|', $1)) ORDER BY user_id)) FROM users"
+users_hash() {  # users_hash <column list>: one "column hash" line per column, over every user row, so a change names its column
+  local c db; db="$(dbname)"
+  while read -r c; do
+    echo "$c $(M -N "$db" -e "SET SESSION group_concat_max_len = 100000000; SELECT MD5(GROUP_CONCAT(IFNULL($c, 'NULL') ORDER BY user_id SEPARATOR '|')) FROM users")"
+  done < <(tr ',' '\n' <<<"$1")
 }
 
 update_changes() {  # update_changes <before> <after> <label>: the database update may only move these forward
@@ -91,8 +94,8 @@ compare() {  # compare <before prefix> <after prefix> <label>
     # A NEWER code base adds tables when it updates an older backup; that alone is not a difference. Changed or missing tables are.
     # settings alone may differ only in: the re-encrypted vault key (the key itself is compared above), the database version and columns a newer code base adds
     local cols; cols="$( { diff <(cut -d" " -f1-2 "$1.settings" | sort) <(cut -d" " -f1-2 "$2.settings" | sort) || true; } | awk '/^</{print $2}' | { grep -vxE 'config_vault_canonical_key|config_current_database_version|config_ticket_next_number' || true; } | tr '\n' ' ')"
-    local same_users; same_users=no; [ "$(users_hash "$(cat "$1.usercols")")" = "$(cat "$1.users")" ] && same_users=yes
-    echo "NOTE  $3: users rows over the backup's own columns identical: $same_users"
+    local same_users; same_users=no; local changed; changed="$( { diff <(sort "$1.users") <(users_hash "$(cat "$1.usercols")" | sort) || true; } | awk '/^</{print $2}' | tr '\n' ' ')"; [ -z "$changed" ] && same_users=yes
+    echo "NOTE  $3: users rows over the backup's own columns identical: $same_users ${changed:+(changed: $changed)}"
     if ! grep '^<' /tmp/tables.diff | grep -qvE '^< (settings|rivet_core_migrations|users) ' && { ! grep -q '^< users ' /tmp/tables.diff || [ "$same_users" = yes ]; } && [ -z "$cols" ] && diff -q "$1.secret" "$2.secret" >/dev/null; then
       ok "$3: tables match apart from the re-encrypted vault key and what the database update changes (the decrypted key is identical)"
     elif grep -q '^<' /tmp/tables.diff; then fail "$3: tables differ"; echo 'changed or missing:'; grep '^<' /tmp/tables.diff || true; echo "unexpected settings columns: $cols"
