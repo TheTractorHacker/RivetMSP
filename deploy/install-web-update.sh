@@ -37,7 +37,8 @@ elif [[ "${NO_BACKUP}" -ne 1 ]]; then die "Pass --passphrase-file=<path> or --no
 
 install -d -m 0755 -o root -g root "${DEST}" /etc/rivetmsp
 rm -rf "${DEST}.new"; cp -a "${SCRIPT_DIR}" "${DEST}.new"
-chown -R root:root "${DEST}.new"; set_tooling_modes "${DEST}.new"
+chown -R root:root "${DEST}.new"
+set_tooling_modes "${DEST}.new"
 rm -rf "${DEST}"; mv "${DEST}.new" "${DEST}"
 
 umask 022
