@@ -38,7 +38,7 @@ cp -a "$app"/backups/backup-*.tar.gz.enc* "$off/"; cp -a "$app"/backups/*.settin
 step "In-app zip (the code behind Admin > Backup)"
 ( cd "$app/cron" && sudo -u www-data "$(command -v php8.5 || command -v php8.4)" -r 'require "../config.php"; require "../includes/inc_set_timezone.php"; require "../functions.php";
   $r = mysqli_fetch_row(mysqli_query($mysqli, "SELECT config_backup_passphrase FROM settings WHERE company_id = 1")); $GLOBALS["config_backup_passphrase"] = decryptSetting((string) $r[0]);
-  define("FROM_POST_HANDLER", true); require "../admin/post/backup.php"; build_backup($mysqli, "manual", dirname(__DIR__) . "/backups");' )
+  $GLOBALS["config_backup_allow_unencrypted_override"] = 1; define("FROM_POST_HANDLER", true); require "../admin/post/backup.php"; build_backup($mysqli, "manual", dirname(__DIR__) . "/backups");' )
 cp -a "$app"/backups/itflow_*.zip "$off/"
 # Keep a copy of the key file (docs/KEY_MANAGEMENT.md). Keep a copy when there is one.
 if [ -f /etc/rivetmsp/keys.json ]; then cp -a /etc/rivetmsp/keys.json "$off/keys.json"; echo "NOTE  a key file exists and was kept off the server"; else echo "NOTE  install.sh left no /etc/rivetmsp/keys.json: there is no key file to keep"; fi
