@@ -485,11 +485,12 @@ provision_database() {
     # Grants deliberately include CREATE/DROP at the database level (not
     # just table level within it) — deploy/restore.sh's DROP DATABASE +
     # CREATE DATABASE step, run later by this same user, needs exactly
-    # this. Nothing global, no SUPER/FILE/GRANT OPTION.
+    # this. CREATE VIEW: db.sql and RivetCore's migrations create the rpt_* reporting views; SHOW VIEW: mysqldump
+    # (deploy/backup.sh) needs it to dump them. Nothing global, no SUPER/FILE/GRANT OPTION.
     mysql -u root <<SQL
 CREATE DATABASE IF NOT EXISTS \`${DB_NAME}\`;
 CREATE USER IF NOT EXISTS '${DB_NAME}'@'localhost' IDENTIFIED BY '${DB_PASSWORD}';
-GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, ALTER, INDEX, DROP, REFERENCES, LOCK TABLES, CREATE TEMPORARY TABLES ON \`${DB_NAME}\`.* TO '${DB_NAME}'@'localhost';
+GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, ALTER, INDEX, DROP, REFERENCES, LOCK TABLES, CREATE TEMPORARY TABLES, CREATE VIEW, SHOW VIEW ON \`${DB_NAME}\`.* TO '${DB_NAME}'@'localhost';
 FLUSH PRIVILEGES;
 SQL
     rm -f "${defaults_file}"
