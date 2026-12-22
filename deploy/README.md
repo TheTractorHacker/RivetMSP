@@ -37,7 +37,7 @@ sudo deploy/install.sh --help
 
 ### What it does, in order
 
-1. **Packages** — installs nginx, MariaDB, PHP 8.4 (added via the `ondrej/php` PPA if Ubuntu's default
+1. **Packages** — installs nginx, MariaDB, PHP 8.5 (added via the `ondrej/php` PPA if Ubuntu's default
    repos don't carry it), certbot, ufw, fail2ban, git, composer, and friends. Anything already installed
    (e.g. because another instance is already running on this box) is left alone.
 2. **Application code** — if run from inside an existing checkout of this repo, that checkout is copied

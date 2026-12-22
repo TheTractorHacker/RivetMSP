@@ -26,7 +26,7 @@ REPO_BRANCH="master"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 TEMPLATES_DIR="${SCRIPT_DIR}/templates"
 LOG_FILE="/var/log/itflow-install.log"
-PHP_SOCK="/run/php/php8.4-fpm.sock"
+PHP_SOCK="/run/php/php8.5-fpm.sock"
 
 # Base packages needed regardless of PHP version. gettext-base provides
 # envsubst (used to render the nginx vhost template); rsync is used when
@@ -35,11 +35,11 @@ PHP_SOCK="/run/php/php8.4-fpm.sock"
 # are listed explicitly so a minimal/container base image still works.
 REQUIRED_BASE_PACKAGES=(nginx mariadb-server redis-server certbot python3-certbot-nginx ufw fail2ban git composer openssl unattended-upgrades gettext-base rsync)
 
-# php8.4-mysqli is not a real ondrej/php package name — mysqli/pdo_mysql
-# ship together in php8.4-mysql. php8.4-sodium does not exist either:
+# php8.5-mysqli is not a real ondrej/php package name — mysqli/pdo_mysql
+# ship together in php8.5-mysql. php8.5-sodium does not exist either:
 # libsodium has been a PHP core (bundled) extension since PHP 7.2, so it
-# comes for free with php8.4-common (a dependency of every package below).
-REQUIRED_PHP_PACKAGES=(php8.4-fpm php8.4-cli php8.4-mysql php8.4-curl php8.4-gd php8.4-mbstring php8.4-intl php8.4-xml php8.4-zip php8.4-bcmath php8.4-opcache)
+# comes for free with php8.5-common (a dependency of every package below).
+REQUIRED_PHP_PACKAGES=(php8.5-fpm php8.5-cli php8.5-mysql php8.5-curl php8.5-gd php8.5-mbstring php8.5-intl php8.5-xml php8.5-zip php8.5-bcmath)
 
 # Every uploads/* subdirectory the application writes to, all already
 # tracked in git with a placeholder `index.php` (denies directory listing)
@@ -365,8 +365,8 @@ install_packages() {
     info "Refreshing apt package index..."
     apt-get update -qq
 
-    if ! apt-cache show php8.4-fpm >/dev/null 2>&1; then
-        info "php8.4-fpm not available from this box's configured repos — adding the ondrej/php PPA."
+    if ! apt-cache show php8.5-fpm >/dev/null 2>&1; then
+        info "php8.5-fpm not available from this box's configured repos — adding the ondrej/php PPA."
         package_installed software-properties-common || apt-get install -y software-properties-common
         add-apt-repository -y ppa:ondrej/php
         apt-get update -qq
@@ -374,8 +374,8 @@ install_packages() {
 
     apt_install_if_missing "${REQUIRED_BASE_PACKAGES[@]}" "${REQUIRED_PHP_PACKAGES[@]}"
 
-    if ! service_is_active php8.4-fpm; then
-        systemctl enable --now php8.4-fpm
+    if ! service_is_active php8.5-fpm; then
+        systemctl enable --now php8.5-fpm
     fi
     success "Packages ready."
 }
@@ -627,16 +627,16 @@ maybe_run_certbot() {
 #    see deploy/README.md for why install.sh doesn't just call harden.sh)
 # ---------------------------------------------------------------------------
 apply_php_hardening() {
-    local dest="/etc/php/8.4/fpm/conf.d/99-itflow-hardening.ini"
+    local dest="/etc/php/8.5/fpm/conf.d/99-itflow-hardening.ini"
     if [[ -f "${dest}" ]] && cmp -s "${TEMPLATES_DIR}/php-hardening.ini" "${dest}"; then
         info "PHP-FPM hardening already up to date at ${dest}."
         return 0
     fi
     install -o root -g root -m 0644 "${TEMPLATES_DIR}/php-hardening.ini" "${dest}"
-    if ! php-fpm8.4 -t; then
-        die "php-fpm8.4 -t failed after installing ${dest}. Not restarting php8.4-fpm with a config that fails to validate — inspect the file and re-run."
+    if ! php-fpm8.5 -t; then
+        die "php-fpm8.5 -t failed after installing ${dest}. Not restarting php8.5-fpm with a config that fails to validate — inspect the file and re-run."
     fi
-    systemctl restart php8.4-fpm
+    systemctl restart php8.5-fpm
     success "PHP-FPM hardening applied."
 }
 

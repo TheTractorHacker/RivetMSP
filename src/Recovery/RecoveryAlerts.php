@@ -20,6 +20,21 @@ final class RecoveryAlerts
         return $h >= 1 && $h <= 720 ? $h : self::DEDUPE_HOURS;
     }
 
+    /** Reminder interval for backup problems that stay as they are (off-site copy failing, no backup ever made). */
+    public const WEEKLY_HOURS = 168;
+
+    /** The repeat window as the mail footer words it. */
+    public static function windowText(int $hours): string
+    {
+        return $hours === self::WEEKLY_HOURS ? '7 days' : "$hours hours";
+    }
+
+    /** One alert when the problem starts, then a weekly reminder while it continues. */
+    public static function raiseWeekly(\mysqli $db, string $key, string $subject, string $body, string $event, array $payload = []): bool
+    {
+        return self::raise($db, $key, $subject, $body, $event, $payload, '/admin/backup.php', self::WEEKLY_HOURS);
+    }
+
     /** Pure: may an alert whose last send was $lastSentTs be sent again at $nowTs? */
     public static function dueAgain(?int $lastSentTs, int $nowTs, int $dedupeHours = self::DEDUPE_HOURS): bool
     {
@@ -85,7 +100,7 @@ final class RecoveryAlerts
     }
 
     /** The in-app notification and the email, without any de-dupe (the caller decided). */
-    private static function notify(\mysqli $db, string $subject, string $body, string $link): void
+    private static function notify(\mysqli $db, string $subject, string $body, string $link, ?int $repeatHours = null): void
     {
         if (function_exists('appNotify')) {
             try {
@@ -94,7 +109,7 @@ final class RecoveryAlerts
                 error_log('RecoveryAlerts: appNotify failed: ' . $e->getMessage());
             }
         }
-        self::email($db, $subject, $body);
+        self::email($db, $subject, $body, $repeatHours);
     }
 
     /** @return list<string> distinct recipient addresses */
@@ -133,7 +148,7 @@ final class RecoveryAlerts
         if (!self::claim($db, $key, $subject, $dedupeHours)) {
             return false;
         }
-        self::notify($db, $subject, $body, $link);
+        self::notify($db, $subject, $body, $link, $dedupeHours);
         if (!function_exists('rivetEmitEvent') && is_file(dirname(__DIR__, 2) . '/includes/event_bus.php')) {
             require_once dirname(__DIR__, 2) . '/includes/event_bus.php';   // the same lazy load queueWebhookEvent() does
         }
@@ -151,7 +166,7 @@ final class RecoveryAlerts
         return true;
     }
 
-    private static function email(\mysqli $db, string $subject, string $body): void
+    private static function email(\mysqli $db, string $subject, string $body, ?int $repeatHours = null): void
     {
         if (!function_exists('addToMailQueue')) {
             return;
@@ -167,7 +182,7 @@ final class RecoveryAlerts
             return;   // no sender configured: the in-app notification still went out
         }
         $fromName = (string) ($row['config_mail_from_name'] ?? '') ?: (defined('APP_NAME') ? APP_NAME : 'RivetMSP');
-        $html = '<p>' . nl2br(htmlspecialchars($body, ENT_QUOTES, 'UTF-8')) . '</p><p style="color:#888">Sent by the ' . (defined('APP_NAME') ? APP_NAME : 'RivetMSP') . ' recovery monitor. The same alert is not repeated for ' . self::repeatHours($db) . ' hours.</p>';
+        $html = '<p>' . nl2br(htmlspecialchars($body, ENT_QUOTES, 'UTF-8')) . '</p><p style="color:#888">Sent by the ' . (defined('APP_NAME') ? APP_NAME : 'RivetMSP') . ' recovery monitor. The same alert is not repeated for ' . self::windowText($repeatHours ?? self::repeatHours($db)) . '.</p>';
         $queue = [];
         foreach ($to as $addr) {
             $queue[] = ['from' => $from, 'from_name' => $fromName, 'recipient' => $addr, 'recipient_name' => $addr,

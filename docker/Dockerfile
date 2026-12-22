@@ -18,7 +18,6 @@
 # level. Keep the two lists in sync if either changes. OPcache is not in the
 # docker-php-ext-install line: since PHP 8.5 it is always compiled in (the
 # official image already loads it, and building it as an extension fails).
-# deploy/install.sh still names php8.4 packages and must move to 8.5 too.
 #
 # redis-server is included (run by supervisord on 127.0.0.1:6380, matching
 # includes/redis_functions.php's hardcoded REDIS_HOST/REDIS_PORT) so live

@@ -178,7 +178,7 @@ cd RivetMSP
 sudo deploy/install.sh --domain=itflow.example.com
 ```
 
-It provisions nginx, PHP 8.4, MariaDB, and Redis; sets up TLS; applies security hardening; and runs the
+It provisions nginx, PHP 8.5, MariaDB, and Redis; sets up TLS; applies security hardening; and runs the
 app's own first-run setup (or, with `--restore-from`/`--restore-passphrase-file`, restores an existing
 `deploy/backup.sh` backup onto the new box instead) — see [`deploy/README.md`](deploy/README.md) for the
 full flag reference, worked examples (including adding a second company's instance to a box that already
