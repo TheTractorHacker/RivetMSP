@@ -12,7 +12,9 @@
 #   sudo deploy/install.sh --help
 #
 # See print_help() below for the full flag reference.
-set -euo pipefail
+set -Eeuo pipefail
+# No silent exits: whatever command stops the install is named (the text as written, so no expanded secrets).
+trap 'echo "[FAIL] install.sh stopped at line ${LINENO}: ${BASH_COMMAND}" >&2' ERR
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=./lib/common.sh
@@ -361,6 +363,11 @@ apt_install_if_missing() {
     fi
 }
 
+# Enables and starts a unit this install cannot do without, and says which one failed and where to look.
+ensure_service() {
+    systemctl enable --now "$1" || die "Could not enable and start $1. Check 'systemctl status $1' and 'journalctl -u $1', fix it, then re-run the installer."
+}
+
 install_packages() {
     info "Refreshing apt package index..."
     apt-get update -qq
@@ -374,9 +381,10 @@ install_packages() {
 
     apt_install_if_missing "${REQUIRED_BASE_PACKAGES[@]}" "${REQUIRED_PHP_PACKAGES[@]}"
 
-    if ! service_is_active php8.5-fpm; then
-        systemctl enable --now php8.5-fpm
-    fi
+    # A package that was already installed may be stopped or disabled, so do not rely on apt having started it.
+    ensure_service php8.5-fpm
+    ensure_service mariadb
+    ensure_service nginx
     success "Packages ready."
 }
 
@@ -605,7 +613,8 @@ EOF
     if ! nginx -t; then
         die "nginx -t failed after rendering the vhost for ${DOMAIN} — inspect /etc/nginx/sites-available/${DOMAIN}.conf before re-running."
     fi
-    systemctl reload nginx
+    ensure_service nginx
+    systemctl reload nginx || die "Could not reload nginx. Check 'systemctl status nginx' and 'journalctl -u nginx', fix it, then re-run the installer."
     success "nginx vhost for ${DOMAIN} live."
 }
 
@@ -636,7 +645,7 @@ apply_php_hardening() {
     if ! php-fpm8.5 -t; then
         die "php-fpm8.5 -t failed after installing ${dest}. Not restarting php8.5-fpm with a config that fails to validate — inspect the file and re-run."
     fi
-    systemctl restart php8.5-fpm
+    systemctl restart php8.5-fpm || die "Could not restart php8.5-fpm. Check 'journalctl -u php8.5-fpm', fix it, then re-run the installer."
     success "PHP-FPM hardening applied."
 }
 
