@@ -98,11 +98,29 @@ foreach (['admin' => false, 'free' => false, 'key_all' => false, 'lim' => true, 
     }
 }
 
-// Company statements cannot be split by client: refused for a limited caller
-foreach (['income-summary', 'expense-summary', 'profit-loss'] as $path) {
-    foreach (['admin' => 200, 'free' => 200, 'key_all' => 200, 'lim' => 403, 'key_one' => 403] as $who => $want) {
-        [$s] = $api($who, "reports/$path");
-        $ok("$who reports/$path answers $want" . ($s === $want ? '' : " (got $s)"), $s === $want);
+// Income, expense and profit and loss follow the same limit; money without a client is company money
+$q("INSERT INTO categories SET category_id = 901, category_name = 'Sales', category_type = 'Income', category_color = 'blue'");
+$q("INSERT INTO categories SET category_id = 902, category_name = 'Costs', category_type = 'Expense', category_color = 'red'");
+$q("UPDATE invoices SET invoice_category_id = 901");
+foreach ([1 => 10, 2 => 20] as $c => $v) {
+    $inv = (int) $m->query("SELECT invoice_id FROM invoices WHERE invoice_client_id = $c")->fetch_row()[0];
+    $q("INSERT INTO payments SET payment_date = CURRENT_DATE, payment_amount = $v, payment_currency_code = 'USD', payment_account_id = 1, payment_invoice_id = $inv");
+}
+foreach ([0 => [5000, 7000], 1 => [1, 3], 2 => [2, 4]] as $c => [$rev, $cost]) {
+    $q("INSERT INTO revenues SET revenue_date = CURRENT_DATE, revenue_amount = $rev, revenue_currency_code = 'USD', revenue_category_id = 901, revenue_account_id = 1, revenue_client_id = $c");
+    $q("INSERT INTO expenses SET expense_description = 'x', expense_date = CURRENT_DATE, expense_amount = $cost, expense_currency_code = 'USD', expense_category_id = 902, expense_account_id = 1, expense_vendor_id = 1, expense_client_id = $c");
+}
+$statements = [   // [every client, client 1 only]
+    'income-summary' => [fn ($d) => (int) $d['grand_total'], 5033, 11],
+    'expense-summary' => [fn ($d) => (int) $d['grand_total'], 7007, 3],
+    'profit-loss' => [fn ($d) => [(int) array_sum(array_column($d['months'], 'income')), (int) array_sum(array_column($d['months'], 'expense'))], [5033, 7007], [11, 3]],
+];
+foreach (['admin' => false, 'free' => false, 'key_all' => false, 'lim' => true, 'key_one' => true] as $who => $limited) {
+    foreach ($statements as $path => [$pick, $full, $one]) {
+        [$s, $d, $raw] = $api($who, "reports/$path?year=$year");
+        $got = $s === 200 ? $pick($d) : "HTTP $s $raw";
+        $good = $got === ($limited ? $one : $full) && ($d['scope'] ?? null) === ($limited ? 'limited' : 'all');
+        $ok("$who reports/$path" . ($good ? '' : ' got ' . json_encode($got) . ' scope ' . json_encode($d['scope'] ?? null)), $good);
     }
 }
 $denied = true;
@@ -167,7 +185,7 @@ $ok('limited key: expense for another client refused', $s === 403);
 $ok('limited key: expense for its client saved', $s === 201);
 [$s] = $api('key_all', 'expenses', 'POST', $exp);
 $ok('unlimited key: expense without a client saved', $s === 201);
-$ok('nothing else was written', (int) $m->query('SELECT COUNT(*) FROM expenses')->fetch_row()[0] === 2);
+$ok('nothing else was written', (int) $m->query('SELECT COUNT(*) FROM expenses WHERE expense_description = \'e\'')->fetch_row()[0] === 2);
 
 // The helper itself, for callers the router should never produce
 define('FROM_API', true);

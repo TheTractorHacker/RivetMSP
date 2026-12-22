@@ -3,7 +3,6 @@
 defined('FROM_API') || die();
 
 api_require_module_permission($mysqli, $api_user_id, 'module_financial');
-api_report_require_all_clients();
 
 $year = isset($_GET['year']) ? intval($_GET['year']) : intval(date('Y'));
 
@@ -14,6 +13,10 @@ for ($m = 1; $m <= 12; $m++) {
 $month_cols_sql = implode(",\n        ", $month_cols);
 
 
+// A caller limited to some clients gets their money only: a payment, revenue or expense without a client is company money and stays out.
+$invoices_client_where = api_report_filter('invoices.invoice_client_id');
+$revenues_client_where = api_report_filter('revenue_client_id');
+
 $sql = mysqli_query($mysqli,
     "SELECT c.category_id, c.category_name,
         $month_cols_sql,
@@ -21,9 +24,9 @@ $sql = mysqli_query($mysqli,
      FROM categories c
      LEFT JOIN (
         SELECT invoices.invoice_category_id AS category_id, payments.payment_date AS dt, payments.payment_amount AS amt
-        FROM payments JOIN invoices ON payments.payment_invoice_id = invoices.invoice_id
+        FROM payments JOIN invoices ON payments.payment_invoice_id = invoices.invoice_id WHERE 1=1$invoices_client_where
         UNION ALL
-        SELECT revenue_category_id AS category_id, revenue_date AS dt, revenue_amount AS amt FROM revenues
+        SELECT revenue_category_id AS category_id, revenue_date AS dt, revenue_amount AS amt FROM revenues WHERE 1=1$revenues_client_where
      ) x ON x.category_id = c.category_id AND YEAR(x.dt) = $year
      WHERE c.category_type = 'Income'
      GROUP BY c.category_id, c.category_name
@@ -47,4 +50,4 @@ while ($row = mysqli_fetch_assoc($sql)) {
     $grand_total += $total;
 }
 
-api_response(200, ['year' => $year, 'categories' => $categories, 'grand_total' => round($grand_total, 2)]);
+api_response(200, ['year' => $year, 'scope' => api_report_clients() === null ? 'all' : 'limited', 'categories' => $categories, 'grand_total' => round($grand_total, 2)]);

@@ -1221,32 +1221,29 @@ paths:
     get:
       tags: [Reports]
       summary: Income summary for a year
-      description: Covers all clients; 403 for a caller limited to some clients.
+      description: "Limited to the caller's clients. `scope` in the answer is `all` or `limited`; a limited answer leaves out money without a client, so it is not the company's figure."
       parameters:
         - {$ref: '#/components/parameters/YearParam'}
       responses:
         '200': {$ref: '#/components/responses/ReportObject'}
-        '403': {description: The caller is limited to some clients}
   /reports/expense-summary:
     get:
       tags: [Reports]
       summary: Expense summary for a year
-      description: Covers all clients; 403 for a caller limited to some clients.
+      description: "Limited to the caller's clients. `scope` in the answer is `all` or `limited`; a limited answer leaves out money without a client, so it is not the company's figure."
       parameters:
         - {$ref: '#/components/parameters/YearParam'}
       responses:
         '200': {$ref: '#/components/responses/ReportObject'}
-        '403': {description: The caller is limited to some clients}
   /reports/profit-loss:
     get:
       tags: [Reports]
       summary: Monthly profit and loss for a year
-      description: Covers all clients; 403 for a caller limited to some clients.
+      description: "Limited to the caller's clients. `scope` in the answer is `all` or `limited`; a limited answer leaves out money without a client, so it is not the company's figure."
       parameters:
         - {$ref: '#/components/parameters/YearParam'}
       responses:
         '200': {$ref: '#/components/responses/ReportObject'}
-        '403': {description: The caller is limited to some clients}
   /reports/expiring:
     get:
       tags: [Reports]

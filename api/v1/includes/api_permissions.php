@@ -143,13 +143,6 @@ function api_report_filter(string $column): string {
     return $ids === [] ? ' AND 1 = 0' : " AND $column IN (" . implode(',', array_map('intval', $ids)) . ')';
 }
 
-/** For company statements, which cannot be split by client: only a caller who may see every client gets them. */
-function api_report_require_all_clients(): void {
-    if (api_report_clients() !== null) {
-        api_error(403, 'This report covers all clients');
-    }
-}
-
 // Decrypt a credential field using the token's stored master key
 if (!function_exists('_api_decrypt')) {
 function _api_decrypt(string $ciphertext, string $raw_token, array $token_row, $credential_id = null, string $field = 'password'): string {

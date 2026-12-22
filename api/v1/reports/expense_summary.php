@@ -3,7 +3,6 @@
 defined('FROM_API') || die();
 
 api_require_module_permission($mysqli, $api_user_id, 'module_financial');
-api_report_require_all_clients();
 
 $year = isset($_GET['year']) ? intval($_GET['year']) : intval(date('Y'));
 
@@ -14,12 +13,15 @@ for ($m = 1; $m <= 12; $m++) {
 $month_cols_sql = implode(",\n        ", $month_cols);
 
 
+// A caller limited to some clients gets their money only: a payment, revenue or expense without a client is company money and stays out.
+$client_join = api_report_filter('e.expense_client_id');
+
 $sql = mysqli_query($mysqli,
     "SELECT c.category_id, c.category_name,
         $month_cols_sql,
         SUM(e.expense_amount) AS total
      FROM categories c
-     LEFT JOIN expenses e ON e.expense_category_id = c.category_id AND YEAR(e.expense_date) = $year
+     LEFT JOIN expenses e ON e.expense_category_id = c.category_id AND YEAR(e.expense_date) = $year$client_join
      WHERE c.category_type = 'Expense'
      GROUP BY c.category_id, c.category_name
      ORDER BY c.category_name ASC"
@@ -42,4 +44,4 @@ while ($row = mysqli_fetch_assoc($sql)) {
     $grand_total += $total;
 }
 
-api_response(200, ['year' => $year, 'categories' => $categories, 'grand_total' => round($grand_total, 2)]);
+api_response(200, ['year' => $year, 'scope' => api_report_clients() === null ? 'all' : 'limited', 'categories' => $categories, 'grand_total' => round($grand_total, 2)]);
