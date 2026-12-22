@@ -62,7 +62,7 @@ $ok('a technician cannot confirm', str_contains($x, '"success":false') && (int) 
 $ok("administrator confirms ($x)", str_contains($x, '"success":true') && (int) $m->query('SELECT COUNT(*) FROM security_wazuh_link WHERE device_id = 12')->fetch_row()[0] === 1);
 [$s, $x] = $act('ada', ['action' => 'wazuh_suggestion_reject', 'suggestion_id' => $sid('nomatch-pc')]);
 $b = $get('ada', "$conn&view=suggestions");
-$ok('a rejected pair is listed and can be confirmed later', str_contains($x, '"success":true') && str_contains($b, 'Rejected or unlinked') && str_contains($b, 'nomatch-pc'));
+$ok('a rejected pair is listed and can be confirmed later', str_contains($x, '"success":true') && str_contains($b, 'Turned down') && str_contains($b, 'nomatch-pc'));
 [$s, $x] = $act('ada', ['action' => 'wazuh_group_map', 'group' => 'default', 'map_client' => 5]);
 $b = $get('ada', "$conn&view=groups");
 $ok("group mapping saved and listed ($x)", str_contains($x, '"success":true') && str_contains($b, 'value="wazuh_group_map"') && str_contains($b, 'Alpha Co'));

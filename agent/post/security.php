@@ -158,7 +158,7 @@ if ($action === 'wazuh_accept_rebuild') {
 if ($action === 'wazuh_unlink') {
     $dev = rivetRmmAutoInt('device_id') ?? 0;
     $r = rivetSecApi($ctx, 'POST', ['wazuh', 'devices', $dev, 'unlink'], [], ['client_id' => $client]);
-    rivetRmmAutoDone($r, 'Unlinked. An administrator can link them again under Suggested matches.', $ret);
+    rivetRmmAutoDone($r, 'Unlinked. An administrator can link them again under Administration > Security connections, To confirm.', $ret);
 }
 // Company-wide connection (RivetCore rc.88): scope=global, no client. Only a super administrator may touch it; Core checks the same rule again.
 $global = rivetRmmAutoStr('scope', 10) === 'global';

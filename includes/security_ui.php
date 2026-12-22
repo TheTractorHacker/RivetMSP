@@ -589,6 +589,11 @@ function rivetSecOverviewPage(array $vm, array $ctx, array $clients): string
             'sub' => (int) ($stale['rules_count'] ?? 0) . ' stale rule sets'],
     ]);
     $o .= rivetSecClamavLine($clam);
+    $wz = is_array($cov['providers']['wazuh'] ?? null) ? $cov['providers']['wazuh'] : null;
+    if ($wz !== null) {
+        $o .= '<p class="mb-3"><strong>Wazuh on computers:</strong> ' . (int) $wz['installed_ok'] . ' working, ' . (int) $wz['installed_problem'] . ' with a problem, ' . (int) $wz['not_installed'] . ' not installed, '
+            . (int) $wz['never_checked'] . ' never checked, ' . (int) $wz['unsupported'] . ' not supported.</p>';
+    }
     $o .= rivetSecSeverityBar($sev);
     $why = array_filter($providers, static fn (array $p): bool => $p['provider'] === 'wazuh') !== [] ? rivetSecSchedulerBlockers($ctx['mysqli']) : [];
     if ($why !== []) {
@@ -747,6 +752,8 @@ const RIVET_SEC_FINDINGS_SHOWN = 200;
 /**
  * The most severe (then newest) findings of one client that match the filters, and how many match in all. Call only after Core has allowed the user to read this
  * client's findings. Threat detections keep the detection kinds and, without a chosen status, only open and acknowledged ones.
+ * Both findings pages read their rows here, and only here: hidden (suspended) findings are left out, as Core's own lists do. Core's
+ * SecurityFindingStore::page() can replace this query once it can order by severity.
  *
  * @param array{status:string,min_severity:string,provider:string} $f already checked against the allowed values
  * @return array{0:list<array<string,mixed>>,1:int}|null null when the query failed
@@ -754,7 +761,7 @@ const RIVET_SEC_FINDINGS_SHOWN = 200;
 function rivetSecFindingRows(\mysqli $mysqli, int $clientId, array $f, bool $threats): ?array
 {
     $quote = static fn (array $v): string => "'" . implode("','", array_map(static fn (string $x): string => mysqli_real_escape_string($mysqli, $x), $v)) . "'";
-    $where = ['client_id = ' . $clientId];
+    $where = ['client_id = ' . $clientId, 'suspended_at IS NULL'];
     if ($f['status'] !== '') {
         $where[] = 'status = ' . $quote([$f['status']]);
     } elseif ($threats) {
