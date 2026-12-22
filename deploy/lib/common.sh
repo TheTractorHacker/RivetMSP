@@ -450,7 +450,8 @@ rivetmsp_web_user() {
 }
 
 # _rivetmsp_user_privileged <user>: true when the account is root-equivalent: member of sudo/admin/wheel/docker/lxd/root, or listed in sudoers
-# (`sudo -n -l -U user` prints "may run the following commands"). Application code must never run as such an account.
+# (`sudo -n -l -U user` prints "may run the following commands") with anything besides this product's own Update App rule, which
+# deploy/install-web-update.sh gives the web user. Application code must never run as such an account.
 _rivetmsp_user_privileged() {
     local u="$1" g out
     # test hook (only with RIVETMSP_TRUST_TEST_NONROOT=1 and a non-root caller): lets a test use its own, possibly sudo-capable, account
@@ -459,10 +460,37 @@ _rivetmsp_user_privileged() {
         case "${g}" in sudo|admin|wheel|docker|lxd|root) return 0 ;; esac
     done
     if command -v sudo >/dev/null 2>&1; then
-        out="$(sudo -n -l -U "${u}" 2>&1 || true)"
-        [[ "${out}" == *"may run the following commands"* ]] && return 0
+        out="$(LC_ALL=C sudo -n -l -U "${u}" 2>&1 || true)"
+        if [[ "${out}" == *"may run the following commands"* ]]; then
+            _rivetmsp_only_update_rule "${out}" || return 0
+        fi
     fi
     return 1
+}
+
+# _rivetmsp_only_update_rule <sudo -l output>: true when every rule listed after "may run the following commands" is exactly the root-owned
+# Update App helper. Anything else, including a line in a format not recognised here, is false.
+_rivetmsp_only_update_rule() {
+    local line seen=0 found=0
+    while IFS= read -r line; do
+        if (( ! seen )); then
+            [[ "${line}" == *"may run the following commands"* ]] && seen=1
+            continue
+        fi
+        [[ "${line}" =~ ^[[:space:]]*$ ]] && continue
+        [[ "${line}" =~ ^[[:space:]]*\(root\)[[:space:]]+NOPASSWD:[[:space:]]+/usr/local/lib/rivetmsp-deploy/web-update\.sh[[:space:]]*$ ]] || return 1
+        found=1
+    done <<< "$1"
+    (( found ))
+}
+
+# require_unprivileged_owner <user>: update_cli.php and composer load config.php and other files of the application, which the web user can
+# write. They run as the owner of the code, so that account must be neither root nor root-equivalent.
+require_unprivileged_owner() {
+    local u="${1:?owner}" uid
+    uid="$(id -u "${u}" 2>/dev/null)" || die "The code owner '${u}' is not a user account on this server."
+    if [[ "${u}" != "root" && "${uid}" != "0" ]] && ! _rivetmsp_user_privileged "${u}"; then return 0; fi
+    die "Refusing to update: the application files are owned by '${u}', which is root or has sudo rights, and the update would run application code as that account. Give the application folder to the web user (for example: sudo chown -R www-data: <app folder>) and run the update again."
 }
 
 # write_web_user_conf <user>: install-time half of rivetmsp_web_user (root only): /etc/rivetmsp/web-user.conf, root:root 0644.

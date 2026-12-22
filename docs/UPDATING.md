@@ -16,6 +16,10 @@ Administration > Update runs `git fetch`/`git pull` as the web user (`www-data`)
 | Database matches the code | `LATEST_DATABASE_VERSION` vs the stored one | press Update Database; never run code older than the database |
 | PHP libraries are present | `vendor/autoload.php`, Composer (informational) | `composer install --no-dev` |
 
+## Who owns the application folder
+
+`deploy/update.sh` and Update App run `update_cli.php` and composer as the owner of the application files. That owner must be an ordinary account, normally the web user (`www-data`), as `deploy/install.sh` sets it up. They stop, before anything is run or changed, when the owner is root or has sudo rights (a `sudo`, `admin`, `wheel`, `docker` or `lxd` group member, or a sudo rule other than the Update App one). To fix it: `sudo chown -R www-data: <app folder>`.
+
 ## PHP version
 
 This release needs PHP 8.5 or newer (`composer.json`). `deploy/update.sh`, `scripts/update_cli.php --update` / `--force_update` and Update App read the requirement from the incoming release and stop, before any app file or database change, when the command-line PHP or the PHP-FPM serving the site is older.
