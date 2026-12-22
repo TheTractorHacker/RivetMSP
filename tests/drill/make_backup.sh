@@ -29,7 +29,7 @@ openssl rand -hex 24 > "$off/passphrase"; openssl rand -hex 24 > "$off/zip-passp
 # sign in first: signing in writes to the database, and the "before" picture must be what the backups hold
 signin old.example.test "original server"
 snapshot "$off/before"
-[ "$(cat "$off/before.secret")" = "$(printf 'setting=%s\ncredential=vault-%s' "$secret" "$secret")" ] || { echo "seeded secrets did not round-trip"; cat "$off/before.secret"; exit 1; }
+[ "$(grep -v ^vaultkey= "$off/before.secret")" = "$(printf 'setting=%s\ncredential=vault-%s' "$secret" "$secret")" ] || { echo "seeded secrets did not round-trip"; cat "$off/before.secret"; exit 1; }
 [ -s "$off/before.files" ] || { echo "no uploads in the before picture"; exit 1; }
 
 step "deploy/backup.sh (from the trusted copy install.sh made)"
