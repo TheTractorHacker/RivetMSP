@@ -86,7 +86,7 @@ compare() {  # compare <before prefix> <after prefix> <label>
     local cols; cols="$( { diff <(cut -d" " -f1-2 "$1.settings" | sort) <(cut -d" " -f1-2 "$2.settings" | sort) || true; } | awk '/^</{print $2}' | { grep -vxE 'config_vault_canonical_key|config_current_database_version|config_ticket_next_number' || true; } | tr '\n' ' ')"
     if ! grep '^<' /tmp/tables.diff | grep -qvE '^< (settings|rivet_core_migrations) ' && [ -z "$cols" ] && diff -q "$1.secret" "$2.secret" >/dev/null; then
       ok "$3: tables match apart from the re-encrypted vault key and what the database update changes (the decrypted key is identical)"
-    elif grep -q '^<' /tmp/tables.diff; then fail "$3: tables differ"; grep '^[<>]' /tmp/tables.diff | head -30 || true
+    elif grep -q '^<' /tmp/tables.diff; then fail "$3: tables differ"; echo 'changed or missing:'; grep '^<' /tmp/tables.diff || true; echo "unexpected settings columns: $cols"
     else ok "$3: every original table is identical; $(grep -c '^>' /tmp/tables.diff || true) new tables added by the database update"; fi
     grep -q '^[<>] settings ' /tmp/tables.diff && echo "NOTE  $3: settings columns that changed: $(diff <(cut -d' ' -f1-2 "$1.settings") <(cut -d' ' -f1-2 "$2.settings") | grep '^[<>]' | awk '{print $2}' | sort -u | tr '\n' ' ')" || true
   fi
