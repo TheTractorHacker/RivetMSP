@@ -372,9 +372,12 @@ EOF
     # account may create them BEFORE the database is dropped.
     if grep -qE '^(CREATE |/\*![0-9]+ ).*VIEW' "${SQL_FILE}"; then
         sed -i -E '/^(\/\*!|CREATE )/ s/ ?DEFINER=`[^`]*`@`[^`]*`//' "${SQL_FILE}"
-        if ! mysql --defaults-extra-file="${defaults_file}" -N -r -e "SHOW GRANTS" | db_grants_allow_views "${DB_NAME}"; then
-            die "The database account '${DB_USER}' lacks CREATE VIEW / SHOW VIEW on '${DB_NAME}', which this backup needs. Nothing was changed. Run 'sudo mysql' and enter: GRANT CREATE VIEW, SHOW VIEW ON \`${DB_NAME}\`.* TO '${DB_USER}'@'localhost';  then restore again."
-        fi
+        # Same check and same command as the updater (a grant on a narrower name than the account's own would cut it off).
+        local problem
+        problem="$(mysql --defaults-extra-file="${defaults_file}" -N -r -e "SELECT CONCAT('@@ ', CURRENT_USER()); SHOW GRANTS" \
+            | run_app_php "${APP_DIR}" -r 'require $argv[1] . "/includes/db_privileges.php"; $l = file("php://stdin", FILE_IGNORE_NEW_LINES); echo dbGrantProblem($l, $argv[2], substr((string) array_shift($l), 3));' -- "${APP_DIR}" "${DB_NAME}")" \
+            || die "Could not check the database account's privileges. Nothing was changed."
+        [[ -z "${problem}" ]] || die "Nothing was changed. ${problem}"
     fi
 
     # DROP + CREATE the whole database first, rather than importing the dump
