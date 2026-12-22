@@ -7,6 +7,7 @@ tests/csat_note_text.php
 tests/db_hot_query_indexes_i96.php
 tests/it_sec_xss_modal_js.js
 tests/deploy_restore_version_check.sh
+tests/msp_manifest_wrong_passphrase.php
 tests/linux_fleet_http.php
 tests/linux_fleet_model.php
 tests/linux_fleet_page.php

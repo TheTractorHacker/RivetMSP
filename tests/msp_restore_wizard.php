@@ -74,10 +74,10 @@ mkdir("$tmp/empty/a", 0700, true); mkdir("$tmp/new", 0700); file_put_contents("$
 setupReplaceUploads("$tmp/empty", "$tmp/new/", []);
 $ok('every upload folder has its guard', array_filter(array_merge(RIVET_UPLOAD_FOLDERS, ['a', '.']), fn($f) => !is_file("$tmp/new/$f/index.php")) === []);
 // the backup passphrase opens the encrypted manifest, a wrong or empty one does not
-file_put_contents("$tmp/man.json", '{"settings_enc_key":"ab"}'); file_put_contents("$tmp/pass", 'correct horse battery staple 1');
+file_put_contents("$tmp/man.json", '{"schema_version":2,"db_name":"d","installation_id":"i","backup_timestamp":"20260101000000","settings_enc_key":"ab"}'); file_put_contents("$tmp/pass", 'correct horse battery staple 1');
 exec('openssl enc -aes-256-cbc -pbkdf2 -iter 600000 -salt -in ' . escapeshellarg("$tmp/man.json") . ' -out ' . escapeshellarg("$tmp/man.enc") . ' -pass file:' . escapeshellarg("$tmp/pass"));
 $opened = setupDecryptManifest("$tmp/man.enc", 'correct horse battery staple 1');
-$ok('manifest opens with the passphrase only', $opened !== null && setupDecryptManifest("$tmp/man.enc", 'wrong') === null && setupDecryptManifest("$tmp/man.enc", '') === null);
+$ok('manifest opens with the passphrase only', $opened !== null && setupDecryptManifest(__DIR__ . '/fixtures/manifest_wrong_passphrase/manifest.enc', file_get_contents(__DIR__ . '/fixtures/manifest_wrong_passphrase/wrong')) === null && setupDecryptManifest("$tmp/man.enc", '') === null);
 $index = file_get_contents(__DIR__ . '/../setup/index.php');
 $ok('the wizard checks it before it drops anything', strpos($index, 'setupDecryptManifest($manifestEnc') < strpos($index, '"DROP $kind IF EXISTS'));
 $z = new ZipArchive(); $z->open("$tmp/bad.zip", ZipArchive::CREATE); $z->addFromString('ok.txt', 'a'); $z->addFromString('../up.txt', 'a'); $z->close();

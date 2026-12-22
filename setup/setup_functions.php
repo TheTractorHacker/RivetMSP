@@ -46,6 +46,15 @@ if (!function_exists('deleteDir')) {
     }
 }
 
+if (!function_exists('setupIsManifest')) {
+    /** A JSON object with the fields every backup writes. A wrong passphrase can still "decrypt" (CBC has no integrity check), to garbage. */
+    function setupIsManifest(string $json): bool {
+        $data = json_decode($json, true);
+
+        return is_array($data) && !array_diff_key(array_flip(['schema_version', 'db_name', 'installation_id', 'backup_timestamp']), $data);
+    }
+}
+
 if (!function_exists('setupDecryptManifest')) {
     /**
      * Decrypts backup-manifest.json.enc with the backup passphrase into a private temp file (the caller deletes it); null when the
@@ -71,7 +80,7 @@ if (!function_exists('setupDecryptManifest')) {
             $out = [];
             exec($cmd, $out, $exitCode);
             clearstatcache();
-            if ($exitCode === 0 && is_array(json_decode((string) file_get_contents($plain), true))) {
+            if ($exitCode === 0 && setupIsManifest((string) file_get_contents($plain))) {
                 $found = true;
                 break;
             }
@@ -590,9 +599,8 @@ if (!function_exists('applyManifestSettingsEncKey')) {
         $manifestFile = null;
         $decryptedTmp = null;
 
-        if (is_file($plain)) {
-            $manifestFile = $plain;
-        } elseif (is_file($enc)) {
+        // The encrypted manifest wins when both are present: it is the one the passphrase was checked against.
+        if (is_file($enc)) {
             if ($passphrase === null || $passphrase === '') {
                 return ['status' => 'passphrase_needed', 'message' => "This backup's manifest is encrypted (the backup passphrase set in Admin > Backup when it was taken) - enter that passphrase to recover its settings-encryption key, or SMTP/IMAP passwords, RMM/webhook secrets and the credential vault will not decrypt after this restore."];
             }
@@ -601,6 +609,8 @@ if (!function_exists('applyManifestSettingsEncKey')) {
                 return ['status' => 'decrypt_failed', 'message' => "This backup's manifest (backup-manifest.json.enc) could not be decrypted with the passphrase entered - it's either wrong, or the file is corrupt. Settings-encryption-key recovery was skipped; SMTP/IMAP passwords, RMM/webhook secrets and the credential vault may not decrypt correctly."];
             }
             $manifestFile = $decryptedTmp;
+        } elseif (is_file($plain)) {
+            $manifestFile = $plain;
         } else {
             return ['status' => 'not_found', 'message' => "This backup has no backup-manifest.json (it predates settings-encryption-key capture). config_settings_enc_key was left as-is; if this isn't a restore onto its own original config.php, SMTP/IMAP passwords, RMM/webhook secrets and the credential vault will need to be re-entered by hand."];
         }
