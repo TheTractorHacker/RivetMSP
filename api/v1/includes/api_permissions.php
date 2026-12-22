@@ -86,6 +86,70 @@ function api_client_scope_ok(int $client_id): bool {
     ));
 }
 
+/**
+ * The clients a report may cover for this caller, by the rule the pages use. null means every client and is answered only when that
+ * is positively known: an administrator or a user without a client limit, through a sign-in token or an API key without a limit.
+ * A key limited to one client covers that client, and only if the user it acts as may see it. Anything that cannot be established
+ * (an unknown kind of caller, a failed lookup) is [] and so covers nothing.
+ *
+ * @return list<int>|null
+ */
+function api_report_clients(): ?array {
+    global $mysqli, $api_user_id, $api_token_row, $legacy_api_key_auth, $api_key_client_id;
+    $uid = intval($api_user_id ?? 0);
+    if ($uid < 1 || (empty($api_token_row) && empty($legacy_api_key_auth))) {
+        return [];
+    }
+    try {
+        $who = mysqli_query($mysqli, "SELECT COALESCE(r.role_is_admin, 0) AS is_admin FROM users u LEFT JOIN user_roles r ON r.role_id = u.user_role_id WHERE u.user_id = $uid LIMIT 1");
+        $row = $who ? mysqli_fetch_assoc($who) : null;
+        if (!$row) {
+            return [];
+        }
+        $ids = null;
+        if ((int) $row['is_admin'] !== 1) {
+            $limits = mysqli_query($mysqli, "SELECT client_id FROM user_client_permissions WHERE user_id = $uid");
+            if (!$limits) {
+                return [];
+            }
+            $list = [];
+            while ($one = mysqli_fetch_assoc($limits)) {
+                $list[] = (int) $one['client_id'];
+            }
+            $ids = $list === [] ? null : array_values(array_unique($list));
+        }
+    } catch (\Throwable $e) {
+        return [];
+    }
+    $key = intval($api_key_client_id ?? 0);
+    if ($key > 0) {
+        return $ids === null || in_array($key, $ids, true) ? [$key] : [];
+    }
+    return $ids;
+}
+
+/** api_report_clients() in the form the shared report functions take: null = every client, int = one, array = several or none. */
+function api_report_client(): int|array|null {
+    $ids = api_report_clients();
+    return $ids !== null && count($ids) === 1 ? $ids[0] : $ids;
+}
+
+/** api_report_clients() as an " AND ..." clause for a report's own query. $column is a trusted column reference. */
+function api_report_filter(string $column): string {
+    $ids = api_report_clients();
+    if ($ids === null) {
+        return '';
+    }
+    return $ids === [] ? ' AND 1 = 0' : " AND $column IN (" . implode(',', array_map('intval', $ids)) . ')';
+}
+
+/** For company statements, which cannot be split by client: only a caller who may see every client gets them. */
+function api_report_require_all_clients(): void {
+    if (api_report_clients() !== null) {
+        api_error(403, 'This report covers all clients');
+    }
+}
+
 // Decrypt a credential field using the token's stored master key
 if (!function_exists('_api_decrypt')) {
 function _api_decrypt(string $ciphertext, string $raw_token, array $token_row, $credential_id = null, string $field = 'password'): string {

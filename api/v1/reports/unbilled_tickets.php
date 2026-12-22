@@ -6,10 +6,7 @@ api_require_module_permission($mysqli, $api_user_id, 'module_sales');
 
 $year = isset($_GET['year']) ? intval($_GET['year']) : intval(date('Y'));
 
-// A legacy API key deliberately restricted to one client ($api_key_client_id) must never
-// see another client's (or the whole company's) unbilled-ticket breakdown - an unrestricted
-// key keeps the same company-wide behavior as before.
-$client_filter = !empty($api_key_client_id) ? " AND c.client_id = " . intval($api_key_client_id) : '';
+$client_filter = api_report_filter('c.client_id');
 
 $sql = mysqli_query($mysqli,
     "SELECT

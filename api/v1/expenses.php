@@ -61,7 +61,8 @@ if ($method === 'POST') {
     if (!$date_check || $date_check->format('Y-m-d') !== $date_raw) api_error(400, 'date must be YYYY-MM-DD');
     if (!preg_match('/^[A-Z]{3}$/', $currency_raw)) api_error(400, 'currency must be a 3-letter code');
 
-    if ($client_id && !api_client_scope_ok($client_id)) {
+    // A key limited to one client must name it: an expense without a client is outside its limit.
+    if (($client_id || !empty($api_key_client_id)) && !api_client_scope_ok($client_id)) {
         api_error(403, 'Access denied');
     }
 

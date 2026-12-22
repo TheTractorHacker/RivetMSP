@@ -13,4 +13,4 @@ $to   = isset($_GET['to'])   && preg_match('/^\d{4}-\d{2}-\d{2}$/', $_GET['to'])
 // maintenance=include|exclude|only: tickets made from RMM alerts (anything else = include). SLA numbers never count no-SLA tickets either way.
 $maintenance = isset($_GET['maintenance']) && is_string($_GET['maintenance']) && in_array($_GET['maintenance'], ['include', 'exclude', 'only'], true) ? $_GET['maintenance'] : 'include';
 
-api_response(200, getServiceDeskReport($mysqli, $from, $to, !empty($api_key_client_id) ? intval($api_key_client_id) : null, $maintenance));
+api_response(200, getServiceDeskReport($mysqli, $from, $to, api_report_client(), $maintenance));

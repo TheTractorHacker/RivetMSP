@@ -1433,6 +1433,19 @@ function report_render_email_html(mysqli $mysqli, $report_key)
 }
 
 /**
+ * " AND ..." for the shared report functions' $client_id: null = no limit here, int = that client, array = those clients (none when empty).
+ * $column is a trusted column reference.
+ */
+function reportClientClause(string $column, int|array|null $client_id): string
+{
+    if ($client_id === null) {
+        return '';
+    }
+    $ids = array_map('intval', (array) $client_id);
+    return $ids === [] ? ' AND 1 = 0' : " AND $column IN (" . implode(',', $ids) . ')';
+}
+
+/**
  * Service-desk & SLA operations report data (set-based, no per-row PHP loops for aggregates).
  * Shared by agent/reports/service_desk.php (web) and api/v1/reports/service_desk.php (JSON)
  * so both surfaces return identical numbers. $date_from/$date_to are 'Y-m-d' strings and are
@@ -1443,7 +1456,7 @@ function report_render_email_html(mysqli $mysqli, $report_key)
  * 'only' (just those). It filters every number, volume included. Independently of it, the SLA compliance numbers only ever count tickets with
  * ticket_counts_sla = 1: a ticket that does not count toward SLA has no due dates and is never in the SLA numbers, but is still in the volume.
  */
-function getServiceDeskReport(mysqli $mysqli, $date_from, $date_to, ?int $client_id = null, string $maintenance = 'include')
+function getServiceDeskReport(mysqli $mysqli, $date_from, $date_to, int|array|null $client_id = null, string $maintenance = 'include')
 {
     if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) $date_from)) {
         $date_from = date('Y-01-01');
@@ -1456,8 +1469,8 @@ function getServiceDeskReport(mysqli $mysqli, $date_from, $date_to, ?int $client
     // $client_id restricts every query below to one client - used by the API when the
     // caller is authenticated via a client-scoped legacy key. The classic web report
     // always calls this with $client_id = null (company-wide).
-    $client_clause   = $client_id !== null ? " AND ticket_client_id = " . intval($client_id) : '';
-    $client_clause_t = $client_id !== null ? " AND t.ticket_client_id = " . intval($client_id) : '';
+    $client_clause   = reportClientClause('ticket_client_id', $client_id);
+    $client_clause_t = reportClientClause('t.ticket_client_id', $client_id);
     // Maintenance (RMM alert ticket) filter, folded into the same clauses so every query below honours it.
     require_once __DIR__ . '/includes/ticket_flags.php';
     $flags_ready = ticketFlagsReady($mysqli);
@@ -1719,7 +1732,7 @@ function report_business_days($date_from, $date_to)
  *
  * @return array<int, array{rated_count:int, sum_rating:int, satisfied_count:int, comment_count:int}>
  */
-function getCsatAggregateByGroup(mysqli $mysqli, string $group_column, string $from_dt, string $to_dt, ?int $client_id = null, int $satisfied_threshold = 4): array
+function getCsatAggregateByGroup(mysqli $mysqli, string $group_column, string $from_dt, string $to_dt, int|array|null $client_id = null, int $satisfied_threshold = 4): array
 {
     global $client_access_string, $session_is_admin;
 
@@ -1728,7 +1741,7 @@ function getCsatAggregateByGroup(mysqli $mysqli, string $group_column, string $f
         return [];
     }
     $client_clause = $client_id !== null
-        ? " AND ticket_client_id = " . intval($client_id)
+        ? reportClientClause('ticket_client_id', $client_id)
         : ((isset($client_access_string, $session_is_admin) && $client_access_string !== '' && !$session_is_admin) ? " AND ticket_client_id IN ($client_access_string)" : '');
 
     $out = [];
@@ -1759,7 +1772,7 @@ function getCsatAggregateByGroup(mysqli $mysqli, string $group_column, string $f
  * hours (joined to labor_types), tickets closed, avg handle time, CSAT and utilization
  * against a business-time capacity baseline. $date_from/$date_to are 'Y-m-d' strings.
  */
-function getTechnicianPerformanceReport(mysqli $mysqli, $date_from, $date_to, ?int $client_id = null)
+function getTechnicianPerformanceReport(mysqli $mysqli, $date_from, $date_to, int|array|null $client_id = null)
 {
     if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) $date_from)) {
         $date_from = date('Y-01-01');
@@ -1774,8 +1787,8 @@ function getTechnicianPerformanceReport(mysqli $mysqli, $date_from, $date_to, ?i
     // caller is authenticated via a client-scoped legacy key. The classic web report
     // always calls this with $client_id = null (company-wide). ticket_replies carries no
     // client column of its own, so it's joined to tickets only when scoping is active.
-    $client_clause         = $client_id !== null ? " AND ticket_client_id = " . intval($client_id) : '';
-    $client_join_ticket_id = $client_id !== null ? " JOIN tickets trt ON trt.ticket_id = tr.ticket_reply_ticket_id AND trt.ticket_client_id = " . intval($client_id) : '';
+    $client_clause         = reportClientClause('ticket_client_id', $client_id);
+    $client_join_ticket_id = $client_id !== null ? " JOIN tickets trt ON trt.ticket_id = tr.ticket_reply_ticket_id" . reportClientClause('trt.ticket_client_id', $client_id) : '';
 
     $hpd = defined('REPORT_CAPACITY_HOURS_PER_DAY') ? REPORT_CAPACITY_HOURS_PER_DAY : 8;
     $business_days    = report_business_days($date_from, $date_to);
@@ -1922,7 +1935,7 @@ function getTechnicianPerformanceReport(mysqli $mysqli, $date_from, $date_to, ?i
  * actually submitted (ticket_csat_rated_at) - a deliberately different lens ("when
  * sentiment was expressed" vs "of the work finished this period, how did it land").
  */
-function getCsatReport(mysqli $mysqli, $date_from, $date_to, ?int $client_id = null, int $low_rating_threshold = 2): array
+function getCsatReport(mysqli $mysqli, $date_from, $date_to, int|array|null $client_id = null, int $low_rating_threshold = 2): array
 {
     global $client_access_string, $session_is_admin;
 
@@ -1935,7 +1948,7 @@ function getCsatReport(mysqli $mysqli, $date_from, $date_to, ?int $client_id = n
     $from_dt = "$date_from 00:00:00";
     $to_dt   = "$date_to 23:59:59";
     $client_clause = $client_id !== null
-        ? " AND ticket_client_id = " . intval($client_id)
+        ? reportClientClause('ticket_client_id', $client_id)
         : ((isset($client_access_string, $session_is_admin) && $client_access_string !== '' && !$session_is_admin) ? " AND ticket_client_id IN ($client_access_string)" : '');
     // Two distinct cohorts, because "closed in period" and "rated in period" are
     // genuinely different questions - a ticket can be rated long after it closes
@@ -2049,8 +2062,8 @@ function getCsatReport(mysqli $mysqli, $date_from, $date_to, ?int $client_id = n
 
     // --- Per-client breakdown (only meaningful company-wide; skip when already client-scoped) ---
     $by_client = [];
-    if ($client_id === null) {
-        $csat_by_client = getCsatAggregateByGroup($mysqli, 'ticket_client_id', $from_dt, $to_dt, null);
+    if (!is_int($client_id)) {
+        $csat_by_client = getCsatAggregateByGroup($mysqli, 'ticket_client_id', $from_dt, $to_dt, $client_id);
         if (!empty($csat_by_client)) {
             $cids = implode(',', array_map('intval', array_keys($csat_by_client)));
             $res = mysqli_query($mysqli, "SELECT client_id, client_name FROM clients WHERE client_id IN ($cids) AND client_archived_at IS NULL");
@@ -2236,7 +2249,7 @@ function getClientIncludedIssuesUsage(mysqli $mysqli, int $client_id, ?int $mont
  * (new/churned), a 6-month forward billing forecast from next_date, and top clients.
  * Normalizes every recurring frequency to a monthly figure.
  */
-function getMrrReport(mysqli $mysqli, ?int $client_id = null)
+function getMrrReport(mysqli $mysqli, int|array|null $client_id = null)
 {
     global $client_access_string, $session_is_admin;
 
@@ -2258,10 +2271,10 @@ function getMrrReport(mysqli $mysqli, ?int $client_id = null)
     // user_client_permissions allow-list (same as every other agent/*.php page).
     $restricted = isset($client_access_string, $session_is_admin) && $client_access_string !== '' && !$session_is_admin;
     $client_clause = $client_id !== null
-        ? " AND recurring_invoice_client_id = " . intval($client_id)
+        ? reportClientClause('recurring_invoice_client_id', $client_id)
         : ($restricted ? " AND recurring_invoice_client_id IN ($client_access_string)" : '');
     $client_clause_ri = $client_id !== null
-        ? " AND ri.recurring_invoice_client_id = " . intval($client_id)
+        ? reportClientClause('ri.recurring_invoice_client_id', $client_id)
         : ($restricted ? " AND ri.recurring_invoice_client_id IN ($client_access_string)" : '');
 
     $active_where = "recurring_invoice_status = 1 AND recurring_invoice_archived_at IS NULL$client_clause";
@@ -2590,7 +2603,7 @@ function getProfitLossSummary(mysqli $mysqli, $year)
  * noisiest assets & clients, and alert->ticket conversion. Guards for an empty
  * rmm_alerts table (integration not configured). $date_from/$date_to are 'Y-m-d'.
  */
-function getRmmHealthReport(mysqli $mysqli, $date_from, $date_to, ?int $client_id = null)
+function getRmmHealthReport(mysqli $mysqli, $date_from, $date_to, int|array|null $client_id = null)
 {
     global $client_access_string, $session_is_admin;
 
@@ -2609,10 +2622,10 @@ function getRmmHealthReport(mysqli $mysqli, $date_from, $date_to, ?int $client_i
     // (same as every other agent/*.php page).
     $restricted = isset($client_access_string, $session_is_admin) && $client_access_string !== '' && !$session_is_admin;
     $client_clause    = $client_id !== null
-        ? " AND client_id = " . intval($client_id)
+        ? reportClientClause('client_id', $client_id)
         : ($restricted ? " AND client_id IN ($client_access_string)" : '');
     $client_clause_ra = $client_id !== null
-        ? " AND ra.client_id = " . intval($client_id)
+        ? reportClientClause('ra.client_id', $client_id)
         : ($restricted ? " AND ra.client_id IN ($client_access_string)" : '');
     $range     = "created_at BETWEEN '$from_dt' AND '$to_dt'$client_clause";
     $range_ra  = "ra.created_at BETWEEN '$from_dt' AND '$to_dt'$client_clause_ra";
