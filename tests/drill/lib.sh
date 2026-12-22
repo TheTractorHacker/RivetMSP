@@ -39,6 +39,9 @@ snapshot() {  # snapshot <prefix>: per-table checksums, objects, upload file has
   M -N "$db" -e "SELECT table_name FROM information_schema.views WHERE table_schema=DATABASE() ORDER BY 1" | while read -r v; do
     if ( cd "$app/scripts" && DRILL_VIEW="$v" php -r 'require "../config.php"; mysqli_query($mysqli, "SELECT * FROM `" . getenv("DRILL_VIEW") . "` LIMIT 1") or exit(1);' >/dev/null 2>&1 ); then echo "$v ok"; else echo "$v NOT READABLE"; fi
   done > "$1.views"
+  # what a database update may change, kept readable so each change can be checked rather than ignored
+  M -N "$db" -e "SELECT config_ticket_next_number, (SELECT MAX(ticket_number) FROM tickets), config_current_database_version FROM settings WHERE company_id = 1" > "$1.counter"
+  M -N "$db" -e "SELECT * FROM (SELECT migration_id FROM rivet_core_migrations) m ORDER BY 1" > "$1.ledger"
   # one line per settings column (name + hash of its value), so a difference names the column without printing anything
   ( cd "$app/scripts" && php -r 'require "../config.php"; foreach (mysqli_fetch_assoc(mysqli_query($mysqli, "SELECT * FROM settings WHERE company_id = 1")) as $k => $v) echo $k, " ", md5((string) $v), "\n";' ) > "$1.settings" 2>/dev/null || true
   ( cd "$app/uploads" && find . -type f -print0 | sort -z | xargs -0 -r sha256sum ) > "$1.files"
@@ -50,7 +53,17 @@ snapshot() {  # snapshot <prefix>: per-table checksums, objects, upload file has
     echo "credential=", $c ? decryptCredentialEntryWithKey((string) $c[0], decryptUserSpecificKey((string) $u[0], getenv("DRILL_PW"))) : "(none)", "\n";' ) > "$1.secret" 2>&1 || true
 }
 
+update_changes() {  # update_changes <before> <after> <label>: the database update may only move these forward
+  local bn bm bv an am av; read -r bn bm bv < "$1.counter"; read -r an am av < "$2.counter"
+  [ "$an" = "$bn" ] || [ "$an" = "$((bm + 1))" ] || fail "$3: ticket counter went from $bn to $an (only unchanged, or highest ticket number + 1 = $((bm + 1)), is expected)"
+  [ "$am" = "$bm" ] || fail "$3: highest ticket number went from $bm to $am"
+  [ "$(printf '%s\n%s\n' "$bv" "$av" | sort -V | tail -1)" = "$av" ] || fail "$3: database version went backwards: $bv to $av"
+  [ -z "$(comm -23 <(sort "$1.ledger") <(sort "$2.ledger"))" ] || fail "$3: applied migrations are missing after the restore"
+  echo "NOTE  $3: database version $bv -> $av, ticket counter $bn -> $an, $(comm -13 <(sort "$1.ledger") <(sort "$2.ledger") | wc -l) Core migrations added"
+}
+
 compare() {  # compare <before prefix> <after prefix> <label>
+  update_changes "$1" "$2" "$3"
   local part
   # The restore adds empty index.php guards to upload folders (scripts/guard_upload_folders.php). Those alone are not a difference; a missing or
   # changed original still is, and so is any other new file.
