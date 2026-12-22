@@ -30,7 +30,6 @@ putenv('GIT_CONFIG_KEY_1=core.fsmonitor');
 putenv('GIT_CONFIG_VALUE_1=false');
 
 require_once "../config.php";
-require_once "../functions.php";
 
 // A function to print the help message so that we don't duplicate it
 function printHelp() {
@@ -39,6 +38,7 @@ function printHelp() {
     echo "  --help          Show this help message.\n";
     echo "  --update        Perform a git pull to update the application.\n";
     echo "  --force_update  Perform a git fetch and hard reset to the release channel branch.\n";
+    echo "  --preflight[=ref]  Check PHP and database privileges for the next release, changing nothing (--update does this itself).\n";
     echo "  --update_db     Update the database structure to the latest version.\n";
     echo "  --rewrap_secrets  Encrypt stored secrets that are still plaintext (needs \$config_settings_enc_key in config.php; safe to repeat).\n";
     echo "\nIf no options are provided, a standard update (git pull) is performed.\n";
@@ -50,11 +50,12 @@ $allowed_options = [
     'update',
     'force_update',
     'update_db',
-    'rewrap_secrets'
+    'rewrap_secrets',
+    'preflight'
 ];
 
 // Parse command-line options
-$options = getopt('', ['update', 'force_update', 'update_db', 'rewrap_secrets', 'help']);
+$options = getopt('', ['update', 'force_update', 'update_db', 'rewrap_secrets', 'preflight::', 'help']);
 
 // Check for invalid options by comparing argv against allowed options
 $argv_copy = $argv;
@@ -89,6 +90,42 @@ if (isset($options['help'])) {
 if (count($options) === 0) {
     $options['update'] = true;
 }
+
+// Before anything changes: can this database account and this PHP take the incoming release? Runs ahead of functions.php, which may
+// already load vendor/ code that an old PHP cannot.
+if (isset($options['preflight']) || isset($options['update']) || isset($options['force_update']) || isset($options['update_db'])) {
+    require_once __DIR__ . '/../includes/db_privileges.php';
+    // Before a pull the problem is just reported. Before database steps (the first update runs this file only from here on: the old
+    // updater has already pulled) it also says how to go back.
+    $problem = isset($options['update_db']) ? updatePreflight($mysqli, dirname(__DIR__), false) : dbPrivilegeProblem($mysqli);
+    if ($problem !== '') {
+        fwrite(STDERR, $problem . "\n");
+        exit(3);
+    }
+}
+if (isset($options['preflight']) || isset($options['update']) || isset($options['force_update'])) {
+    require_once __DIR__ . '/../includes/release_channel.php';
+    require_once __DIR__ . '/../includes/php_requirement.php';
+    $target = is_string($options['preflight'] ?? null) ? $options['preflight'] : '';
+    if ($target === '') {
+        exec("timeout 60 git fetch " . escapeshellarg(RELEASE_REMOTE) . " 2>&1");
+        $target = RELEASE_REMOTE . '/' . releaseChannelBranch(releaseChannelConfigured($mysqli ?? null, dirname(__DIR__)));
+    }
+    if (!preg_match('#^[A-Za-z0-9][A-Za-z0-9._/-]{0,100}$#', $target)) {
+        fwrite(STDERR, "Not a valid git ref.\n");
+        exit(1);
+    }
+    $php = phpRequirementCheck(dirname(__DIR__), $target);
+    if ($php['warning'] !== '') {
+        fwrite(STDERR, "Warning: " . $php['warning'] . "\n");
+    }
+    if (!$php['ok']) {
+        fwrite(STDERR, $php['message'] . "\n");
+        exit(3);
+    }
+}
+
+require_once "../functions.php";
 
 // If "update" or "force_update" is requested
 if (isset($options['update']) || isset($options['force_update'])) {

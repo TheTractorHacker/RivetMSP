@@ -139,11 +139,22 @@ if (isset($_GET['update'])) {
         redirect();
     }
 
+    require_once __DIR__ . '/../../includes/db_privileges.php';
+    if (($db_problem = dbPrivilegeProblem($mysqli)) !== '') {
+        flash_alert('<pre class="small mb-0" style="white-space:pre-wrap">' . htmlspecialchars($db_problem, ENT_QUOTES) . '</pre>', 'error');
+        redirect();
+    }
+
     // Follow the release channel: move onto its branch first (forward only; refused if it would install older code), check the
     // update is a fast-forward BEFORE touching any file, then pull (or reset --hard for the Advanced force update).
     require_once __DIR__ . '/../../includes/release_channel.php';
     $release_channel = releaseChannelConfigured($mysqli, dirname(__DIR__, 2));
     $update = releaseApplyUpdate(dirname(__DIR__, 2), $release_channel, isset($_GET['force_update']));
+    if (!empty($update['php_blocked'])) {
+        logApp('Update', 'error', 'Update stopped: the server\'s PHP is too old for the new release');
+        flash_alert('<pre class="small mb-0" style="white-space:pre-wrap">' . htmlspecialchars($update['message'], ENT_QUOTES) . '</pre>', 'error');
+        redirect();
+    }
     if (!$update['ok']) {
         logApp('Update', 'error', 'Update failed: ' . substr($update['message'], 0, 500));
         flash_alert('The update did not run: ' . htmlspecialchars(substr($update['message'], 0, 400), ENT_QUOTES)
@@ -170,6 +181,12 @@ if (isset($_GET['update_db'])) {
     validateCSRFToken($_GET['csrf_token'] ?? '');
 
     //validateAdminRole(); // Old function
+
+    require_once __DIR__ . '/../../includes/db_privileges.php';
+    if (($db_problem = updatePreflight($mysqli, dirname(__DIR__, 2), false)) !== '') {
+        flash_alert('<pre class="small mb-0" style="white-space:pre-wrap">' . htmlspecialchars($db_problem, ENT_QUOTES) . '</pre>', 'error');
+        redirect();
+    }
 
     if (($backup_error = update_pre_backup(true)) !== null) {
         flash_alert($backup_error, 'error');

@@ -12,7 +12,9 @@
 #   sudo deploy/install.sh --help
 #
 # See print_help() below for the full flag reference.
-set -euo pipefail
+set -Eeuo pipefail
+# No silent exits: whatever command stops the install is named (the text as written, so no expanded secrets).
+trap 'echo "[FAIL] install.sh stopped at line ${LINENO}: ${BASH_COMMAND}" >&2' ERR
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=./lib/common.sh
@@ -26,20 +28,22 @@ REPO_BRANCH="master"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 TEMPLATES_DIR="${SCRIPT_DIR}/templates"
 LOG_FILE="/var/log/itflow-install.log"
-PHP_SOCK="/run/php/php8.4-fpm.sock"
+# The PHP this installs; must satisfy composer.json's require.php (tests/lib/check_php_version.sh fails CI when it does not).
+PHP_VERSION="8.5"
+PHP_SOCK="/run/php/php${PHP_VERSION}-fpm.sock"
 
 # Base packages needed regardless of PHP version. gettext-base provides
 # envsubst (used to render the nginx vhost template); rsync is used when
 # install.sh is run from inside an already-cloned checkout (see
 # provision_app_code). Both are near-universally preinstalled on Ubuntu, but
 # are listed explicitly so a minimal/container base image still works.
-REQUIRED_BASE_PACKAGES=(nginx mariadb-server redis-server certbot python3-certbot-nginx ufw fail2ban git composer openssl unattended-upgrades gettext-base rsync)
+REQUIRED_BASE_PACKAGES=(nginx mariadb-server redis-server certbot python3-certbot-nginx ufw fail2ban git composer openssl unattended-upgrades gettext-base rsync curl iproute2)
 
-# php8.4-mysqli is not a real ondrej/php package name — mysqli/pdo_mysql
-# ship together in php8.4-mysql. php8.4-sodium does not exist either:
+# php8.5-mysqli is not a real ondrej/php package name — mysqli/pdo_mysql
+# ship together in php8.5-mysql. php8.5-sodium does not exist either:
 # libsodium has been a PHP core (bundled) extension since PHP 7.2, so it
-# comes for free with php8.4-common (a dependency of every package below).
-REQUIRED_PHP_PACKAGES=(php8.4-fpm php8.4-cli php8.4-mysql php8.4-curl php8.4-gd php8.4-mbstring php8.4-intl php8.4-xml php8.4-zip php8.4-bcmath php8.4-opcache)
+# comes for free with php8.5-common (a dependency of every package below).
+REQUIRED_PHP_PACKAGES=("php${PHP_VERSION}-fpm" "php${PHP_VERSION}-cli" "php${PHP_VERSION}-mysql" "php${PHP_VERSION}-curl" "php${PHP_VERSION}-gd" "php${PHP_VERSION}-mbstring" "php${PHP_VERSION}-intl" "php${PHP_VERSION}-xml" "php${PHP_VERSION}-zip" "php${PHP_VERSION}-bcmath")
 
 # Every uploads/* subdirectory the application writes to, all already
 # tracked in git with a placeholder `index.php` (denies directory listing)
@@ -361,12 +365,31 @@ apt_install_if_missing() {
     fi
 }
 
+# Every instance on a box includes one nginx snippet that names one PHP-FPM socket, so installing this one can move the others to
+# PHP ${PHP_VERSION}. Say so and ask, before anything changes.
+confirm_shared_snippet_move() {
+    local moved answer=""
+    moved="$(nginx_snippet_shared_move /etc/nginx/snippets/itflow-locations.conf "${PHP_VERSION}" /etc/nginx/sites-enabled "${DOMAIN}")"
+    [[ -n "${moved}" ]] || return 0
+    warn "These other sites on this server will also move to PHP ${PHP_VERSION} (shared nginx snippet; cron's /usr/bin/php may change too): ${moved//$'\n'/, }"
+    warn "Update each of them to a release that runs on PHP ${PHP_VERSION} (docs/UPDATING.md)."
+    [[ "${NON_INTERACTIVE}" -eq 0 && -t 0 ]] || die "Not continuing without a confirmation. Run the installer in a terminal and answer the question; nothing was changed."
+    read -r -p "Move them too and continue? [y/N] " answer
+    [[ "${answer}" =~ ^[Yy]([Ee][Ss])?$ ]] || die "Stopped; nothing was changed."
+}
+
+# Enables and starts a unit this install cannot do without, and says which one failed and where to look.
+ensure_service() {
+    systemctl enable --now "$1" || die "Could not enable and start $1. Check 'systemctl status $1' and 'journalctl -u $1', fix it, then re-run the installer."
+}
+
 install_packages() {
     info "Refreshing apt package index..."
     apt-get update -qq
 
-    if ! apt-cache show php8.4-fpm >/dev/null 2>&1; then
-        info "php8.4-fpm not available from this box's configured repos — adding the ondrej/php PPA."
+    if ! apt-cache show php${PHP_VERSION}-fpm >/dev/null 2>&1; then
+        info "php${PHP_VERSION}-fpm not available from this box's configured repos — adding the ondrej/php PPA."
+        [[ "${OS_ID}" != "debian" ]] || die "PHP ${PHP_VERSION} is not in this Debian release's repositories and the ondrej/php PPA is Ubuntu only. Supported: Ubuntu 26.04 and 24.04."
         package_installed software-properties-common || apt-get install -y software-properties-common
         add-apt-repository -y ppa:ondrej/php
         apt-get update -qq
@@ -374,9 +397,10 @@ install_packages() {
 
     apt_install_if_missing "${REQUIRED_BASE_PACKAGES[@]}" "${REQUIRED_PHP_PACKAGES[@]}"
 
-    if ! service_is_active php8.4-fpm; then
-        systemctl enable --now php8.4-fpm
-    fi
+    # A package that was already installed may be stopped or disabled, so do not rely on apt having started it.
+    ensure_service "php${PHP_VERSION}-fpm"
+    ensure_service mariadb
+    ensure_service nginx
     success "Packages ready."
 }
 
@@ -460,10 +484,17 @@ set_file_permissions() {
 # 3. Database
 # ---------------------------------------------------------------------------
 provision_database() {
-    if mysql -u root -e "SHOW DATABASES LIKE '${DB_NAME}';" 2>/dev/null | grep -q "${DB_NAME}"; then
-        info "Database '${DB_NAME}' already exists — leaving it and its user alone (re-run against an already-set-up instance)."
+    if [[ -f "${APP_DIR}/config.php" ]]; then
+        info "config.php exists in ${APP_DIR} — leaving its database and user alone (re-run against an already-set-up instance)."
         return 0
     fi
+    # No config.php: a new install, or a re-run after one that failed before writing it. A user or database left by that run gets the new
+    # password and grants, but only when nothing else is using them.
+    local existing
+    existing="$(mysql -u root -N -e "SELECT (SELECT COUNT(*) FROM mysql.user WHERE user = '${DB_NAME}') + (SELECT COUNT(*) FROM information_schema.schemata WHERE schema_name = '${DB_NAME}')")"
+    [[ "${existing}" == 0 ]] || db_account_reusable "${APP_DIR}" "${DB_NAME}"
+    # "_" is a wildcard in a grant's database name (ex_com would also cover exacom): escape it.
+    local db_grant="${DB_NAME//_/\\_}"
 
     info "Creating database and user '${DB_NAME}'..."
     local defaults_file
@@ -474,13 +505,19 @@ provision_database() {
     # Grants deliberately include CREATE/DROP at the database level (not
     # just table level within it) — deploy/restore.sh's DROP DATABASE +
     # CREATE DATABASE step, run later by this same user, needs exactly
-    # this. Nothing global, no SUPER/FILE/GRANT OPTION.
+    # this. CREATE VIEW: db.sql and RivetCore's migrations create the rpt_* reporting views; SHOW VIEW: mysqldump
+    # (deploy/backup.sh) needs it to dump them. Nothing global, no SUPER/FILE/GRANT OPTION.
     mysql -u root <<SQL
 CREATE DATABASE IF NOT EXISTS \`${DB_NAME}\`;
 CREATE USER IF NOT EXISTS '${DB_NAME}'@'localhost' IDENTIFIED BY '${DB_PASSWORD}';
-GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, ALTER, INDEX, DROP, REFERENCES, LOCK TABLES, CREATE TEMPORARY TABLES ON \`${DB_NAME}\`.* TO '${DB_NAME}'@'localhost';
+ALTER USER '${DB_NAME}'@'localhost' IDENTIFIED BY '${DB_PASSWORD}';
+GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, ALTER, INDEX, DROP, REFERENCES, LOCK TABLES, CREATE TEMPORARY TABLES, CREATE VIEW, SHOW VIEW ON \`${db_grant}\`.* TO '${DB_NAME}'@'localhost';
 FLUSH PRIVILEGES;
 SQL
+    # a wildcard grant an earlier installer made for this same user is replaced by the escaped one above
+    if [[ "${db_grant}" != "${DB_NAME}" ]] && mysql -u root -N -r -e "SHOW GRANTS FOR '${DB_NAME}'@'localhost'" | grep -qF "ON \`${DB_NAME}\`.*"; then
+        mysql -u root -e "REVOKE ALL PRIVILEGES ON \`${DB_NAME}\`.* FROM '${DB_NAME}'@'localhost'"
+    fi
     rm -f "${defaults_file}"
     success "Database '${DB_NAME}' and user '${DB_NAME}'@'localhost' ready."
 }
@@ -605,7 +642,8 @@ EOF
     if ! nginx -t; then
         die "nginx -t failed after rendering the vhost for ${DOMAIN} — inspect /etc/nginx/sites-available/${DOMAIN}.conf before re-running."
     fi
-    systemctl reload nginx
+    ensure_service nginx
+    systemctl reload nginx || die "Could not reload nginx. Check 'systemctl status nginx' and 'journalctl -u nginx', fix it, then re-run the installer."
     success "nginx vhost for ${DOMAIN} live."
 }
 
@@ -627,16 +665,16 @@ maybe_run_certbot() {
 #    see deploy/README.md for why install.sh doesn't just call harden.sh)
 # ---------------------------------------------------------------------------
 apply_php_hardening() {
-    local dest="/etc/php/8.4/fpm/conf.d/99-itflow-hardening.ini"
+    local dest="/etc/php/${PHP_VERSION}/fpm/conf.d/99-itflow-hardening.ini"
     if [[ -f "${dest}" ]] && cmp -s "${TEMPLATES_DIR}/php-hardening.ini" "${dest}"; then
         info "PHP-FPM hardening already up to date at ${dest}."
         return 0
     fi
     install -o root -g root -m 0644 "${TEMPLATES_DIR}/php-hardening.ini" "${dest}"
-    if ! php-fpm8.4 -t; then
-        die "php-fpm8.4 -t failed after installing ${dest}. Not restarting php8.4-fpm with a config that fails to validate — inspect the file and re-run."
+    if ! php-fpm${PHP_VERSION} -t; then
+        die "php-fpm${PHP_VERSION} -t failed after installing ${dest}. Not restarting php${PHP_VERSION}-fpm with a config that fails to validate — inspect the file and re-run."
     fi
-    systemctl restart php8.4-fpm
+    systemctl restart php${PHP_VERSION}-fpm || die "Could not restart php${PHP_VERSION}-fpm. Check 'journalctl -u php${PHP_VERSION}-fpm', fix it, then re-run the installer."
     success "PHP-FPM hardening applied."
 }
 
@@ -940,6 +978,7 @@ main() {
     setup_logging
 
     info "=== RivetMSP install starting: domain=${DOMAIN} app-dir=${APP_DIR} db-name=${DB_NAME} ==="
+    confirm_shared_snippet_move
 
     install_packages
     configure_redis
@@ -972,8 +1011,11 @@ main() {
     else
         run_fresh_setup
     fi
-    run_db_migrations || true
+    run_db_migrations || die "The database update did not finish (see the error above), so this install is NOT complete. Fix the cause, then run: cd ${APP_DIR}/scripts && sudo -u www-data php update_cli.php --update_db   (repeat until it reports the latest version)."
     install_build_host
+
+    # What people will actually open. Direct TLS and --skip-tls serve https on 443 (80 only redirects); --proxy-mode adds 8443 for the proxy.
+    verify_signin_page "${DOMAIN}" "$([[ "${PROXY_MODE}" -eq 1 ]] && echo 8443 || echo 443)" 80 443
 
     set +x
     success "=== Install complete for ${DOMAIN} ==="

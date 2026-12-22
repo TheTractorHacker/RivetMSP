@@ -154,6 +154,42 @@ service_is_active() {
 }
 
 # command_exists(name): thin wrapper kept for readability at call sites.
+# db_account_reusable APP_DIR NAME [CONFIG_GLOB]: before install.sh gives an EXISTING database or user NAME a new password (a re-run after
+# a failure), make sure nothing else uses them: no other instance's config.php names them, the account has no rights anywhere else and no
+# open connection, and the database is empty. Stops with the reason; changes nothing. NAME is [a-z0-9_] only.
+db_account_reusable() {
+    local app="$1" name="$2" glob="${3:-/var/www/*/config.php}" f grants line scope
+    # shellcheck disable=SC2086
+    for f in ${glob}; do
+        [[ -f "${f}" && "${f%/config.php}" != "${app%/}" ]] || continue
+        if grep -qE "^[[:space:]]*\\\$(dbusername|database)[[:space:]]*=[[:space:]]*['\"]${name}['\"]" "${f}"; then
+            die "The database or user '${name}' is used by ${f}. Pick another with --db-name; nothing was changed."
+        fi
+    done
+    grants="$(mysql -u root -N -r -e "SHOW GRANTS FOR '${name}'@'localhost'" 2>/dev/null || true)"
+    while IFS= read -r line; do
+        [[ "${line}" == "GRANT "* && "${line}" != "GRANT USAGE ON *.*"* ]] || continue
+        scope="${line#* ON }"; scope="${scope%% TO *}"; scope="${scope//\\/}"
+        [[ "${scope}" == "\`${name}\`."* ]] || die "The database user '${name}' already exists with rights beyond '${name}' (${line%% IDENTIFIED*}), so another application may use it. Pick another --db-name, or remove that user yourself; nothing was changed."
+    done <<<"${grants}"
+    [[ "$(mysql -u root -N -e "SELECT COUNT(*) FROM information_schema.processlist WHERE user = '${name}'")" == 0 ]] \
+        || die "The database user '${name}' has open connections, so something is using it. Stop that first, or pick another --db-name; nothing was changed."
+    [[ "$(mysql -u root -N -e "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = '${name}'")" == 0 ]] \
+        || die "The database '${name}' already has tables but ${app} has no config.php, so it may hold data. Pick another --db-name, or drop it yourself if it is a failed install's leftover; nothing was changed."
+}
+
+# nginx_snippet_shared_move SNIPPET PHP_VERSION VHOST_DIR OWN_DOMAIN: the sites that would move to PHP_VERSION if the shared locations
+# snippet (which names one PHP-FPM socket) were replaced. Prints nothing when no other site is affected.
+nginx_snippet_shared_move() {
+    local snippet="$1" version="$2" dir="$3" own="$4" f
+    [[ -f "${snippet}" ]] || return 0
+    grep -E '^[[:space:]]*fastcgi_pass[[:space:]]+unix:' "${snippet}" | grep -qvF "php${version}-fpm.sock" || return 0
+    for f in "${dir}"/*; do
+        [[ -f "${f}" && "${f##*/}" != "${own}.conf" ]] || continue
+        if grep -qE '^[[:space:]]*include[[:space:]].*itflow-locations\.conf' "${f}"; then printf '%s\n' "${f##*/}"; fi
+    done
+}
+
 # php_fpm_unit(): print the name of the active PHP-FPM systemd unit, or nothing (exit 1) when none is active. A source-built PHP
 # (this project's servers run /opt/php-8.5.12) installs php<full version>-fpm, apt installs php<major.minor>-fpm, so try the full
 # version first. PHP_FPM_UNIT_CANDIDATES (space separated) overrides the list; tests use it with a stubbed systemctl.
@@ -692,3 +728,41 @@ ignore_git_filemode() {
 }
 
 trap _cleanup_tmpfiles EXIT
+
+# verify_signin_page DOMAIN PORT [OTHER_PORT...]: open https://DOMAIN/login.php once, from this server, on the local PORT nginx should serve
+# it on (443; 8443 behind a reverse proxy). An install that nobody can sign in to must not report success: nginx keeps serving what it had
+# when it cannot bind a port (another program on any address of that port is enough). A certificate browsers do not trust is only noted.
+verify_signin_page() {
+    local domain="$1" port="$2"
+    shift 2
+    if ! command -v curl >/dev/null 2>&1; then
+        warn "curl is not installed, so the sign-in page was not checked: open https://${domain}/login.php yourself."
+        return 0
+    fi
+    local url="https://${domain}/login.php" body code="" try p holder
+    local -a to=(--noproxy '*' --connect-to "${domain}:443:127.0.0.1:${port}" --max-time 20)
+    body="$(mktemp)"
+    for try in 1 2 3; do
+        code="$(curl -ksS "${to[@]}" -o "${body}" -w '%{http_code}' "${url}" 2>/dev/null)" || true
+        if [[ "${code}" == 200 ]] && grep -qiE 'name="(password|login)"|sign in' "${body}"; then
+            rm -f "${body}"
+            success "The sign-in page answers at ${url} (checked from this server, port ${port})."
+            if ! curl -sS "${to[@]}" -o /dev/null "${url}" >/dev/null 2>&1; then
+                warn "The certificate on port ${port} is not trusted (self-signed or from an unknown authority): browsers will warn until a trusted one is in place. Behind a reverse proxy this is expected."
+            fi
+            return 0
+        fi
+        [[ "${try}" -eq 3 ]] || sleep 2
+    done
+    rm -f "${body}"
+    for p in "${port}" "$@"; do
+        holder="$(ss -Hltnp "sport = :${p}" 2>/dev/null | grep -oE '\("[^"]+",pid=[0-9]+' | grep -v '^("nginx"' | cut -d'"' -f2 | sort -u | paste -sd, -)" || true
+        if [[ -n "${holder}" ]]; then
+            die "The sign-in page does not answer at ${url}: port ${p} is already used by ${holder}, so nginx cannot open it. See 'sudo ss -ltnp \"sport = :${p}\"', stop or move that program, run 'sudo systemctl restart nginx', then open ${url}. This install is NOT complete."
+        fi
+    done
+    if [[ -z "$(ss -Hltn "sport = :${port}" 2>/dev/null)" ]]; then
+        die "The sign-in page does not answer at ${url}: nothing is listening on port ${port}. See 'journalctl -u nginx' and /var/log/nginx/error.log (look for 'bind()'), fix it, run 'sudo systemctl restart nginx', then open ${url}. This install is NOT complete."
+    fi
+    die "The sign-in page does not answer at ${url} (port ${port} returned HTTP ${code:-nothing}). See /var/log/nginx/error.log and the PHP-FPM log, fix the error, then open ${url}. This install is NOT complete."
+}

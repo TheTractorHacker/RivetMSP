@@ -23,7 +23,7 @@ $files = ['plugins/x/a.php' => '<?php echo 1;', 'plugins/x/b.phtml' => 'x', 'plu
           'sub/readme.md' => 'x', 'sub/dump.sql' => 'x', 'agent/index.php' => '<?php echo 1;', 'css/app.css' => 'a{}', 'uploads/a.png' => 'x', 'uploads/evil.php' => 'x'];
 foreach ($files as $p => $c) { file_put_contents("$web/$p", $c); }
 file_put_contents("$conf/snippets/fastcgi-php.conf", "fastcgi_param SCRIPT_FILENAME \$document_root\$fastcgi_script_name;\ninclude /dev/null;\n");
-file_put_contents("$conf/snippets/itflow-locations.conf", str_replace('fastcgi_pass unix:/run/php/php8.4-fpm.sock;', 'fastcgi_pass unix:' . $d . '/none.sock;', $tpl));
+file_put_contents("$conf/snippets/itflow-locations.conf", preg_replace('#fastcgi_pass unix:/run/php/php[0-9.]+-fpm\.sock;#', 'fastcgi_pass unix:' . $d . '/none.sock;', $tpl));
 $port = scratchFreePort();
 file_put_contents("$conf/nginx.conf", "pid $d/nginx.pid; error_log $d/logs/error.log; worker_processes 1; events {}\nhttp { access_log off; client_body_temp_path $d/t1; proxy_temp_path $d/t2; fastcgi_temp_path $d/t3; uwsgi_temp_path $d/t4; scgi_temp_path $d/t5;\n"
     . "  limit_req_zone \$binary_remote_addr zone=itflow_login:1m rate=100r/s;\n  server { listen 127.0.0.1:$port; root $web; index index.php index.html; include snippets/itflow-locations.conf; } }\n");

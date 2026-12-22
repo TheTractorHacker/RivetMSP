@@ -368,6 +368,18 @@ user=${DB_USER}
 password=${DB_PASS}
 EOF
 
+    # Views in the dump: drop their DEFINER (another account name, for example on a new box, needs SUPER to keep it), and make sure this
+    # account may create them BEFORE the database is dropped.
+    if grep -qE '^(CREATE |/\*![0-9]+ ).*VIEW' "${SQL_FILE}"; then
+        sed -i -E '/^(\/\*!|CREATE )/ s/ ?DEFINER=`[^`]*`@`[^`]*`//' "${SQL_FILE}"
+        # Same check and same command as the updater (a grant on a narrower name than the account's own would cut it off).
+        local problem
+        problem="$(mysql --defaults-extra-file="${defaults_file}" -N -r -e "SELECT CONCAT('@@ ', CURRENT_USER()); SHOW GRANTS" \
+            | run_app_php "${APP_DIR}" -r 'require $argv[1] . "/includes/db_privileges.php"; $l = file("php://stdin", FILE_IGNORE_NEW_LINES); echo dbGrantProblem($l, $argv[2], substr((string) array_shift($l), 3));' -- "${APP_DIR}" "${DB_NAME}")" \
+            || die "Could not check the database account's privileges. Nothing was changed."
+        [[ -z "${problem}" ]] || die "Nothing was changed. ${problem}"
+    fi
+
     # DROP + CREATE the whole database first, rather than importing the dump
     # straight into whatever's already there. mysqldump's own per-table DROP
     # TABLE IF EXISTS only covers tables that exist IN THE DUMP — a table
