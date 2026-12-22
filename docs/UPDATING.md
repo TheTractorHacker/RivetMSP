@@ -18,7 +18,12 @@ Administration > Update runs `git fetch`/`git pull` as the web user (`www-data`)
 
 ## Who owns the application folder
 
-`deploy/update.sh` and Update App run `update_cli.php` and composer as the owner of the application files. That owner must be an ordinary account, normally the web user (`www-data`), as `deploy/install.sh` sets it up. They stop, before anything is run or changed, when the owner is root or has sudo rights (a `sudo`, `admin`, `wheel`, `docker` or `lxd` group member, or a sudo rule other than the Update App one). To fix it: `sudo chown -R www-data: <app folder>`.
+`deploy/update.sh` and Update App run `update_cli.php` and composer as the owner of the application files. That owner must be an ordinary account, normally the web user (`www-data`), as `deploy/install.sh` sets it up. They stop, before anything is run or changed, when the owner is root or has sudo rights (a `sudo`, `admin`, `wheel`, `docker` or `lxd` group member, or a sudo rule other than the Update App one). `deploy/install-web-update.sh` refuses such a layout too.
+
+If the folder belongs to an administrator account, choose one of these:
+
+1. **Give the folder to the web user** (or to another account without sudo rights): `sudo chown -R www-data: <app folder>`. `deploy/update.sh` and Update App then work.
+2. **Keep the administrator as owner and update from the web page only.** Set up the [shared group arrangement](#shared-group-arrangement) and use Administration > Update > Update App, which then runs as the web user. This works only without the Update App helper: if it was installed, remove `/etc/sudoers.d/rivetmsp-web-update` and `/etc/rivetmsp/web-update.conf`. Do not run git, `update_cli.php` or composer in that folder with the administrator account.
 
 ## PHP version
 

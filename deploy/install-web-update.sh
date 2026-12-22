@@ -27,6 +27,8 @@ done
 [[ "${APP_DIR}" == /* && -f "${APP_DIR}/scripts/update_cli.php" ]] || die "--app-dir must be an installed RivetMSP folder."
 [[ "${WEB_USER}" =~ ^[a-z_][a-z0-9_-]{0,31}$ ]] || die "--web-user is not a valid user name."
 id "${WEB_USER}" >/dev/null 2>&1 || die "User ${WEB_USER} does not exist."
+# Update App runs as the owner of the code and refuses a root or sudo-capable one, so do not set it up for such a layout.
+require_unprivileged_owner "$(stat -c '%U' "${APP_DIR}/scripts/update_cli.php")"
 if [[ -n "${PASSPHRASE_FILE}" ]]; then [[ -f "${PASSPHRASE_FILE}" ]] || die "Passphrase file not found."
 elif [[ "${NO_BACKUP}" -ne 1 ]]; then die "Pass --passphrase-file=<path> or --no-backup-confirmed."; fi
 
