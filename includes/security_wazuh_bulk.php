@@ -15,9 +15,9 @@ const RIVET_SEC_WAZUH_BULK_ROWS = 50;
  *
  * @return array{rows:array<int,array<string,mixed>>,left:int,cut:bool}|string suggestion id => row, and how many pending suggestions are not listed; or why it failed
  */
-function rivetSecWazuhBulkList(array $ctx): array|string
+function rivetSecWazuhBulkList(array $ctx, ?array $pending = null): array|string
 {
-    $r = rivetSecApi($ctx, 'GET', ['wazuh', 'suggestions'], ['state' => 'pending']);
+    $r = $pending ?? rivetSecApi($ctx, 'GET', ['wazuh', 'suggestions'], ['state' => 'pending']);   // each read asks the manager: a page that has one passes it in
     if (!$r['ok']) {
         return $r['error'] !== '' ? $r['error'] : 'The suggestions could not be read.';
     }

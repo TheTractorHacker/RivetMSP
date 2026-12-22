@@ -1107,10 +1107,38 @@ function rivetSecAgentsView(array $ctx, int $clientId): array
     $items = is_array($a['data']['items'] ?? null) ? $a['data']['items'] : [];
     $vm['capped'] = count($items) > 500;
     $vm['agents'] = array_slice($items, 0, 500);
-    $g = rivetSecApi($ctx, 'GET', ['wazuh', 'groups'], ['client_id' => (string) $clientId]);
-    $vm['groups'] = $g['ok'] && is_array($g['data']['items'] ?? null) ? $g['data']['items'] : [];
+    $vm['groups'] = rivetSecWazuhGroups($ctx, $clientId, ($conn['data']['scope'] ?? '') === 'global', $items);
 
     return $vm;
+}
+
+/**
+ * The groups offered beside one client's agents. On the company-wide connection Core counts them over the client's linked agents, which the list just read already
+ * holds, so the manager is not asked for every agent a second time. A connection of the client's own also has groups with no agent in them: only the manager knows those.
+ *
+ * @param list<array<string,mixed>> $agents
+ * @return list<array{name:string,agent_count:int}>
+ */
+function rivetSecWazuhGroups(array $ctx, int $clientId, bool $shared, array $agents): array
+{
+    if (!$shared) {
+        $g = rivetSecApi($ctx, 'GET', ['wazuh', 'groups'], ['client_id' => (string) $clientId]);
+
+        return $g['ok'] && is_array($g['data']['items'] ?? null) ? $g['data']['items'] : [];
+    }
+    $count = [];
+    foreach ($agents as $a) {
+        foreach (is_array($a['groups'] ?? null) ? $a['groups'] : [] as $name) {
+            $count[(string) $name] = ($count[(string) $name] ?? 0) + 1;
+        }
+    }
+    ksort($count);
+    $out = [];
+    foreach ($count as $name => $n) {
+        $out[] = ['name' => (string) $name, 'agent_count' => $n];
+    }
+
+    return $out;
 }
 
 function rivetSecAgentStatusPill(string $status): string
