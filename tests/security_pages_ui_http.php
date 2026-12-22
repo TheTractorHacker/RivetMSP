@@ -164,6 +164,33 @@ $r = $postAs('ada', $csrf, ['devices' => implode(',', range(101, 150))] + $field
 $ok('50 single approvals are still done', str_contains($r, '"success":true') && $bulk() === 50);
 $q("DELETE FROM rmm_patch_available WHERE update_id = 'libbulk'"); $q("DELETE FROM endpoint_agent_devices WHERE device_id BETWEEN 101 AND 200");
 
+// the same answer for everybody without the right, listed computer or not
+$a1 = $postAs('vic2', $vc[1] ?? '', ['action' => 'approve_listed', 'update_id' => 'libalpha', 'client_id' => 0, 'devices' => '1']);
+$a2 = $postAs('vic2', $vc[1] ?? '', ['action' => 'approve_listed', 'update_id' => 'libalpha', 'client_id' => 0, 'devices' => '999']);
+$ok('without the right the answer does not depend on the computer', $a1 === $a2 && str_contains($a1, 'permission'));
+// titles that differ only in case still disagree
+$q("UPDATE rmm_patch_available SET title = 'SHARED cumulative update' WHERE device_id = 2 AND update_id = '100'");
+[$fields] = $form($get('/agent/security_apps.php')[2], '100');
+$r = $postAs('ada', $csrf, $fields);
+$ok('a title differing only in case is a disagreement', str_contains($r, 'do not agree'));
+$q("UPDATE rmm_patch_available SET title = 'Shared cumulative update' WHERE device_id = 2 AND update_id = '100'");
+// with a second-person rule a second click makes no second request
+$q("INSERT INTO rmm_patch_policies SET policy_id = 1, name = 'Two', settings_json = '{\"two_person\":{\"mode\":\"override\",\"value\":true}}', created_at = NOW(), updated_at = NOW()");
+$q("INSERT INTO rmm_patch_assignments SET policy_id = 1, scope_type = 'global', scope_id = 0, created_at = NOW()");
+$open = static fn () => (int) $m->query("SELECT COUNT(*) FROM rmm_approvals WHERE kind = 'patch'")->fetch_row()[0];
+[$fields] = $form($get('/agent/security_apps.php?client_id=5')[2], 'libalpha');
+$r = $postAs('ada', $csrf, $fields);
+$ok('two-person rule: one request is made (' . substr($r, 0, 90) . ')', str_contains($r, 'Sent for approval') && $open() === 1);
+$r = $postAs('ada', $csrf, $fields);
+$ok('a second click makes none and says it is already waiting', str_contains($r, 'already waiting for a second person') && $open() === 1);
+$q("DELETE FROM rmm_approvals"); $q("DELETE FROM rmm_patch_assignments"); $q("DELETE FROM rmm_patch_policies");
+// 500 computers or more is not split by client around the second person
+for ($d = 1001; $d <= 1500; $d++) { $c = $d <= 1250 ? 5 : 6; $q("INSERT INTO endpoint_agent_devices SET device_id = $d, install_id = UUID(), hostname = 'big-$d', client_id = $c, link_state = 'linked', first_seen_at = NOW()"); $patch($d, $c, 'libbig', 'Big update', 'low'); }
+[$fields] = $form($get('/agent/security_apps.php')[2], 'libbig');
+$r = $postAs('ada', $csrf, $fields);
+$ok('500 computers over two clients: nothing starts, points to Patch approvals (' . substr($r, 0, 100) . ')', str_contains($r, 'Patch approvals') && (int) $m->query("SELECT COUNT(*) FROM rmm_patch_available WHERE update_id = 'libbig' AND status = 'approved'")->fetch_row()[0] === 0);
+$q("DELETE FROM rmm_patch_available WHERE update_id = 'libbig'"); $q("DELETE FROM endpoint_agent_devices WHERE device_id BETWEEN 1001 AND 1500");
+
 // the list of vulnerable apps stops at 100: then the headline says "at least"
 for ($i = 0; $i < 101; $i++) { $v(1, "App $i", "MANY-$i"); }
 $t = $text($get('/agent/security_apps.php')[2]);

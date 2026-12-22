@@ -138,10 +138,28 @@ function rivetSecAppsApprove(array $ctx, string $updateId, int $clientId, array 
     $out['listed'] = count($targets);
     $id = "'" . mysqli_real_escape_string($mysqli, $updateId) . "'";
     $in = implode(',', array_map('intval', array_keys($targets)));
+    // a request still waiting for a second person is not made again
+    $r = mysqli_query($mysqli, "SELECT request_json FROM rmm_approvals WHERE kind = 'patch' AND state = 'pending_approval' AND expires_at > UTC_TIMESTAMP()");
+    while ($r && ($x = mysqli_fetch_row($r))) {
+        foreach ((array) (json_decode((string) $x[0], true)['pairs'] ?? []) as $pair) {
+            if (isset($targets[(int) ($pair[0] ?? 0)]) && ($pair[1] ?? '') === $updateId) {
+                $out['error'] = 'This update is already waiting for a second person on one of these computers. Decide it under Approvals first.';
+
+                return $out;
+            }
+        }
+    }
     if ($clientId === 0) {
-        // Core refuses an approval for all clients when computers do not agree on what the update is; approving client by client must not skip that
-        $r = mysqli_query($mysqli, "SELECT DISTINCT kind, title, kb, severity FROM rmm_patch_available WHERE update_id = $id AND status = 'available' AND device_id IN ($in)");
-        if (!$r || mysqli_num_rows($r) > 1) {
+        // Core refuses an approval for all clients when computers do not agree on what the update is; approving client by client must not skip that.
+        // The same rows as Core (every one this person sees), compared exactly: the database's comparison would ignore case.
+        $visible = rivetRmmModule($mysqli)->authorizer()->visibleClientIds($ctx['uid']);
+        $where = $visible === null ? '' : ' AND client_id IN (' . (implode(',', array_map('intval', $visible)) ?: '-1') . ')';
+        $r = mysqli_query($mysqli, "SELECT kind, title, kb, severity FROM rmm_patch_available WHERE update_id = $id AND status IN ('available','declined','failed')$where");
+        $seen = [];
+        while ($r && ($x = mysqli_fetch_row($r))) {
+            $seen[implode("\0", $x)] = true;
+        }
+        if (!$r || count($seen) > 1) {
             $out['error'] = 'The computers do not agree on what this update is (title, kind, KB or severity). Choose a client and approve it there.';
 
             return $out;
@@ -167,6 +185,12 @@ function rivetSecAppsApprove(array $ctx, string $updateId, int $clientId, array 
         foreach ($devices as $d) {
             $calls[] = ['device_id' => $d, 'n' => 1];
         }
+    }
+    // Core holds one approval of 500 computers or more for a second person; several smaller calls must not go around that
+    if (count($targets) >= 500 && count($calls) > 1) {
+        $out['error'] = 'That is ' . count($targets) . ' computers, so nothing was approved here. Approve it under Patch approvals, where a second person confirms it.';
+
+        return $out;
     }
     if ($single > RIVET_SEC_APPS_SINGLE_MAX) {
         $why = 'This would take ' . $single . ' separate approvals, so nothing was approved. ';

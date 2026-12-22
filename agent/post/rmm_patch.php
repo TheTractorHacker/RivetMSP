@@ -37,6 +37,9 @@ switch ($action) {
         rivetRmmAutoDone($r, !empty($r['data']['skipped']) ? 'A scan is already waiting for this device.' : 'Scan requested. The device answers at its next check-in. Nothing is downloaded or installed.', $ret);
 
     case 'approve_listed':   // Security > Apps to update: the computers its row counted, no others
+        if (!rivetRmmPatchPerm($mysqli, (int) $session_user_id)['manage']) {   // first: nobody without the right learns anything about the computers
+            rivetRmmAutoDone(['ok' => false, 'status' => 403, 'error' => 'You do not have permission to approve updates.'], '', $ret);
+        }
         require_once $_SERVER['DOCUMENT_ROOT'] . '/includes/security_apps.php';
         $posted = array_values(array_filter(array_map('intval', explode(',', rivetRmmAutoStr('devices', 200000))), static fn (int $i): bool => $i > 0));
         $a = rivetSecAppsApprove($ctx, rivetRmmAutoStr('update_id', 120), max(0, rivetRmmAutoInt('client_id') ?? 0), $posted);
