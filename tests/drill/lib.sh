@@ -16,6 +16,7 @@ set -E; trap 'echo "FAILED (exit $?) at ${BASH_SOURCE[0]##*/}:$LINENO: ${BASH_CO
 
 install_server() {  # install_server <domain> [extra install.sh flags]: the real installer, unattended
   local domain="$1"; shift
+  pkill -x outbound-proxy 2>/dev/null || true   # a GitHub-runner process that can hold port 443 (the installer rightly refuses then)
   timed "install.sh" "$src/deploy/install.sh" --domain="$domain" --app-dir="$app" --skip-tls --skip-firewall --no-build-host --non-interactive --install-backup-timers \
     --admin-name="Drill Admin" --admin-email=admin@example.test --admin-password="$pw" --locale=en_US --timezone=UTC --currency=USD \
     --company-name=Drill --country="United States" "$@"
