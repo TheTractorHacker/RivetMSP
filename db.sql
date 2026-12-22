@@ -7013,6 +7013,10 @@ CREATE TABLE `clamav_job` (
   `scanned_files` int(11) DEFAULT NULL,
   `infected_files` int(11) DEFAULT NULL,
   `ended_at` datetime DEFAULT NULL,
+  `apply_attempts` smallint(6) NOT NULL DEFAULT 0,
+  `apply_done_at` datetime DEFAULT NULL,
+  `apply_token` char(16) DEFAULT NULL,
+  `apply_not_before` datetime DEFAULT NULL,
   PRIMARY KEY (`job_id`),
   KEY `idx_clamav_job_device` (`device_id`,`type`,`applied_at`),
   KEY `idx_clamav_job_client` (`client_id`,`created_at`)
@@ -7287,10 +7291,113 @@ CREATE TABLE `security_finding` (
   `status` varchar(12) NOT NULL DEFAULT 'open',
   `status_by` int(11) DEFAULT NULL,
   `status_at` datetime DEFAULT NULL,
+  `suspended_at` datetime DEFAULT NULL,
   PRIMARY KEY (`id`),
   UNIQUE KEY `uq_security_finding` (`client_id`,`provider`,`external_id`),
   KEY `idx_security_finding_status` (`client_id`,`status`,`severity`),
   KEY `idx_security_finding_device` (`client_id`,`device_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `clamav_alert_pending`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `clamav_alert_pending` (
+  `client_id` int(11) NOT NULL,
+  `dedupe_key` varchar(190) NOT NULL,
+  `device_id` bigint(20) NOT NULL,
+  `finding_id` bigint(20) DEFAULT NULL,
+  `severity` varchar(8) NOT NULL,
+  `title` varchar(300) NOT NULL,
+  `fields_json` text DEFAULT NULL,
+  `created_at` datetime NOT NULL,
+  `attempts` smallint(6) NOT NULL DEFAULT 0,
+  `next_try` datetime NOT NULL,
+  PRIMARY KEY (`client_id`,`dedupe_key`),
+  KEY `idx_clamav_alert_pending_next` (`next_try`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `clamav_finding_detail`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `clamav_finding_detail` (
+  `finding_id` bigint(20) NOT NULL,
+  `sha256` char(64) NOT NULL DEFAULT '',
+  `unverified` tinyint(4) NOT NULL DEFAULT 0,
+  `path` text DEFAULT NULL,
+  `outcome` varchar(32) NOT NULL DEFAULT '',
+  `outcome_reason` varchar(40) NOT NULL DEFAULT '',
+  `links_remaining` int(11) DEFAULT NULL,
+  `outcome_job_id` char(36) DEFAULT NULL,
+  `outcome_at` datetime DEFAULT NULL,
+  `verified` tinyint(4) NOT NULL DEFAULT 0,
+  PRIMARY KEY (`finding_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `security_config_editor`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `security_config_editor` (
+  `id` bigint(20) NOT NULL AUTO_INCREMENT,
+  `client_id` int(11) NOT NULL,
+  `profile_id` bigint(20) NOT NULL,
+  `revision_id` bigint(20) NOT NULL DEFAULT 0,
+  `user_id` int(11) NOT NULL,
+  `role` varchar(32) NOT NULL,
+  `edited_at` datetime NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_security_config_editor` (`client_id`,`profile_id`,`revision_id`,`user_id`),
+  KEY `idx_security_config_editor_revision` (`client_id`,`revision_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `security_wazuh_group_map`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `security_wazuh_group_map` (
+  `group_name` varchar(128) NOT NULL,
+  `client_id` int(11) NOT NULL,
+  `updated_by` int(11) DEFAULT NULL,
+  `updated_at` datetime NOT NULL,
+  PRIMARY KEY (`group_name`),
+  KEY `idx_security_wazuh_group_client` (`client_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `security_wazuh_suggestion`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `security_wazuh_suggestion` (
+  `id` bigint(20) NOT NULL AUTO_INCREMENT,
+  `connection_key` varchar(80) NOT NULL,
+  `agent_id` varchar(64) NOT NULL,
+  `agent_name` varchar(190) NOT NULL DEFAULT '',
+  `client_id` int(11) NOT NULL,
+  `device_id` bigint(20) NOT NULL,
+  `state` varchar(16) NOT NULL DEFAULT 'pending',
+  `created_at` datetime NOT NULL,
+  `decided_by` int(11) DEFAULT NULL,
+  `decided_at` datetime DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_security_wazuh_suggestion` (`connection_key`,`agent_id`,`device_id`),
+  KEY `idx_security_wazuh_suggestion_state` (`state`,`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `security_wazuh_sync_state`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `security_wazuh_sync_state` (
+  `client_id` int(11) NOT NULL,
+  `last_attempt_at` datetime NOT NULL,
+  `last_success_at` datetime DEFAULT NULL,
+  `agents_total` int(11) NOT NULL DEFAULT 0,
+  `agents_matched` int(11) NOT NULL DEFAULT 0,
+  `agents_ambiguous` int(11) NOT NULL DEFAULT 0,
+  `agents_unmatched` int(11) NOT NULL DEFAULT 0,
+  `findings_read` int(11) NOT NULL DEFAULT 0,
+  `last_error` varchar(255) DEFAULT NULL,
+  `hold_reason` varchar(40) DEFAULT NULL,
+  `hold_since` datetime DEFAULT NULL,
+  `hold_count` int(11) NOT NULL DEFAULT 0,
+  `kinds_json` text DEFAULT NULL,
+  PRIMARY KEY (`client_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `security_integration`;
@@ -7307,6 +7414,7 @@ CREATE TABLE `security_integration` (
   `updated_by` int(11) DEFAULT NULL,
   `created_at` datetime NOT NULL,
   `updated_at` datetime NOT NULL,
+  `row_version` int(11) NOT NULL DEFAULT 0,
   PRIMARY KEY (`id`),
   UNIQUE KEY `uq_security_integration` (`client_id`,`provider`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
@@ -7329,6 +7437,9 @@ CREATE TABLE `security_provider_health` (
   `status` varchar(10) NOT NULL DEFAULT 'unknown',
   `message` varchar(300) NOT NULL DEFAULT '',
   `checked_at` datetime NOT NULL,
+  `failure_streak` int(11) NOT NULL DEFAULT 0,
+  `window_started_at` datetime DEFAULT NULL,
+  `window_failures` int(11) NOT NULL DEFAULT 0,
   PRIMARY KEY (`client_id`,`provider`),
   KEY `idx_security_health_status` (`status`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
@@ -7341,6 +7452,13 @@ CREATE TABLE `security_wazuh_link` (
   `agent_id` varchar(64) NOT NULL,
   `device_id` bigint(20) NOT NULL,
   `linked_at` datetime NOT NULL,
+  `connection_key` varchar(80) NOT NULL DEFAULT '',
+  `agent_name` varchar(190) NOT NULL DEFAULT '',
+  `agent_registered` varchar(40) NOT NULL DEFAULT '',
+  `suspended_at` datetime DEFAULT NULL,
+  `missing_count` int(11) NOT NULL DEFAULT 0,
+  `missing_since` datetime DEFAULT NULL,
+  `suspended_reason` varchar(20) NOT NULL DEFAULT '',
   PRIMARY KEY (`client_id`,`agent_id`),
   UNIQUE KEY `uq_security_wazuh_device` (`client_id`,`device_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
@@ -8054,6 +8172,12 @@ INSERT INTO `rivet_core_migrations` VALUES ('0069_config_management','2026-12-17
 INSERT INTO `rivet_core_migrations` VALUES ('0070_security_dashboard','2026-12-17 00:00:00');
 INSERT INTO `rivet_core_migrations` VALUES ('0071_security_wiring','2026-12-17 00:00:00');
 INSERT INTO `rivet_core_migrations` VALUES ('0072_security_config_jobs','2026-12-17 00:00:00');
+INSERT INTO `rivet_core_migrations` VALUES ('0073_wazuh_sync_state','2026-12-22 00:00:00');
+INSERT INTO `rivet_core_migrations` VALUES ('0074_config_editors','2026-12-22 00:00:00');
+INSERT INTO `rivet_core_migrations` VALUES ('0075_wazuh_connection_hardening','2026-12-22 00:00:00');
+INSERT INTO `rivet_core_migrations` VALUES ('0076_clamav_finding_detail','2026-12-22 00:00:00');
+INSERT INTO `rivet_core_migrations` VALUES ('0077_clamav_apply_attempts','2026-12-22 00:00:00');
+INSERT INTO `rivet_core_migrations` VALUES ('0078_clamav_apply_claims','2026-12-22 00:00:00');
 INSERT INTO `rmm_patch_rings` VALUES (1,'pilot',0,10,'Try updates first, on a few machines');
 INSERT INTO `rmm_patch_rings` VALUES (2,'broad',7,20,'Most machines: a week after the pilot');
 INSERT INTO `rmm_patch_rings` VALUES (3,'last',14,30,'Sensitive machines: two weeks after the pilot');
