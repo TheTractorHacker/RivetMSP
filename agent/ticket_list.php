@@ -322,7 +322,7 @@ foreach ($_cat_subs as $_pid => $_subs) {
                                     <?php /* On narrower screens the Billable, Tags, Board and CSAT columns are hidden and their values sit here. */ ?>
                                     <div class="tk-under">
                                         <?php if ($ticket_billable && $config_module_enable_accounting && lookupUserPermission("module_sales") >= 2) { ?>
-                                        <span class="badge bg-success tk-under-col" title="Billable"><i class="fas fa-dollar-sign me-1" aria-hidden="true"></i>Billable</span>
+                                        <span class="badge border border-success text-success bg-transparent tk-under-col" title="Billable"><i class="fas fa-dollar-sign" aria-hidden="true"></i><span class="visually-hidden">Billable</span></span>
                                         <?php } ?>
                                         <?php if ($ticket_tags_display) { ?><span class="tk-under-col"><?= $ticket_tags_display ?></span><?php } ?>
                                         <?php if ($ticket_board_name) { ?><span class="badge text-bg-light border tk-under-col" title="Board"><?= htmlspecialchars($ticket_board_name) ?></span><?php } ?>
