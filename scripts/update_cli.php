@@ -40,7 +40,7 @@ function printHelp() {
     echo "  --force_update  Perform a git fetch and hard reset to the release channel branch.\n";
     echo "  --preflight[=ref]  Check PHP and database privileges for the next release, changing nothing (--update does this itself).\n";
     echo "  --update_db     Update the database structure to the latest version.\n";
-    echo "  --ignore_lock   Go ahead although the database says an update is already running.\n";
+    echo "  --ignore_lock   Skip the database update lock. Only when you know no update is running; its use is logged.\n";
     echo "  --rewrap_secrets  Encrypt stored secrets that are still plaintext (needs \$config_settings_enc_key in config.php; safe to repeat).\n";
     echo "\nIf no options are provided, a standard update (git pull) is performed.\n";
 }
@@ -97,6 +97,13 @@ if (count($options) === 0) {
 // One update at a time (includes/update_lock.php). The lock is held until this script ends.
 if (isset($options['update']) || isset($options['force_update']) || isset($options['update_db']) || isset($options['lock_check'])) {
     require_once __DIR__ . '/../includes/update_lock.php';
+    if (isset($options['ignore_lock'])) {
+        fwrite(STDERR, "--ignore_lock: not checking the database update lock.\n");
+        error_log('RivetMSP update_cli.php --ignore_lock: the database update lock was skipped');
+        if (function_exists('syslog')) {
+            syslog(LOG_WARNING, 'RivetMSP update_cli.php --ignore_lock: the database update lock was skipped');
+        }
+    }
     $busy = isset($options['ignore_lock']) ? '' : rivetUpdateLockTake($mysqli, dirname(__DIR__), getenv('RIVETMSP_UPDATE_RUN') === '1');
     if ($busy !== '') {
         fwrite(STDERR, $busy . "\n");

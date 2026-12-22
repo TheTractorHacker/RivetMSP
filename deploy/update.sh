@@ -32,6 +32,7 @@ unset _rv_v
 #                               flag, this script refuses to run at all.
 #
 # Options:
+#   --ignore-lock                Skip the database update lock (see --help); logged.
 #   --unattended                 Cron-friendly mode: see setup_logging()
 #                               below for exactly what this changes.
 #   --help                       Show this help and exit.
@@ -88,6 +89,11 @@ Backup (pass exactly one; the script refuses to run with neither):
                               recent backup from elsewhere.
 
 Options:
+  --ignore-lock                Start although the database says an update is already
+                              running. Use it only when you know no Update page,
+                              update.sh or update_cli.php run is active (for example
+                              another program holds that lock). It never skips the lock
+                              that stops a second update.sh, and its use is logged.
   --unattended                 Cron-friendly: output goes to
                               /var/log/itflow-update.log only, not the
                               terminal (there usually isn't one). Without
@@ -165,6 +171,8 @@ setup_logging() {
 check_app_lock() {
     grep -q "lock_check" "${APP_DIR}/scripts/update_cli.php" || return 0
     if [[ "${IGNORE_LOCK}" -eq 1 ]]; then
+        warn "--ignore-lock: not checking the database update lock."
+        logger -t rivetmsp-deploy -p user.warning "update.sh --ignore-lock: the database update lock was skipped for ${APP_DIR}" 2>/dev/null || true
         CLI_LOCK_ARGS=(--ignore_lock)
         return 0
     fi
