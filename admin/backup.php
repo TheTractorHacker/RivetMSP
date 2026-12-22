@@ -70,7 +70,7 @@ $backup_local_only = \RivetMSP\Recovery\OffsiteStatus::localOnly($mysqli);
                         No backups stored on server yet.
                     <?php endif; ?>
                 </p>
-                <p class="small mb-0"><a href="https://github.com/TheTractorHacker/RivetMSP/blob/master/docs/RECOVER_A_LOST_SERVER.md" target="_blank" rel="noopener noreferrer"><i class="fas fa-life-ring me-1"></i>What to do when the server is gone</a></p>
+                <p class="small mb-0"><a href="recover_server.php"><i class="fas fa-life-ring me-1"></i>What to do when the server is gone (and what to do today)</a></p>
             </div>
             <?php // Middle third matches the "Last Auto" tile's own col-4 in the
             // stat row below, so the buttons land centered directly above it. ?>
