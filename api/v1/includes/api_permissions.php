@@ -58,7 +58,7 @@ function api_client_scope_sql(string $client_id_column): string {
     $uid = intval($api_user_id);
     $sql = "(
         NOT EXISTS (SELECT 1 FROM user_client_permissions WHERE user_id = $uid LIMIT 1)
-        OR EXISTS (SELECT 1 FROM user_client_permissions ucp WHERE ucp.user_id = $uid AND ucp.client_id = $client_id_column LIMIT 1)
+        OR EXISTS (SELECT 1 FROM user_client_permissions ucp WHERE ucp.user_id = $uid AND ucp.client_id > 0 AND ucp.client_id = $client_id_column LIMIT 1)
     )";
     if (!empty($api_key_client_id)) {
         $restrict = intval($api_key_client_id);
@@ -82,7 +82,7 @@ function api_client_scope_ok(int $client_id): bool {
     return (bool) mysqli_fetch_assoc(mysqli_query($mysqli,
         "SELECT 1 AS ok WHERE
             NOT EXISTS (SELECT 1 FROM user_client_permissions WHERE user_id = $uid LIMIT 1)
-            OR EXISTS (SELECT 1 FROM user_client_permissions WHERE user_id = $uid AND client_id = $client_id LIMIT 1)"
+            OR EXISTS (SELECT 1 FROM user_client_permissions WHERE user_id = $uid AND client_id > 0 AND client_id = $client_id LIMIT 1)"
     ));
 }
 
@@ -116,7 +116,8 @@ function api_report_clients(): ?array {
             while ($one = mysqli_fetch_assoc($limits)) {
                 $list[] = (int) $one['client_id'];
             }
-            $ids = $list === [] ? null : array_values(array_unique($list));
+            // any row limits the user; only rows naming a real client give access to one
+            $ids = $list === [] ? null : array_values(array_unique(array_filter($list, static fn (int $id): bool => $id > 0)));
         }
     } catch (\Throwable $e) {
         return [];

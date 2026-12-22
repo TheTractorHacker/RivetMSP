@@ -3,6 +3,7 @@
 This file documents all notable changes made to ITFlow.
 
 ## [Unreleased]
+- **A user whose client access names no client now sees no client,** and an administrator is never limited.
 - **API reports and lists follow the same client access as the pages.** Income, expense and profit and loss in the API are limited to the caller's clients and say so (`scope`).
 - **Before updating: install PHP 8.5 first** ([docs/UPDATING.md](docs/UPDATING.md#php-version)). The first update is run by the old script, which cannot stop on PHP 8.4: it reports success and the site is down until PHP 8.5 is in place.
 - **Before updating:** the app's database account needs `CREATE VIEW` and `SHOW VIEW`, which earlier installers did not grant. On the server, with `$database` and `$dbusername` from `config.php`: ``sudo mysql -e 'GRANT CREATE VIEW, SHOW VIEW ON `your_database`.* TO "your_user"@"localhost";'``. If `SHOW GRANTS` shows the account's rights on a pattern (such as `itflow\_%`), name that pattern instead, or the account loses its other rights on this database.
