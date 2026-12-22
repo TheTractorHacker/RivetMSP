@@ -127,7 +127,8 @@ if ($action === 'wazuh_sync_now') {
     $why = ['held' => 'Nothing was imported: the Wazuh server looks restored or rebuilt and an administrator has to accept it.', 'indexer_unavailable' => 'Agents were synced. Findings were not read: no Indexer is set up, or it did not answer.',
         'health_down' => 'The manager did not answer.', 'health_unknown' => 'The manager did not answer clearly.'];
     $msg = 'Synced: ' . (int) ($d['matched'] ?? 0) . ' of ' . (int) ($d['agents'] ?? 0) . ' agents matched, ' . (int) ($d['findings'] ?? 0) . ' findings read, ' . (int) ($d['resolved'] ?? 0) . ' resolved.';
-    rivetRmmAutoDone($r, isset($d['reason']) ? ($why[$d['reason']] ?? 'The sync was not complete.') : $msg, $ret);
+    $waiting = rivetSecWaitingWords((int) ($d['waiting'] ?? 0));
+    rivetRmmAutoDone($r, trim((isset($d['reason']) ? ($why[$d['reason']] ?? 'The sync was not complete.') : $msg) . ' ' . $waiting), $ret);
 }
 if (in_array($action, ['wazuh_suggestion_confirm', 'wazuh_suggestion_reject'], true)) {
     // Company-wide decisions (RivetCore rc.91): Core allows these to administrators only.

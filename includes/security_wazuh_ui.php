@@ -30,7 +30,16 @@ function rivetSecHiddenWords(array $h): string
         }
     }
 
-    return $parts === [] ? '' : ucfirst(implode('; ', $parts)) . '. They are not counted as covered.';
+    $o = $parts === [] ? '' : ucfirst(implode('; ', $parts)) . '. They are not counted as covered.';
+    $waiting = rivetSecWaitingWords((int) ($h['waiting_for_full_sync'] ?? 0));
+
+    return trim($o . ' ' . $waiting);
+}
+
+/** Computers a run left out because the manager lists another computer under their agent's id (Core's sync state); '' for none. */
+function rivetSecWaitingWords(int $n): string
+{
+    return $n > 0 ? $n . ($n === 1 ? ' computer is' : ' computers are') . ' waiting for a full sync: the Wazuh agent may be a different computer now, so nothing of it is shown.' : '';
 }
 
 /**
@@ -119,7 +128,7 @@ function rivetSecWazuhAllPage(array $ctx, array $clients): string
             $held[$shared ? 0 : $id] = true;
             $holds .= rivetSecHoldWarning($ctx, $s, $page . '?client_id=all', $shared ? 'company-wide connection' : $name);
         }
-        $hidden = (int) ($s['hidden_links'] ?? 0) + (int) ($s['missing_agents'] ?? 0);
+        $hidden = (int) ($s['hidden_links'] ?? 0) + (int) ($s['missing_agents'] ?? 0) + (int) ($s['waiting_for_full_sync'] ?? 0);
         $matched = ($s['agents_matched'] ?? null) === null ? '-' : (int) $s['agents_matched'] . (($s['agents_total'] ?? null) !== null ? ' of ' . (int) $s['agents_total'] : '') . ' matched';
         $link = '<a href="' . rmmH($page . '?client_id=' . $id) . '">' . rmmH($name) . '</a>';
         $rows[] = ['cells' => [$link, $shared ? 'Company-wide' : 'Own', rivetRmmUiPill($now['kind'], $now['label']) . (is_array($s['hold'] ?? null) ? ' ' . rivetRmmUiPill('crit', 'Held') : ''), $matched,

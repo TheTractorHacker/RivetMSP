@@ -7397,6 +7397,7 @@ CREATE TABLE `security_wazuh_sync_state` (
   `hold_since` datetime DEFAULT NULL,
   `hold_count` int(11) NOT NULL DEFAULT 0,
   `kinds_json` text DEFAULT NULL,
+  `waiting_count` int(11) NOT NULL DEFAULT 0,
   PRIMARY KEY (`client_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;

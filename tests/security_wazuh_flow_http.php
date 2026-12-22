@@ -11,10 +11,10 @@ $q = function (string $sql) use ($m): void { if (!$m->query($sql)) { throw new R
 $one = fn (string $sql) => $m->query($sql)->fetch_row()[0] ?? null;
 // the manager: ten agents named pc1..pc10; "registered" is what a rebuilt manager changes
 $state = $app['dir'] . '/.fake_wazuh.json';
-$fleet = static fn (string $registered): string => json_encode(['registered' => $registered]);
+$fleet = static fn (string $registered, ?string $first = null): string => json_encode(['registered' => $registered, 'first' => $first ?? $registered]);
 file_put_contents($state, $fleet('2026-01-01T00:00:00Z'));
 file_put_contents($app['dir'] . '/config.php', "\nrequire_once __DIR__ . '/vendor/autoload.php';\n\$f = json_decode((string) file_get_contents(__DIR__ . '/.fake_wazuh.json'), true);\n"
-    . "\$w = new \\RivetCore\\Testing\\FakeWazuhServer();\nfor (\$i = 1; \$i <= 10; \$i++) { \$w->addAgent(sprintf('%03d', \$i), 'pc' . \$i, '10.0.0.' . \$i, 'active', 'Wazuh v5.0.0', ['default'], \$f['registered']); }\n"
+    . "\$w = new \\RivetCore\\Testing\\FakeWazuhServer();\nfor (\$i = 1; \$i <= 10; \$i++) { \$w->addAgent(sprintf('%03d', \$i), 'pc' . \$i, '10.0.0.' . \$i, 'active', 'Wazuh v5.0.0', ['default'], \$i === 1 ? \$f['first'] : \$f['registered']); }\n"
     . "\$w->addVulnerability('001', 'Critical')->addFimFile('002');\n\$GLOBALS['rivet_test_wazuh_transport'] = \$w;\n", FILE_APPEND);
 $pw = 'Correct-Horse-9-Battery';
 $q("REPLACE INTO user_roles SET role_id = 3, role_name = 'Admin', role_is_admin = 1, role_description = ''");
@@ -48,8 +48,18 @@ file_put_contents($state, $fleet('2026-12-01T00:00:00Z'));
 $x = $sync();
 $ok("rebuilt manager: held and nothing imported ($x)", str_contains($x, 'restored or rebuilt') && (string) $one('SELECT hold_reason FROM security_wazuh_sync_state WHERE client_id = 0') !== '');
 $ok('the warning with the accept button is shown', str_contains($get('/agent/security.php'), 'value="wazuh_accept_rebuild"'));
+// while it is held, a client's own computers wait: counted on the card and in the answer of its sync, and a group change says why it is refused
+$q("DELETE FROM security_job_run");
+$x = $act(['action' => 'wazuh_sync_now', 'client_id' => 5]);
+$ok("client sync while held: the computers wait for a full sync ($x)", str_contains($x, '10 computers are waiting for a full sync'));
+$ok('the sync card says so', str_contains($get('/agent/security_wazuh.php?client_id=5'), '10 computers are waiting for a full sync'));
+$x = $act(['action' => 'wazuh_group_assign', 'client_id' => 5, 'device_id' => 101, 'group' => 'default']);
+$ok("adding a waiting computer to a group is refused with the reason ($x)", str_contains($x, 'It waits for a full sync'));
 $x = $act(['action' => 'wazuh_accept_rebuild', 'client_id' => 0]);
 $ok("accept: same names are taken over ($x)", str_contains($x, '"success":true') && str_contains($x, '10 links taken over') && $links('suspended_at IS NULL') === 10 && !str_contains($get('/agent/security.php'), 'value="wazuh_accept_rebuild"'));
+$q("DELETE FROM security_job_run");
+$x = $act(['action' => 'wazuh_sync_now', 'client_id' => 5]);
+$ok("nothing waits after the accept ($x)", !str_contains($x, 'waiting for a full sync') && !str_contains($get('/agent/security_wazuh.php?client_id=5'), 'waiting for a full sync'));
 // one agent is no longer the computer it was: it is hidden, and Restore brings it back
 $q("UPDATE security_wazuh_link SET suspended_at = UTC_TIMESTAMP(), suspended_reason = 'identity' WHERE device_id = 101");
 $q("UPDATE security_finding SET suspended_at = UTC_TIMESTAMP() WHERE device_id = 101 AND provider = 'wazuh'");
