@@ -368,6 +368,15 @@ user=${DB_USER}
 password=${DB_PASS}
 EOF
 
+    # Views in the dump: drop their DEFINER (another account name, for example on a new box, needs SUPER to keep it), and make sure this
+    # account may create them BEFORE the database is dropped.
+    if grep -qE '^(CREATE |/\*![0-9]+ ).*VIEW' "${SQL_FILE}"; then
+        sed -i -E '/^(\/\*!|CREATE )/ s/ ?DEFINER=`[^`]*`@`[^`]*`//' "${SQL_FILE}"
+        if ! mysql --defaults-extra-file="${defaults_file}" -N -r -e "SHOW GRANTS" | db_grants_allow_views "${DB_NAME}"; then
+            die "The database account '${DB_USER}' lacks CREATE VIEW / SHOW VIEW on '${DB_NAME}', which this backup needs. Nothing was changed. Run 'sudo mysql' and enter: GRANT CREATE VIEW, SHOW VIEW ON \`${DB_NAME}\`.* TO '${DB_USER}'@'localhost';  then restore again."
+        fi
+    fi
+
     # DROP + CREATE the whole database first, rather than importing the dump
     # straight into whatever's already there. mysqldump's own per-table DROP
     # TABLE IF EXISTS only covers tables that exist IN THE DUMP — a table

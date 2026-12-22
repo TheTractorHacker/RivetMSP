@@ -154,6 +154,17 @@ service_is_active() {
 }
 
 # command_exists(name): thin wrapper kept for readability at call sites.
+# db_grants_allow_views DB: reads SHOW GRANTS output on stdin; succeeds when it gives CREATE VIEW and SHOW VIEW (or ALL PRIVILEGES) on DB
+# or on *.*. Accounts made by an earlier install.sh have neither.
+db_grants_allow_views() {
+    local db="$1" line held=""
+    while IFS= read -r line; do
+        line="${line//\\/}"
+        [[ "${line}" == *" ON *.* TO "* || "${line}" == *" ON \`${db}\`.* TO "* ]] && held+=" ${line%% ON *},"
+    done
+    [[ "${held}" == *"ALL PRIVILEGES"* ]] || [[ "${held}" == *"CREATE VIEW"* && "${held}" == *"SHOW VIEW"* ]]
+}
+
 # php_fpm_unit(): print the name of the active PHP-FPM systemd unit, or nothing (exit 1) when none is active. A source-built PHP
 # (this project's servers run /opt/php-8.5.12) installs php<full version>-fpm, apt installs php<major.minor>-fpm, so try the full
 # version first. PHP_FPM_UNIT_CANDIDATES (space separated) overrides the list; tests use it with a stubbed systemctl.

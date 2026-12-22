@@ -60,8 +60,8 @@ if [[ -n "${BRANCH}" ]]; then
         # forward only: never install older code
         g merge-base --is-ancestor HEAD "refs/remotes/${REMOTE}/${BRANCH}" || die "${REMOTE}/${BRANCH} does not contain the code this server runs; refusing to move to older code."
         # Before the checkout: the branch must run on this server's PHP.
-        if grep -q "check_php" "${APP_DIR}/scripts/update_cli.php"; then
-            sudo -u "${OWNER}" env "${RIVETMSP_GIT_SAFE_ENV[@]}" php "${APP_DIR}/scripts/update_cli.php" --check_php="${REMOTE}/${BRANCH}" || die "Update stopped by the PHP check (see above). Nothing was changed."
+        if grep -q "preflight" "${APP_DIR}/scripts/update_cli.php"; then
+            sudo -u "${OWNER}" env "${RIVETMSP_GIT_SAFE_ENV[@]}" php "${APP_DIR}/scripts/update_cli.php" --preflight="${REMOTE}/${BRANCH}" || die "Update stopped by the pre-update check (see above). Nothing was changed."
         fi
         g checkout -B "${BRANCH}" --track "${REMOTE}/${BRANCH}" || die "Could not switch to ${BRANCH}."
     fi
