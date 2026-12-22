@@ -10,9 +10,10 @@ namespace RivetMSP\Ops;
  * Read-only: it never changes anything. Every probe is wrapped so one broken dependency becomes one WARN/FAIL
  * line instead of a broken page.
  *
- * Deliberately does NOT re-check Redis, scheduled jobs or backups: those already have their own dedicated
- * Maintenance pages in this edition (Administration > Maintenance > Redis / Scheduled jobs / Backups) - this
- * page links to them instead of duplicating the same checks on two pages that could silently drift apart.
+ * Deliberately does NOT re-check Redis or scheduled jobs: those already have their own dedicated Maintenance pages
+ * in this edition (Administration > Maintenance > Redis / Scheduled jobs / Backups) - this page links to them instead
+ * of duplicating the same checks on two pages that could silently drift apart. The one backup line, whether a copy
+ * exists off this server, uses the same answer as the Backup page, so a server that only backs up to itself is noticed.
  */
 final class ServerStatus
 {
@@ -44,10 +45,32 @@ final class ServerStatus
     /** @return list<array{title:string, checks:list<array{status:string,label:string,detail:string}>}> */
     public function run(): array
     {
-        return [
+        $groups = [
             ['title' => 'Application and database', 'checks' => $this->app()],
             ['title' => 'CPU, memory and disk', 'checks' => $this->resources()],
         ];
+        $offsite = $this->offsiteCheck();
+        if ($offsite !== null) {
+            $groups[] = ['title' => 'Backups', 'checks' => [$offsite]];
+        }
+
+        return $groups;
+    }
+
+    /** The same answer as the notice on Admin > Backup. Null when it cannot be read. */
+    private function offsiteCheck(): ?array
+    {
+        try {
+            if (\RivetMSP\Recovery\OffsiteStatus::externalDeclared($this->db)) {
+                return self::c('ok', 'Off-site copy', 'Marked as made outside RivetMSP (Administration → Backups).');
+            }
+
+            return \RivetMSP\Recovery\OffsiteStatus::hasRecentCopy($this->db)
+                ? self::c('ok', 'Off-site copy', 'A backup was copied off this server in the last ' . \RivetMSP\Recovery\OffsiteStatus::RECENT_DAYS . ' days.')
+                : self::c('warn', 'Off-site copy', 'Backups are only on this server, so losing it loses them too. Set up off-site storage in Administration → Backups, or say there that you copy them yourself.');
+        } catch (\Throwable) {
+            return null;
+        }
     }
 
     /**

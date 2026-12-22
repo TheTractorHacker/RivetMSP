@@ -3,6 +3,7 @@
 This file documents all notable changes made to ITFlow.
 
 ## [Unreleased]
+- Missing off-site backups are easier to see: the notice on Admin > Backup is now a warning, and Server status shows an "Off-site copy" line. Both stay quiet when backups are marked as made outside RivetMSP.
 - Updated the bundled guzzle library to 8.8.1.
 - CSV export of software or payments for one client, and of invoices without dates, no longer fails. A ticket that does not exist or is not yours says so.
 - Locations: "Use" next to a seen public IP no longer sits inside the bulk actions form.
