@@ -521,6 +521,13 @@ set_tooling_modes() {
     chmod -R u=rwX,go=rX "$1"
 }
 
+# take_update_lock <lock file>: one update at a time. The lock is held until the process (and what it starts) ends.
+take_update_lock() {
+    command -v flock >/dev/null 2>&1 || return 0
+    exec 9>>"$1" || die "Cannot open the update lock $1."
+    flock -n 9 || die "An update is already running on this server. Wait for it to finish, then look at the Update page."
+}
+
 # require_unprivileged_owner <user>: update_cli.php and composer load config.php and other files of the application, which the web user can
 # write. They run as the owner of the code, so that account must be neither root nor root-equivalent.
 require_unprivileged_owner() {

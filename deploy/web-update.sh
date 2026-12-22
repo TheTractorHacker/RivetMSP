@@ -34,6 +34,7 @@ if [[ -n "${BRANCH}" ]]; then
 fi
 
 require_root
+take_update_lock /run/rivetmsp-web-update.lock
 [[ -f "${CONF}" && ! -L "${CONF}" ]] || die "${CONF} is missing: run deploy/install-web-update.sh as root first."
 [[ "$(stat -c '%U' "${CONF}")" == "root" ]] || die "${CONF} must be owned by root."
 [[ "$(stat -c '%a' "${CONF}" | tail -c 3)" =~ ^[0145][0145]$ ]] || die "${CONF} must not be writable by group or others."
@@ -68,7 +69,7 @@ if [[ -n "${BRANCH}" ]]; then
     fi
 fi
 
-args=(--app-dir="${APP_DIR}")
+args=(--app-dir="${APP_DIR}" --deferred-reload)
 if [[ -n "${PASSPHRASE_FILE}" ]]; then args+=(--passphrase-file="${PASSPHRASE_FILE}")
 elif [[ "${NO_BACKUP}" == "1" ]]; then args+=(--no-backup-confirmed)
 else die "${CONF} sets neither PASSPHRASE_FILE nor NO_BACKUP_CONFIRMED=1; refusing to update without a backup decision."

@@ -60,6 +60,9 @@ UNATTENDED=0
 # Populated later in main() by determine_owner().
 OWNER=""
 
+# 1 when the web page started this run (deploy/web-update.sh): the PHP-FPM reload must not cut the request that is waiting for it.
+DEFERRED_RELOAD=0
+
 print_help() {
     cat <<'EOF'
 RivetMSP — safe update wrapper
@@ -101,6 +104,7 @@ parse_args() {
             --passphrase-file=*)     PASSPHRASE_FILE="${arg#*=}" ;;
             --no-backup-confirmed)   NO_BACKUP_CONFIRMED=1 ;;
             --unattended)             UNATTENDED=1 ;;
+            --deferred-reload)       DEFERRED_RELOAD=1 ;;
             --help|-h)
                 print_help
                 exit 0
@@ -290,6 +294,14 @@ reload_php_fpm() {
     if ! unit="$(php_fpm_unit)"; then
         # Fail loudly: skipping here is how opcache kept serving the old code after an update on a source-built PHP.
         die "No active PHP-FPM unit found (tried php<full version>-fpm, then php<major.minor>-fpm). The code and database are updated, but PHP is still serving old bytecode: reload the unit by hand (systemctl reload php8.5.12-fpm) and fix the unit name this script looks for."
+    fi
+    if [[ "${DEFERRED_RELOAD:-0}" -eq 1 ]]; then
+        # A reload ends the PHP workers, including the one holding the Update page's request. A separate unit does it once the answer is out.
+        if command_exists systemd-run && systemd-run --quiet --collect --on-active=20s --timer-property=AccuracySec=1s systemctl reload "${unit}"; then
+            success "${unit} will be reloaded in 20 seconds."
+            return 0
+        fi
+        warn "Could not schedule the reload; reloading now. The page may show a gateway error although the update finished."
     fi
     announce "Reloading ${unit} to drop any opcache-cached pre-update bytecode."
     systemctl reload "${unit}" || die "systemctl reload ${unit} failed: PHP is still serving old bytecode."
