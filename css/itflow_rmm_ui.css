@@ -360,8 +360,9 @@ body.rmmx-drawer-open { overflow: hidden; }
 .secx-headline { font-size: 1.05rem; font-weight: 600; margin: 0 0 .75rem; }
 .secx-hosts { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(16rem, 100%), 1fr)); gap: .35rem 1.5rem; }
 .secx-hosts li { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
-/* High is orange, as in the severity bar; only Critical is red. */
-.rmmx-pill-sev-high { background: #ffe3cd !important; color: #8a3b00 !important; border-color: #ffe3cd; }
+/* Severity pills: only Critical is red, High is a full orange and Medium a pale one, so their weight follows their order. */
+.rmmx-pill-sev-high { background: #c2500a !important; color: #fff !important; border-color: #c2500a; }
+.rmmx-pill-sev-medium { background: #fff0c2 !important; color: #6b4a00 !important; border-color: #fff0c2; }
 /* The Client box on the dark theme uses the card colour. */
 :root[data-bs-theme="dark"] .rmmx-client-picker { background: var(--tblr-bg-surface, var(--bs-body-bg)); border: 1px solid var(--tblr-border-color, var(--bs-border-color)); }
 /* Small pickers: the text stops before the arrow. */

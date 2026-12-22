@@ -87,6 +87,8 @@ $r = scratchHttp($app, 'POST', '/agent/post/rmm_patch.php', ['csrf_token' => $cc
 $ok("approve from the row (" . trim(substr($r, 0, 90)) . ')', str_contains($r, '"success":true') && $m->query("SELECT status FROM rmm_patch_available WHERE device_id = 1 AND update_id = 'libalpha'")->fetch_row()[0] === 'approved');
 $q("UPDATE rmm_patch_available SET status = 'available' WHERE update_id = 'libalpha'");
 
+$ok('on a phone the number says what it counts', str_contains($get('/agent/security_apps.php')[2], '<span class="d-md-none"> computers</span>'));
+
 // ---- overview wording and colours
 [, , $b] = $get('/agent/security.php');
 $ok('zero counts are left out of the Wazuh line', !preg_match('/Wazuh on computers:[^.]*\b0 /', $text($b)));

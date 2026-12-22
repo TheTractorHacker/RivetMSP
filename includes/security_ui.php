@@ -396,7 +396,7 @@ function rivetSecSevPill(string $sev): string
     return match ($sev) {
         'critical' => rivetRmmUiPill('crit', 'Critical'),
         'high' => '<span class="badge rmmx-pill-sev-high"><i class="fas fa-exclamation-circle me-1" aria-hidden="true"></i>High</span>',
-        'medium' => rivetRmmUiPill('warn', 'Medium'),
+        'medium' => '<span class="badge rmmx-pill-sev-medium"><i class="fas fa-exclamation-triangle me-1" aria-hidden="true"></i>Medium</span>',
         'low' => rivetRmmUiPill('info', 'Low'),
         default => rivetRmmUiPill('off', ucfirst($sev !== '' ? $sev : 'info')),
     };

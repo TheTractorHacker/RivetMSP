@@ -194,7 +194,7 @@ function rivetSecAppsPage(array $ctx, array $clients, int $clientId): string
             $act = rivetRmmAutoActionForm(RIVET_RMM_PATCH_HANDLER, 'approve', ['update_ids[]' => $i['key'], 'client_id' => $clientId, 'fleet' => 1], $ctx['csrf'], $return, 'Approve', 'btn btn-sm btn-outline-success',
                 'Approve "' . $i['name'] . '" on every computer ' . $scope . ' that is missing it? A second person may be asked to confirm if a policy requires it.');
         }
-        $cells = [$pill, $name, '<strong>' . ($i['atleast'] ? 'at least ' : '') . (int) $i['computers'] . '</strong>', rmmH(RIVET_SEC_APP_SOURCES[$i['source']])];
+        $cells = [$pill, $name, '<strong>' . ($i['atleast'] ? 'at least ' : '') . (int) $i['computers'] . '</strong><span class="d-md-none"> ' . ((int) $i['computers'] === 1 ? 'computer' : 'computers') . '</span>', rmmH(RIVET_SEC_APP_SOURCES[$i['source']])];
         if ($approve) {
             $cells[] = $act;
         }
