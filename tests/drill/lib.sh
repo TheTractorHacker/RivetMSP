@@ -43,6 +43,8 @@ snapshot() {  # snapshot <prefix>: per-table checksums, objects, upload file has
   # what a database update may change, kept readable so each change can be checked rather than ignored
   M -N "$db" -e "SELECT config_ticket_next_number, (SELECT MAX(ticket_number) FROM tickets), config_current_database_version FROM settings WHERE company_id = 1" > "$1.counter"
   M -N "$db" -e "SELECT * FROM (SELECT migration_id FROM rivet_core_migrations) m ORDER BY 1" > "$1.ledger"
+  M -N "$db" -e "SELECT GROUP_CONCAT(CONCAT('\`', column_name, '\`') ORDER BY ordinal_position) FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='users'" > "$1.usercols"
+  users_hash "$(cat "$1.usercols")" > "$1.users"
   # one line per settings column (name + hash of its value), so a difference names the column without printing anything
   ( cd "$app/scripts" && php -r 'require "../config.php"; foreach (mysqli_fetch_assoc(mysqli_query($mysqli, "SELECT * FROM settings WHERE company_id = 1")) as $k => $v) echo $k, " ", md5((string) $v), "\n";' ) > "$1.settings" 2>/dev/null || true
   ( cd "$app/uploads" && find . -type f -print0 | sort -z | xargs -0 -r sha256sum ) > "$1.files"
@@ -52,6 +54,10 @@ snapshot() {  # snapshot <prefix>: per-table checksums, objects, upload file has
     $c = mysqli_fetch_row(mysqli_query($mysqli, "SELECT credential_password FROM credentials WHERE credential_name = \"Drill credential\""));
     $k = getCanonicalVaultKey($mysqli); echo "vaultkey=", $k === null ? "(unreadable)" : md5($k), "\n";
     echo "credential=", $c ? decryptCredentialEntryWithKey((string) $c[0], decryptUserSpecificKey((string) $u[0], getenv("DRILL_PW"))) : "(none)", "\n";' ) > "$1.secret" 2>&1 || true
+}
+
+users_hash() {  # users_hash <column list>: one hash over those columns of every user row
+  M -N "$(dbname)" -e "SET SESSION group_concat_max_len = 100000000; SELECT MD5(GROUP_CONCAT(MD5(CONCAT_WS('|', $1)) ORDER BY user_id)) FROM users"
 }
 
 update_changes() {  # update_changes <before> <after> <label>: the database update may only move these forward
@@ -85,7 +91,9 @@ compare() {  # compare <before prefix> <after prefix> <label>
     # A NEWER code base adds tables when it updates an older backup; that alone is not a difference. Changed or missing tables are.
     # settings alone may differ only in: the re-encrypted vault key (the key itself is compared above), the database version and columns a newer code base adds
     local cols; cols="$( { diff <(cut -d" " -f1-2 "$1.settings" | sort) <(cut -d" " -f1-2 "$2.settings" | sort) || true; } | awk '/^</{print $2}' | { grep -vxE 'config_vault_canonical_key|config_current_database_version|config_ticket_next_number' || true; } | tr '\n' ' ')"
-    if ! grep '^<' /tmp/tables.diff | grep -qvE '^< (settings|rivet_core_migrations) ' && [ -z "$cols" ] && diff -q "$1.secret" "$2.secret" >/dev/null; then
+    local same_users; same_users=no; [ "$(users_hash "$(cat "$1.usercols")")" = "$(cat "$1.users")" ] && same_users=yes
+    echo "NOTE  $3: users rows over the backup's own columns identical: $same_users"
+    if ! grep '^<' /tmp/tables.diff | grep -qvE '^< (settings|rivet_core_migrations|users) ' && { ! grep -q '^< users ' /tmp/tables.diff || [ "$same_users" = yes ]; } && [ -z "$cols" ] && diff -q "$1.secret" "$2.secret" >/dev/null; then
       ok "$3: tables match apart from the re-encrypted vault key and what the database update changes (the decrypted key is identical)"
     elif grep -q '^<' /tmp/tables.diff; then fail "$3: tables differ"; echo 'changed or missing:'; grep '^<' /tmp/tables.diff || true; echo "unexpected settings columns: $cols"
     else ok "$3: every original table is identical; $(grep -c '^>' /tmp/tables.diff || true) new tables added by the database update"; fi
