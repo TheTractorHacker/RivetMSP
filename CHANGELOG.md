@@ -9,6 +9,7 @@ This file documents all notable changes made to ITFlow.
 - **Wazuh:** Sync now, the last sync with what could not be read, a warning when the server looks restored or rebuilt (nothing is imported until an administrator accepts it), suggested matches, group mapping, hidden links and an "All clients" view. Wazuh 5.0.0 or newer is required. Tested against a simulated manager only.
 - **ClamAV:** findings are marked confirmed, unverified or not listed; a result that could not be saved is shown so the computer can be scanned again.
 - **Configuration:** the editor shows the saved draft against the newest revision before publishing, and nobody approves what they wrote. When a revision builds on somebody's revision that is not approved yet, approve that one first.
+- Updated the bundled guzzle library to 8.8.1.
 - CSV export of software or payments for one client, and of invoices without dates, no longer fails. A ticket that does not exist or is not yours says so.
 - Locations: "Use" next to a seen public IP no longer sits inside the bulk actions form.
 - **A user whose client access names no client now sees no client,** and an administrator is never limited.
