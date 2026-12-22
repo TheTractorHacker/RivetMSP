@@ -5,6 +5,7 @@
 #   wizard-zip     : the in-app backup zip has no command-line restore: an empty database, then the upload in the browser setup wizard.
 set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+pkill -x outbound-proxy 2>/dev/null || true   # a GitHub-runner process that can hold port 443 and stop nginx from binding it
 off="${1:?kept-off-server folder}"; how="${2:?script-archive|one-command|wizard-zip}"
 chmod 600 "$off"/*passphrase
 archive="$(ls "$off"/backup-*.tar.gz.enc | head -n1)"; zip="$(ls "$off"/itflow_*.zip | head -n1)"

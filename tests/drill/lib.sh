@@ -62,14 +62,14 @@ compare() {  # compare <before prefix> <after prefix> <label>
   for part in objects views files secret; do
     local x="$1.$part" y="$2.$part"; [ "$part" = files ] && { x=/tmp/cmp-before; y=/tmp/cmp-after; }
     if diff "$x" "$y" >/dev/null; then ok "$3: $part identical ($(wc -l < "$x") lines)"
-    elif [ "$part" = objects ] && ! diff "$x" "$y" | grep -q '^<'; then ok "$3: every original schema object is there; $(diff "$x" "$y" | grep -c '^>') added by the database update"
+    elif [ "$part" = objects ] && ! diff "$x" "$y" | grep -q '^<'; then ok "$3: every original schema object is there; $(diff "$x" "$y" | grep -c '^>' || true) added by the database update"
     else fail "$3: $part differ"; diff "$x" "$y" | head -20 || true; fi
   done
   if diff <(grep -vE "$runlog" "$1.tables") <(grep -vE "$runlog" "$2.tables") >/tmp/tables.diff; then ok "$3: all $(wc -l < "$1.tables") tables match (run logs excepted)"
   else
     # A NEWER code base adds tables when it updates an older backup; that alone is not a difference. Changed or missing tables are.
     if grep -q '^<' /tmp/tables.diff; then fail "$3: tables differ"; grep '^[<>]' /tmp/tables.diff | head -30 || true
-    else ok "$3: every original table is identical; $(grep -c '^>' /tmp/tables.diff) new tables added by the database update"; fi
+    else ok "$3: every original table is identical; $(grep -c '^>' /tmp/tables.diff || true) new tables added by the database update"; fi
     grep -q '^[<>] settings ' /tmp/tables.diff && echo "NOTE  $3: settings columns that changed: $(diff <(cut -d' ' -f1-2 "$1.settings") <(cut -d' ' -f1-2 "$2.settings") | grep '^[<>]' | awk '{print $2}' | sort -u | tr '\n' ' ')" || true
   fi
 }
