@@ -1,6 +1,6 @@
 # RT-GATE-HELPER (sourced by tests/drill/*.sh): the pieces both halves of the restore drill share. GitHub runner, as root, only.
 [ "${GITHUB_ACTIONS:-}" = "true" ] && [ "$(id -u)" -eq 0 ] || { echo "Refusing: GitHub runner, as root, only." >&2; exit 2; }
-src="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+src="${DRILL_SRC:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}"   # DRILL_SRC: the tree install.sh is run from
 app=/var/www/rt
 tools=/usr/local/lib/rivetmsp-deploy          # where install.sh puts the root-owned copy of backup.sh and restore.sh
 pw='Drill-Admin-pass-1234'                    # a throwaway server's admin password; nothing here is a real secret
@@ -28,6 +28,10 @@ snapshot() {  # snapshot <prefix>: per-table checksums, objects, upload file has
   M -N "$db" -e "SELECT table_name FROM information_schema.tables WHERE table_schema=DATABASE() AND table_type='BASE TABLE' ORDER BY 1" |
     while read -r t; do M -N "$db" -e "CHECKSUM TABLE \`$t\`" | awk '{sub(/^[^.]*\./,"",$1); print $1, $2}'; done > "$1.tables"
   M -N "$db" -e "SELECT table_name, table_type FROM information_schema.tables WHERE table_schema=DATABASE() ORDER BY 1; SELECT trigger_name FROM information_schema.triggers WHERE trigger_schema=DATABASE() ORDER BY 1; SELECT routine_name FROM information_schema.routines WHERE routine_schema=DATABASE() ORDER BY 1" > "$1.objects"
+  # every view must be readable by the application's own database user (this is what Reports reads)
+  M -N "$db" -e "SELECT table_name FROM information_schema.views WHERE table_schema=DATABASE() ORDER BY 1" | while read -r v; do
+    if ( cd "$app/scripts" && DRILL_VIEW="$v" php -r 'require "../config.php"; mysqli_query($mysqli, "SELECT * FROM `" . getenv("DRILL_VIEW") . "` LIMIT 1") or exit(1);' >/dev/null 2>&1 ); then echo "$v ok"; else echo "$v NOT READABLE"; fi
+  done > "$1.views"
   ( cd "$app/uploads" && find . -type f -print0 | sort -z | xargs -0 -r sha256sum ) > "$1.files"
   ( cd "$app/scripts" && DRILL_PW="$pw" php -r 'require "../config.php"; require "../functions.php";
     $r = mysqli_fetch_row(mysqli_query($mysqli, "SELECT config_smtp_password FROM settings WHERE company_id = 1")); echo "setting=", decryptSetting((string) $r[0]), "\n";
@@ -46,7 +50,7 @@ compare() {  # compare <before prefix> <after prefix> <label>
   [ -s /tmp/guards ] && echo "NOTE  $3: guard files added by the restore: $(awk '{print $2}' /tmp/guards | tr '\n' ' ')"
   grep -vxF -f /tmp/guards "$2.files" > /tmp/cmp-after || true
   cp "$1.files" /tmp/cmp-before
-  for part in objects files secret; do
+  for part in objects views files secret; do
     local x="$1.$part" y="$2.$part"; [ "$part" = files ] && { x=/tmp/cmp-before; y=/tmp/cmp-after; }
     if diff "$x" "$y" >/dev/null; then ok "$3: $part identical ($(wc -l < "$x") lines)"; else fail "$3: $part differ"; diff "$x" "$y" | head -20 || true; fi
   done

@@ -38,4 +38,10 @@ cp -a "$app"/backups/itflow_*.zip "$off/"
 # Keep a copy of the key file (docs/KEY_MANAGEMENT.md). Keep a copy when there is one.
 if [ -f /etc/rivetmsp/keys.json ]; then cp -a /etc/rivetmsp/keys.json "$off/keys.json"; echo "NOTE  a key file exists and was kept off the server"; else echo "NOTE  install.sh left no /etc/rivetmsp/keys.json: there is no key file to keep"; fi
 ls -l "$off"
-[ $rc -eq 0 ]
+step "Same server, same database user: restore the backup just taken (what works today)"
+M "$db" -e "UPDATE tickets SET ticket_subject = 'changed after the backup' WHERE ticket_number = 7001"; rm -f "$app/uploads/tickets/drill/note.txt"
+if "$tools/restore.sh" --app-dir="$app" --backup="$(ls "$off"/backup-*.tar.gz.enc | head -n1)" --passphrase-file="$off/passphrase" $([ -f "$off/keys.json" ] && echo --key-file="$off/keys.json") --confirm-restore --no-pre-restore-backup-confirmed; then
+  snapshot /tmp/same; compare "$off/before" /tmp/same "same server"; signin old.example.test "same server"
+else fail "same server: restore.sh failed"; fi
+[ $rc -eq 0 ] && echo "SAME SERVER RESTORE: WORKS" || echo "SAME SERVER RESTORE: PROBLEMS"
+[ -s "$off/before.files" ]

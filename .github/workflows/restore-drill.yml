@@ -24,18 +24,32 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - name: install.sh, data, both kinds of backup
-        run: sudo env GITHUB_ACTIONS=true tests/drill/make_backup.sh "$RUNNER_TEMP/offline"
+      # The backups must come from the RELEASED code. Its installer cannot install PHP 8.5, so only deploy/install.sh and its templates are swapped.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          ref: v26.10.53
+          path: released
+      - name: install.sh, data, both kinds of backup (released code), then a same-server restore
+        run: |
+          mv released "$RUNNER_TEMP/released"
+          cp deploy/install.sh "$RUNNER_TEMP/released/deploy/install.sh"
+          cp -r deploy/templates/. "$RUNNER_TEMP/released/deploy/templates/"
+          sudo env GITHUB_ACTIONS=true DRILL_SRC="$RUNNER_TEMP/released" tests/drill/make_backup.sh "$RUNNER_TEMP/offline"
       - name: Carry what was kept off the server to the new one
+        if: always()
         run: sudo tar -C "$RUNNER_TEMP" -cf offline.tar offline && sudo chown "$(id -u)" offline.tar
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
         with:
           name: drill-offline
           path: offline.tar
           retention-days: 1
+          overwrite: true
 
   new-server:
     needs: old-server
+    if: always() && !cancelled()
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
