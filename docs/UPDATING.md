@@ -25,6 +25,13 @@ If the folder belongs to an administrator account, choose one of these:
 1. **Give the folder to the web user** (or to another account without sudo rights): `sudo chown -R www-data: <app folder>`. `deploy/update.sh` and Update App then work.
 2. **Keep the administrator as owner and update from the web page only.** Set up the [shared group arrangement](#shared-group-arrangement) and use Administration > Update > Update App, which then runs as the web user. This works only without the Update App helper: if it was installed, remove `/etc/sudoers.d/rivetmsp-web-update` and `/etc/rivetmsp/web-update.conf`. Do not run git, `update_cli.php` or composer in that folder with the administrator account.
 
+**After an update, refresh the installed tools.** Update App, and backups run from `/usr/local/lib/rivetmsp-deploy`, use a root-owned copy of `deploy/` that an app update does not change. To bring it up to date, run as root from the app folder:
+
+```
+sudo deploy/install-web-update.sh --app-dir=<app folder> --web-user=www-data --passphrase-file=<file>   # Update App (or --no-backup-confirmed)
+sudo deploy/install-trusted-tooling.sh --web-user=www-data                                              # backup tools only
+```
+
 ## PHP version
 
 This release needs PHP 8.5 or newer (`composer.json`). `deploy/update.sh`, `scripts/update_cli.php --update` / `--force_update` and Update App read the requirement from the incoming release and stop, before any app file or database change, when the command-line PHP or the PHP-FPM serving the site is older.

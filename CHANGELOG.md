@@ -5,6 +5,7 @@ This file documents all notable changes made to ITFlow.
 ## [Unreleased]
 - **Before updating from the command line or with Update App:** the application folder has to belong to an ordinary account, normally the web user. `deploy/update.sh` and Update App now stop if it belongs to root or to an account with sudo rights ([docs/UPDATING.md](docs/UPDATING.md#who-owns-the-application-folder)).
 - Backups taken by the deploy scripts work again on servers where the Update App helper is installed.
+- **After updating, on servers that use Update App or the installed deploy tools:** they keep their old root-owned copy until you run `sudo deploy/install-web-update.sh` again (same options as before), or `sudo deploy/install-trusted-tooling.sh` if you only use the backup tools ([docs/UPDATING.md](docs/UPDATING.md#who-owns-the-application-folder)).
 - Missing off-site backups are easier to see: the notice on Admin > Backup is now a warning, and Server status shows an "Off-site copy" line. Both stay quiet when backups are marked as made outside RivetMSP.
 - Updated the bundled guzzle library to 8.8.1.
 - CSV export of software or payments for one client, and of invoices without dates, no longer fails. A ticket that does not exist or is not yours says so.

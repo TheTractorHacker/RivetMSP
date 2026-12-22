@@ -460,28 +460,59 @@ _rivetmsp_user_privileged() {
         case "${g}" in sudo|admin|wheel|docker|lxd|root) return 0 ;; esac
     done
     if command -v sudo >/dev/null 2>&1; then
-        out="$(LC_ALL=C sudo -n -l -U "${u}" 2>&1 || true)"
+        local rc=0
+        out="$(LC_ALL=C sudo -n -l -U "${u}" 2>&1)" || rc=$?
         if [[ "${out}" == *"may run the following commands"* ]]; then
             _rivetmsp_only_update_rule "${out}" || return 0
+        elif (( rc != 0 )); then
+            return 0   # the rules could not be read
         fi
     fi
     return 1
 }
 
 # _rivetmsp_only_update_rule <sudo -l output>: true when every rule listed after "may run the following commands" is exactly the root-owned
-# Update App helper. Anything else, including a line in a format not recognised here, is false.
+# Update App helper: the current rule, or the one released up to v26.10.53 (the helper, and the helper with --branch=*, on one line).
+# Anything else, including a line in a format not recognised here, is false.
 _rivetmsp_only_update_rule() {
-    local line seen=0 found=0
+    local line seen=0 found=0 helper='/usr/local/lib/rivetmsp-deploy/web-update\.sh' re
+    re="^[[:space:]]*\(root\)[[:space:]]+NOPASSWD:[[:space:]]+${helper}(,[[:space:]]+${helper}[[:space:]]+--branch\\\\?=\\*)?[[:space:]]*$"
     while IFS= read -r line; do
         if (( ! seen )); then
             [[ "${line}" == *"may run the following commands"* ]] && seen=1
             continue
         fi
         [[ "${line}" =~ ^[[:space:]]*$ ]] && continue
-        [[ "${line}" =~ ^[[:space:]]*\(root\)[[:space:]]+NOPASSWD:[[:space:]]+/usr/local/lib/rivetmsp-deploy/web-update\.sh[[:space:]]*$ ]] || return 1
+        [[ "${line}" =~ $re ]] || return 1
         found=1
     done <<< "$1"
     (( found ))
+}
+
+# web_update_rule_text <web user> <helper folder>: the sudo rule deploy/install-web-update.sh installs. No environment passing: env_reset is
+# forced for the command and SETENV is off. A command with no argument list allows any arguments (the helper validates its one optional
+# --branch=<name>); sudo-rs and newer sudo reject the old `web-update.sh --branch=*` wildcard form.
+web_update_rule_text() {
+    printf 'Defaults!%s/web-update.sh env_reset, !setenv\n%s ALL=(root) NOPASSWD: %s/web-update.sh\n' "$2" "$1" "$2"
+}
+
+# replace_released_web_rule <rule file> <helper folder>: rewrite a rule file that holds exactly the text released up to v26.10.53 into the
+# current one. Any other content is left alone, and the old file stays whenever the new one cannot be checked or put in place.
+replace_released_web_rule() {
+    local rule="$1" dest="$2" have user tmp
+    [[ -f "${rule}" && ! -L "${rule}" ]] || return 0
+    have="$(cat -- "${rule}"; printf x)"; have="${have%x}"
+    user="${have%% *}"
+    [[ "${user}" =~ ^[a-z_][a-z0-9_-]{0,31}$ ]] || return 0
+    [[ "${have}" == "${user} ALL=(root) NOPASSWD: ${dest}/web-update.sh, ${dest}/web-update.sh --branch=*"$'\n' ]] || return 0
+    # a name with a dot is not read by sudo, so the half-written file is never live
+    tmp="$(mktemp "$(dirname "${rule}")/.rivetmsp-rule.XXXXXX")" || { warn "Could not replace the old Update App rule; it was kept."; return 0; }
+    if web_update_rule_text "${user}" "${dest}" > "${tmp}" && chmod 0440 "${tmp}" && visudo -cf "${tmp}" >/dev/null && mv -fT "${tmp}" "${rule}"; then
+        info "Replaced the old Update App sudo rule with the current one."
+    else
+        rm -f "${tmp}"
+        warn "Could not replace the old Update App rule; it was kept."
+    fi
 }
 
 # require_unprivileged_owner <user>: update_cli.php and composer load config.php and other files of the application, which the web user can

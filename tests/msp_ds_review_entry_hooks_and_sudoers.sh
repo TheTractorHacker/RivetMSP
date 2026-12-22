@@ -17,11 +17,10 @@ for f in web-update.sh update.sh backup.sh restore.sh restore_drill.sh; do
     first="$(grep -n 'for _rv_v in' "$ROOT/deploy/$f" | head -1 | cut -d: -f1)"; src="$(grep -n 'source "\${.*}/lib/common.sh"' "$ROOT/deploy/$f" | head -1 | cut -d: -f1)"
     [[ -n "$src" && "$first" -lt "$src" ]] && ok "$f unsets the hooks before sourcing common.sh" || bad "$f order ($first/$src)"
 done
-# sudoers line as the installer writes it
-line="$(grep -n "^printf 'Defaults!" "$ROOT/deploy/install-web-update.sh" | head -1 | cut -d: -f2-)"
-DEST=/usr/local/lib/rivetmsp-deploy; WEB_USER=www-data; TMP="$(mktemp)"
-line="$(printf '%s' "$line" | sed 's/ > "\${TMP}"$//')"
-eval "$line" > "$TMP"
+# the sudoers text the installer writes (web_update_rule_text)
+grep -q '^web_update_rule_text "\${WEB_USER}" "\${DEST}" > "\${TMP}"$' "$ROOT/deploy/install-web-update.sh" && ok "install-web-update.sh writes web_update_rule_text" || bad "installer does not use web_update_rule_text"
+DEST=/usr/local/lib/rivetmsp-deploy; TMP="$(mktemp)"
+bash -c 'source "$1/deploy/lib/common.sh"; web_update_rule_text www-data "$2"' _ "$ROOT" "$DEST" > "$TMP"
 [[ "$(wc -l < "$TMP")" == 2 ]] && grep -q "^Defaults!$DEST/web-update.sh env_reset, !setenv$" "$TMP" && ok "Defaults line forces env_reset and disables setenv for the helper" || bad "defaults line: $(cat "$TMP")"
 ! grep -qiE 'SETENV:|env_keep|env_check|\*' "$TMP" && ok "rule has no SETENV tag, no env_keep/env_check and no wildcard" || bad "rule weakens env handling: $(cat "$TMP")"
 grep -q "^www-data ALL=(root) NOPASSWD: $DEST/web-update.sh$" "$TMP" && ok "one command, the root-owned helper only" || bad "command line"
