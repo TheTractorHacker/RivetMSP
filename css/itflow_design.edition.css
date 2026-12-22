@@ -592,6 +592,7 @@ form:has(#scr_from) .btn { height: 2.4rem; display: inline-flex; align-items: ce
 .card .table.asset-tickets > :not(caption) > * > * { padding-left: .3rem; padding-right: .3rem; }
 @media (min-width: 992px) and (max-width: 1399.98px) { .card .table.asset-tickets { font-size: .875rem; } }
 
-/* A multi-select before Tom Select has taken it over is a tall listbox: hold it at one control's height so the filter rows do not jump while the page loads. */
-select.select2[multiple]:not(.tomselected) { height: 2.5rem; min-height: 0; overflow: hidden; color: transparent; }
-select.select2[multiple]:not(.tomselected) option { color: transparent; }
+/* A multi-select before Tom Select has taken it over is a tall listbox: hold it at one control's height so the filter rows do not jump while the page loads.
+   If nothing has taken it over after 8 seconds (script error or blocked), the animation opens it again, so it is never left as an empty box. */
+select.select2[multiple]:not(.tomselected) { height: 2.5rem; min-height: 0; overflow: hidden; color: transparent; animation: ts-never-came 0s linear 8s forwards; }
+@keyframes ts-never-came { to { height: 8rem; overflow: auto; color: var(--bs-body-color, #1b2430); } }
