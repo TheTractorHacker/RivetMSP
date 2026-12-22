@@ -42,6 +42,13 @@ function automationGetActions(array $rule): array {
     return [];
 }
 
+/** The AI sentiment note as stored (ticket replies are HTML). The reason is the model's words about text a computer may have sent: shown as text. */
+function automationSentimentNote(string $label, ?string $confidence, string $reason): string {
+    $note = '🤖 AI Sentiment: ' . $label . ($confidence !== null ? ' (confidence: ' . $confidence . ')' : '');
+
+    return $reason === '' ? $note : $note . ' — ' . htmlspecialchars(mb_scrub($reason, 'UTF-8'), ENT_NOQUOTES, 'UTF-8');
+}
+
 function automationConditionsMatch(array $conditions, array $context): bool {
     if (empty($conditions)) return false;
 
@@ -431,13 +438,7 @@ function automationExecuteAction($mysqli, array $action, array &$context, array 
             $reason = trim((string) ($decoded['reason'] ?? ''));
             $reason = mb_substr($reason, 0, 160);
 
-            $note = '🤖 AI Sentiment: ' . $sentiment_label;
-            if ($confidence_label !== null) {
-                $note .= ' (confidence: ' . $confidence_label . ')';
-            }
-            if ($reason !== '') {
-                $note .= ' — ' . $reason;
-            }
+            $note = automationSentimentNote($sentiment_label, $confidence_label, $reason);
             $note_esc = mysqli_real_escape_string($mysqli, $note);
             mysqli_query($mysqli,
                 "INSERT INTO ticket_replies (ticket_reply, ticket_reply_type, ticket_reply_ticket_id, ticket_reply_by, ticket_reply_created_at)
