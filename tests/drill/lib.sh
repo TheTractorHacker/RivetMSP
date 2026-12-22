@@ -46,6 +46,7 @@ snapshot() {  # snapshot <prefix>: per-table checksums, objects, upload file has
     $r = mysqli_fetch_row(mysqli_query($mysqli, "SELECT config_smtp_password FROM settings WHERE company_id = 1")); echo "setting=", decryptSetting((string) $r[0]), "\n";
     $u = mysqli_fetch_row(mysqli_query($mysqli, "SELECT user_specific_encryption_ciphertext FROM users WHERE user_email = \"admin@example.test\""));
     $c = mysqli_fetch_row(mysqli_query($mysqli, "SELECT credential_password FROM credentials WHERE credential_name = \"Drill credential\""));
+    $k = getCanonicalVaultKey($mysqli); echo "vaultkey=", $k === null ? "(unreadable)" : md5($k), "\n";
     echo "credential=", $c ? decryptCredentialEntryWithKey((string) $c[0], decryptUserSpecificKey((string) $u[0], getenv("DRILL_PW"))) : "(none)", "\n";' ) > "$1.secret" 2>&1 || true
 }
 
@@ -68,7 +69,11 @@ compare() {  # compare <before prefix> <after prefix> <label>
   if diff <(grep -vE "$runlog" "$1.tables") <(grep -vE "$runlog" "$2.tables") >/tmp/tables.diff; then ok "$3: all $(wc -l < "$1.tables") tables match (run logs excepted)"
   else
     # A NEWER code base adds tables when it updates an older backup; that alone is not a difference. Changed or missing tables are.
-    if grep -q '^<' /tmp/tables.diff; then fail "$3: tables differ"; grep '^[<>]' /tmp/tables.diff | head -30 || true
+    # settings alone may differ only in: the re-encrypted vault key (the key itself is compared above), the database version and columns a newer code base adds
+    local cols; cols="$(diff <(cut -d' ' -f1-2 "$1.settings" | sort) <(cut -d' ' -f1-2 "$2.settings" | sort) | awk '/^</{print $2}' | grep -vxE 'config_vault_canonical_key|config_current_database_version|config_ticket_next_number' | tr '\n' ' ')"
+    if ! grep '^<' /tmp/tables.diff | grep -qvE '^< (settings|rivet_core_migrations) ' && [ -z "$cols" ] && diff -q "$1.secret" "$2.secret" >/dev/null; then
+      ok "$3: tables match apart from the re-encrypted vault key and what the database update changes (the decrypted key is identical)"
+    elif grep -q '^<' /tmp/tables.diff; then fail "$3: tables differ"; grep '^[<>]' /tmp/tables.diff | head -30 || true
     else ok "$3: every original table is identical; $(grep -c '^>' /tmp/tables.diff || true) new tables added by the database update"; fi
     grep -q '^[<>] settings ' /tmp/tables.diff && echo "NOTE  $3: settings columns that changed: $(diff <(cut -d' ' -f1-2 "$1.settings") <(cut -d' ' -f1-2 "$2.settings") | grep '^[<>]' | awk '{print $2}' | sort -u | tr '\n' ' ')" || true
   fi
