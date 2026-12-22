@@ -85,8 +85,8 @@ Options:
                               this flag, output goes to both.
   --help                       Show this help and exit.
 
-Steps performed, in order: PHP version check against the incoming release (stops
-before anything changes) -> pre-update backup (or confirmed skip) -> git
+Steps performed, in order: PHP and database-privilege check for the incoming release
+(stops before anything changes) -> pre-update backup (or confirmed skip) -> git
 pull via scripts/update_cli.php --update (run as that file's owner) ->
 database migrations via scripts/update_cli.php --update_db -> composer
 install (if composer.json exists) -> PHP-FPM reload (php<full version>-fpm, else php<major.minor>-fpm).
@@ -200,16 +200,17 @@ run_git_pull() {
     fi
 }
 
-# check_incoming_php(): the new release must run on this server's PHP (command line and the PHP-FPM serving the site). Fetches and reads the
-# incoming composer.json; no file or database changes before it passes. The check lives in includes/php_requirement.php.
-check_incoming_php() {
-    if ! grep -q "check_php" "${APP_DIR}/scripts/update_cli.php"; then
-        warn "This instance's update_cli.php cannot check the PHP version yet; check 'php -v' against the new release's composer.json yourself."
+# run_preflight(): the incoming release must run on this server's PHP (command line and the PHP-FPM serving the site), and the database
+# account must be able to create the views it needs. Fetches and reads the incoming composer.json; no file or database changes before it
+# passes. The checks live in includes/php_requirement.php and includes/db_privileges.php.
+run_preflight() {
+    if ! grep -q "preflight" "${APP_DIR}/scripts/update_cli.php"; then
+        warn "This instance's update_cli.php cannot run the pre-update checks yet; see docs/UPDATING.md (PHP version, database privileges)."
         return 0
     fi
-    announce "Checking that this server's PHP satisfies the incoming release."
-    if ! sudo -u "${OWNER}" env "${RIVETMSP_GIT_SAFE_ENV[@]}" php "${APP_DIR}/scripts/update_cli.php" --check_php; then
-        die "Update stopped by the PHP check (see above). No app file and no database was changed."
+    announce "Checking that this server can take the incoming release."
+    if ! sudo -u "${OWNER}" env "${RIVETMSP_GIT_SAFE_ENV[@]}" php "${APP_DIR}/scripts/update_cli.php" --preflight; then
+        die "Update stopped by the pre-update check (see above). No app file and no database was changed."
     fi
 }
 
@@ -309,7 +310,7 @@ main() {
     # for DB_PASSWORD, not a scoping accident.
     determine_owner
     ensure_updater_remote "${APP_DIR}" "${OWNER}"
-    check_incoming_php
+    run_preflight
     run_pre_update_backup
     ignore_git_filemode "${APP_DIR}" "${OWNER}"
 

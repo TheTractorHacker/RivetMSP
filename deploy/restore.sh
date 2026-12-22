@@ -45,6 +45,9 @@ unset _rv_v
 #                               nothing worth keeping (e.g. it was just
 #                               created by install.sh and never used) or the
 #                               box is critically low on disk space.
+#   --skip-test-import           Skip the import into a throwaway database that
+#                               normally runs before the target is emptied (it
+#                               needs `mysql` as root on this machine).
 #   --unattended                 Cron-friendly: output goes to
 #                               /var/log/itflow-restore.log only. Without
 #                               this flag, output goes to both the terminal
@@ -79,6 +82,10 @@ KEY_FILE_DEST="/etc/rivetmsp/keys.json"
 CONFIRM_RESTORE=0
 NO_PRE_RESTORE_BACKUP_CONFIRMED=0
 UNATTENDED=0
+SKIP_TEST_IMPORT=0
+SQL_INVENTORY=""
+TEST_SCHEMA=""
+OBJECT_PROBLEMS=""
 
 # Populated later by read_app_config() / decrypt_and_extract() / read_manifest().
 DB_HOST=""
@@ -126,10 +133,14 @@ Options:
                               Skip taking a safety backup of --app-dir's
                               current state before overwriting it.
   --unattended                 Cron-friendly: log file only, no terminal echo.
+  --skip-test-import          Do not import into a throwaway database first. Only for a database server this
+                              machine's root cannot administer: a dump that does not import then leaves the
+                              target database partly restored.
   --help                       Show this help and exit.
 
 Steps performed, in order: pre-restore safety backup (or confirmed skip) ->
-decrypt + extract --backup -> import its database dump -> replace
+decrypt + extract --backup -> import its database dump into a throwaway database and check it (nothing of
+the target is changed until this has passed) -> import it into the target and check it again -> replace
 --app-dir/uploads with its uploads/ -> restore ownership/permissions ->
 apply the backup's settings-encryption key to config.php, if its manifest
 has one, or from --settings-key-file / the archive's .settings-key sidecar
@@ -156,6 +167,7 @@ parse_args() {
             --confirm-restore)         CONFIRM_RESTORE=1 ;;
             --no-pre-restore-backup-confirmed) NO_PRE_RESTORE_BACKUP_CONFIRMED=1 ;;
             --unattended)               UNATTENDED=1 ;;
+            --skip-test-import)        SKIP_TEST_IMPORT=1 ;;
             --help|-h)
                 print_help
                 exit 0
@@ -356,17 +368,95 @@ load_settings_key_file() {
     success "Settings-encryption key read from ${path}$( [[ -n "${want_fp}" ]] && printf ' (fingerprint matches the backup)' ) - will apply it to config.php after import."
 }
 
+# prepare_dump(): MariaDB and MySQL write DEFINER=`user`@`host` into views, triggers, routines and events. On a new server that account does not
+# exist, and keeping another account's definer needs SET USER. lib/sql_restore.php rewrites those headers (never data) to CURRENT_USER and lists
+# what the dump creates, for the checks after each import.
+prepare_dump() {
+    local prepared="${EXTRACT_DIR}/restore.prepared"
+    SQL_INVENTORY="${EXTRACT_DIR}/restore.inventory.json"
+    info "Reading $(basename "${SQL_FILE}")..."
+    php -d memory_limit=1G "${SCRIPT_DIR}/lib/sql_restore.php" prepare "${SQL_FILE}" "${prepared}" "${SQL_INVENTORY}" \
+        || die "Could not read the database dump in ${BACKUP_FILE} (see above). Nothing was changed: the database and uploads/ are as they were."
+    SQL_FILE="${prepared}"
+}
+
+# check_database(defaults_file, database, with_rows): prints what the backup lists and ${database} does not have; non-zero when anything is wrong.
+check_database() {
+    local defaults_file="$1" db="$2" with_rows="$3" actual counts
+    actual="$(php "${SCRIPT_DIR}/lib/sql_restore.php" query objects | mysql --defaults-extra-file="${defaults_file}" -N -r "${db}")" || return 1
+    if [[ "${with_rows}" -eq 1 ]]; then
+        # A missing table would make the count query fail, so it only runs once every object is there.
+        php "${SCRIPT_DIR}/lib/sql_restore.php" check "${SQL_INVENTORY}" "--snapshot=${EXTRACT_DIR}/table-snapshot.json" <<< "${actual}" || return 1
+        counts="$(php "${SCRIPT_DIR}/lib/sql_restore.php" query rows "${SQL_INVENTORY}" | mysql --defaults-extra-file="${defaults_file}" -N -r "${db}")" || return 1
+        actual+=$'\n'"${counts}"
+    fi
+    php "${SCRIPT_DIR}/lib/sql_restore.php" check "${SQL_INVENTORY}" "--snapshot=${EXTRACT_DIR}/table-snapshot.json" <<< "${actual}"
+}
+
+# write_client_file(path, user, password, host): a 0600 mysql defaults file for the database server in config.php.
+write_client_file() {
+    chmod 600 "$1"
+    printf '[client]\nhost=%s\nuser=%s\npassword=%s\n' "$4" "$2" "$3" > "$1"
+}
+
+drop_test_schema() {
+    [[ -n "${TEST_SCHEMA}" ]] || return 0
+    mysql -e "DROP DATABASE IF EXISTS \`${TEST_SCHEMA}\`; DROP USER IF EXISTS '${TEST_SCHEMA}'@'localhost';" || warn "Could not drop the throwaway database/user ${TEST_SCHEMA}; remove them by hand."
+    TEST_SCHEMA=""
+}
+
+# test_import(): the whole dump goes into a throwaway database first, as a throwaway account that holds exactly what the app's account holds on
+# its own database, so a statement the real import would refuse is refused here, while the target is still untouched. Needs `mysql` as root.
+test_import() {
+    if [[ "${SKIP_TEST_IMPORT}" -eq 1 ]]; then
+        warn "--skip-test-import: the dump is NOT tested first. If it does not import, '${DB_NAME}' is left partly restored."
+        return 0
+    fi
+    local how="Nothing was changed: the database and uploads/ are as they were. (--skip-test-import restores without this test.)"
+    [[ "${DB_HOST}" == "localhost" || "${DB_HOST}" == "127.0.0.1" ]] \
+        || die "The database server is '${DB_HOST}', not this machine, so the dump cannot be test-imported. ${how}"
+    [[ -n "$(mysql -N -e "SHOW DATABASES LIKE '${DB_NAME//_/\\_}'" 2>/dev/null)" ]] \
+        || die "'mysql' as root cannot see database '${DB_NAME}', so the dump cannot be test-imported. ${how}"
+
+    local app_file test_file privileges password
+    app_file="$(mktemp)"; register_tmpfile "${app_file}"
+    write_client_file "${app_file}" "${DB_USER}" "${DB_PASS}" "${DB_HOST}"
+    privileges="$(mysql --defaults-extra-file="${app_file}" -N -r -e "SHOW GRANTS" | php "${SCRIPT_DIR}/lib/sql_restore.php" privileges "${DB_NAME}")" \
+        || die "Could not read the privileges of database account '${DB_USER}'. ${how}"
+    [[ -n "${privileges}" ]] || die "Database account '${DB_USER}' holds no privileges on '${DB_NAME}'. ${how}"
+
+    TEST_SCHEMA="rvt_restore_$(openssl rand -hex 6)"
+    register_exit_hook drop_test_schema
+    password="$(gen_secret 32)"
+    info "Test import into the throwaway database ${TEST_SCHEMA}..."
+    mysql <<SQL || die "Could not create the throwaway database for the test import. ${how}"
+CREATE DATABASE \`${TEST_SCHEMA}\`;
+CREATE USER '${TEST_SCHEMA}'@'localhost' IDENTIFIED BY '${password}';
+GRANT ${privileges} ON \`${TEST_SCHEMA}\`.* TO '${TEST_SCHEMA}'@'localhost';
+SQL
+    test_file="$(mktemp)"; register_tmpfile "${test_file}"
+    write_client_file "${test_file}" "${TEST_SCHEMA}" "${password}" localhost
+    mysql --defaults-extra-file="${test_file}" "${TEST_SCHEMA}" < "${SQL_FILE}" \
+        || die "The dump in ${BACKUP_FILE} does not import (see mysql's output above). ${how}"
+    local problems
+    problems="$(check_database "${test_file}" "${TEST_SCHEMA}" 1)" \
+        || die "The test import of ${BACKUP_FILE} is incomplete: ${problems:-the check could not run}. ${how}"
+    drop_test_schema
+    success "Test import OK: every table, view, trigger and routine the backup lists is there, with the dumped row counts."
+}
+
 import_database() {
     local defaults_file
     defaults_file="$(mktemp)"
-    chmod 600 "${defaults_file}"
     register_tmpfile "${defaults_file}"
-    cat > "${defaults_file}" <<EOF
-[client]
-host=${DB_HOST}
-user=${DB_USER}
-password=${DB_PASS}
-EOF
+    write_client_file "${defaults_file}" "${DB_USER}" "${DB_PASS}" "${DB_HOST}"
+
+    # Views in the dump: make sure this account may create them BEFORE the database is dropped (accounts made by an earlier install.sh may not).
+    if grep -q '"view":' "${SQL_INVENTORY}" && ! mysql --defaults-extra-file="${defaults_file}" -N -r -e "SHOW GRANTS" | db_grants_allow_views "${DB_NAME}"; then
+        die "The database account '${DB_USER}' lacks CREATE VIEW / SHOW VIEW on '${DB_NAME}', which this backup needs. Nothing was changed. Run 'sudo mysql' and enter: GRANT CREATE VIEW, SHOW VIEW ON \`${DB_NAME}\`.* TO '${DB_USER}'@'localhost';  then restore again."
+    fi
+
+    test_import
 
     # DROP + CREATE the whole database first, rather than importing the dump
     # straight into whatever's already there. mysqldump's own per-table DROP
@@ -376,12 +466,12 @@ EOF
     # would otherwise survive the "restore" untouched. The app's own DB user
     # already holds CREATE/DROP on this one database (see install.sh's
     # provision_database), so this doesn't need any wider privilege.
-    announce "Dropping and recreating database '${DB_NAME}' before importing $(basename "${SQL_FILE}") — this removes ANY existing table, not just ones the dump also contains."
+    announce "Dropping and recreating database '${DB_NAME}' before importing the dump — this removes ANY existing table, not just ones the dump also contains."
     if ! mysql --defaults-extra-file="${defaults_file}" -e "DROP DATABASE IF EXISTS \`${DB_NAME}\`; CREATE DATABASE \`${DB_NAME}\`;"; then
         die "Failed to drop/recreate database '${DB_NAME}' (see mysql's output above). Nothing was imported — ${APP_DIR}'s previous database is untouched (or recoverable from the safety backup taken above)."
     fi
 
-    announce "Importing $(basename "${SQL_FILE}") into the now-empty database '${DB_NAME}'."
+    announce "Importing the dump into the now-empty database '${DB_NAME}'."
     if ! mysql --defaults-extra-file="${defaults_file}" "${DB_NAME}" < "${SQL_FILE}"; then
         if [[ "${NO_PRE_RESTORE_BACKUP_CONFIRMED}" -eq 1 ]]; then
             die "Database import failed partway through (see mysql's output above). '${DB_NAME}' is now empty or partially restored, and no pre-restore safety backup was taken. Investigate manually before running the app."
@@ -389,7 +479,13 @@ EOF
             die "Database import failed partway through (see mysql's output above). '${DB_NAME}' is now empty or partially restored — restore the safety backup taken at the start of this run (via this same script, or by hand) before running the app."
         fi
     fi
-    success "Database import complete."
+    # Reported now, fatal at the end of the run: uploads/ and the settings key are still worth restoring.
+    OBJECT_PROBLEMS="$(check_database "${defaults_file}" "${DB_NAME}" 0)" || OBJECT_PROBLEMS="${OBJECT_PROBLEMS:-the schema check could not run}"
+    if [[ -n "${OBJECT_PROBLEMS}" ]]; then
+        error "After the import '${DB_NAME}' does not match the backup: ${OBJECT_PROBLEMS}"
+    else
+        success "Database import complete."
+    fi
 }
 
 # set_genesis_anchor_aside(): M5-5. install.sh --restore-from, the Docker entrypoint and an existing instance all run setup (which writes a
@@ -571,6 +667,7 @@ main() {
     run_pre_restore_backup
     decrypt_and_extract
     read_manifest
+    prepare_dump
     import_database
     set_genesis_anchor_aside
     restore_uploads
@@ -581,6 +678,9 @@ main() {
         warn "No --key-file given: if this install used the Core key file (/etc/rivetmsp/keys.json), put the offline copy back, or v3 secrets stay unreadable."
     fi
     restore_rmm_postgres
+
+    [[ -z "${OBJECT_PROBLEMS}" ]] \
+        || die "Restore INCOMPLETE: the database is missing part of what ${BACKUP_FILE} lists: ${OBJECT_PROBLEMS}. Do not rely on this instance until it is fixed."
 
     success "=== Restore complete: ${APP_DIR} now reflects ${BACKUP_FILE} ==="
     log "RESTORE OK app_dir=${APP_DIR} backup=${BACKUP_FILE} database=${DB_NAME}"

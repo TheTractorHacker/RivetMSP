@@ -40,6 +40,16 @@ nginx -t && systemctl reload nginx
 
 The nginx snippet is shared by every RivetMSP instance on the box, and `/usr/bin/php` by every cron job: move them together. Copy any settings you changed in the old version's `php.ini` or pool file, and check other nginx files (`grep -r fpm.sock /etc/nginx`), for example a hand-added `/mcp` block.
 
+## Database privileges
+
+Updates need the app's database account to hold `CREATE VIEW` and `SHOW VIEW` (the `rpt_*` reporting views). Accounts created by an earlier `deploy/install.sh` have neither. The update tools and the Update page check this first and print the exact statement; on a server you can also run it ahead of time in `sudo mysql` (database and user names are in `config.php`):
+
+```sql
+GRANT CREATE VIEW, SHOW VIEW ON `<database>`.* TO '<user>'@'localhost';
+```
+
+Without it (for example on the first update to this check), "Update Database" stops with `CREATE VIEW command denied`: run the statement, then `scripts/update_cli.php --update_db` again.
+
 ## Shared group arrangement
 
 ```

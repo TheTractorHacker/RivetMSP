@@ -98,7 +98,8 @@ Full reference: `sudo deploy/install.sh --help`. The ones worth knowing up front
 - `--restore-from=<path>` / `--restore-passphrase-file=<path>` — stand up this new box from an existing
   `backup.sh` archive instead of a fresh company setup. See `restore.sh` below for the full mechanics;
   `install.sh` just runs a throwaway placeholder setup first (so `config.php` and *some* schema exist),
-  then hands off to `restore.sh` to overwrite it with the real backup.
+  then installs the root-owned tooling (`install-trusted-tooling.sh`, with or without `--install-backup-timers`)
+  and hands off to `/usr/local/lib/rivetmsp-deploy/restore.sh` to overwrite it with the real backup.
 
 ### Worked example 1 — fresh dedicated box
 
@@ -328,16 +329,23 @@ empty instance, then point this at the backup to restore into it.
 3. **Recover the settings key**: from the archive's manifest if it still carries it (older archives), else from
    `--settings-key-file` / the `<archive>.settings-key` sidecar, checked against the manifest fingerprint. Backups that
    predate the manifest print a warning instead — see below for why this matters.
-4. **`DROP DATABASE` + `CREATE DATABASE`, then import the SQL dump** — deliberately NOT a plain import
+4. **Test import** — the dump is first imported into a throwaway database, as a throwaway account holding the same
+   privileges the app's account has, and checked: every table, view, trigger, routine and event the backup lists, and the
+   row count of every table. If anything is off, the script stops and the target has not been touched. This needs
+   `mysql` as root on the same machine; `--skip-test-import` leaves it out (for a database server you cannot administer).
+   `DEFINER=` account names in the dump's view/trigger/routine/event headers are replaced by the restoring account on the way
+   (`lib/sql_restore.php`), so a backup from another server imports; row data is not changed.
+5. **`DROP DATABASE` + `CREATE DATABASE`, then import the SQL dump** — deliberately NOT a plain import
    into whatever's already there. `mysqldump`'s own per-table `DROP TABLE IF EXISTS` only covers tables
    that exist *in the dump*; a table that exists in the target but not in an older backup (schema drift
    between when the backup was taken and the target's current `db.sql`) would otherwise survive
    untouched. Confirmed live: without this step, a leftover table survives a "restore"; with it, the
    target ends up an exact match. The app's own DB user already holds the `CREATE`/`DROP` grants this
-   needs (see `install.sh`'s `provision_database`).
-5. **Replace `uploads/`** with the backup's (`rsync -a --delete`), then restore
+   needs (see `install.sh`'s `provision_database`). The object list is checked again afterwards; anything missing
+   makes the run end with `Restore INCOMPLETE`.
+6. **Replace `uploads/`** with the backup's (`rsync -a --delete`), then restore
    `www-data:www-data`/`750`/`640` ownership and permissions.
-6. **Apply the recovered `config_settings_enc_key`** to the target's `config.php`, if the manifest had
+7. **Apply the recovered `config_settings_enc_key`** to the target's `config.php`, if the manifest had
    one and it differs from what's already there. Without this step, any setting
    `encryptSetting()`/`decryptSetting()` protected under the *source* instance's key (SMTP, IMAP, API keys,
    webhook secrets, TOTP seeds, the wrapped vault master key) would decrypt to nothing under the target's

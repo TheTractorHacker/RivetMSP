@@ -7,7 +7,9 @@ namespace RivetMSP\Recovery;
  * for every table the SHOW TABLE STATUS row estimate and size, and an exact COUNT(*) for the core tables. The restore drill
  * compares the scratch copy against it (tolerance 5%), which is what proves rows actually came back, not just tables.
  *
- * It holds table names and counts only - no row data and no secrets - so it is stored in clear text next to version.txt, never
+ * It also lists the schema objects (tables, views, triggers, routines, events), which every restore checks for.
+ *
+ * It holds table and object names and counts only - no row data and no secrets - so it is stored in clear text next to version.txt, never
  * inside the (possibly passphrase-encrypted) manifest, where the drill would need the passphrase just to read a number.
  * The builder is deliberately a separate small function: build_backup_manifest() belongs to the security work.
  */
@@ -50,7 +52,17 @@ final class TableSnapshot
         }
         $dbRow = $db->query('SELECT DATABASE() AS d')?->fetch_assoc();
 
-        return ['snapshot_version' => self::VERSION, 'taken_at' => gmdate('Y-m-d\TH:i:s\Z'), 'database' => $dbRow['d'] ?? null,
+        require_once __DIR__ . '/../../deploy/lib/sql_restore.php';
+        $objects = [];
+        $res = $db->query(rivetSqlObjectsQuery());
+        while ($res && ($row = $res->fetch_row())) {
+            $objects[$row[0]][] = (string) $row[1];
+        }
+        if ($res) {
+            $res->close();
+        }
+
+        return ['snapshot_version' => self::VERSION, 'objects' => $objects, 'taken_at' => gmdate('Y-m-d\TH:i:s\Z'), 'database' => $dbRow['d'] ?? null,
             'tables' => $tables, 'core_counts' => $core];
     }
 
