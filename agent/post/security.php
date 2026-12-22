@@ -155,9 +155,29 @@ if (in_array($action, ['wazuh_link_restore', 'wazuh_link_discard'], true)) {
 if ($action === 'wazuh_link_by_hand') {
     // RivetCore rc.91: an administrator picks the agent of a computer, the way out when a restore or a confirmation is refused. Core checks and audits it.
     $dev = rivetRmmAutoInt('device_id') ?? 0;
-    $agent = rivetRmmAutoStr('agent_id', 64);
+    if (preg_match('/^(\d+):(\d+)$/D', rivetRmmAutoStr('computer', 40), $pick) === 1) {
+        [$client, $dev] = [(int) $pick[1], (int) $pick[2]];
+    }
+    $agent = rivetRmmAutoStr('agent_id', 20);
+    if ($client < 1 || $dev < 1 || preg_match('/^\d{1,10}$/D', $agent) !== 1) {
+        rivetRmmAutoDone(['ok' => false, 'status' => 422, 'error' => 'Choose a computer and give the agent id as a number.'], '', $ret);
+    }
+    $agent = str_pad($agent, 3, '0', STR_PAD_LEFT);   // Wazuh ids have at least three digits
+    if (rivetSecWazuhLinked($ctx, $client, $dev)) {
+        rivetRmmAutoDone(['ok' => false, 'status' => 409, 'error' => 'This computer is already linked. Unlink it first.'], '', $ret);
+    }
     $r = rivetSecApi($ctx, 'POST', ['wazuh', 'devices', $dev, 'link'], [], ['client_id' => $client, 'agent_id' => $agent]);
-    rivetRmmAutoDone($r, 'Linked. Findings arrive with the next sync.', $ret);
+    $said = 'Linked to Wazuh agent ' . $agent;
+    if ($r['ok']) {
+        // Say what that agent is, so a wrong id is noticed at once.
+        $list = rivetSecApi($ctx, 'GET', ['wazuh', 'agents'], ['client_id' => (string) $client]);
+        foreach ($list['ok'] ? (array) ($list['data']['items'] ?? []) : [] as $a) {
+            if ((string) ($a['id'] ?? '') === $agent) {
+                $said .= ': ' . (string) $a['name'] . ' (' . ((string) ($a['ip'] ?? '') !== '' ? (string) $a['ip'] : 'no address') . ')';
+            }
+        }
+    }
+    rivetRmmAutoDone($r, $said . '. If that is not this computer, unlink it under Managed agents. Findings arrive with the next sync.', $ret);
 }
 if ($action === 'wazuh_accept_rebuild') {
     $r = rivetSecApi($ctx, 'POST', ['wazuh', 'accept_rebuild'], [], ['client_id' => $client]);

@@ -80,12 +80,14 @@ $hide = function (int $dev) use ($q): void { $q("UPDATE security_wazuh_link SET 
 file_put_contents($state, $fleet('2026-12-01T00:00:00Z', 'other-pc'));
 $hide(101);
 $b = $get("$conn&view=hidden");
-$ok('hidden link: the stored name and the current agent side by side, marked as another computer', str_contains($b, 'other-pc') && str_contains($b, 'This agent is a different computer now') && str_contains($b, 'value="wazuh_link_by_hand"') && str_contains($b, 'Client: Alpha Co. Computer: pc1. Wazuh agent: other-pc (10.0.0.1)'));
+$ok('hidden link: the stored name and the current agent side by side, marked as another computer', str_contains($b, 'other-pc') && str_contains($b, 'This agent is a different computer now') && str_contains($b, 'value="wazuh_link_by_hand"') && str_contains($b, 'Client: Alpha Co. Computer: pc1.') && str_contains($b, 'Now agent 001 is other-pc (10.0.0.1)'));
 $x = $act(['action' => 'wazuh_link_restore', 'client_id' => 5, 'device_id' => 101]);
 $ok("restore is refused with Core's reason and nothing changes ($x)", str_contains($x, '"success":false') && str_contains($x, 'not shown to be the same computer') && $links('device_id = 101 AND suspended_at IS NOT NULL') === 1);
 $x = $act(['action' => 'wazuh_link_by_hand', 'client_id' => 5, 'device_id' => 101, 'agent_id' => '001']);
-$ok("link by hand ($x)", str_contains($x, '"success":true') && $links("device_id = 101 AND agent_id = '001' AND suspended_at IS NULL") === 1);
+$ok("link by hand, and the answer names the agent ($x)", str_contains($x, '"success":true') && str_contains($x, 'other-pc (10.0.0.1)') && $links("device_id = 101 AND agent_id = '001' AND suspended_at IS NULL") === 1);
 $b = $get('/admin/audit_trail.php?q=Wazuh');
+$x = $act(['action' => 'wazuh_link_by_hand', 'client_id' => 5, 'device_id' => 101, 'agent_id' => '2']);
+$ok("a linked computer is not linked again ($x)", str_contains($x, 'already linked') && $links("device_id = 101 AND agent_id = '001'") === 1);
 $ok('both events have readable names in the audit trail', str_contains($b, 'Wazuh link refused') && str_contains($b, 'Wazuh link made by hand'));
 // two clients, each with a computer called dc01 (a manager has one agent of a name): never matched alone, a person chooses
 file_put_contents($state, $fleet('2026-12-01T00:00:00Z', 'other-pc', true));
@@ -94,7 +96,9 @@ foreach ([111 => 5, 112 => 6] as $dev => $c) { $q("INSERT INTO endpoint_agent_de
 $sync();
 $ok('one dc01 agent, a dc01 computer at two clients: nothing is linked on its own', $links('device_id IN (111, 112)') === 0);
 $b = $get("$conn&view=suggestions");
-$ok('the page says why and offers to link by hand', str_contains($b, 'two called dc01') && str_contains($b, 'value="wazuh_link_by_hand"'));
+$ok('the page says why, offers to link by hand, and has the form for any computer without a link', str_contains($b, 'two called dc01') && str_contains($b, 'value="wazuh_link_by_hand"') && str_contains($b, 'name="computer"') && str_contains($b, 'Beta Co - dc01'));
+$x = $act(['action' => 'wazuh_link_by_hand', 'computer' => '6:112', 'agent_id' => 'abc']);
+$ok("an agent id that is not a number is refused ($x)", str_contains($x, 'as a number'));
 $x = $act(['action' => 'wazuh_link_by_hand', 'client_id' => 5, 'device_id' => 111, 'agent_id' => '011']);
 $ok("a person links the one dc01 agent to the right client's computer ($x)", $links('device_id = 111 AND suspended_at IS NULL') === 1 && $links('device_id = 112') === 0);
 $hide(111);
