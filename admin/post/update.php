@@ -119,7 +119,7 @@ if (isset($_GET['update'])) {
         redirect();
     }
     if ($update_mode === 'unsupported') {
-        flash_alert('The update did not run: the app files are not owned by the web server user, so the page cannot update them safely. On the server, run as root: <code>deploy/install-web-update.sh --app-dir=' . htmlspecialchars(dirname(__DIR__, 2), ENT_QUOTES) . ' --web-user=' . htmlspecialchars(updateCheckWebUser(), ENT_QUOTES) . ' --passphrase-file=&lt;file&gt;</code> (or <code>deploy/update.sh</code> by hand).', 'error');
+        flash_alert('The update did not run: the app files are not owned by the web server user, so the page cannot update them safely. See <strong>Who owns the application folder</strong> in docs/UPDATING.md for what to do. Do not run files from the app folder as root.', 'error');
         redirect();
     }
 

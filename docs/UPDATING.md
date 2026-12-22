@@ -25,14 +25,17 @@ If the folder belongs to an administrator account, choose one of these:
 1. **Move to a folder owned by the web user** (or by another account without sudo rights). Make a fresh clone of the official repository as that account, then copy `config.php` and `uploads/` into it, also as that account, and point the web server at the new folder. `deploy/update.sh` and Update App then work. Do not change the owner of the old folder in place: the web user can write parts of it, so a recursive change there can hand over files that were planted in it.
 2. **Keep the administrator as owner and update from the web page only.** Set up the [shared group arrangement](#shared-group-arrangement) and use Administration > Update > Update App, which then runs as the web user. This works only without the Update App helper: if it was installed, remove `/etc/sudoers.d/rivetmsp-web-update` and `/etc/rivetmsp/web-update.conf`. Do not run git, `update_cli.php` or composer in that folder with the administrator account.
 
-**After an update, refresh the installed tools.** Update App, and backups run from `/usr/local/lib/rivetmsp-deploy`, use a root-owned copy of `deploy/` that an app update does not change. To bring it up to date, run as root from a fresh copy of the official repository that only root can write, never from the app folder (the web user can write there). Use the tag of the release you are running:
+**After an update, refresh the installed tools.** Update App, and backups run from `/usr/local/lib/rivetmsp-deploy`, use a root-owned copy of `deploy/` that an app update does not change. Bring it up to date from a fresh download in a root-only folder, never from the app folder (the web user can write there). From a root shell, with the tag of the release you are running:
 
 ```
-sudo -i
-d=$(mktemp -d /root/rivetmsp.XXXXXX) && git clone --depth 1 --branch <release tag> https://github.com/TheTractorHacker/RivetMSP.git "$d"
-bash "$d"/deploy/install-web-update.sh --app-dir=<app folder> --web-user=www-data --passphrase-file=<file>   # Update App (or --no-backup-confirmed)
-bash "$d"/deploy/install-trusted-tooling.sh --web-user=www-data                                              # backup tools only
+umask 022
+d=$(mktemp -d /root/rivetmsp.XXXXXX) && git clone --depth 1 --branch <release tag> https://github.com/TheTractorHacker/RivetMSP.git "$d" && git -C "$d" rev-parse HEAD
+# go on only if this is the release commit id shown on the release page
+bash "$d"/deploy/install-web-update.sh --app-dir=<app folder> --web-user=www-data --passphrase-file=<file>
+stat -c '%a %n' /usr/local/lib/rivetmsp-deploy /usr/local/lib/rivetmsp-deploy/lib    # both lines must start with 755
 ```
+
+`--no-backup-confirmed` instead of `--passphrase-file` also means no automatic backup before updates. If you only use the backup tools and not Update App, run `bash "$d"/deploy/install-trusted-tooling.sh --web-user=www-data` instead.
 
 ## PHP version
 
@@ -40,7 +43,7 @@ This release needs PHP 8.5 or newer (`composer.json`). `deploy/update.sh`, `scri
 
 **Install PHP 8.5 first.** A server's first update to this release runs its OLD update script, and nothing in the new release can stop it. On PHP 8.4 that update ends by saying everything was updated, but the site is down: every page answers "Composer detected issues in your platform". The database has not been touched and `update_cli.php --update_db` changes nothing. So before updating, run `php -v` and look at the site's `fastcgi_pass` socket; if either is below 8.5, do the steps below first. If it has already happened, either do the steps and run the update again, or put the previous code back as the app's owner: `git -C <app> checkout -- vendor/composer && git -C <app> reset --keep 'HEAD@{1}'` (check `git -C <app> reflog` shows the old release there), then reload PHP-FPM.
 
-The root-owned copy of the tooling in `/usr/local/lib/rivetmsp-deploy` is not refreshed by an update: re-run `deploy/install-web-update.sh` (or `deploy/install-trusted-tooling.sh`) after updating.
+The root-owned copy of the tooling in `/usr/local/lib/rivetmsp-deploy` is not refreshed by an update: refresh it afterwards as described under [Who owns the application folder](#who-owns-the-application-folder).
 
 As root, with `<app>` the install folder:
 
