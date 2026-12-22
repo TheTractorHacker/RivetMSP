@@ -338,7 +338,8 @@ empty instance, then point this at the backup to restore into it.
    no root access to it, the script stops and says what you can do. `--skip-test-import` leaves the test out, and then the
    target is dropped before anything has shown that the dump imports; the script never chooses that by itself.
    `DEFINER=` account names in the dump's view/trigger/routine/event headers are replaced by the restoring account on the way
-   (`lib/sql_restore.php`), so a backup from another server imports; row data is not changed.
+   (`lib/sql_restore.php`), so a backup from another server imports; row data is not changed. Before the test, an app
+   account that lacks part of what `install.sh` grants on its database (such as `CREATE VIEW`/`SHOW VIEW`) is given it.
 5. **`DROP DATABASE` + `CREATE DATABASE`, then import the SQL dump** — deliberately NOT a plain import
    into whatever's already there. `mysqldump`'s own per-table `DROP TABLE IF EXISTS` only covers tables
    that exist *in the dump*; a table that exists in the target but not in an older backup (schema drift

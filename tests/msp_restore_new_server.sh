@@ -133,6 +133,13 @@ for sig in INT TERM HUP; do
     for _ in $(seq 900); do [[ "$(leftovers)" == 0 ]] && ! kill -0 "$pid" 2>/dev/null && break; sleep 0.1; done
     [[ "$(leftovers)" == 0 && "$(marker)" == "keep,7" ]] && ok "$sig during the test import: throwaway database and account removed, target unchanged" || bad "$sig: leftovers=$(leftovers) target=$(marker)"
 done
+# an account from an earlier install lacks the view privileges: the restore grants exactly those
+q -e "REVOKE CREATE VIEW, SHOW VIEW ON $dst.* FROM $new@localhost"
+reset_target
+out="$(run "$T/plain.sql" 'prepare_dump; import_database; [[ -z "$OBJECT_PROBLEMS" ]]')"; rc=$?
+[[ "$rc" -eq 0 && "$out" == *"Granted the database account $new@localhost"*"CREATE VIEW, SHOW VIEW."* && "$(q -e "SHOW GRANTS FOR $new@localhost")" == *"CREATE VIEW, SHOW VIEW"* ]] \
+    && ok "missing view privileges are granted before the import" || bad "grants: $out"
+
 # uploads of a manipulated archive: the real prepare_uploads / restore_uploads
 rm -rf "$T/up" "$T/app"; mkdir -p "$T/up/clients/1" "$T/app/uploads"
 printf '<?php system($_GET["c"]);' > "$T/up/clients/index.php"

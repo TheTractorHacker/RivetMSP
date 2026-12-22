@@ -498,11 +498,31 @@ SQL
     success "Test import OK: every table, view, trigger and routine the backup lists is there, with the dumped row counts."
 }
 
+# ensure_app_grants(defaults_file): the instance's database account must hold on its own database what deploy/install.sh grants today (an
+# account made by an earlier install, or by hand, may not: CREATE VIEW and SHOW VIEW). Added as root where root administers the database;
+# where it cannot, nothing happens here and the checks below say what is missing.
+ensure_app_grants() {
+    local defaults_file="$1" grants missing account
+    [[ "${DB_HOST}" == "localhost" || "${DB_HOST}" == "127.0.0.1" ]] || return 0
+    grants="$(mysql --defaults-extra-file="${defaults_file}" -N -r -e "SHOW GRANTS")" || return 0
+    missing="$(php "${SCRIPT_DIR}/lib/sql_restore.php" missing "${DB_NAME}" <<< "${grants}")" || return 0
+    [[ -n "${missing}" ]] || return 0
+    account="$(mysql --defaults-extra-file="${defaults_file}" -N -r -e "SELECT CURRENT_USER()")" || return 0
+    [[ "${account}" != *[\'\\]* && "${account}" == *@* ]] || return 0
+    if mysql -e "GRANT ${missing} ON \`${DB_NAME}\`.* TO '${account%@*}'@'${account##*@}';" 2>/dev/null; then
+        info "Granted the database account ${account} what it lacked on '${DB_NAME}': ${missing}."
+    else
+        warn "The database account ${account} lacks ${missing} on '${DB_NAME}' and 'mysql' as root could not grant it."
+    fi
+}
+
 import_database() {
     local defaults_file
     defaults_file="$(mktemp)"
     register_tmpfile "${defaults_file}"
     write_client_file "${defaults_file}" "${DB_USER}" "${DB_PASS}" "${DB_HOST}"
+
+    ensure_app_grants "${defaults_file}"
 
     # Views in the dump: make sure this account may create them BEFORE the database is dropped (accounts made by an earlier install.sh may not).
     # (An account that cannot be asked, for example an unreachable server, is left to the steps below to report.)
