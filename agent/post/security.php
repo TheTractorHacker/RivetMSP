@@ -121,6 +121,45 @@ if (in_array($action, ['wazuh_sync', 'wazuh_group_create', 'wazuh_group_assign']
     $r = rivetSecApi($ctx, 'POST', ['wazuh', 'groups', $group, 'assign'], [], ['client_id' => $client, 'device_id' => $dev]);
     rivetRmmAutoDone($r, 'Added to the group in Wazuh.', $ret);
 }
+if ($action === 'wazuh_sync_now') {
+    $r = rivetSecApi($ctx, 'POST', ['wazuh', 'sync_now'], $client === 0 ? ['scope' => 'global'] : [], $client === 0 ? [] : ['client_id' => $client]);
+    $d = $r['data'];
+    $why = ['held' => 'Nothing was imported: the Wazuh server looks restored or rebuilt and an administrator has to accept it.', 'indexer_unavailable' => 'Agents were synced. Findings were not read: no Indexer is set up, or it did not answer.',
+        'health_down' => 'The manager did not answer.', 'health_unknown' => 'The manager did not answer clearly.'];
+    $msg = 'Synced: ' . (int) ($d['matched'] ?? 0) . ' of ' . (int) ($d['agents'] ?? 0) . ' agents matched, ' . (int) ($d['findings'] ?? 0) . ' findings read, ' . (int) ($d['resolved'] ?? 0) . ' resolved.';
+    rivetRmmAutoDone($r, isset($d['reason']) ? ($why[$d['reason']] ?? 'The sync was not complete.') : $msg, $ret);
+}
+if (in_array($action, ['wazuh_suggestion_confirm', 'wazuh_suggestion_reject'], true)) {
+    // Company-wide decisions (RivetCore rc.91): Core allows these to administrators only.
+    $id = rivetRmmAutoInt('suggestion_id') ?? 0;
+    $op = $action === 'wazuh_suggestion_confirm' ? 'confirm' : 'reject';
+    $r = rivetSecApi($ctx, 'POST', ['wazuh', 'suggestions', $id, $op]);
+    rivetRmmAutoDone($r, $op === 'confirm' ? 'Linked. Findings arrive with the next sync.' : 'Rejected. These two are not offered together again.', $ret);
+}
+if ($action === 'wazuh_group_map') {
+    $group = rivetRmmAutoStr('group', 128);
+    $to = rivetRmmAutoInt('map_client') ?? 0;
+    if ($group === '') {
+        rivetRmmAutoDone(['ok' => false, 'status' => 422, 'error' => 'Enter a group name.'], '', $ret);
+    }
+    $r = rivetSecApi($ctx, 'PUT', ['wazuh', 'group_mappings', rawurlencode($group)], [], ['client_id' => $to > 0 ? $to : null]);
+    rivetRmmAutoDone($r, $to > 0 ? 'Group mapped. It applies at the next sync.' : 'Mapping removed.', $ret);
+}
+if (in_array($action, ['wazuh_link_restore', 'wazuh_link_discard'], true)) {
+    $dev = rivetRmmAutoInt('device_id') ?? 0;
+    $op = $action === 'wazuh_link_restore' ? 'restore' : 'discard';
+    $r = rivetSecApi($ctx, 'POST', ['wazuh', 'hidden_links', $dev, $op], [], ['client_id' => $client]);
+    rivetRmmAutoDone($r, $op === 'restore' ? 'Restored. The link and its findings are shown again.' : 'Discarded.', $ret);
+}
+if ($action === 'wazuh_accept_rebuild') {
+    $r = rivetSecApi($ctx, 'POST', ['wazuh', 'accept_rebuild'], [], ['client_id' => $client]);
+    rivetRmmAutoDone($r, 'Accepted. ' . (int) ($r['data']['adopted'] ?? 0) . ' links taken over, ' . (int) ($r['data']['waiting'] ?? 0) . ' waiting under Hidden links. Sync now to import again.', $ret);
+}
+if ($action === 'wazuh_unlink') {
+    $dev = rivetRmmAutoInt('device_id') ?? 0;
+    $r = rivetSecApi($ctx, 'POST', ['wazuh', 'devices', $dev, 'unlink'], [], ['client_id' => $client]);
+    rivetRmmAutoDone($r, 'Unlinked. An administrator can link them again under Suggested matches.', $ret);
+}
 // Company-wide connection (RivetCore rc.88): scope=global, no client. Only a super administrator may touch it; Core checks the same rule again.
 $global = rivetRmmAutoStr('scope', 10) === 'global';
 if ($global) {
@@ -188,6 +227,10 @@ switch ($action) {
         $body = ($global ? [] : ['client_id' => $client]) + ['enabled' => !empty($_POST['enabled']), 'settings' => $settings];
         if ($secrets !== []) {
             $body['secrets'] = $secrets;
+        }
+        $seen = rivetRmmAutoInt('version') ?? 0;
+        if ($exists && $seen !== rivetSecConnectionVersion($ctx, $client)) {
+            rivetRmmAutoDone(['ok' => false, 'status' => 409, 'error' => 'Somebody else changed this connection. Reload it.'], '', $ret);
         }
         if ($exists) {
             $r = rivetSecApi($ctx, 'PUT', $segments, $global ? $scopeQuery : [], $body);

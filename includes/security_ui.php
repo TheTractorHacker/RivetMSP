@@ -181,6 +181,7 @@ function rivetSecWazuhLastHealth(\mysqli $mysqli, int $clientId): ?array
 }
 
 require_once __DIR__ . '/security_status.php';
+require_once __DIR__ . '/security_wazuh_ui.php';
 require_once __DIR__ . '/security_roles_guard.php';
 
 /** Where the connection settings live (Administration > Endpoint agent > Security module). */
@@ -212,6 +213,16 @@ function rivetSecConnField(string $name, array $f, ?array $cur, array $settings,
     return $o . ($help !== '' ? '<div class="form-text">' . rmmH(trim($help)) . '</div>' : '');
 }
 
+/** The row version of a connection, so a save over somebody else's change is refused. 0 when there is none. */
+function rivetSecConnectionVersion(array $ctx, int $clientId): int
+{
+    try {
+        return (int) (rivetRmmModule($ctx['mysqli'])->securityIntegrations()?->get($ctx['uid'], $clientId, 'wazuh')?->version ?? 0);
+    } catch (\Throwable $e) {
+        return 0;
+    }
+}
+
 /** The connection form and its actions: the Administration page (administrators only; agent/post/security.php checks again). */
 function rivetSecWazuhAdminPage(array $vm, array $ctx, array $clients): string
 {
@@ -239,6 +250,11 @@ function rivetSecWazuhAdminPage(array $vm, array $ctx, array $clients): string
     // ---- status summary
     $connTone = $cur === null ? ($inh !== null ? 'info' : 'neutral') : (!empty($cur['enabled']) ? 'ok' : 'warn');
     $connWord = $cur === null ? ($inh !== null ? 'Company-wide' : 'Not connected') : (!empty($cur['enabled']) ? 'Enabled' : 'Disabled');
+    if ($global && $vm['super']) {
+        $o .= rivetSecHoldWarning($ctx, rivetSecWazuhState($ctx, 0), $return, 'company-wide connection');
+    } elseif (!$global && $inh === null) {
+        $o .= rivetSecHoldWarning($ctx, rivetSecWazuhState($ctx, $vm['client_id']), $return);
+    }
     $now = rivetSecWazuhStatus($ctx['mysqli'], $vm['client_id']);
     $healthTone = ['ok' => 'ok', 'warn' => 'warn', 'down' => 'danger', 'off' => 'warn'][$now['state']] ?? 'neutral';
     $o .= '<div class="rmmx-text-kpis">' . rmmxKpiGrid([
@@ -276,7 +292,8 @@ function rivetSecWazuhAdminPage(array $vm, array $ctx, array $clients): string
         ['4', 'Network and certificate', 'How the connection is allowed to leave this server.', ['ca_pem', 'allowed_networks']],
     ];
     $o .= '<form method="post" action="/agent/post/security.php" autocomplete="off">' . rivetRmmAutoHidden($ctx['csrf'], $return)
-        . '<input type="hidden" name="action" value="save_integration"><input type="hidden" name="provider" value="wazuh"><input type="hidden" name="client_id" value="' . (int) $vm['client_id'] . '">' . ($global ? '<input type="hidden" name="scope" value="global">' : '');
+        . '<input type="hidden" name="action" value="save_integration"><input type="hidden" name="provider" value="wazuh"><input type="hidden" name="client_id" value="' . (int) $vm['client_id'] . '">' . ($global ? '<input type="hidden" name="scope" value="global">' : '')
+        . ($cur !== null ? '<input type="hidden" name="version" value="' . (int) rivetSecConnectionVersion($ctx, $vm['client_id']) . '">' : '');
     foreach ($steps as [$n, $title, $sub, $names]) {
         $o .= '<div class="card mb-3 rmmx-step"><div class="card-header"><span class="rmmx-step-n" aria-hidden="true">' . $n . '</span><div><h4 class="card-title mb-0">' . rmmH($title) . '</h4><div class="small text-muted">' . rmmH($sub) . '</div></div></div><div class="card-body"><div class="row g-3">';
         foreach ($names as $name) {
@@ -307,9 +324,12 @@ function rivetSecWazuhPage(array $vm, array $ctx, array $clients): string
 {
     $page = '/agent/security_wazuh.php';
     $o = rmmxHead('shield-alt', 'Wazuh', 'Each client brings its own Wazuh manager. This page shows the state of the connection; Rivet reads its health, agents and findings and does not copy the Wazuh index.');
-    $o .= rivetSecClientPicker($page, $clients, $vm['client_id']);
+    $o .= rivetSecClientPicker($page, $clients, $vm['client_id'], count($clients) > 1);
     if ($vm['note'] !== '') {
         return $o . '<div class="alert alert-warning" role="alert">' . rmmH($vm['note']) . '</div>';
+    }
+    if ($vm['client_id'] === 0 && count($clients) > 1) {
+        return $o . rivetSecWazuhAllPage($ctx, $clients) . rivetRmmAutoConfirmModal();
     }
     if ($vm['client_id'] < 1) {
         return $o . rmmxEmpty('building', 'No client to show', 'You do not have access to any client.');
@@ -318,7 +338,9 @@ function rivetSecWazuhPage(array $vm, array $ctx, array $clients): string
         return $o . rivetSecError($vm['error']);
     }
     $own = $vm['integration'];
-    $o .= rivetSecWazuhStatusBox($ctx['mysqli'], $vm['client_id']);
+    $return = $page . '?client_id=' . $vm['client_id'];
+    $sync = rivetSecWazuhState($ctx, $vm['client_id']);
+    $o .= rivetSecHoldWarning($ctx, $sync, $return) . rivetSecWazuhStatusBox($ctx['mysqli'], $vm['client_id']);
     $cur = $own ?? $vm['inherited'];   // a client without its own row uses the company-wide connection (RivetCore rc.88)
     $shared = $own === null && $cur !== null;
     $isAdmin = !empty($GLOBALS['session_is_admin']);
@@ -342,6 +364,7 @@ function rivetSecWazuhPage(array $vm, array $ctx, array $clients): string
         . '<dt class="col-sm-3">Computers matched</dt><dd class="col-sm-9">' . (int) $matched . ' of ' . (int) $computers . '</dd></dl>'
         . ($adminLink !== '' ? $test . $adminLink : '<p class="small text-muted mb-0">Changing or testing the connection is done by an administrator under Administration > Endpoint agent > Security module.</p>')
         . '</div></div>';
+    $o .= rivetSecWazuhSyncCard($ctx, $vm['client_id'], $sync, rivetSecCan($ctx, 'security.manage', $vm['client_id']), $return) . rivetRmmAutoConfirmModal();
 
     return $o;
 }
@@ -581,6 +604,21 @@ function rivetSecOverviewPage(array $vm, array $ctx, array $clients): string
     $why = array_filter($providers, static fn (array $p): bool => $p['provider'] === 'wazuh') !== [] ? rivetSecSchedulerBlockers($ctx['mysqli']) : [];
     if ($why !== []) {
         $o .= '<div class="alert alert-warning" role="status"><strong>Scheduled checks and syncs are not running.</strong><ul class="mb-0">' . implode('', array_map(static fn (string $w): string => '<li>' . rmmH($w) . '</li>', $why)) . '</ul></div>';
+    }
+    $held = [];
+    foreach ($scope as $c) {
+        $s = rivetSecWazuhState($ctx, (int) $c);
+        $key = ($s['scope'] ?? '') === 'global' ? 0 : (int) $c;
+        if (is_array($s['hold'] ?? null) && !isset($held[$key])) {
+            $held[$key] = rivetSecHoldWarning($ctx, $s, $page . '?client_id=' . $vm['client_id'], $key === 0 ? 'company-wide connection' : (string) ($clients[$c] ?? 'Client #' . $c));
+        }
+    }
+    $hidden = rivetSecHiddenWords(is_array($cov['hidden'] ?? null) ? $cov['hidden'] : []);
+    if ($held !== []) {
+        $o .= implode('', $held) . rivetRmmAutoConfirmModal();
+    }
+    if ($hidden !== '') {
+        $o .= '<p class="alert alert-warning" role="status"><i class="fas fa-eye-slash me-1" aria-hidden="true"></i>' . rmmH($hidden) . '</p>';
     }
     $o .= rivetSecStatusPassNote($ctx['mysqli']);
     $ids = [];
@@ -1109,7 +1147,8 @@ function rivetSecAgentsPage(array $vm, array $ctx, array $clients, bool $manage,
     $return = $page . '?client_id=' . $vm['client_id'];
     $head = '';
     if ($manage) {
-        $head = rivetRmmAutoActionForm('security', 'wazuh_sync', ['client_id' => $vm['client_id']], $ctx['csrf'], $return, '<i class="fas fa-link me-1" aria-hidden="true"></i>Link agents to computers', 'btn btn-sm btn-outline-secondary', '', 'Match agents to this client\'s computers by host name. Nothing is created.');
+        $head = rivetRmmAutoActionForm('security', 'wazuh_sync_now', ['client_id' => $vm['client_id']], $ctx['csrf'], $return, '<i class="fas fa-sync me-1" aria-hidden="true"></i>Sync now', 'btn btn-sm btn-outline-primary me-2', '', 'Read the manager and its findings now')
+            . rivetRmmAutoActionForm('security', 'wazuh_sync', ['client_id' => $vm['client_id']], $ctx['csrf'], $return, '<i class="fas fa-link me-1" aria-hidden="true"></i>Link agents to computers', 'btn btn-sm btn-outline-secondary', '', 'Match agents to this client\'s computers by host name. Nothing is created.');
     }
     $devices = rivetSecDevices($ctx['mysqli'], array_map(static fn (array $a): int => (int) ($a['device_id'] ?? 0), $vm['agents']));
     $groupNames = array_values(array_filter(array_map(static fn (array $g): string => (string) ($g['name'] ?? ''), $vm['groups']), static fn (string $n): bool => $n !== ''));
@@ -1127,6 +1166,10 @@ function rivetSecAgentsPage(array $vm, array $ctx, array $clients, bool $manage,
             $stt = (string) ($a['status'] ?? '');
             $grp = implode(', ', array_map('strval', is_array($a['groups'] ?? null) ? $a['groups'] : []));
             $comp = $did > 0 ? rivetSecDeviceLink($devices, $did) : rivetRmmUiPill('off', 'Not linked');
+            if ($did > 0 && $manage) {
+                $comp .= ' ' . rivetRmmAutoActionForm('security', 'wazuh_unlink', ['client_id' => $vm['client_id'], 'device_id' => $did], $ctx['csrf'], $return, 'Unlink', 'btn btn-sm btn-link p-0 align-baseline',
+                    'End the link between agent ' . (string) ($a['name'] ?? '') . ' and this computer? Its Wazuh findings are resolved, and the two are not linked again until an administrator confirms it.');
+            }
             $cells = [rmmH((string) ($a['name'] ?? '')) . '<div class="small text-muted">' . rmmH((string) ($a['id'] ?? '')) . (($a['os'] ?? '') !== '' ? ' · ' . rmmH((string) $a['os']) : '') . '</div>', rmmH((string) ($a['ip'] ?? '')),
                 rivetSecAgentStatusPill($stt) . '<div class="small text-muted">' . rmmxWhen($a['last_keep_alive'] ?? null) . '</div>', rmmH((string) ($a['version'] ?? '')), rmmH($grp), $comp];
             if ($managerEdit) {
@@ -1164,7 +1207,7 @@ function rivetSecAgentsPage(array $vm, array $ctx, array $clients, bool $manage,
             . '<div class="form-text">Changing groups changes the Wazuh manager, so it is limited to administrators.</div>';
     }
 
-    return $o . '</div></div>';
+    return $o . '</div></div>' . rivetRmmAutoConfirmModal();
 }
 
 /** Display name of a security tool id. */

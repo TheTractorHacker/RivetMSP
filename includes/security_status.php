@@ -34,6 +34,8 @@ function rivetSecWazuhStatus(\mysqli $mysqli, int $clientId): array
         return $is('down', 'Down', 'crit', $msg !== '' ? $msg : 'The manager did not answer.', $at);
     }
     $synced = $one("SELECT last_run_at FROM security_job_run WHERE name = 'wazuh_sync' AND last_run_at >= '" . mysqli_real_escape_string($mysqli, (string) $conn['created_at']) . "'");
+    // a "Sync now" does not stamp the scheduled job, so Core's sync state counts too
+    $synced ??= $one('SELECT last_success_at FROM security_wazuh_sync_state WHERE client_id = ' . (int) $conn['client_id'] . " AND last_success_at >= '" . mysqli_real_escape_string($mysqli, (string) $conn['created_at']) . "'");
     if ($h === null || $synced === null) {
         return $is('never', 'Configured, never synced', 'off', 'The connection is saved; the scheduled sync has not run for it yet.', $at);
     }
