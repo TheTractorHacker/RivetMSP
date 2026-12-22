@@ -3,6 +3,7 @@
 This file documents all notable changes made to ITFlow.
 
 ## [Unreleased]
+- **Before updating:** the app's database account needs `CREATE VIEW` and `SHOW VIEW`, which earlier installers did not grant. Run this on the server first, with `$database` and `$dbusername` from `config.php`: ``sudo mysql -e 'GRANT CREATE VIEW, SHOW VIEW ON `your_database`.* TO "your_user"@"localhost";'``. PHP 8.5 is required ([docs/UPDATING.md](docs/UPDATING.md)).
 - **1280px screens:** ticket times on an asset no longer break mid-value, asset names stay on one line, the category is shown in full in the ticket list, and the billable mark is a small outlined $.
 - **ClamAV offers only what a computer can do:** Check now where the agent announces status checks, Scan where it announces scanning and ClamAV is installed. Findings fit at laptop widths.
 - **Phones:** Assets, RMM Assets and Users show one card per row; the Assets filters sit behind a Filters button; Ticket Views is collapsed; on an asset the breadcrumb and New / Link / Manage come first. The ticket list fits 1440px and 1280px screens (below 1600px Board, Billable, CSAT and Tags sit under the subject; the views panel has a Show views button), and RMM Assets uses the shared tiles.

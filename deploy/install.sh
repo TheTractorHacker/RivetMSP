@@ -985,7 +985,7 @@ main() {
     else
         run_fresh_setup
     fi
-    run_db_migrations || true
+    run_db_migrations || die "The database update did not finish (see the error above), so this install is NOT complete. Fix the cause, then run: cd ${APP_DIR}/scripts && sudo -u www-data php update_cli.php --update_db   (repeat until it reports the latest version)."
     install_build_host
 
     set +x

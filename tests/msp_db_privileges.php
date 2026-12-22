@@ -30,4 +30,22 @@ $ok('shell: new grants accepted', $shell($new));
 $ok('shell: root accepted', $shell($all));
 $ok('shell: other database refused', !$shell($other));
 
+$d = sys_get_temp_dir() . '/pre_' . bin2hex(random_bytes(4));
+mkdir("$d/.git", 0777, true);
+file_put_contents("$d/composer.json", '{"require":{"php":">=8.5"}}');
+file_put_contents("$d/composer.lock", '{"packages":[{"require":{"php":"^7.4 || ^8.0"}}]}');
+$ok('old PHP is named with the packages to install', str_contains(updatePhpProblem($d, '8.4.2'), 'php8.5-fpm'));
+$ok('new enough PHP passes', updatePhpProblem($d, '8.5.0') === '');
+$ok('no recorded previous version: no go-back text', updateGoBack($d, false) === '');
+file_put_contents("$d/.git/ORIG_HEAD", str_repeat('a', 40) . "\n");
+$ok('go back names the previous commit', str_contains(updateGoBack($d, false), 'reset --keep ' . str_repeat('a', 40)) && !str_contains(updateGoBack($d, false), 'composer install'));
+shell_exec('rm -rf ' . escapeshellarg($d));
+
+$ok('missing privilege is never "Up to date"', updateDatabaseHeadline([], 'x')[0] === 'crit');
+$ok('unanswerable migration question is not "Up to date"', updateDatabaseHeadline(null, '')[1] === 'Could not check for pending migrations');
+$ok('waiting migration is not "Up to date"', updateDatabaseHeadline(['0047'], '')[1] === 'Database update needed');
+$ok('clean database leaves the headline to the page', updateDatabaseHeadline([], '') === null);
+$page = (string) file_get_contents(dirname(__DIR__) . '/admin/update.php');
+$ok('the Update page asks before it says "Up to date"', ($a = strpos($page, "updateDatabaseHeadline(\$core_check, ''")) !== false && $a < strpos($page, "'ok', 'Up to date'"));
+
 exit($fail ? 1 : 0);
