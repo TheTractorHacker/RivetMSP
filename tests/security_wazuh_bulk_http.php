@@ -80,4 +80,14 @@ file_put_contents($state, $fleet(['registered' => '2026-12-01T00:00:00Z', 'twin'
 $x = $post(['action' => 'wazuh_bulk_start', 'pick' => $two])[2];
 $b = $get("$conn&view=bulk")[2];
 $ok("Core's refusal is shown with its reason and the other row is linked ($x)", $one('SELECT COUNT(*) FROM security_wazuh_link WHERE device_id = 21') === 1 && $one('SELECT COUNT(*) FROM security_wazuh_link WHERE device_id = 20') === 0 && str_contains($b, 'Refused') && str_contains($b, 'pc020') && str_contains($b, 'not shown to be the same computer'));
+// Core hands out at most 500 suggestions at a time: the page says so, and that closing the tab stops a run
+$post(['action' => 'wazuh_bulk_stop']);
+$key = (string) $m->query('SELECT connection_key FROM security_wazuh_link LIMIT 1')->fetch_row()[0];
+for ($i = 1000; $i < 1510; $i++) { $q("INSERT INTO security_wazuh_suggestion SET connection_key = '$key', agent_id = '$i', agent_name = 'x$i', client_id = 5, device_id = $i, state = 'pending', created_at = NOW()"); }
+$b = $get("$conn&view=bulk")[2];
+$ok('more than 500 waiting: the page says it shows the first 500', str_contains($b, 'Showing the first 500, run it again for the rest'));
+$q("DELETE FROM security_wazuh_suggestion WHERE agent_name LIKE 'x1%'");
+$q("DELETE FROM security_wazuh_link WHERE device_id = 30"); $post(['action' => 'wazuh_sync_now', 'client_id' => 0]); $q("DELETE FROM security_job_run"); $post(['action' => 'wazuh_sync_now', 'client_id' => 0]);
+$b = $get("$conn&view=bulk")[2];
+$ok('a short list does not say that, and warns that closing the tab stops the run', !str_contains($b, 'Showing the first 500') && str_contains($b, 'Closing the tab stops the run'));
 echo $fail ? "FAILED $fail\n" : "ALL PASS\n"; exit($fail ? 1 : 0);

@@ -13,7 +13,7 @@ const RIVET_SEC_WAZUH_BULK_ROWS = 50;
  * The pending suggestions that may be linked together: Core offers the agent exactly one computer and the computer exactly one agent, the agent still has
  * the host name of that computer, the computer has no link, and no other enrolled computer (of this or another client) has the same name.
  *
- * @return array{rows:array<int,array<string,mixed>>,left:int}|string suggestion id => row, and how many pending suggestions are not listed; or why it failed
+ * @return array{rows:array<int,array<string,mixed>>,left:int,cut:bool}|string suggestion id => row, and how many pending suggestions are not listed; or why it failed
  */
 function rivetSecWazuhBulkList(array $ctx): array|string
 {
@@ -45,7 +45,10 @@ function rivetSecWazuhBulkList(array $ctx): array|string
         $rows[(int) $x['id']] = $x;
     }
 
-    return ['rows' => $rows, 'left' => count($items) - count($rows)];
+    // Core's list stops at 500; whether more are waiting is a count of our own
+    $count = count($items) >= 500 ? mysqli_query($ctx['mysqli'], "SELECT COUNT(*) FROM security_wazuh_suggestion WHERE state = 'pending'") : false;
+
+    return ['rows' => $rows, 'left' => count($items) - count($rows), 'cut' => $count && (int) mysqli_fetch_row($count)[0] > count($items)];
 }
 
 /** What the person saw and ticked: if any of it is different later, the row is not confirmed. */
@@ -113,7 +116,7 @@ function rivetSecWazuhBulkPage(array $ctx, array $clients): string
             $o .= rivetSecError($job['error']);
         }
         if ($left > 0) {
-            $o .= '<p>Working in batches. Keep this page open; if it stops, choose Continue.</p>' . $button('wazuh_bulk_continue', 'Continue', 'btn-primary', 'wz-next') . $button('wazuh_bulk_stop', 'Stop here', 'btn-outline-secondary');
+            $o .= '<p>Working in batches. Closing the tab stops the run; what is done stays done. If it pauses, choose Continue.</p>' . $button('wazuh_bulk_continue', 'Continue', 'btn-primary', 'wz-next') . $button('wazuh_bulk_stop', 'Stop here', 'btn-outline-secondary');
             if (!isset($job['error'])) {
                 $o .= '<script nonce="' . rmmH($GLOBALS['csp_nonce'] ?? '') . '">setTimeout(function(){document.getElementById("wz-next").requestSubmit();},600);</script>';
             }
@@ -138,6 +141,10 @@ function rivetSecWazuhBulkPage(array $ctx, array $clients): string
     if ($list['rows'] === []) {
         return $o . rmmxEmpty('check-circle', 'No clear match is waiting', $list['left'] > 0 ? $list['left'] . ' suggestions need a decision of their own.' : 'Nothing is waiting to be confirmed.', $back);
     }
+    if ($list['cut']) {
+        $o .= '<div class="alert alert-warning" role="status">Showing the first 500, run it again for the rest.</div>';
+    }
+    $o .= '<p class="text-muted">A large list is linked in batches. Closing the tab stops the run; what is done stays done.</p>';
     $o .= '<form method="post" action="/agent/post/security.php">' . rivetRmmAutoHidden($ctx['csrf'], $return) . '<input type="hidden" name="action" value="wazuh_bulk_start">'
         . '<p>' . count($list['rows']) . ' clear matches.' . ($list['left'] > 0 ? ' ' . $list['left'] . ' other suggestions are not clear and stay under To confirm.' : '') . '</p>'
         . '<div class="table-responsive card mb-3"><table class="table table-sm table-vcenter mb-0"><thead><tr><th><input type="checkbox" class="form-check-input" id="wz-all" checked aria-label="Tick all"></th><th>Client</th><th>Computer</th><th>Wazuh agent</th></tr></thead><tbody>';
