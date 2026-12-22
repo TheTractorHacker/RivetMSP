@@ -273,6 +273,7 @@ tests/msp_merge_client_scope_http.php
 tests/msp_mrr_1.php
 tests/msp_db_privileges.php
 tests/msp_php_requirement.php
+tests/msp_signin_check.sh
 tests/msp_mrr_10.php
 tests/msp_mrr_11.php
 tests/msp_mrr_13.php
