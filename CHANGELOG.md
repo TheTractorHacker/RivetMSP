@@ -3,6 +3,8 @@
 This file documents all notable changes made to ITFlow.
 
 ## [Unreleased]
+- **Backup jobs of a second installation:** on a server where a second installation belongs to another account than the recorded web user, the installers switch its job off and say so (no scheduled backup for it) instead of running it as the wrong user. At a terminal you can stop the installer first, with nothing changed.
+- **Remember me and two-factor:** a remember-me cookie alone no longer signs in an account that has two-factor, unless "Allow remember-me to skip two-factor" is on (Admin > Security). Such users type their password again; those without administrator or vault access are still not asked for the code.
 - **A missing encryption key is noticed:** Admin > Security and a nightly alert say when stored secrets name a key that is not in the key file, and tell that apart from a key file that cannot be read. Retiring a key is refused when the vault check cannot be asked. See docs/KEY_MANAGEMENT.md, "Repairing a removed key".
 - **Forms keep a stored secret that can't be read** (its key is missing or it is damaged): software licence key, credential username, password and OTP secret, Comet webhook secret, login key. Saving with the field empty no longer overwrites it, and the form says so. An RMM Client ID and Secret pair that can't be read is replaced only when both are typed.
 - **Server tools:** no script in `deploy/` runs as root from a folder that another account can change. Run them from `/usr/local/lib/rivetmsp-deploy`, or from a fresh download (docs/UPDATING.md, "Running the server tools as root"). On-screen and documented commands now say so.

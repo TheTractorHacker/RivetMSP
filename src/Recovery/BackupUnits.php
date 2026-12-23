@@ -42,6 +42,32 @@ final class BackupUnits
         return $found;
     }
 
+    /**
+     * Jobs of THIS installation that the server installer switched off, because the server has a second installation under another account.
+     * Such a job only prints why and fails.
+     *
+     * @return list<string>
+     */
+    public static function switchedOff(string $appRoot, ?string $unitDir = null): array
+    {
+        // the installer writes the path with anything unusual replaced
+        // as the unit named it, or as it resolves (the app folder may be a link)
+        $said = array_map(static fn (string $d): string => 'RivetMSP: not run. ' . preg_replace('~[^A-Za-z0-9._/-]~', '_', $d) . ' belongs',
+            array_unique([self::canonical($appRoot), rtrim($appRoot, '/')]));
+        $found = [];
+        foreach (glob(($unitDir ?? self::$unitDir) . '/*.service') ?: [] as $unit) {
+            foreach (self::commands($unit) as $command) {
+                if (array_filter($said, static fn (string $s): bool => str_contains($command, $s))
+                    || (preg_match('~RivetMSP: not run\. (\S+) belongs~', $command, $m) && self::canonical($m[1]) === self::canonical($appRoot))) {
+                    $found[] = $unit;
+                    break;
+                }
+            }
+        }
+
+        return $found;
+    }
+
     /** The ExecStart commands systemd would use: the unit, then its drop-ins in name order; an empty ExecStart= clears the list. */
     private static function commands(string $unit): array
     {
@@ -91,6 +117,11 @@ final class BackupUnits
         if ($units !== []) {
             $out[] = 'A scheduled backup job on this server still runs from the application folder, so it makes no backup: '
                 . implode(', ', $units) . '.';
+        }
+        $off = self::switchedOff($appRoot);
+        if ($off !== []) {
+            $out[] = 'Scheduled backups of this installation are switched off (' . implode(', ', $off) . '): this server has a second installation '
+                . 'under another account. Run both under the same account, then run the server installer again.';
         }
         if (!BackupStatus::available($db)) {
             return $out;
