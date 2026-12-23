@@ -101,6 +101,7 @@ ZIP=""
 PHONE=""
 COMPANY_EMAIL=""
 WEBSITE=""
+COMPOSER_RAN=0
 RESTORE_FROM=""
 RESTORE_PASSPHRASE_FILE=""
 RESTORE_KEY_FILE=""
@@ -489,6 +490,7 @@ provision_app_code() {
     fi
 
     if [[ -f "${APP_DIR}/composer.json" ]] && command_exists composer; then
+        COMPOSER_RAN=1
         info "Installing PHP dependencies via composer..."
         # RivetCore (rivet/rivet-core) is installed from its GitHub repository, so the server needs outbound access to github.com.
         # This repository also commits vendor/, so a failed download is survivable when RivetCore is already on disk.
@@ -500,6 +502,14 @@ provision_app_code() {
             fi
         fi
     fi
+}
+
+# restore_shipped_vendor(): this repository commits vendor/, and some Composer versions (2.7.1, Ubuntu 24.04) rewrite tracked files there
+# during `composer install`, which later stops an update that changes them. Put them back as committed. Runs after set_file_permissions,
+# so git runs as the owner of the files and never as root.
+restore_shipped_vendor() {
+    [[ "${COMPOSER_RAN}" -eq 1 && -d "${APP_DIR}/.git" ]] || return 0
+    restore_vendor_files "${APP_DIR}" www-data
 }
 
 setup_upload_dirs() {
@@ -1061,6 +1071,7 @@ main() {
     set_file_permissions
     ensure_updater_remote "${APP_DIR}" www-data
     ignore_git_filemode "${APP_DIR}" www-data
+    restore_shipped_vendor
 
     set +x
     DB_PASSWORD="$(gen_secret 32)"
