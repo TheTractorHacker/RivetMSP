@@ -1463,6 +1463,11 @@ if ($config_backup_auto_enabled) {
             backupRefusedNotifyOnce('Automatic backup was NOT taken: turn on "Allow unencrypted in-app backups" in Maintenance > Backup, or switch to deploy/backup.sh.');
             echo gmdate('Y-m-d\\TH:i:s\\Z') . " cron: auto-backup refused (unencrypted override not set)\n";
             $result = null;
+        } catch (RuntimeException $e) {
+            logApp('Backup', 'error', 'Auto-backup failed: ' . $e->getMessage());
+            backupRefusedNotifyOnce('Automatic backup failed: ' . $e->getMessage());
+            echo gmdate('Y-m-d\\TH:i:s\\Z') . " cron: auto-backup failed\n";
+            $result = null;
         }
         if ($result !== null) {
             prune_backups($backup_dir, $config_backup_retain_count);
