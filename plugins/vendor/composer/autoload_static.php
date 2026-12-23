@@ -31,6 +31,7 @@ class ComposerStaticInit9b9826e5b5cc7806cd328c4112cca75e
         ),
         'S' =>
         array (
+            'Symfony\\Polyfill\\Time\\' => 22,
             'Symfony\\Polyfill\\Php85\\' => 23,
             'Symfony\\Polyfill\\Php84\\' => 23,
             'Symfony\\Polyfill\\Php83\\' => 23,
@@ -71,6 +72,10 @@ class ComposerStaticInit9b9826e5b5cc7806cd328c4112cca75e
         'Webklex\\PHPIMAP\\' =>
         array (
             0 => __DIR__ . '/..' . '/webklex/php-imap/src',
+        ),
+        'Symfony\\Polyfill\\Time\\' =>
+        array (
+            0 => __DIR__ . '/..' . '/symfony/polyfill-time',
         ),
         'Symfony\\Polyfill\\Php85\\' =>
         array (
@@ -161,6 +166,8 @@ class ComposerStaticInit9b9826e5b5cc7806cd328c4112cca75e
         'Override' => __DIR__ . '/..' . '/symfony/polyfill-php83/Resources/stubs/Override.php',
         'ReflectionConstant' => __DIR__ . '/..' . '/symfony/polyfill-php84/Resources/stubs/ReflectionConstant.php',
         'SQLite3Exception' => __DIR__ . '/..' . '/symfony/polyfill-php83/Resources/stubs/SQLite3Exception.php',
+        'Time\\Duration' => __DIR__ . '/..' . '/symfony/polyfill-time/Resources/stubs/Time/Duration.php',
+        'Time\\TimeException' => __DIR__ . '/..' . '/symfony/polyfill-time/Resources/stubs/Time/TimeException.php',
     );
 
     public static function getInitializer(ClassLoader $loader)
