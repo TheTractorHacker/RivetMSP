@@ -21,7 +21,7 @@ export RIVETMSP_REDIS_HOST=127.0.0.1 RIVETMSP_REDIS_PORT="$rport"
 q -e "CREATE USER $u@localhost IDENTIFIED BY 'pw'; CREATE DATABASE $src; CREATE DATABASE $dst; GRANT ALL ON \`ric\\_pp%\`.* TO $u@localhost"
 P=(php -d mysqli.default_socket="$SOCK" -d session.save_path="$T" -d opcache.enable=0)
 PASS='right passphrase for this test 1'; SEED=JBSWY3DPEHPK3PXP; PW='Source-Admin-pass-1234'
-copy() { mkdir "$1"; (cd "$ROOT" && tar --exclude=.git --exclude=./config.php --exclude=./uploads -cf - .) | tar -xf - -C "$1"; mkdir -p "$1/uploads/clients"; cp "$ROOT/uploads/.htaccess" "$1/uploads/" 2>/dev/null || true; }
+copy() { mkdir "$1"; (cd "$ROOT" && tar --exclude=.git --exclude=./config.php --exclude=./uploads --exclude=./tests -cf - .) | tar -xf - -C "$1"; mkdir -p "$1/uploads/clients"; cp "$ROOT/uploads/.htaccess" "$1/uploads/" 2>/dev/null || true; }
 
 # the source: a real install, an admin with two-factor, a stored mail password, an uploaded file, the app's own backup
 copy "$T/src"
@@ -48,6 +48,8 @@ code() { "${P[@]}" -r 'require $argv[1] . "/plugins/totp/totp.php"; echo TokenAu
 n=0
 new_server() {
     [[ -z "$pid" ]] || { kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null; }
+    # one copy of the app at a time: a dozen of them at once filled the disk, and the dump was then cut off
+    rm -rf "${T:?}/dst$n"
     n=$((n + 1)); D="$T/dst$n"; copy "$D"; rm -f "$D/config.php"; q -e "DROP DATABASE $dst; CREATE DATABASE $dst"
     port=$((20000 + RANDOM % 20000)); ( cd "$D" && exec "${P[@]}" -S "127.0.0.1:$port" -t "$D" >"$T/php$n.log" 2>&1 ) & pid=$!
     U="http://127.0.0.1:$port"; for _ in $(seq 50); do curl -s -o /dev/null "$U/setup/index.php" && break; read -t 0.2 <> <(:) || true; done
