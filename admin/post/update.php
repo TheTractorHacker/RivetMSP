@@ -176,6 +176,10 @@ if (isset($_GET['update'])) {
     }
     if (!$update['ok']) {
         logApp('Update', 'error', 'Update failed: ' . substr($update['message'], 0, 500));
+        if (!empty($update['locked'])) {
+            flash_alert('The update did not run. ' . htmlspecialchars($update['message'], ENT_QUOTES), 'error');
+            redirect();
+        }
         flash_alert('The update did not run: ' . htmlspecialchars(substr($update['message'], 0, 400), ENT_QUOTES)
             . ' If local files were changed by hand, use Advanced: force update. If it says permission denied, the web server user cannot write to the install folder.', 'error');
         redirect();

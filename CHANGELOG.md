@@ -3,6 +3,7 @@
 This file documents all notable changes made to ITFlow.
 
 ## [Unreleased]
+- **Update App says why it did not update.** It showed only the first two lines of git's output, which hid the reason. A lock file left in `.git` by a git command that was cut off is now named under Checks and by the button, with the command that removes it, and the Update page's own check no longer takes that lock.
 - **A backup that cannot be written now fails.** With a full disk the database dump could be cut off and the backup was still recorded as made; it could not be restored. The free space is checked first, the finished zip is read back before it counts, and older backups are only removed after a good one. Partial files that an interrupted backup left behind are removed after a day.
 - **A backup that cannot be written now fails.** With a full disk the database dump could be cut off and the backup was still recorded as made; it could not be restored. The free space is checked first, the finished zip is read back before it counts, and older backups are only removed after a good one.
 - **Temporary copies of `config.php`** made while it is rewritten are private, are removed when the script is stopped, and `deploy/update.sh` deletes ones older than an hour that a killed run left.
