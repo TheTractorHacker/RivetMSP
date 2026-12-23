@@ -3,6 +3,8 @@
 This file documents all notable changes made to ITFlow.
 
 ## [Unreleased]
+- **Restore in the setup wizard:** a backup made after the app had written its own `index.php` into an upload folder was refused as holding PHP files. The release's guard files and the app's folder guard are now restored, each only where it belongs and only with exactly that content.
+- **Fresh installs keep the release's guard files.** `deploy/install.sh` run from a downloaded copy left out `uploads/.htaccess` and `backups/.htaccess` and emptied the `index.php` files in the upload folders; they are now installed as released. On MySQL, `deploy/backup.sh` no longer prints an error about tablespaces.
 - **Installer: checks the server's database and packages before changing anything.** `deploy/install.sh` stops on a server that has MySQL, or when a step would remove a package; an installed MariaDB keeps its version. `deploy/harden.sh` and `deploy/setup-build-host.sh` check their package steps the same way.
 - **Temporary copies of `config.php`** are now also removed when the update or a restore is stopped as root, where the writing process is signalled twice.
 - **Update App says why it did not update.** It showed only the first two lines of git's output, which hid the reason. A lock file left in `.git` by a git command that was cut off is now named under Checks and by the button, with the command that removes it, and the Update page's own check no longer takes that lock.

@@ -470,12 +470,18 @@ provision_app_code() {
 
     if [[ -f "${REPO_ROOT}/scripts/setup_cli.php" ]]; then
         info "Running from inside an existing checkout (${REPO_ROOT}) — copying it into ${APP_DIR} instead of cloning fresh."
+        # uploads/ and backups/: only the guard files the release ships are copied, never the checkout's own data (first matching rule wins)
         rsync -a \
             --exclude='/config.php' \
             --exclude='/node_modules/' \
             --exclude='/.claude/' \
-            --exclude='/uploads/' \
-            --exclude='/backups/' \
+            --include='/uploads/.htaccess' \
+            --include='/uploads/index.php' \
+            --include='/uploads/*/' \
+            --include='/uploads/*/index.php' \
+            --exclude='/uploads/**' \
+            --include='/backups/.htaccess' \
+            --exclude='/backups/**' \
             "${REPO_ROOT}/" "${APP_DIR}/"
     else
         info "Cloning ${REPO_URL} (branch: ${REPO_BRANCH}) into ${APP_DIR}..."
