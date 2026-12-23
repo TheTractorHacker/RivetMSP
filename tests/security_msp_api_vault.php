@@ -7,7 +7,7 @@ $root = dirname(__DIR__); $fail = 0;
 $ok = function (string $n, bool $c) use (&$fail): void { echo ($c ? 'ok   ' : 'FAIL ') . $n . "\n"; $fail += $c ? 0 : 1; };
 $c = (string) file_get_contents("$root/api/v1/credentials.php");
 $gate = strpos($c, 'vaultRevealCount($mysqli, (int) $api_user_id)');
-$ok('API reveal checks the shared limit before decrypting', $gate !== false && $gate < strpos($c, "'username'   => _api_decrypt("));
+$ok('API reveal checks the shared limit before decrypting', $gate !== false && $gate < strpos($c, "_api_decrypt(\$row['credential_username']"));
 $ok('API reveal writes a Credential Reveal line', str_contains($c, "logAction('Credential', 'Reveal'"));
 $ok('API reveal answers 429 with Retry-After at the limit', str_contains($c, "api_error(429, 'Credential reveal limit reached"));
 $m = (string) file_get_contents("$root/api/v1/me.php");
