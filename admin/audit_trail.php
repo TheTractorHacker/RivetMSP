@@ -146,10 +146,10 @@ if ($chain_cols) {
                     <input type="hidden" name="csrf_token" value="<?= $h($_SESSION['csrf_token']) ?>">
                     <button type="submit" name="verify_audit_chain" class="btn btn-outline-primary btn-sm"><i class="fas fa-check-double me-1"></i>Verify now</button>
                 </form>
-                <?php if ($chain_last && ($chain_last['cause'] ?? '') === 'anchor_missing') { ?>
-                <form action="post.php" method="post" class="mt-3 border rounded p-2" data-confirm="Verify the whole chain and write the anchor file now?">
+                <?php if (($chain_last && ($chain_last['cause'] ?? '') === 'anchor_missing') || (new \RivetMSP\Audit\AuditChain($mysqli))->needsAnchorSetup()) { ?>
+                <form id="audit-anchor-setup" action="post.php" method="post" class="mt-3 border rounded p-2" data-confirm="Verify the whole chain and write the anchor file now?">
                     <input type="hidden" name="csrf_token" value="<?= $h($_SESSION['csrf_token']) ?>">
-                    <p class="small mb-2"><strong>One-time setup after upgrading.</strong> This install has a keyed audit chain but no anchor file yet. This step verifies every entry with the settings key and then writes the signed anchor file and head; it refuses if an entry was changed back to unsealed. New entries stay unsealed until it is done. If you did not just upgrade or restore, treat the missing file as a warning.</p>
+                    <p class="small mb-2"><strong>One-time setup: the audit trail has no anchor file.</strong> This button first checks the whole chain from the first entry and writes the signed anchor file only if it is intact; on a break nothing is written and the message names the entry. Right after an update from 26.10.54 or older this is expected once. At any other time it means the file was removed: look into that before you press it. New entries stay unsealed until it is done.</p>
                     <?php if ($chain_unsealed_only) { ?>
                     <div class="form-check small mb-2">
                         <input type="checkbox" class="form-check-input" id="cn1" name="confirm_new_chain" value="1">

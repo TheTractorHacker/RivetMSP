@@ -154,6 +154,13 @@ $render_check = static function (array $chk) use ($h, $pill, $check_kind, $check
     </div>
 
     <?= backupWarningHtml($mysqli, dirname(__DIR__)) ?>
+    <?php if (!$db_update_pending && (new \RivetMSP\Audit\AuditChain($mysqli))->needsAnchorSetup()) { ?>
+    <div class="alert alert-warning mb-3" id="update-anchor-todo" role="alert">
+        <strong>To do: set up the audit trail anchor.</strong> The audit trail has no anchor file, and new entries stay unsealed until it is set up.
+        Right after an update from 26.10.54 or older this is expected once; at any other time, look into why the file is gone first.
+        <a href="audit_trail.php#audit-anchor-setup" class="alert-link">Set it up under Administration &gt; Audit trail</a>.
+    </div>
+    <?php } ?>
 
     <section class="card card-dark mb-3 upd-hero upd-hero-<?= $h($status[0]) ?>" id="update-status" aria-labelledby="upd-status-title" data-upd-state="<?= $h($status[0]) ?>">
         <div class="card-body">
