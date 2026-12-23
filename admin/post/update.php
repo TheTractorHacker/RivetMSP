@@ -44,7 +44,7 @@ function update_pre_backup(bool $reuseRecent = false): ?string {
         return backupPassphraseNeededHtml();
     } catch (\Throwable $e) {
         logApp('Backup', 'error', 'Pre-update backup failed: ' . $e->getMessage());
-        return 'The backup failed (' . htmlspecialchars(strtok($e->getMessage(), "\n"), ENT_QUOTES) . '), so the update was not run. Fix the problem, or turn off "Back up first" to update without a backup.';
+        return 'The backup failed (' . htmlspecialchars(strtok($e->getMessage(), "\n"), ENT_QUOTES) . '), so the update was not run. Fix the problem (if the disk is full, free some space), or take a backup somewhere else first and then turn off "Back up first".';
     }
 
     return null;
