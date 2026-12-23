@@ -314,7 +314,7 @@ ensure_settings_key() {
 run_db_migrations() {
     announce "Running scripts/update_cli.php --update_db as ${OWNER}."
     if ! as_code_owner "${OWNER}" RIVETMSP_UPDATE_RUN=1 php "${APP_DIR}/scripts/update_cli.php" --update_db "${CLI_LOCK_ARGS[@]}"; then
-        die "scripts/update_cli.php --update_db failed (see its output above). Code was already updated by the previous step — the database schema may now be behind the code. Investigate before running the app."
+        die "scripts/update_cli.php --update_db failed (see its output above). Code was already updated by the previous step — the database was not brought up to date with it (the message above says why). Investigate before running the app."
     fi
 }
 

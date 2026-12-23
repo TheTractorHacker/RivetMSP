@@ -469,6 +469,9 @@ older backup, or one whose database version cannot be read, before the database 
 `restore.sh` takes the same lock as `update.sh` and Update App and does not start while an update is running; while it runs, an update does
 not start. `--ignore-lock` passes a lock on the database server that another program left behind, never the root lock.
 
+A backup newer than the installed code is refused (database version or RivetCore migrations): install the beta branch or a newer release
+first. An older backup is restored, and the run ends with the database update command.
+
 ## Which database a restore may overwrite
 
 `restore.sh` and the setup wizard's restore drop the database `config.php` names, so they first check it: empty, or marked as this
