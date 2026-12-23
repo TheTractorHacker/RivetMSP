@@ -33,6 +33,13 @@ rm "$T/app/backups"; mv "$T/other" "$T/app/backups"; mkdir "$T/other"
 o="$(ret)"
 [[ ! -e "$T/app/backups/backup-db-20200101T000000Z.tar.gz.enc" && ! -e "$T/app/backups/backup-gone-20200101T000000Z.tar.gz.enc.sha256" ]] && ok "retention still works in a real folder" || bad "retention: $(ls "$T/app/backups") / $o"
 
+echo x > "$T/app/backups/.partial.1.2"; touch -d '2 days ago' "$T/app/backups/.partial.1.2"; echo x > "$T/app/backups/.partial.3.4"
+ret >/dev/null
+[[ ! -e "$T/app/backups/.partial.1.2" && -e "$T/app/backups/.partial.3.4" ]] && ok "retention removes a left-over temporary copy, not a fresh one" || bad "partial: $(ls -A "$T/app/backups")"
+rm -f "$T/app/backups/.partial.3.4"
+o="$(run "source <(sed -n '/^cleanup_old_backups() {/,/^}/p' \"$ROOT/deploy/backup.sh\"); find() { return 1; }; DEST=\"$T/app/backups\"; RETENTION_DAYS=14; NO_RETENTION=0; cleanup_old_backups || echo FAILED")"
+[[ "$o" == *FAILED* ]] && ok "a failed find makes retention report a failure" || bad "find failure hidden: $o"
+
 echo "-- published files, and what the checksum and off-site copy come from"
 mkdir -p "$T/own" "$T/pub" "$T/off"; n=backup-db-20260101T000000Z.tar.gz.enc; printf 'ARCHIVE' > "$T/own/$n"; printf 'SOMETHING ELSE' > "$T/secret"
 ln -s "$T/secret" "$T/pub/$n"

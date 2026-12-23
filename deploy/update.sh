@@ -289,17 +289,25 @@ ensure_settings_key() {
     # config.php sits in a folder the web server writes to, so it is written by an unprivileged account, never by root.
     local writer
     writer="$(rivetmsp_web_user "${APP_DIR}" 2>/dev/null || true)"
-    [[ -n "${writer}" && "${writer}" != "root" ]] && as_web_user "${writer}" test -w "${cfg}" || writer="${OWNER}"
+    [[ -n "${writer}" && "${writer}" != "root" ]] && as_web_user "${writer}" test -w "${cfg}" && as_web_user "${writer}" test -w "${APP_DIR}" || writer="${OWNER}"
     [[ "${writer}" != "root" ]] || die "No unprivileged account can write ${cfg}; add \$config_settings_enc_key to it by hand."
     # Any empty definition goes first so the file never carries two. The key is passed on standard input, not on the command line.
+    # The new file is written beside config.php and renamed over it only when complete, so a failed write (full disk, quota) changes nothing.
+    # It keeps config.php's group (the web server reads it through that) with mode 0640.
     printf '%s\n' "${key}" | as_web_user "${writer}" bash -c '
         set -e
+        umask 077
         IFS= read -r key
         body="$(sed -E -e "$2" "$1")"
         [[ -n "${body}" ]]
-        printf "%s\n\n\$config_settings_enc_key = \047%s\047;\n" "${body}" "${key}" > "$1"
+        tmp="$(mktemp "${1%/*}/.config.php.XXXXXXXX")"
+        trap "rm -f -- \"\${tmp}\"" EXIT
+        printf "%s\n\n\$config_settings_enc_key = \047%s\047;\n" "${body}" "${key}" > "${tmp}"
+        chgrp --reference="$1" -- "${tmp}"
+        chmod 0640 -- "${tmp}"
+        mv -fT -- "${tmp}" "$1"
     ' _ "${cfg}" "/^\\\$config_settings_enc_key[[:space:]]*=[[:space:]]*(${q}${q}|\"\")?[[:space:]]*;[[:space:]]*\$/d" \
-        || die "Could not add the settings key to ${cfg}."
+        || die "Could not add the settings key to ${cfg}; the file was not changed. Fix the cause (for example free disk space), or add \$config_settings_enc_key to it by hand."
     success "Settings key added to ${cfg}. Keep it with your config.php backups."
 }
 

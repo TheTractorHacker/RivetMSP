@@ -65,4 +65,19 @@ got="$(bash -c 'SCRIPT_DIR="$1/deploy"; source "$1/deploy/lib/common.sh"; source
     backup_report_status() { :; }
     for why in "" "no uploads"; do BACKUP_UPLOADS_ERROR="$why"; backup_post_steps >/dev/null 2>&1; printf "%s " $?; done' _ "${root}" "${tmp}")"
 [[ "${got}" == "0 7 " ]] && ok "backup.sh: exit 7 for missing uploads" || bad "codes: ${got}"
+
+# update.sh's settings key: config.php is replaced only by a completely written file
+key_fn="$(sed -n '/^ensure_settings_key() {/,/^}/p' "${root}/deploy/update.sh")"
+mkdir "${tmp}/cfg"; printf '<?php\n$config_app_name = "x";\n' > "${tmp}/cfg/config.php"; chmod 640 "${tmp}/cfg/config.php"
+cp -p "${tmp}/cfg/config.php" "${tmp}/config.before"
+add_key() {   # $1: file size limit for the writes
+    ( eval "${key_fn}"; APP_DIR="${tmp}/cfg"; OWNER="$(id -un)"; rivetmsp_web_user() { id -un; }; as_web_user() { shift; "$@"; }
+      announce() { :; }; success() { :; }; die() { echo "DIE: $*"; exit 9; }; ulimit -f "$1"; ensure_settings_key ) 2>&1
+}
+got="$(add_key 0)"; code=$?
+[[ "${code}" == 9 && "${got}" == *"was not changed"* ]] && cmp -s "${tmp}/cfg/config.php" "${tmp}/config.before" && [[ "$(ls -A "${tmp}/cfg")" == config.php ]] \
+    && ok "a failed write leaves config.php as it was, and no temporary file" || bad "failed write: ${code} ${got} / $(ls -A "${tmp}/cfg") / $(wc -c < "${tmp}/cfg/config.php") bytes"
+got="$(add_key unlimited)"; code=$?
+[[ "${code}" == 0 && "$(grep -cE "^\\\$config_settings_enc_key = '[0-9a-f]{64}';$" "${tmp}/cfg/config.php")" == 1 && "$(stat -c '%a %G' "${tmp}/cfg/config.php")" == "640 $(stat -c %G "${tmp}/config.before")" && "$(ls -A "${tmp}/cfg")" == config.php ]] \
+    && grep -q 'config_app_name' "${tmp}/cfg/config.php" && ok "the key is added, mode 0640, same group" || bad "add key: ${code} ${got}"
 exit "${fail}"

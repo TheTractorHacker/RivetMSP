@@ -243,18 +243,23 @@ cleanup_old_backups() {
     [[ "${NO_RETENTION}" -eq 0 ]] || { info "Retention skipped (--no-retention): no older backup is deleted."; return 0; }
     info "Enforcing retention: removing backup-*.enc older than ${RETENTION_DAYS} day(s) from ${DEST_SHOWN:-${DEST}}..."
     local -a deleted=()
+    local rc=0   # returned: the caller's "|| warn" switches set -e off in here
     while IFS= read -r -d '' f; do
         deleted+=("$(basename "${f}")")
     done < <(find "${DEST}" -maxdepth 1 -type f -name 'backup-*.enc' -mtime "+${RETENTION_DAYS}" -print0)
+    wait "$!" || rc=1
 
     if [[ "${#deleted[@]}" -gt 0 ]]; then
-        find "${DEST}" -maxdepth 1 -type f -name 'backup-*.enc' -mtime "+${RETENTION_DAYS}" -delete
+        find "${DEST}" -maxdepth 1 -type f -name 'backup-*.enc' -mtime "+${RETENTION_DAYS}" -delete || rc=1
         info "Deleted ${#deleted[@]} backup(s) older than ${RETENTION_DAYS}d: ${deleted[*]}"
     else
         info "No backups older than ${RETENTION_DAYS} day(s) to delete."
     fi
     # The settings-key files that belong to those archives age out with them.
-    find "${DEST}" -maxdepth 1 -type f -name 'backup-*.settings-key' -mtime "+${RETENTION_DAYS}" -delete
+    find "${DEST}" -maxdepth 1 -type f -name 'backup-*.settings-key' -mtime "+${RETENTION_DAYS}" -delete || rc=1
+    # A copy that was killed while being published leaves its temporary file (rivetmsp_publish); a day old, nothing is writing it.
+    find "${DEST}" -maxdepth 1 -type f -name '.partial.*' -mmin +1440 -delete || rc=1
+    return "${rc}"
 }
 
 do_backup() {
