@@ -92,6 +92,23 @@ foreach (['tess', 'vic'] as $who) {
 $g3 = $grow();
 $ok('technician and viewer cannot change or delete the company-wide connection', $g3 !== null && (string) $g3['settings_json'] === $before);
 
+// ---- link by hand answers a non-administrator the same way whether or not the computer is linked
+$m->query("INSERT INTO security_wazuh_link SET client_id = 6, device_id = 4242, agent_id = '001'");
+preg_match('/name="csrf_token" value="([^"]+)"/', scratchHttp($app, 'GET', '/agent/security_wazuh.php?client_id=5', null, 'tess')[2], $tc); $techCsrf = $tc[1] ?? '';
+$byHand = function (int $device) use (&$app, $techCsrf): string {
+    return scratchHttp($app, 'POST', '/agent/post/security.php', ['csrf_token' => $techCsrf, 'return' => '/agent/security_wazuh.php', 'action' => 'wazuh_link_by_hand', 'client_id' => 6, 'device_id' => $device, 'agent_id' => '002'], 'tess', '127.0.0.1', ['Accept: application/json', 'Referer: ' . $app['base'] . '/agent/security_wazuh.php'])[2];
+};
+$linked = $byHand(4242); $none = $byHand(4243);
+$ok("a technician cannot tell a linked computer from an unlinked one ($linked)", str_contains($linked, 'Only an administrator') && $linked === $none);
+
+// ---- "Check all" for a client the technician cannot see answers the same with or without computers there
+$m->query("INSERT INTO endpoint_agent_devices SET device_id = 4244, install_id = UUID(), hostname = 'hidden-pc', client_id = 6, link_state = 'linked', first_seen_at = NOW()");
+$checkAll = function (int $client) use (&$app, $techCsrf): string {
+    return scratchHttp($app, 'POST', '/agent/post/security.php', ['csrf_token' => $techCsrf, 'return' => '/agent/security_wazuh.php', 'action' => 'clamav_status_all', 'client_id' => $client], 'tess', '127.0.0.1', ['Accept: application/json', 'Referer: ' . $app['base'] . '/agent/security_wazuh.php'])[2];
+};
+$with = $checkAll(6); $without = $checkAll(7);
+$ok("check all: the same refusal for a client out of reach, computers or not ($with / $without)", str_contains($with, 'not available to you') && $with === $without);
+
 // ---- removing it
 $post('ada', ['action' => 'delete_integration', 'provider' => 'wazuh', 'scope' => 'global', 'client_id' => 0]);
 $ok('admin removes the company-wide connection; the client row stays', $grow() === null && (int) $m->query("SELECT COUNT(*) FROM security_integration WHERE client_id = 6")->fetch_row()[0] === 1);

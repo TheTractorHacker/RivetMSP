@@ -1,6 +1,6 @@
 <?php
-// The app's queries are written for MariaDB's defaults. MySQL also switches on ONLY_FULL_GROUP_BY (and NO_ZERO_DATE / NO_ZERO_IN_DATE),
-// which rejects list pages such as Clients and Assets, so each connection to MySQL drops those three.
+// The app's queries are written for MariaDB's defaults. MySQL also switches on ONLY_FULL_GROUP_BY and NO_ZERO_DATE,
+// which reject list pages such as Clients and Assets and the asset import, so each connection to MySQL drops those two.
 // Run: SCRATCH_TABLES="settings" bash tests/lib/with_scratch_db.sh php tests/msp_db_sql_mode.php
 if (getenv('RIVETMSP_TEST_DB') !== '1' || !preg_match('/scratch/i', (string) getenv('RIVETMSP_TEST_DB_NAME'))) { fwrite(STDERR, "scratch DB only\n"); exit(2); }
 $fail = 0;
@@ -55,6 +55,7 @@ foreach ($walk as $file) {
 }
 $ok('functions.php applies it', str_contains((string) file_get_contents($root . '/functions.php'), 'dbUseAppSqlMode($mysqli)'));
 $ok('includes/db.php applies it', str_contains((string) file_get_contents($root . '/includes/db.php'), 'dbUseAppSqlMode($mysqli)'));
+$ok('the restore drill sets it on its own connection', str_contains((string) file_get_contents($root . '/src/Recovery/RestoreDrill.php'), 'dbUseAppSqlMode($m)'));
 $ok('every file that connects sets the mode' . ($missed ? ': ' . implode(', ', $missed) : ''), $scanned > 40 && $missed === []);
 
 echo $fail ? "$fail FAILED\n" : "ALL PASSED\n";

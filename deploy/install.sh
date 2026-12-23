@@ -13,6 +13,26 @@
 #
 # See print_help() below for the full flag reference.
 set -Eeuo pipefail
+# root-location-check (the same text in every script here; tests/deploy_no_root_from_app.sh)
+if [ "$(id -u)" -eq 0 ]; then
+    for _p in "$(dirname -- "${BASH_SOURCE[0]}")" "${BASH_SOURCE[0]}" "$(dirname -- "${BASH_SOURCE[0]}")/lib" "$(dirname -- "${BASH_SOURCE[0]}")/lib/"*.sh; do
+        [ -e "${_p}" ] || continue
+        read -r _u _g _m < <(stat -L -c '%u %g %a' -- "${_p}"); _ok=1
+        [ "${_u}" = 0 ] || [ "${_u}" = "${SUDO_UID:-0}" ] || _ok=0
+        (( (8#${_m} & 2) == 0 )) || _ok=0
+        if (( (8#${_m} & 16) != 0 )) && [ "${_g}" != 0 ]; then   # group write counts when someone else is in the group, or with an ACL
+            _n="$(getent passwd "${_u}" | cut -d: -f1 || true)"
+            _o="$( { getent group "${_g}" | cut -d: -f4 | tr ',' '\n'; getent passwd | awk -F: -v g="${_g}" '$4==g{print $1}'; } | grep -vxF -e "" -e root -e "${_n}" || true)"
+            [ -z "${_o}" ] && [ "$(ls -ld -- "${_p}" | cut -c11)" != "+" ] || _ok=0
+        fi
+        if [ "${_ok}" = 0 ]; then
+            logger -p auth.err -t rivetmsp-deploy -- "refused to run as root from ${_p}" 2>/dev/null || true
+            echo "Refusing to run as root from ${_p}: another account can change it. Use the root-owned copy (/usr/local/lib/rivetmsp-deploy) or a fresh download: docs/UPDATING.md, \"Running the server tools as root\"." >&2
+            exit 1
+        fi
+    done
+    unset _p _u _g _m _ok _n _o
+fi
 # No silent exits: whatever command stops the install is named (the text as written, so no expanded secrets).
 trap 'echo "[FAIL] install.sh stopped at line ${LINENO}: ${BASH_COMMAND}" >&2' ERR
 
@@ -145,7 +165,7 @@ Deployment options:
                             account. Without this flag, or --no-build-host, an
                             interactive install asks; a --non-interactive one
                             installs nothing. Can be run later on its own:
-                            sudo deploy/setup-build-host.sh
+                            sudo /usr/local/lib/rivetmsp-deploy/setup-build-host.sh --app-dir=<app folder>
   --no-build-host            Do not install it and do not ask.
   --skip-firewall            Do not touch ufw.
   --skip-fail2ban             Do not touch fail2ban.
@@ -797,7 +817,7 @@ install_backup_timers() {
     fi
 
     # The timers run as root: they execute a root-owned copy, never the web-user-writable app tree (MSP-DS-34).
-    bash "${SCRIPT_DIR}/install-trusted-tooling.sh"
+    RIVETMSP_NONINTERACTIVE="${NON_INTERACTIVE}" bash "${SCRIPT_DIR}/install-trusted-tooling.sh"
 
     local unit
     for unit in backup restore-drill; do
@@ -1030,7 +1050,7 @@ Manual follow-ups (see deploy/README.md's Security model section for the full li
   1. Enable "Enable Cron" in the app's own Settings once you've logged in —
      the system cron entry above is inert until you do.
   2. Set up a backup passphrase and enable deploy/templates/itflow-backup.timer.
-  3. Consider running 'sudo deploy/harden.sh' too (mysql_secure_installation-
+  3. Consider running 'sudo ${SCRIPT_DIR}/harden.sh' too (mysql_secure_installation-
      equivalent cleanup + unattended-upgrades — see deploy/README.md).
   4. Enable MFA on the admin account.
 EOF

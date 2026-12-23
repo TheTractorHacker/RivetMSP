@@ -82,7 +82,7 @@ announce() {
 # service state should call this before doing anything else.
 require_root() {
     if [[ "${EUID}" -ne 0 ]]; then
-        die "This script must be run as root. Re-run with: sudo $0 $*"
+        die "This script must be run as root. Re-run with: sudo /usr/local/lib/rivetmsp-deploy/$(basename -- "$0") $*"
     fi
 }
 
@@ -311,23 +311,134 @@ warn_units_from_app() {
     warn "Refresh the installed tools now: docs/UPDATING.md, \"Scheduled backups after an update\"."
 }
 
+# _other_account_job <unit's ExecStart line> <recorded web user> <number of app folders> <Update App folder>: prints "folder<TAB>owner" when the
+# job belongs to a second installation under another account. Needs "shape" from the caller.
+_other_account_job() {
+    local old="$1" web="$2" folders="$3" helper="$4" target owner group
+    target="$(sed -n -E "s/.*--app-dir=[\"']?([^\"' ]+).*/\1/p" <<< "${old}")"
+    [[ -n "${target}" ]] || target="$(sed -n -E "s#${shape}.*#\1#p" <<< "${old}")"
+    target="${target%/}"
+    [[ -n "${web}" && -f "${target}/config.php" ]] || return 1
+    (( folders > 1 )) || [[ -n "${helper}" && "${helper}" != "${target}" ]] || return 1
+    read -r owner group < <(stat -L -c '%U %G' -- "${target}/config.php")
+    [[ "${owner}" != "${web}" && "${owner}" != "root" && "${group}" != "$(id -gn -- "${web}" 2>/dev/null)" ]] || return 1
+    printf '%s\t%s\n' "${target}" "${owner}"
+}
+
+# report_other_jobs: the installers print this LAST, so nobody misses that a job makes no backup.
+report_other_jobs() {
+    local line
+    for line in "${REFUSED_JOBS[@]:-}"; do
+        [[ -z "${line}" ]] || warn "NO backup is made for ${line%%|*}: ${line#*|} is switched off (another account than the recorded web user). Run both installations under the same account, then run this installer again."
+    done
+}
+
+# _backup_job_context: sets the caller's dir, shape, helper, folders_all and units (the backup jobs this product installed).
+_backup_job_context() {
+    local etc=/etc/rivetmsp f
+    dir="/etc/systemd/system"
+    if [[ "${RIVETMSP_TRUST_TEST_NONROOT:-}" == "1" && "${EUID}" -ne 0 ]]; then dir="${RIVETMSP_UNIT_DIR:-${dir}}"; etc="${RIVETMSP_ETC_DIR:-${etc}}"; fi
+    shape='^ExecStart=/usr/bin/env bash (/[^[:space:]]+)/deploy/(backup|restore_drill)\.sh([[:space:]]|$)'
+    helper=""
+    [[ ! -f "${etc}/web-update.conf" ]] || helper="$(sed -n -E "s/^APP_DIR=[\"']?([^\"']*[^\"'\/])\/?[\"']?$/\1/p" "${etc}/web-update.conf" | head -n 1)"
+    units=()
+    for f in "${dir}"/rivetmsp-backup-*.service "${dir}"/rivetmsp-restore-drill-*.service "${dir}"/itflow-backup*.service "${dir}"/itflow-restore-drill*.service; do
+        [[ -f "${f}" && ! -L "${f}" ]] && grep -q '^Description=RivetMSP ' "${f}" && units+=("${f}")
+    done
+    # A second installation is one when the jobs name more than one folder, or Update App is on record for another one. A switched-off
+    # job no longer names its folder; its saved copy does.
+    folders_all="$(for f in "${units[@]:-}"; do
+        [[ -z "${f}" ]] || cat -- "${f}" "${f}.before-refuse" 2>/dev/null | sed -n -E "s/^ExecStart=.*--app-dir=[\"']?([^\"' ]+).*/\1/p"
+    done | sed 's#/$##' | sort -u | grep -c . || true)"
+}
+
+# preflight_other_jobs <web user that will be on record>: called BEFORE an installer changes anything. Says which jobs it will switch off;
+# at a terminal the person can stop the whole installer. There is no way to keep such a job running.
+preflight_other_jobs() {
+    local web="$1" helper_will_be="${2:-}" dir shape helper folders_all f old job answer unsafe=0
+    local -a units=() found=()
+    _backup_job_context
+    [[ -z "${helper_will_be}" ]] || helper="${helper_will_be%/}"
+    if [[ -z "${web}" ]]; then
+        # with no web user on record nothing can be decided: change nothing at all
+        for f in "${units[@]:-}"; do
+            [[ -n "${f}" ]] && grep -qE "${shape}" "${f}" || continue
+            warn "UNSAFE, nothing was changed: ${f} runs a script from the application folder as root and no web user is recorded. Run this installer again with --web-user=www-data (the account PHP runs as)."
+            unsafe=1
+        done
+        return "${unsafe}"
+    fi
+    for f in "${units[@]:-}"; do
+        [[ -n "${f}" ]] || continue
+        old="$(grep -E "${shape}" "${f}" | head -n 1)" || continue
+        job="$(_other_account_job "${old}" "${web}" "${folders_all}" "${helper}")" || continue
+        found+=("${f}|${job%%$'\t'*}")
+        warn "${f} will be SWITCHED OFF: ${job%%$'\t'*}/config.php belongs to ${job#*$'\t'}, but the web user is ${web}. The installed tools serve one web account per server, and this job runs as root a script that ${job#*$'\t'} can edit. There will be NO scheduled backup for ${job%%$'\t'*} until both use one account."
+    done
+    (( ${#found[@]} )) || return 0
+    if [[ -t 0 && "${RIVETMSP_NONINTERACTIVE:-0}" != 1 ]]; then
+        read -r -p "Continue? Answering n stops the installer and changes nothing. [Y/n] " answer
+        if [[ "${answer}" == [nN]* ]]; then
+            for f in "${found[@]}"; do warn "UNSAFE, nothing was changed: ${f%%|*} runs a script from ${f#*|} as root, which that account can edit."; done
+            return 1
+        fi
+    fi
+    return 0
+}
+
 # repoint_backup_units <tooling folder> <1: a web user is on record>: point the backup and restore-drill units THIS product installed
 # (name, RivetMSP description and the shipped ExecStart form) at the root-owned copy. Only that one path changes: options, other lines and
 # drop-ins are kept. Anything else that runs those scripts is named, not edited. Returns 1 when a unit needs it but no web user is recorded
 # (the script would then refuse to report or read the database).
 repoint_backup_units() {
-    local dest="$1" have_user="$2" dir="/etc/systemd/system" f old new changed=0 apps=" "
-    if [[ "${RIVETMSP_TRUST_TEST_NONROOT:-}" == "1" && "${EUID}" -ne 0 ]]; then dir="${RIVETMSP_UNIT_DIR:-${dir}}"; fi
-    local shape='^ExecStart=/usr/bin/env bash (/[^[:space:]]+)/deploy/(backup|restore_drill)\.sh([[:space:]]|$)'
-    for f in "${dir}"/rivetmsp-backup-*.service "${dir}"/rivetmsp-restore-drill-*.service "${dir}"/itflow-backup*.service "${dir}"/itflow-restore-drill*.service; do
-        [[ -f "${f}" && ! -L "${f}" ]] || continue
-        grep -q '^Description=RivetMSP ' "${f}" || continue
+    local dest="$1" have_user="$2" dir shape f old new changed=0 apps=" " web="" other=" " helper="" folders_all job target owner d
+    local -a units=()
+    REFUSED_JOBS=()
+    [[ "${have_user}" != 1 ]] || web="$(rivetmsp_web_user "" 2>/dev/null)" || web=""
+    _backup_job_context
+    # A switched-off job comes back only when both accounts are known, usable and equal.
+    for f in "${units[@]:-}"; do
+        [[ -n "${f}" && -f "${f}.before-refuse" && ! -L "${f}.before-refuse" ]] && grep -q '^ExecStart=.*RivetMSP: not run\.' "${f}" || continue
+        target="$(sed -n -E "s/^ExecStart=.*--app-dir=[\"']?([^\"' ]+).*/\1/p" "${f}.before-refuse" | head -n 1)"; target="${target%/}"
+        owner=""; [[ -z "${target}" || ! -f "${target}/config.php" ]] || owner="$(stat -c '%U' -- "${target}/config.php")"
+        if [[ -n "${web}" && "${owner}" == "${web}" ]]; then
+            cp -- "${f}.before-refuse" "${f}" && chmod 0644 "${f}" && rm -f -- "${f}.before-refuse"
+            for d in "${f}".d/*.conf.before-refuse; do [[ ! -f "${d}" ]] || mv -f -- "${d}" "${d%.before-refuse}"; done
+            info "Restored ${f}"; changed=1
+        else
+            REFUSED_JOBS+=("${target}|${f}")
+        fi
+    done
+    for f in "${units[@]:-}"; do
+        [[ -n "${f}" ]] || continue
         old="$(grep -E "${shape}" "${f}" | head -n 1)" || continue
         [[ -n "${old}" ]] || continue
         [[ "${old}" =~ ${shape} && "${BASH_REMATCH[1]}" != "${dest}" ]] && apps+="${BASH_REMATCH[1]} "
         if [[ "${have_user}" != 1 ]]; then
             warn "${f} still runs a script from the application folder. NOT changed: no web user is recorded. Run this installer again with --web-user=www-data (the account PHP runs as)."
             return 1
+        fi
+        # A job of a second installation under another account is made to refuse: it may neither run the installed tools as the wrong user
+        # nor keep running, as root, a script that account can edit. Every other Exec line and drop-in is set aside with it.
+        if job="$(_other_account_job "${old}" "${web}" "${folders_all}" "${helper}")"; then
+            target="${job%%$'\t'*}"; other+="${f} "
+            local safe="${target//[^A-Za-z0-9._\/-]/_}"
+            # override files first, then the unit, then a check: "switched off" is only said when nothing can run the script any more
+            local broke="UNSAFE: ${f} could NOT be switched off, so it may still run a script from ${target} as root, which another account can edit. Fix the cause shown above and run this installer again."
+            for d in "${f}".d/*.conf; do
+                if [[ -f "${d}" ]] && grep -qE '^[[:space:]]*Exec' "${d}"; then mv -f -- "${d}" "${d}.before-refuse" || die "${broke}"; fi
+            done
+            install -m 0600 -- "${f}" "${f}.before-refuse" || die "${broke}"
+            [[ ! -e "${f}.new" || -f "${f}.new" ]] || die "${broke}"
+            awk -v new="ExecStart=/usr/bin/env bash -c 'echo \"RivetMSP: not run. ${safe} belongs to another account than the recorded web user, so no backup is made. Use one account for both installations, then run the installer again. See docs/UPDATING.md.\" >&2; exit 1'" \
+                '/^[[:space:]]*Exec[A-Za-z]*[[:space:]]*=/ { print "# was: " $0; if (!done && $0 ~ /^ExecStart=/) { print new; done = 1 } next } { print }' "${f}" > "${f}.new" || die "${broke}"
+            { chmod 0644 "${f}.new" && mv -fT -- "${f}.new" "${f}"; } || die "${broke}"
+            grep -q '^ExecStart=.*RivetMSP: not run\.' "${f}" && [[ "$(grep -cE '^[[:space:]]*Exec' "${f}")" == 1 ]] || die "${broke}"
+            ! grep -qsE '^[[:space:]]*Exec' "${f}".d/*.conf || die "${broke}"
+            if [[ "${EUID}" -eq 0 ]] && command -v systemctl >/dev/null 2>&1; then systemctl daemon-reload || die "${broke}"; fi
+            warn "${f} is switched off: NO scheduled backup is made for ${target}."
+            REFUSED_JOBS+=("${target}|${f}"); changed=1
+            continue
         fi
         sed -i -E "s#${shape}#ExecStart=/usr/bin/env bash ${dest}/\2.sh\3#" "${f}"
         new="$(grep '^ExecStart=' "${f}" | head -n 1)"
@@ -344,7 +455,7 @@ repoint_backup_units() {
     # for RivetMSP folders, so another product's jobs on the same server are not mentioned.
     local s app left=""
     for f in "${dir}"/*.service "${dir}"/*.service.d/*.conf; do
-        [[ -f "${f}" ]] || continue
+        [[ -f "${f}" && "${other}" != *" ${f} "* ]] || continue
         while IFS= read -r s; do
             [[ "${s}" == */deploy/*.sh && "${s}" != "${dest}/"* ]] || continue
             app="${s%/deploy/*}"
@@ -515,7 +626,7 @@ rivetmsp_web_user() {
         if [[ -n "${u}" ]]; then src="${f}"; break; fi
     done
     if ! [[ "${u}" =~ ^[a-z_][a-z0-9_-]{0,31}$ ]]; then
-        echo "ERROR: cannot determine the web user (no WEB_USER in a root-owned ${etc}/web-user.conf; the owner of ${app_dir:-APP_DIR} is deliberately NOT used, it may be a sudo-capable admin account). Refusing to run application code as root. Run: sudo deploy/install-trusted-tooling.sh --web-user=www-data" >&2
+        echo "ERROR: cannot determine the web user (no WEB_USER in a root-owned ${etc}/web-user.conf; the owner of ${app_dir:-APP_DIR} is deliberately NOT used, it may be a sudo-capable admin account). Refusing to run application code as root. Run: from a fresh download by root (docs/UPDATING.md, \"Running the server tools as root\"), run deploy/install-trusted-tooling.sh --web-user=www-data" >&2
         return 1
     fi
     if [[ "${u}" == "root" || "$(id -u "${u}" 2>/dev/null || echo 0)" == "0" ]]; then
@@ -523,7 +634,7 @@ rivetmsp_web_user() {
         return 1
     fi
     if _rivetmsp_user_privileged "${u}"; then
-        echo "ERROR: the web user '${u}' from ${src} is in a privileged group (sudo/admin/wheel/docker/root) or has sudo rights, so running application code as it would still be root. Refusing. Use a dedicated unprivileged web account (www-data): sudo deploy/install-trusted-tooling.sh --web-user=www-data" >&2
+        echo "ERROR: the web user '${u}' from ${src} is in a privileged group (sudo/admin/wheel/docker/root) or has sudo rights, so running application code as it would still be root. Refusing. Use a dedicated unprivileged web account (www-data): from a fresh download by root (docs/UPDATING.md, \"Running the server tools as root\"), run deploy/install-trusted-tooling.sh --web-user=www-data" >&2
         return 1
     fi
     printf '%s' "${u}"

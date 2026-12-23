@@ -89,6 +89,8 @@ final class RestoreDrill
             throw new \RuntimeException('cannot connect with the drill account: ' . mysqli_connect_error());
         }
         $m->set_charset('utf8mb4');
+        require_once dirname(__DIR__, 2) . '/includes/db_sql_mode.php';
+        dbUseAppSqlMode($m);
 
         return $m;
     }
