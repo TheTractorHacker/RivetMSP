@@ -252,20 +252,27 @@ function updateNewerDatabaseProblem(string $current, string $dir): string
         . 'Install the beta branch, or a newer release, then run the database update again.';
 }
 
-/** The check made before the first database step: database server, PHP and database privileges. '' when the update may run. */
-function updatePreflight(mysqli $db, string $dir, bool $composer): string
+/** updateNewerDatabaseProblem() for the connected database; '' when its version cannot be read (nothing to compare). */
+function updateNewerDatabaseProblemIn(mysqli $db, string $dir): string
 {
-    // Older code must not run against a newer database. There is nothing to go back to from here: the way out is newer code.
     try {
         $row = mysqli_fetch_row(mysqli_query($db, 'SELECT config_current_database_version FROM settings LIMIT 1'));
     } catch (\Throwable $e) {
-        $row = null;   // no readable version: nothing to compare
-    }
-    if (($newer = updateNewerDatabaseProblem((string) ($row[0] ?? ''), $dir)) !== '') {
-        return $newer;
+        return '';
     }
 
+    return updateNewerDatabaseProblem((string) ($row[0] ?? ''), $dir);
+}
+
+/** The check made before the first database step: database server, PHP and database privileges. '' when the update may run. */
+function updatePreflight(mysqli $db, string $dir, bool $composer): string
+{
+    $newer = updateNewerDatabaseProblemIn($db, $dir);
     $problems = array_filter([dbEngineProblem($db), updatePhpProblem($dir), dbPrivilegeProblem($db)]);
+    // Older code must not run against a newer database. There is nothing to go back to from here: the way out is newer code.
+    if ($newer !== '') {
+        return $newer;
+    }
     if (!$problems) {
         return '';
     }
