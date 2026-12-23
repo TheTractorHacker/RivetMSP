@@ -11,7 +11,7 @@ printf '#!/usr/bin/env bash\necho "systemd-run $*" >> "%s/log"\n[[ -e "%s/run.fa
 chmod +x "$T/bin/"*; export PATH="$T/bin:$PATH"
 reload() { rm -f "$T/log"; bash -c 'source "$1/deploy/lib/common.sh"; eval "$(sed -n "/^reload_php_fpm() {/,/^}/p" "$1/deploy/update.sh")"; php_fpm_unit() { echo php8.5-fpm; }; DEFERRED_RELOAD="$2"; reload_php_fpm' _ "$ROOT" "$1" >/dev/null 2>&1; }
 
-reload 1; grep -qE '^systemd-run .*--on-active=[0-9]+s .*systemctl reload php8\.5-fpm$' "$T/log" && ! grep -q '^systemctl reload' "$T/log" && ok "from the web page: the reload is scheduled, not run now" || bad "deferred: $(cat "$T/log" 2>/dev/null)"
+reload 1; grep -qE '^systemd-run .*--on-active=[0-9]+s .*systemctl reload .*logger .* sh php8\.5-fpm$' "$T/log" && ! grep -q '^systemctl reload' "$T/log" && ok "from the web page: the reload is scheduled, not run now" || bad "deferred: $(cat "$T/log" 2>/dev/null)"
 touch "$T/run.fails"; reload 1; rm "$T/run.fails"; grep -q '^systemctl reload php8.5-fpm$' "$T/log" && ok "when scheduling fails the reload runs now" || bad "fallback: $(cat "$T/log")"
 reload 0; grep -q '^systemctl reload php8.5-fpm$' "$T/log" && ! grep -q '^systemd-run' "$T/log" && ok "by hand: the reload runs now, as before" || bad "by hand: $(cat "$T/log")"
 

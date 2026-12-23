@@ -65,6 +65,19 @@ function rivetUpdateRememberStart(string $file): void
     }
 }
 
+/** The file is in web-writable uploads/: only a regular file is read, and opening never waits (a named pipe there would hang the request). */
+function rivetUpdateReadStart(string $file): ?int
+{
+    if (is_link($file) || !is_file($file) || !($h = @fopen($file, 'rbn'))) {
+        return null;
+    }
+    $stat = fstat($h);
+    $value = $stat !== false && ($stat['mode'] & 0170000) === 0100000 ? (int) fread($h, 20) : 0;
+    fclose($h);
+
+    return $value ?: null;
+}
+
 function rivetUpdateLockName(mysqli $mysqli): string
 {
     $db = (string) (mysqli_query($mysqli, 'SELECT DATABASE()')->fetch_row()[0] ?? '');
@@ -82,7 +95,7 @@ function rivetUpdateBusy(mysqli $mysqli, string $appDir, ?string $runDir = null)
     $name = rivetUpdateLockName($mysqli);
     $free = mysqli_query($mysqli, "SELECT IS_FREE_LOCK('$name')")->fetch_row()[0] ?? null;
 
-    return (string) $free === '1' ? null : rivetUpdateBusyMessage(((int) @file_get_contents(rivetUpdateSinceFile($appDir))) ?: null);
+    return (string) $free === '1' ? null : rivetUpdateBusyMessage(rivetUpdateReadStart(rivetUpdateSinceFile($appDir)));
 }
 
 /**
@@ -96,7 +109,7 @@ function rivetUpdateLockTake(mysqli $mysqli, string $appDir, bool $partOfRootRun
     }
     $name = rivetUpdateLockName($mysqli);
     if ((string) (mysqli_query($mysqli, "SELECT GET_LOCK('$name', 0)")->fetch_row()[0] ?? '') !== '1') {
-        return rivetUpdateBusyMessage(((int) @file_get_contents(rivetUpdateSinceFile($appDir))) ?: null);
+        return rivetUpdateBusyMessage(rivetUpdateReadStart(rivetUpdateSinceFile($appDir)));
     }
     rivetUpdateRememberStart(rivetUpdateSinceFile($appDir));
 

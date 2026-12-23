@@ -3,6 +3,7 @@
 // Run: bash tests/lib/with_scratch_db.sh php tests/msp_update_single_run.php
 if (getenv('RIVETMSP_TEST_DB') !== '1' || !preg_match('/scratch/i', (string) getenv('RIVETMSP_TEST_DB_NAME'))) { fwrite(STDERR, "scratch DB only\n"); exit(2); }
 require_once __DIR__ . '/lib/scratch_app.php';
+set_time_limit(120);
 require_once dirname(__DIR__) . '/includes/update_lock.php';
 $fail = 0; $ok = function (string $n, bool $c) use (&$fail) { echo ($c ? 'ok   ' : 'FAIL ') . $n . "\n"; $fail += $c ? 0 : 1; };
 mysqli_report(MYSQLI_REPORT_OFF);
@@ -33,6 +34,12 @@ file_put_contents($note, "999999999 1 " . time() . "\n");
 $c = $conn();
 $ok('the note of a finished or killed update is ignored', rivetUpdateLockTake($c, $dir, false, $run) === '');
 $c->close(); @unlink($note);
+
+// the start-time file sits in web-writable uploads/: a named pipe or a link there must not hang or mislead the check
+$since = rivetUpdateSinceFile($dir); @unlink($since); $h = $conn(); rivetUpdateLockTake($h, $dir, false, $run); @unlink($since); posix_mkfifo($since, 0666);
+$d2 = $conn(); $t0 = microtime(true); $msg = (string) rivetUpdateBusy($d2, $dir, $run);
+$ok('a named pipe there neither hangs the check nor gives a time', microtime(true) - $t0 < 2 && $msg === 'An update is already running. Nothing was done.');
+unlink($since); $d2->close(); $h->close();
 
 // update_cli.php and the browser's Update Database, with a database step waiting and another run holding the lock
 $version = static fn (): string => (string) $m->query('SELECT config_current_database_version FROM settings WHERE company_id = 1')->fetch_row()[0];

@@ -37,7 +37,7 @@ PHP_SOCK="/run/php/php${PHP_VERSION}-fpm.sock"
 # install.sh is run from inside an already-cloned checkout (see
 # provision_app_code). Both are near-universally preinstalled on Ubuntu, but
 # are listed explicitly so a minimal/container base image still works.
-REQUIRED_BASE_PACKAGES=(nginx mariadb-server redis-server certbot python3-certbot-nginx ufw fail2ban git composer openssl unattended-upgrades gettext-base rsync curl iproute2)
+REQUIRED_BASE_PACKAGES=(nginx mariadb-server redis-server certbot python3-certbot-nginx ufw fail2ban git composer openssl unattended-upgrades gettext-base rsync curl iproute2 acl)
 
 # php8.5-mysqli is not a real ondrej/php package name — mysqli/pdo_mysql
 # ship together in php8.5-mysql. php8.5-sodium does not exist either:
@@ -957,7 +957,7 @@ run_db_migrations() {
     info "Bringing the database schema up to date (scripts/update_cli.php --update_db)..."
     local i out
     for (( i = 1; i <= 200; i++ )); do
-        if ! out="$( cd "${APP_DIR}/scripts" && sudo -u www-data php update_cli.php --update_db 2>&1 )"; then
+        if ! out="$( cd "${APP_DIR}/scripts" && sudo -u www-data php update_cli.php --update_db 2>&1 9>&- )"; then
             warn "update_cli.php --update_db failed: ${out}"
             return 1
         fi

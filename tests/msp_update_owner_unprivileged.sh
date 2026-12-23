@@ -40,7 +40,7 @@ rules '(ALL) NOPASSWD: ALL'; : > "$T/app/scripts/update_cli.php"; rm -f "$T/sudo
 r="$(bash -c 'source "$1/deploy/lib/common.sh"; eval "$(sed -n "/^determine_owner() {/,/^}/p" "$1/deploy/update.sh")"; APP_DIR="$2"; determine_owner; echo PASSED' _ "$ROOT" "$T/app" 2>&1)"
 [[ "$r" != *PASSED* && ! -s "$T/sudo.log" ]] && ok "update.sh stops at determine_owner for a sudo-capable owner" || bad "update.sh went on: $r"
 # web-update.sh: the gate comes before the first command run as the owner
-g="$(grep -n '^require_unprivileged_owner' "$ROOT/deploy/web-update.sh" | head -1 | cut -d: -f1)"; s="$(grep -nE '^[^#]*sudo -u "\$\{OWNER\}"' "$ROOT/deploy/web-update.sh" | head -1 | cut -d: -f1)"
+g="$(grep -n '^require_unprivileged_owner' "$ROOT/deploy/web-update.sh" | head -1 | cut -d: -f1)"; s="$(grep -nE '^[^#]*as_code_owner "\$\{OWNER\}"' "$ROOT/deploy/web-update.sh" | head -1 | cut -d: -f1)"
 [[ -n "$g" && -n "$s" && "$g" -lt "$s" ]] && ok "web-update.sh checks the owner before running anything as it" || bad "web-update.sh order ($g / $s)"
 # install-web-update.sh refuses before it installs anything: with such an owner the helper would only break a working in-page update
 g="$(grep -n '^require_unprivileged_owner' "$ROOT/deploy/install-web-update.sh" | head -1 | cut -d: -f1)"; s="$(grep -n '^install -d' "$ROOT/deploy/install-web-update.sh" | head -1 | cut -d: -f1)"
