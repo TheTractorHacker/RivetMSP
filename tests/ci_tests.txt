@@ -420,3 +420,4 @@ tests/update_fpm_unit.sh
 tests/rmm_alert_text_followups.php
 tests/restore_upload_guard.php
 tests/restore_wizard_refuses.sh
+tests/restore_wizard_passphrase.sh
