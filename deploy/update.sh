@@ -317,9 +317,14 @@ ensure_settings_key() {
         body="$(sed -E -e "$2" "$1")"
         [[ -n "${body}" ]]
         tmp=""
-        trap "rm -f -- \"\${tmp}\"" EXIT
-        trap "exit 130" INT
-        trap "exit 143" TERM
+        # Stopped as root, this shell is signalled twice (the group, then runuser), and the second must not cut the removal short. So every
+        # trap first ignores further signals and removes the copy itself. PIPE is ignored: the log pipe dies with the same signal.
+        drop() { trap "" HUP INT TERM; [[ -z "${tmp}" ]] || rm -f -- "${tmp}"; }
+        trap "" PIPE
+        trap drop EXIT
+        trap "drop; exit 129" HUP
+        trap "drop; exit 130" INT
+        trap "drop; exit 143" TERM
         tmp="$(mktemp "${1%/*}/.config.php.XXXXXXXX")"
         printf "%s\n\n\$config_settings_enc_key = \047%s\047;\n" "${body}" "${key}" > "${tmp}"
         chgrp --reference="$1" -- "${tmp}"
