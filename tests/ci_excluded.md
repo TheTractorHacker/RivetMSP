@@ -28,3 +28,7 @@ Details are kept out of this public file.
 - `tests/security_msp_api_vault.php`
 - `tests/todo_page_http.php`
 - `tests/update_helper_mode.php`
+
+## Needs root in a disposable server container (1)
+
+- `tests/msp_restore_safety_backup.sh`

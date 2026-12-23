@@ -297,6 +297,8 @@ tests/msp_mrr_8.php
 tests/msp_mrr_9.php
 tests/msp_nav_manifest.php
 tests/msp_pdf_view_inline.php
+tests/msp_restore_input_checks.sh
+tests/restore_definer_rewrite.php
 tests/msp_restore_drill_schedule.php
 tests/msp_rmm_reason_labels.php
 tests/msp_rt1121_auth_11_vault_stepup.php
@@ -416,3 +418,6 @@ tests/security_wazuh_status_scratch.php
 tests/ticket_change_client_contacts.php
 tests/update_fpm_unit.sh
 tests/rmm_alert_text_followups.php
+tests/restore_upload_guard.php
+tests/restore_wizard_refuses.sh
+tests/restore_wizard_passphrase.sh

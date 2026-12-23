@@ -22,7 +22,7 @@ This release needs PHP 8.5 or newer (`composer.json`). `deploy/update.sh`, `scri
 
 **Install PHP 8.5 first.** A server's first update to this release runs its OLD update script, and nothing in the new release can stop it. On PHP 8.4 that update ends by saying everything was updated, but the site is down: every page answers "Composer detected issues in your platform". The database has not been touched and `update_cli.php --update_db` changes nothing. So before updating, run `php -v` and look at the site's `fastcgi_pass` socket; if either is below 8.5, do the steps below first. If it has already happened, either do the steps and run the update again, or put the previous code back as the app's owner: `git -C <app> checkout -- vendor/composer && git -C <app> reset --keep 'HEAD@{1}'` (check `git -C <app> reflog` shows the old release there), then reload PHP-FPM.
 
-The root-owned copy of the tooling in `/usr/local/lib/rivetmsp-deploy` is not refreshed by an update: re-run `deploy/install-web-update.sh` (or `deploy/install-trusted-tooling.sh`) after updating.
+The root-owned copy of the tooling in `/usr/local/lib/rivetmsp-deploy` is not refreshed by an update: the release notes say how to refresh it.
 
 As root, with `<app>` the install folder:
 
