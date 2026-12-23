@@ -166,7 +166,7 @@ $backup_local_only = \RivetMSP\Recovery\OffsiteStatus::localOnly($mysqli);
 
                     <hr>
 
-                    <div class="form-group mb-3">
+                    <div class="form-group mb-3" id="backup-passphrase">
                         <label class="text-muted small mb-1">Backup encryption passphrase <span class="text-danger">(required, 16+ characters)</span></label>
                         <input type="password" class="form-control form-control-sm" name="config_backup_passphrase"
                                autocomplete="new-password" minlength="16"

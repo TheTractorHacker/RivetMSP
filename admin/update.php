@@ -227,6 +227,7 @@ $render_check = static function (array $chk) use ($h, $pill, $check_kind, $check
                 foreach (glob($_SERVER['DOCUMENT_ROOT'] . '/backups/*.zip') ?: [] as $upd_bf) {
                     $upd_last_backup = max($upd_last_backup, (int) filemtime($upd_bf));
                 }
+                $upd_passphrase = mysqli_fetch_row(mysqli_query($mysqli, 'SELECT config_backup_passphrase FROM settings WHERE company_id = 1'))[0] ?? '';
                 $upd_backup_stale = !$upd_last_backup || $upd_last_backup < time() - 86400;
                 ?>
                 <label class="alert alert-secondary upd-backup mb-0 d-flex flex-nowrap align-items-start gap-2" for="updBackup">
@@ -244,6 +245,9 @@ $render_check = static function (array $chk) use ($h, $pill, $check_kind, $check
                         </span>
                     </span>
                 </label>
+                <?php if (strlen((string) decryptSetting($upd_passphrase)) < 16) { ?>
+                    <div class="alert alert-warning upd-backup mb-0 small" id="upd-passphrase-needed"><?= backupPassphraseNeededHtml() ?></div>
+                <?php } ?>
 
                 <div class="upd-actions mt-3">
                     <?php if ($db_update_pending) { ?>

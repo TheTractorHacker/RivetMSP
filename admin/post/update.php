@@ -38,6 +38,10 @@ function update_pre_backup(bool $reuseRecent = false): ?string {
         $result = build_backup($mysqli, 'manual', $BACKUP_DIR);
         logAction('System', 'Backup Save', "$session_name saved backup {$result['name']} to server before an update");
         backup_upload_to_s3($result['path'], $result['name']);
+    } catch (\BackupPassphraseRequired $e) {
+        logApp('Backup', 'error', 'Pre-update backup failed: ' . $e->getMessage());
+        require_once __DIR__ . '/../../includes/backup_warning.php';
+        return backupPassphraseNeededHtml();
     } catch (\Throwable $e) {
         logApp('Backup', 'error', 'Pre-update backup failed: ' . $e->getMessage());
         return 'The backup failed (' . htmlspecialchars(strtok($e->getMessage(), "\n"), ENT_QUOTES) . '), so the update was not run. Fix the problem, or turn off "Back up first" to update without a backup.';
