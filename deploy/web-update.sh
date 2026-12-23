@@ -46,28 +46,31 @@ NO_BACKUP="$(cfg NO_BACKUP_CONFIRMED)"
 REMOTE="$(cfg RELEASE_REMOTE)"; REMOTE="${REMOTE:-fork}"
 [[ "${APP_DIR}" == /* && -f "${APP_DIR}/scripts/update_cli.php" ]] || die "APP_DIR in ${CONF} is not an installed instance."
 
+take_update_lock "${APP_DIR}"
+
 OWNER="$(stat -c '%U' "${APP_DIR}/scripts/update_cli.php")"
+require_unprivileged_owner "${OWNER}"
 # MSP-DS-34 (RR2): the sudo rule lets the web user start this, and every git below runs as OWNER, so first refuse a repository the web user could have rigged.
 require_git_tree_trusted "${APP_DIR}" "${OWNER}"
-g() { sudo -u "${OWNER}" env "${RIVETMSP_GIT_SAFE_ENV[@]}" git -C "${APP_DIR}" "$@"; }
+g() { as_code_owner "${OWNER}" git -C "${APP_DIR}" "$@"; }
 
 if [[ -n "${BRANCH}" ]]; then
     current="$(g rev-parse --abbrev-ref HEAD)"
     if [[ "${current}" != "${BRANCH}" ]]; then
         announce "Release channel change: ${current} -> ${BRANCH}"
-        timeout 60 sudo -u "${OWNER}" env "${RIVETMSP_GIT_SAFE_ENV[@]}" git -C "${APP_DIR}" fetch "${REMOTE}" || die "git fetch ${REMOTE} failed."
+        as_code_owner "${OWNER}" timeout 60 git -C "${APP_DIR}" fetch "${REMOTE}" || die "git fetch ${REMOTE} failed."
         g rev-parse --verify --quiet "refs/remotes/${REMOTE}/${BRANCH}" >/dev/null || die "${REMOTE}/${BRANCH} does not exist."
         # forward only: never install older code
         g merge-base --is-ancestor HEAD "refs/remotes/${REMOTE}/${BRANCH}" || die "${REMOTE}/${BRANCH} does not contain the code this server runs; refusing to move to older code."
         # Before the checkout: the branch must run on this server's PHP.
         if grep -q "preflight" "${APP_DIR}/scripts/update_cli.php"; then
-            sudo -u "${OWNER}" env "${RIVETMSP_GIT_SAFE_ENV[@]}" php "${APP_DIR}/scripts/update_cli.php" --preflight="${REMOTE}/${BRANCH}" || die "Update stopped by the pre-update check (see above). Nothing was changed."
+            as_code_owner "${OWNER}" php "${APP_DIR}/scripts/update_cli.php" --preflight="${REMOTE}/${BRANCH}" || die "Update stopped by the pre-update check (see above). Nothing was changed."
         fi
         g checkout -B "${BRANCH}" --track "${REMOTE}/${BRANCH}" || die "Could not switch to ${BRANCH}."
     fi
 fi
 
-args=(--app-dir="${APP_DIR}")
+args=(--app-dir="${APP_DIR}" --deferred-reload)
 if [[ -n "${PASSPHRASE_FILE}" ]]; then args+=(--passphrase-file="${PASSPHRASE_FILE}")
 elif [[ "${NO_BACKUP}" == "1" ]]; then args+=(--no-backup-confirmed)
 else die "${CONF} sets neither PASSPHRASE_FILE nor NO_BACKUP_CONFIRMED=1; refusing to update without a backup decision."

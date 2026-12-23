@@ -28,6 +28,11 @@ $run = function (array $over = []) use ($root) {
 };
 $m = new mysqli('localhost', getenv('RIVETMSP_TEST_DB_USER'), getenv('RIVETMSP_TEST_DB_PASS'), getenv('RIVETMSP_TEST_DB_NAME'));
 
+// setup only writes into an empty database (or one it started on itself): empty the preloaded scratch schema
+$m->query('SET FOREIGN_KEY_CHECKS = 0');
+foreach ($m->query('SHOW FULL TABLES')->fetch_all(MYSQLI_NUM) as $t) { $m->query('DROP ' . ($t[1] === 'VIEW' ? 'VIEW' : 'TABLE') . " `$t[0]`"); }
+$m->query('SET FOREIGN_KEY_CHECKS = 1');
+
 // (b) a run that fails after config.php is written
 $out = $run(['user-name' => str_repeat('N', 400)]);
 $ok('(b) the failing run did not report completion', !str_contains($out, 'Setup complete!'));

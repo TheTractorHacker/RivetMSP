@@ -1498,7 +1498,7 @@ try {
  */
 try {
     $recovery_found = \RivetMSP\Recovery\RecoveryWatch::run($mysqli, dirname(__DIR__), (bool) $config_backup_auto_enabled, (bool) intval($settings_row['config_module_enable_rmm'] ?? 0));
-    if (($recovery_found['backup'] ?? 'ok') === 'stale' || ($recovery_found['sync'] ?? []) !== [] || in_array($recovery_found['drill'] ?? 'ok', ['stale'], true)) {
+    if (($recovery_found['backup'] ?? 'ok') === 'stale' || ($recovery_found['units'] ?? 'ok') !== 'ok' || ($recovery_found['sync'] ?? []) !== [] || in_array($recovery_found['drill'] ?? 'ok', ['stale'], true)) {
         echo gmdate('Y-m-d\TH:i:s\Z') . " cron: recovery watch found problems: " . json_encode($recovery_found) . "\n";
     }
 } catch (\Throwable $e) {

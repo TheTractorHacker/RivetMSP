@@ -26,7 +26,11 @@ function fmt_age(?int $ts): string {
 }
 $backup_passphrase_ready = strlen((string) $config_backup_passphrase) >= 16;
 $backup_ready = $backup_passphrase_ready;
+require_once "../includes/update_helper.php";
+echo updateHelperNotice(dirname(__DIR__));
 ?>
+
+<?php require_once __DIR__ . '/../includes/backup_warning.php'; echo backupWarningHtml($mysqli, dirname(__DIR__)); ?>
 
 <?php if (!$backup_passphrase_ready): ?>
 <div class="alert alert-danger" role="alert">
@@ -42,13 +46,13 @@ $s3_no_bucket = !empty($config_backup_s3_enabled) && empty($config_backup_s3_buc
 $backup_local_only = \RivetMSP\Recovery\OffsiteStatus::localOnly($mysqli);
 ?>
 <?php if ($s3_no_bucket && !$backup_local_only): ?>
-<div class="alert alert-info" role="status">
+<div class="alert alert-warning" role="status">
     <i class="fas fa-info-circle me-2"></i>Off-site copy is on, but no bucket is set. <a href="#remote-storage" class="alert-link">Off-site storage settings</a>.
 </div>
 <?php endif; ?>
 <?php if ($backup_local_only): ?>
-<div class="alert alert-info" role="status">
-    <i class="fas fa-info-circle me-2"></i><strong>Backups are only on this server.</strong>
+<div class="alert alert-warning" role="status">
+    <i class="fas fa-exclamation-triangle me-2"></i><strong>Backups are only on this server.</strong>
     No off-site copy has been made in the last <?= \RivetMSP\Recovery\OffsiteStatus::RECENT_DAYS ?> days.
     <?php if ($s3_no_bucket): ?>Off-site copy is on, but no bucket is set.<?php endif; ?>
     <a href="#remote-storage" class="alert-link">Off-site storage settings</a>.
@@ -164,7 +168,7 @@ $backup_local_only = \RivetMSP\Recovery\OffsiteStatus::localOnly($mysqli);
 
                     <hr>
 
-                    <div class="form-group mb-3">
+                    <div class="form-group mb-3" id="backup-passphrase">
                         <label class="text-muted small mb-1">Backup encryption passphrase <span class="text-danger">(required, 16+ characters)</span></label>
                         <input type="password" class="form-control form-control-sm" name="config_backup_passphrase"
                                autocomplete="new-password" minlength="16"

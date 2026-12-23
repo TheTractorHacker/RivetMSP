@@ -32,6 +32,7 @@ unset _rv_v
 #                               flag, this script refuses to run at all.
 #
 # Options:
+#   --ignore-lock                Skip the database update lock (see --help); logged.
 #   --unattended                 Cron-friendly mode: see setup_logging()
 #                               below for exactly what this changes.
 #   --help                       Show this help and exit.
@@ -60,6 +61,15 @@ UNATTENDED=0
 # Populated later in main() by determine_owner().
 OWNER=""
 
+# 1 when the web page started this run (deploy/web-update.sh): the PHP-FPM reload must not cut the request that is waiting for it.
+DEFERRED_RELOAD=0
+
+# 1 with --ignore-lock: go ahead although the database says an update is running (that lock can be held by anything with the app's database
+# account; the root lock of this script cannot, and is never ignored).
+IGNORE_LOCK=0
+# Extra arguments and environment for the update_cli.php steps of this run.
+CLI_LOCK_ARGS=()
+
 print_help() {
     cat <<'EOF'
 RivetMSP — safe update wrapper
@@ -79,6 +89,11 @@ Backup (pass exactly one; the script refuses to run with neither):
                               recent backup from elsewhere.
 
 Options:
+  --ignore-lock                Start although the database says an update is already
+                              running. Use it only when you know no Update page,
+                              update.sh or update_cli.php run is active (for example
+                              another program holds that lock). It never skips the lock
+                              that stops a second update.sh, and its use is logged.
   --unattended                 Cron-friendly: output goes to
                               /var/log/itflow-update.log only, not the
                               terminal (there usually isn't one). Without
@@ -101,6 +116,8 @@ parse_args() {
             --passphrase-file=*)     PASSPHRASE_FILE="${arg#*=}" ;;
             --no-backup-confirmed)   NO_BACKUP_CONFIRMED=1 ;;
             --unattended)             UNATTENDED=1 ;;
+            --deferred-reload)       DEFERRED_RELOAD=1 ;;
+            --ignore-lock)           IGNORE_LOCK=1 ;;
             --help|-h)
                 print_help
                 exit 0
@@ -150,6 +167,19 @@ setup_logging() {
     fi
 }
 
+# check_app_lock(): refuse while Update Database or update_cli.php runs (includes/update_lock.php). Skipped on an update_cli.php too old to know.
+check_app_lock() {
+    grep -q "lock_check" "${APP_DIR}/scripts/update_cli.php" || return 0
+    if [[ "${IGNORE_LOCK}" -eq 1 ]]; then
+        warn "--ignore-lock: not checking the database update lock."
+        logger -t rivetmsp-deploy -p user.warning "update.sh --ignore-lock: the database update lock was skipped for ${APP_DIR}" 2>/dev/null || true
+        CLI_LOCK_ARGS=(--ignore_lock)
+        return 0
+    fi
+    as_code_owner "${OWNER}" RIVETMSP_UPDATE_RUN=1 php "${APP_DIR}/scripts/update_cli.php" --lock_check \
+        || die "Not starting the update (see above). If you know no update is running, start it again with --ignore-lock."
+}
+
 # run_pre_update_backup(): implements the mandatory-backup-or-explicit-
 # opt-out gate. validate_args() already guarantees exactly one of
 # PASSPHRASE_FILE / NO_BACKUP_CONFIRMED is set by the time this runs.
@@ -173,6 +203,7 @@ run_pre_update_backup() {
 determine_owner() {
     OWNER="$(stat -c '%U' "${APP_DIR}/scripts/update_cli.php")"
     [[ -n "${OWNER}" ]] || die "Could not determine the owner of ${APP_DIR}/scripts/update_cli.php via stat."
+    require_unprivileged_owner "${OWNER}"
     info "scripts/update_cli.php is owned by '${OWNER}'; running update_cli.php and composer as that user (sudo -u ${OWNER})."
     # MSP-DS-34 (RR2): git, update_cli.php and composer run as OWNER; refuse unless the repository cannot have been written by anyone else.
     require_git_tree_trusted "${APP_DIR}" "${OWNER}"
@@ -180,19 +211,19 @@ determine_owner() {
 
 run_git_pull() {
     local before_hash after_hash
-    before_hash="$(sudo -u "${OWNER}" env "${RIVETMSP_GIT_SAFE_ENV[@]}" git -C "${APP_DIR}" rev-parse --short HEAD 2>/dev/null || echo unknown)"
+    before_hash="$(as_code_owner "${OWNER}" git -C "${APP_DIR}" rev-parse --short HEAD 2>/dev/null || echo unknown)"
 
     # vendor/composer/* is build output that this script regenerates below (composer install --optimize-autoloader),
     # and Composer writes the project's current git commit into installed.php, so it differs after every run.
     # Restore the tracked copies first so a dirty tree can never block the pull.
-    sudo -u "${OWNER}" env "${RIVETMSP_GIT_SAFE_ENV[@]}" git -C "${APP_DIR}" checkout -- vendor/composer 2>/dev/null || true
+    as_code_owner "${OWNER}" git -C "${APP_DIR}" checkout -- vendor/composer 2>/dev/null || true
 
     announce "Running scripts/update_cli.php --update (git pull) as ${OWNER}."
-    if ! sudo -u "${OWNER}" env "${RIVETMSP_GIT_SAFE_ENV[@]}" php "${APP_DIR}/scripts/update_cli.php" --update; then
+    if ! as_code_owner "${OWNER}" RIVETMSP_UPDATE_RUN=1 php "${APP_DIR}/scripts/update_cli.php" --update "${CLI_LOCK_ARGS[@]}"; then
         die "scripts/update_cli.php --update failed (see its output above). Database migrations were NOT run."
     fi
 
-    after_hash="$(sudo -u "${OWNER}" env "${RIVETMSP_GIT_SAFE_ENV[@]}" git -C "${APP_DIR}" rev-parse --short HEAD 2>/dev/null || echo unknown)"
+    after_hash="$(as_code_owner "${OWNER}" git -C "${APP_DIR}" rev-parse --short HEAD 2>/dev/null || echo unknown)"
     if [[ "${before_hash}" == "${after_hash}" ]]; then
         info "Code unchanged (still at ${after_hash})."
     else
@@ -209,7 +240,7 @@ run_preflight() {
         return 0
     fi
     announce "Checking that this server can take the incoming release."
-    if ! sudo -u "${OWNER}" env "${RIVETMSP_GIT_SAFE_ENV[@]}" php "${APP_DIR}/scripts/update_cli.php" --preflight; then
+    if ! as_code_owner "${OWNER}" php "${APP_DIR}/scripts/update_cli.php" --preflight; then
         die "Update stopped by the pre-update check (see above). No app file and no database was changed."
     fi
 }
@@ -235,7 +266,7 @@ ensure_settings_key() {
 
 run_db_migrations() {
     announce "Running scripts/update_cli.php --update_db as ${OWNER}."
-    if ! sudo -u "${OWNER}" env "${RIVETMSP_GIT_SAFE_ENV[@]}" php "${APP_DIR}/scripts/update_cli.php" --update_db; then
+    if ! as_code_owner "${OWNER}" RIVETMSP_UPDATE_RUN=1 php "${APP_DIR}/scripts/update_cli.php" --update_db "${CLI_LOCK_ARGS[@]}"; then
         die "scripts/update_cli.php --update_db failed (see its output above). Code was already updated by the previous step — the database schema may now be behind the code. Investigate before running the app."
     fi
 }
@@ -251,7 +282,7 @@ run_composer_install() {
     fi
 
     announce "Running composer install as ${OWNER}."
-    if ! sudo -u "${OWNER}" env "${RIVETMSP_GIT_SAFE_ENV[@]}" bash -c "cd '${APP_DIR}' && composer install --no-dev --optimize-autoloader --no-interaction"; then
+    if ! as_code_owner "${OWNER}" bash -c "cd '${APP_DIR}' && composer install --no-dev --optimize-autoloader --no-interaction"; then
         die "composer install failed (see its output above). Code and database are already updated — PHP dependencies may now be out of sync with the code. Investigate before running the app."
     fi
     success "composer dependencies refreshed."
@@ -272,7 +303,7 @@ sync_rmm_postgres_cli_scripts() {
         return 0   # an older checkout, or an edition without this script: nothing to do
     fi
     announce "Restoring the RMM PostgreSQL operator scripts rivet-core's dist install strips (github.com/TheTractorHacker/rivet-core#90)."
-    if sudo -u "${OWNER}" env "${RIVETMSP_GIT_SAFE_ENV[@]}" bash "${sync_script}"; then
+    if as_code_owner "${OWNER}" bash "${sync_script}"; then
         success "RMM PostgreSQL operator scripts restored."
     else
         warn "scripts/vendor-fixups/sync-rmm-postgres-cli-scripts.sh failed (see its output above). If this install uses the PostgreSQL RMM data store, run it by hand before relying on Administration > RMM > Data store > Migrate data."
@@ -289,6 +320,15 @@ reload_php_fpm() {
     if ! unit="$(php_fpm_unit)"; then
         # Fail loudly: skipping here is how opcache kept serving the old code after an update on a source-built PHP.
         die "No active PHP-FPM unit found (tried php<full version>-fpm, then php<major.minor>-fpm). The code and database are updated, but PHP is still serving old bytecode: reload the unit by hand (systemctl reload php8.5.12-fpm) and fix the unit name this script looks for."
+    fi
+    if [[ "${DEFERRED_RELOAD:-0}" -eq 1 ]]; then
+        # A reload ends the PHP workers, including the one holding the Update page's request. A separate unit does it once the answer is out.
+        if command_exists systemd-run && systemd-run --quiet --collect --on-active=20s --timer-property=AccuracySec=1s \
+            sh -c 'systemctl reload "$1" || logger -t rivetmsp-deploy -p user.err "deferred reload of $1 failed: PHP may still serve the old code"' sh "${unit}"; then
+            success "${unit} will be reloaded in 20 seconds."
+            return 0
+        fi
+        warn "Could not schedule the reload; reloading now. The page may show a gateway error although the update finished."
     fi
     announce "Reloading ${unit} to drop any opcache-cached pre-update bytecode."
     systemctl reload "${unit}" || die "systemctl reload ${unit} failed: PHP is still serving old bytecode."
@@ -308,7 +348,9 @@ main() {
     # determine_owner() and read by every run_*() step below — same
     # single-script "populated later in main()" convention install.sh uses
     # for DB_PASSWORD, not a scoping accident.
+    take_update_lock "${APP_DIR}"
     determine_owner
+    check_app_lock
     ensure_updater_remote "${APP_DIR}" "${OWNER}"
     run_preflight
     run_pre_update_backup
@@ -322,6 +364,7 @@ main() {
     reload_php_fpm
 
     success "=== Update complete for ${APP_DIR} ==="
+    warn_units_from_app "${APP_DIR}"
 }
 
 main "$@"

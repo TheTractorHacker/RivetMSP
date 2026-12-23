@@ -26,4 +26,7 @@ Details are kept out of this public file.
 - `tests/rmm_asset_lifecycle.php`
 - `tests/rmm_policy_page_http.php`
 - `tests/todo_page_http.php`
-- `tests/update_helper_mode.php`
+
+## Needs root in a disposable server container (1)
+
+- `tests/msp_restore_safety_backup.sh`

@@ -1,5 +1,10 @@
 <?php
 
+// Pages connect from config.php and then load this file, so the connection gets its SQL mode here (includes/db_sql_mode.php).
+require_once __DIR__ . '/includes/db_sql_mode.php';
+if (isset($mysqli) && $mysqli instanceof mysqli) {
+    dbUseAppSqlMode($mysqli);
+}
 require_once __DIR__ . '/includes/branding.php';
 $config_app_name = appDisplayName($config_app_name ?? null);
 
