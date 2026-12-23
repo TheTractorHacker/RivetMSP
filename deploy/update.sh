@@ -272,6 +272,21 @@ run_preflight() {
     fi
 }
 
+# remove_config_leftovers(): a temporary copy of config.php (.config.php. and 8 letters or digits; earlier releases of restore.sh left PHP's
+# tempnam() names, 6 or, from PHP 8.5, 19) stays behind when its writer is killed outright, and it holds the same secrets. Only those names, only plain files in the application
+# folder, and only after an hour, so none that is being written. Removed by an unprivileged account, never by root.
+remove_config_leftovers() {
+    local user
+    for user in "$(rivetmsp_web_user "${APP_DIR}" 2>/dev/null || true)" "${OWNER}"; do
+        [[ -n "${user}" && "${user}" != "root" ]] && as_web_user "${user}" test -w "${APP_DIR}" || continue
+        as_web_user "${user}" find "${APP_DIR}/." -maxdepth 1 -type f -regextype posix-extended \
+            -regex '.*/\.config\.php\.([A-Za-z0-9]{6}|[A-Za-z0-9]{8}|[A-Za-z0-9]{19})' -mmin +60 -delete \
+            || warn "Could not remove old temporary copies of config.php (.config.php.*) in ${APP_DIR}; delete them by hand."
+        return 0
+    done
+    warn "No unprivileged account can write ${APP_DIR}; old temporary copies of config.php (.config.php.*) there were not looked for."
+}
+
 # ensure_settings_key(): an instance set up before the settings key existed has no $config_settings_enc_key in config.php, and the
 # database update that wraps stored secrets (2.6.79) leaves them as they are without one. Mint it here, once, before the migrations. An instance
 # that already has a key is never touched. Back config.php up with the key: it cannot be recovered.
@@ -293,15 +308,19 @@ ensure_settings_key() {
     [[ "${writer}" != "root" ]] || die "No unprivileged account can write ${cfg}; add \$config_settings_enc_key to it by hand."
     # Any empty definition goes first so the file never carries two. The key is passed on standard input, not on the command line.
     # The new file is written beside config.php and renamed over it only when complete, so a failed write (full disk, quota) changes nothing.
-    # It keeps config.php's group (the web server reads it through that) with mode 0640.
+    # The copy is private (0600) while it is written and gets config.php's group (the web server reads it through that) and mode 0640 just
+    # before the rename.
     printf '%s\n' "${key}" | as_web_user "${writer}" bash -c '
         set -e
         umask 077
         IFS= read -r key
         body="$(sed -E -e "$2" "$1")"
         [[ -n "${body}" ]]
-        tmp="$(mktemp "${1%/*}/.config.php.XXXXXXXX")"
+        tmp=""
         trap "rm -f -- \"\${tmp}\"" EXIT
+        trap "exit 130" INT
+        trap "exit 143" TERM
+        tmp="$(mktemp "${1%/*}/.config.php.XXXXXXXX")"
         printf "%s\n\n\$config_settings_enc_key = \047%s\047;\n" "${body}" "${key}" > "${tmp}"
         chgrp --reference="$1" -- "${tmp}"
         chmod 0640 -- "${tmp}"
@@ -406,6 +425,7 @@ main() {
     run_git_pull
     # Dependencies first (as RivetIT does): a migration step that needs a newer RivetCore skips itself until the package is present.
     run_composer_install
+    remove_config_leftovers
     ensure_settings_key
     run_db_migrations
     reload_php_fpm
