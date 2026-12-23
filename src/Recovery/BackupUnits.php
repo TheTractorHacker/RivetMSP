@@ -42,6 +42,29 @@ final class BackupUnits
         return $found;
     }
 
+    /**
+     * Jobs of THIS installation that the server installer switched off, because the server has a second installation under another account.
+     * Such a job only prints why and fails.
+     *
+     * @return list<string>
+     */
+    public static function switchedOff(string $appRoot, ?string $unitDir = null): array
+    {
+        // the installer writes the path with anything unusual replaced
+        $said = 'RivetMSP: not run. ' . preg_replace('~[^A-Za-z0-9._/-]~', '_', self::canonical($appRoot)) . ' belongs';
+        $found = [];
+        foreach (glob(($unitDir ?? self::$unitDir) . '/*.service') ?: [] as $unit) {
+            foreach (self::commands($unit) as $command) {
+                if (str_contains($command, $said)) {
+                    $found[] = $unit;
+                    break;
+                }
+            }
+        }
+
+        return $found;
+    }
+
     /** The ExecStart commands systemd would use: the unit, then its drop-ins in name order; an empty ExecStart= clears the list. */
     private static function commands(string $unit): array
     {
@@ -91,6 +114,11 @@ final class BackupUnits
         if ($units !== []) {
             $out[] = 'A scheduled backup job on this server still runs from the application folder, so it makes no backup: '
                 . implode(', ', $units) . '.';
+        }
+        $off = self::switchedOff($appRoot);
+        if ($off !== []) {
+            $out[] = 'Scheduled backups of this installation are switched off (' . implode(', ', $off) . '): this server has a second installation '
+                . 'under another account. Run both under the same account, then run the server installer again.';
         }
         if (!BackupStatus::available($db)) {
             return $out;

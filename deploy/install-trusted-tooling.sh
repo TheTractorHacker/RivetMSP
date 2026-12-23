@@ -13,7 +13,7 @@
 # --web-user records the account application code is dropped to (root-owned /etc/rivetmsp/web-user.conf); without it an existing file is kept.
 set -euo pipefail
 DEST="/usr/local/lib/rivetmsp-deploy"; WEB_USER=""; REPOINT=1
-for a in "$@"; do case "$a" in --dest=*) DEST="${a#*=}" ;; --web-user=*) WEB_USER="${a#*=}" ;; --no-repoint-units) REPOINT=0 ;; -h|--help) sed -n 2,13p "$0"; exit 0 ;; *) echo "unknown option: $a" >&2; exit 2 ;; esac; done
+for a in "$@"; do case "$a" in --dest=*) DEST="${a#*=}" ;; --web-user=*) WEB_USER="${a#*=}" ;; --no-repoint-units) REPOINT=0 ;; --refuse-other-jobs) REFUSE_OTHER_JOBS=1 ;; -h|--help) sed -n 2,13p "$0"; exit 0 ;; *) echo "unknown option: $a" >&2; exit 2 ;; esac; done
 [[ "${EUID}" -eq 0 || "${RIVETMSP_TRUST_TEST_NONROOT:-}" == "1" ]] || { echo "Run as root." >&2; exit 1; }
 SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=./lib/common.sh
@@ -44,4 +44,5 @@ if (( REPOINT )); then
     have_user=0
     ( rivetmsp_web_user "" ) >/dev/null 2>&1 && have_user=1
     repoint_backup_units "${DEST}" "${have_user}" || exit 1
+    report_other_jobs
 fi

@@ -21,6 +21,7 @@ for arg in "$@"; do
         --web-user=*) WEB_USER="${arg#*=}" ;;
         --passphrase-file=*) PASSPHRASE_FILE="${arg#*=}" ;;
         --no-backup-confirmed) NO_BACKUP=1 ;;
+        --refuse-other-jobs) REFUSE_OTHER_JOBS=1 ;;
         *) die "Unknown option: ${arg}" ;;
     esac
 done
@@ -57,3 +58,4 @@ visudo -cf "${TMP}" >/dev/null || { rm -f "${TMP}"; die "The generated sudoers r
 install -m 0440 -o root -g root "${TMP}" "${RULE}"; rm -f "${TMP}"
 repoint_backup_units "${DEST}" 1   # scheduled backups must run this copy too
 success "Installed ${DEST}, /etc/rivetmsp/web-update.conf and ${RULE}. Administration > Update > Update App now runs through it."
+report_other_jobs
