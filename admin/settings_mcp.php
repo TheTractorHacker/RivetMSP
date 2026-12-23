@@ -456,21 +456,21 @@ $write_pending = $write_ready ? (new \RivetMSP\Mcp\PendingActions($mysqli))->pen
     include fastcgi_params;
     fastcgi_param SCRIPT_FILENAME $document_root/mcp_server/index.php;
     fastcgi_param SCRIPT_NAME /mcp_server/index.php;
-    fastcgi_pass unix:/run/php/php8.4-fpm.sock;   # use your site's PHP-FPM socket
+    fastcgi_pass unix:/run/php/php<?= PHP_MAJOR_VERSION . '.' . PHP_MINOR_VERSION ?>-fpm.sock;   # use your site's PHP-FPM socket
     fastcgi_buffering off;
 }
 location = /.well-known/oauth-protected-resource {
     include fastcgi_params;
     fastcgi_param SCRIPT_FILENAME $document_root/mcp_server/index.php;
     fastcgi_param SCRIPT_NAME /mcp_server/index.php;
-    fastcgi_pass unix:/run/php/php8.4-fpm.sock;
+    fastcgi_pass unix:/run/php/php<?= PHP_MAJOR_VERSION . '.' . PHP_MINOR_VERSION ?>-fpm.sock;
 }
 # Only for the built-in sign-in (RFC 8414 metadata):
 location = /.well-known/oauth-authorization-server {
     include fastcgi_params;
     fastcgi_param SCRIPT_FILENAME $document_root/mcp_server/index.php;
     fastcgi_param SCRIPT_NAME /mcp_server/index.php;
-    fastcgi_pass unix:/run/php/php8.4-fpm.sock;
+    fastcgi_pass unix:/run/php/php<?= PHP_MAJOR_VERSION . '.' . PHP_MINOR_VERSION ?>-fpm.sock;
 }</pre>
             </div>
             <p class="text-muted small mt-2 mb-0">This RivetMSP install does not ship <code>mcp_server/</code> yet (the read-only MCP resource server, the part that actually answers tool calls): this page configures the OAuth/administration side only. The routes above have no effect until that script is added.</p>

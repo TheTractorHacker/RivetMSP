@@ -60,6 +60,8 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=./lib/common.sh
 source "${SCRIPT_DIR}/lib/common.sh"
+# shellcheck source=./lib/restore_guard.sh
+source "${SCRIPT_DIR}/lib/restore_guard.sh"
 
 LOG_FILE="/var/log/itflow-restore.log"
 
@@ -72,6 +74,7 @@ SETTINGS_KEY_FILE=""
 KEY_FILE_RESTORE=""
 KEY_FILE_DEST="/etc/rivetmsp/keys.json"
 CONFIRM_RESTORE=0
+CONFIRM_DATABASE=""
 NO_PRE_RESTORE_BACKUP_CONFIRMED=0
 UNATTENDED=0
 
@@ -108,6 +111,8 @@ Required:
                               the target database and uploads/ entirely.
 
 Options:
+  --confirm-database=<name>   Needed when the target database holds data and is not marked as this
+                              installation's own (the script asks for the name when run by hand).
   --key-file=<path>           Offline copy of the Core crypto key file (keys.json). Installed at
                               --key-file-dest (default /etc/rivetmsp/keys.json), 0640. The archive never
                               contains it: keep it apart from the dump and the passphrase.
@@ -149,6 +154,7 @@ parse_args() {
             --key-file=*)             KEY_FILE_RESTORE="${arg#*=}" ;;
             --key-file-dest=*)        KEY_FILE_DEST="${arg#*=}" ;;
             --confirm-restore)         CONFIRM_RESTORE=1 ;;
+            --confirm-database=*)      CONFIRM_DATABASE="${arg#*=}" ;;
             --no-pre-restore-backup-confirmed) NO_PRE_RESTORE_BACKUP_CONFIRMED=1 ;;
             --unattended)               UNATTENDED=1 ;;
             --help|-h)
@@ -187,6 +193,7 @@ validate_args() {
 
     command_exists openssl || die "openssl is required to decrypt --backup but is not on PATH."
     command_exists mysql || die "The mysql client is required to import the database dump but is not on PATH."
+    mysql_require_sandbox
     command_exists rsync || die "rsync is required to restore uploads/ but is not on PATH. Install it: apt-get install rsync"
 }
 
@@ -204,6 +211,12 @@ setup_logging() {
 # run_pre_restore_backup(): same mandatory-safety-net idiom update.sh uses
 # for updates — this is the same kind of destructive step, so it gets the
 # same "back up first, or make the operator explicitly opt out" gate.
+# The chosen archive as it was when the run started (size and SHA-256).
+BACKUP_FINGERPRINT=""
+backup_fingerprint() {
+    printf '%s %s' "$(stat -c '%s' -- "${BACKUP_FILE}" 2>/dev/null)" "$(sha256sum -- "${BACKUP_FILE}" 2>/dev/null | cut -d' ' -f1)"
+}
+
 run_pre_restore_backup() {
     if [[ "${NO_PRE_RESTORE_BACKUP_CONFIRMED}" -eq 1 ]]; then
         warn "Proceeding WITHOUT a pre-restore safety backup (--no-pre-restore-backup-confirmed was passed). ${APP_DIR}'s current data is about to be overwritten with no way back except --backup itself."
@@ -211,9 +224,11 @@ run_pre_restore_backup() {
     fi
 
     announce "Taking a safety backup of ${APP_DIR}'s CURRENT state via deploy/backup.sh before overwriting anything."
-    if ! "${SCRIPT_DIR}/backup.sh" --app-dir="${APP_DIR}" --passphrase-file="${PASSPHRASE_FILE}"; then
+    if ! "${SCRIPT_DIR}/backup.sh" --app-dir="${APP_DIR}" --passphrase-file="${PASSPHRASE_FILE}" --no-retention; then
         die "Pre-restore safety backup failed (see deploy/backup.sh's output above). Aborting the restore entirely; ${APP_DIR} was NOT touched. Fix the backup failure, or re-run with --no-pre-restore-backup-confirmed if you accept the risk, and try again."
     fi
+    [[ "$(backup_fingerprint)" == "${BACKUP_FINGERPRINT}" ]] \
+        || die "${BACKUP_FILE} was removed or changed while the safety backup ran. Nothing was changed: the database and uploads/ are as they were. Put the archive back (for example outside ${APP_DIR}/backups) and run the restore again."
     success "Pre-restore safety backup completed successfully."
 }
 
@@ -252,9 +267,10 @@ decrypt_and_extract() {
     if ! tar -xzf "${combined}" -C "${EXTRACT_DIR}"; then
         die "tar extraction failed. ${BACKUP_FILE} may be corrupt, or --passphrase-file decrypted it into garbage (wrong passphrase can produce a file that 'looks' decrypted but isn't valid gzip)."
     fi
+    restore_refuse_links "${EXTRACT_DIR}"
 
     local -a sql_matches
-    mapfile -t sql_matches < <(find "${EXTRACT_DIR}" -maxdepth 1 -name '*.sql')
+    mapfile -t sql_matches < <(find "${EXTRACT_DIR}" -maxdepth 1 -type f -name '*.sql')
     if [[ "${#sql_matches[@]}" -eq 0 ]]; then
         die "No .sql file found inside ${BACKUP_FILE} after extraction — this doesn't look like a deploy/backup.sh archive."
     fi
@@ -348,17 +364,22 @@ load_settings_key_file() {
     success "Settings-encryption key read from ${path}$( [[ -n "${want_fp}" ]] && printf ' (fingerprint matches the backup)' ) - will apply it to config.php after import."
 }
 
+# client_file: a root-only mysql defaults file for the database in config.php, in DB_CLIENT_FILE.
+DB_CLIENT_FILE=""
+client_file() {
+    [[ -z "${DB_CLIENT_FILE}" ]] || return 0
+    DB_CLIENT_FILE="$(mktemp)"
+    chmod 600 "${DB_CLIENT_FILE}"
+    register_tmpfile "${DB_CLIENT_FILE}"
+    printf '[client]\nhost=%s\nuser=%s\npassword=%s\n' "${DB_HOST}" "${DB_USER}" "${DB_PASS}" > "${DB_CLIENT_FILE}"
+}
+
 import_database() {
-    local defaults_file
-    defaults_file="$(mktemp)"
-    chmod 600 "${defaults_file}"
-    register_tmpfile "${defaults_file}"
-    cat > "${defaults_file}" <<EOF
-[client]
-host=${DB_HOST}
-user=${DB_USER}
-password=${DB_PASS}
-EOF
+    client_file
+    local defaults_file="${DB_CLIENT_FILE}"
+
+    restore_check_sql "${defaults_file}" "${SQL_FILE}" "${DB_NAME}"
+    restore_require_import_rights "${defaults_file}" "${SQL_FILE}" "${DB_NAME}"
 
     # DROP + CREATE the whole database first, rather than importing the dump
     # straight into whatever's already there. mysqldump's own per-table DROP
@@ -369,12 +390,14 @@ EOF
     # already holds CREATE/DROP on this one database (see install.sh's
     # provision_database), so this doesn't need any wider privilege.
     announce "Dropping and recreating database '${DB_NAME}' before importing $(basename "${SQL_FILE}") — this removes ANY existing table, not just ones the dump also contains."
-    if ! mysql --defaults-extra-file="${defaults_file}" -e "DROP DATABASE IF EXISTS \`${DB_NAME}\`; CREATE DATABASE \`${DB_NAME}\`;"; then
+    if ! mysql --defaults-file="${defaults_file}" -e "DROP DATABASE IF EXISTS \`${DB_NAME}\`; CREATE DATABASE \`${DB_NAME}\`;"; then
         die "Failed to drop/recreate database '${DB_NAME}' (see mysql's output above). Nothing was imported — ${APP_DIR}'s previous database is untouched (or recoverable from the safety backup taken above)."
     fi
 
+    restore_mark_database "${defaults_file}" "${DB_NAME}" "${INSTALLATION_ID}"
+
     announce "Importing $(basename "${SQL_FILE}") into the now-empty database '${DB_NAME}'."
-    if ! mysql --defaults-extra-file="${defaults_file}" "${DB_NAME}" < "${SQL_FILE}"; then
+    if ! restore_import_sql "${defaults_file}" "${DB_NAME}" "${SQL_FILE}"; then
         if [[ "${NO_PRE_RESTORE_BACKUP_CONFIRMED}" -eq 1 ]]; then
             die "Database import failed partway through (see mysql's output above). '${DB_NAME}' is now empty or partially restored, and no pre-restore safety backup was taken. Investigate manually before running the app."
         else
@@ -392,6 +415,10 @@ restore_uploads() {
     fi
 
     announce "Replacing ${APP_DIR}/uploads with the backup's uploads/ (rsync --delete — anything added since the backup that isn't in it will be removed)."
+    # A link put in the place of uploads/ is followed only to a folder of the web user's own (a data volume), never anywhere else.
+    if [[ -L "${APP_DIR}/uploads" && "$(stat -Lc '%U' "${APP_DIR}/uploads" 2>/dev/null)" != "www-data" ]]; then
+        die "${APP_DIR}/uploads is a link to a folder that does not belong to www-data, so nothing is copied into it. The database has already been imported; fix uploads/ and run the restore again."
+    fi
     mkdir -p "${APP_DIR}/uploads"
     if ! rsync -a --delete "${src_uploads}/" "${APP_DIR}/uploads/"; then
         die "rsync failed while restoring uploads/. The database has already been imported at this point — investigate the uploads/ mismatch manually."
@@ -507,12 +534,15 @@ main() {
 
     info "=== RivetMSP restore starting: ${BACKUP_FILE} -> ${APP_DIR} ==="
 
+    BACKUP_FINGERPRINT="$(backup_fingerprint)"
     read_app_config "${APP_DIR}"
     # The key file backup.sh writes next to the archive is used automatically unless one was named.
     if [[ -z "${SETTINGS_KEY_FILE}" && -f "${BACKUP_FILE%.tar.gz.enc}.settings-key" ]]; then
         SETTINGS_KEY_FILE="${BACKUP_FILE%.tar.gz.enc}.settings-key"
         info "Found the settings-key file next to the archive: ${SETTINGS_KEY_FILE}"
     fi
+    client_file
+    restore_require_own_database "${DB_CLIENT_FILE}" "${DB_NAME}" "${INSTALLATION_ID}" "${CONFIRM_DATABASE}" "${UNATTENDED}"
     run_pre_restore_backup
     decrypt_and_extract
     read_manifest
