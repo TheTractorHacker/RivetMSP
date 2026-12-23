@@ -382,6 +382,10 @@ tests/msp_ticket_attachment_scope.php
 tests/msp_ticket_attachment_serve_core.php
 tests/prefix_apostrophe_http.php
 tests/api_client_access_http.php
+tests/security_msp_api_vault.php
+tests/security_wazuh_bulk_http.php
+tests/security_wazuh_flow_http.php
+tests/security_wazuh_rc91_http.php
 tests/client_limit_rows_http.php
 tests/rmm_alert_ticket_text.php
 tests/rmm_asset_panel_lazy_trends.php

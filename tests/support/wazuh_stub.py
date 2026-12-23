@@ -18,7 +18,7 @@ class H(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.headers.get('Authorization') != 'Bearer aaa.bbb.ccc': return self.send(401, {'error': 'auth'})
         p = self.path.split('?')[0]
-        if p == '/': return self.send(200, {'data': {'api_version': 'v4.9.0'}})
+        if p == '/': return self.send(200, {'data': {'api_version': sys.argv[5] if len(sys.argv) > 5 else 'v4.9.0'}})
         if p == '/agents/summary/status': return self.send(200, {'data': {'connection': {'active': 1, 'disconnected': 1, 'total': 2}}})
         if p == '/agents': return self.send(200, {'data': {'affected_items': AGENTS, 'total_affected_items': len(AGENTS)}})
         if p == '/groups': return self.send(200, {'data': {'affected_items': [{'name': 'default', 'count': 2}], 'total_affected_items': 1}})
