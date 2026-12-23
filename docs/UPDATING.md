@@ -48,6 +48,8 @@ Refresh the tools as described under [Who owns the application folder](#who-owns
 
 Then start the backup unit once (`systemctl start <unit>.service`) and check that Admin > Backup shows the run.
 
+Also from 26.10.53 or earlier: the Update page's "Back up first" switch is new and on by default. Without a backup passphrase (Admin > Backup) Update Database stops and says so; set one first, or switch "Back up first" off for that update.
+
 ## PHP version
 
 This release needs PHP 8.5 or newer (`composer.json`). `deploy/update.sh`, `scripts/update_cli.php --update` / `--force_update` and Update App read the requirement from the incoming release and stop, before any app file or database change, when the command-line PHP or the PHP-FPM serving the site is older.
