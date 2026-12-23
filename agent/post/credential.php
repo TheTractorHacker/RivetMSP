@@ -79,7 +79,7 @@ if (isset($_POST['edit_credential'])) {
     }
 
     // Snapshot old values before update (for history tracking)
-    $old_row = mysqli_fetch_assoc(mysqli_query($mysqli, "SELECT credential_name, credential_description, credential_uri, credential_username, credential_password, credential_note, credential_rotation_due_at FROM credentials WHERE credential_id = $credential_id"));
+    $old_row = mysqli_fetch_assoc(mysqli_query($mysqli, "SELECT credential_name, credential_description, credential_uri, credential_username, credential_password, credential_otp_secret, credential_note, credential_rotation_due_at FROM credentials WHERE credential_id = $credential_id"));
     $old_name_h        = $old_row['credential_name'];
     $old_description_h = $old_row['credential_description'];
     $old_uri_h         = $old_row['credential_uri'];
@@ -87,6 +87,18 @@ if (isset($_POST['edit_credential'])) {
     $old_password_h    = decryptCredentialEntry($old_row['credential_password'], $credential_id, 'password');
     $old_note_h        = $old_row['credential_note'];
     $old_rotation_due_h = (string) $old_row['credential_rotation_due_at'];
+
+    // A value that can't be decrypted was shown as an empty field: an empty field keeps it.
+    if (trim($_POST['username']) === '' && (string) $old_row['credential_username'] !== '' && !is_string($old_username_h)) {
+        $username = mysqli_real_escape_string($mysqli, $old_row['credential_username']);
+    }
+    if (trim($_POST['password']) === '' && (string) $old_row['credential_password'] !== '' && !is_string($old_password_h)) {
+        $password = mysqli_real_escape_string($mysqli, $old_row['credential_password']);
+    }
+    $old_otp = (string) ($old_row['credential_otp_secret'] ?? '');
+    if (trim($_POST['otp_secret'] ?? '') === '' && $old_otp !== '' && decryptOtpSecret($old_otp, $credential_id) === '') {
+        $otp_secret = mysqli_real_escape_string($mysqli, $old_otp);
+    }
 
     // Determine if the password has actually changed (salt is rotated on all updates, so have to dencrypt both and compare)
     $current_password = $old_password_h;

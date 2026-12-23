@@ -3,6 +3,7 @@
 This file documents all notable changes made to ITFlow.
 
 ## [Unreleased]
+- **Forms keep a stored secret that can't be read** (its key is missing or it is damaged): software licence key, credential username, password and OTP secret, Comet webhook secret, login key. Saving with the field empty no longer overwrites it, and the form says so. An RMM Client ID and Secret pair that can't be read is replaced only when both are typed.
 - **Server tools:** no script in `deploy/` runs as root from a folder that another account can change. Run them from `/usr/local/lib/rivetmsp-deploy`, or from a fresh download (docs/UPDATING.md, "Running the server tools as root"). On-screen and documented commands now say so.
 - **Wazuh:** after the update, "Link all matching computers" (Administration > Security connections, To confirm) links every clear match at once, each one checked as usual.
 - **Before updating (Security module):** if the installer made this server, check that the database user may create views (see [docs/UPDATING.md](docs/UPDATING.md)). Update the server first and run Update Database, then update the endpoint agents. Until its agent is updated a computer keeps scanning, but its ClamAV findings read "unverified", quarantine is not offered and Linux ClamAV settings cannot be sent to it. Virus findings recorded before this update stay "unverified" until an updated agent scans again.

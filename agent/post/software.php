@@ -173,6 +173,11 @@ if (isset($_POST['edit_software'])) {
     assertSameClient('asset', array_diff(array_map('intval', (array) ($_POST['assets'] ?? [])), $sw_existing_assets), $client_id);
     assertSameClient('contact', array_diff(array_map('intval', (array) ($_POST['contacts'] ?? [])), $sw_existing_contacts), $client_id);
 
+    // a key that can't be read was shown as an empty field: empty keeps it
+    $stored_key = (string) (mysqli_fetch_row(mysqli_query($mysqli, "SELECT software_key FROM software WHERE software_id = $software_id"))[0] ?? '');
+    if (trim((string) ($_POST['key'] ?? '')) === '' && secUnreadable($stored_key)) {
+        $key = mysqli_real_escape_string($mysqli, $stored_key);
+    }
     mysqli_query($mysqli,"UPDATE software SET software_name = '$name', software_version = '$version', software_description = '$description', software_type = '$type', software_key = '$key', software_license_type = '$license_type', software_seats = $seats, software_purchase_reference = '$purchase_reference', software_purchase = $purchase, software_expire = $expire, software_notes = '$notes', software_vendor_id = $vendor WHERE software_id = $software_id");
     (new \RivetMSP\Links\VendorRoles($mysqli))->mirrorPrimary('software', $software_id, $old_primary_vendor);
 
