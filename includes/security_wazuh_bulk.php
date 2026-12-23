@@ -15,9 +15,9 @@ const RIVET_SEC_WAZUH_BULK_ROWS = 50;
  *
  * @return array{rows:array<int,array<string,mixed>>,left:int,cut:bool}|string suggestion id => row, and how many pending suggestions are not listed; or why it failed
  */
-function rivetSecWazuhBulkList(array $ctx): array|string
+function rivetSecWazuhBulkList(array $ctx, ?array $pending = null): array|string
 {
-    $r = rivetSecApi($ctx, 'GET', ['wazuh', 'suggestions'], ['state' => 'pending']);
+    $r = $pending ?? rivetSecApi($ctx, 'GET', ['wazuh', 'suggestions'], ['state' => 'pending']);   // each read asks the manager: a page that has one passes it in
     if (!$r['ok']) {
         return $r['error'] !== '' ? $r['error'] : 'The suggestions could not be read.';
     }
@@ -103,7 +103,7 @@ function rivetSecWazuhBulkPage(array $ctx, array $clients): string
 {
     $return = RIVET_SEC_ADMIN_CONNECTIONS . '?client_id=0&view=bulk';
     $back = '<a class="btn btn-outline-secondary" href="' . RIVET_SEC_ADMIN_CONNECTIONS . '?client_id=0&amp;view=suggestions">Back to To confirm</a>';
-    $o = rmmxHead('link', 'Link all matching computers', 'Only clear matches are listed: one Wazuh agent, one computer, the same host name, and no other computer of any client with that name.')
+    $o = rivetSecPageHead('link', 'Link all matching computers', 'Only clear matches are listed: one Wazuh agent, one computer, the same host name, and no other computer of any client with that name.')
         . rivetSecWazuhViewTabs('suggestions');
     $job = $_SESSION['wazuh_bulk'] ?? null;
     $button = static fn (string $action, string $text, string $class, string $id = '') => '<form method="post" action="/agent/post/security.php" class="d-inline me-2"' . ($id !== '' ? ' id="' . $id . '"' : '') . '>' . rivetRmmAutoHidden($ctx['csrf'], $return)
