@@ -325,15 +325,56 @@ _other_account_job() {
     printf '%s\t%s\n' "${target}" "${owner}"
 }
 
-# report_other_jobs: the installers print this LAST, so nobody misses that a job makes no backup or is still unsafe.
+# report_other_jobs: the installers print this LAST, so nobody misses that a job makes no backup.
 report_other_jobs() {
     local line
     for line in "${REFUSED_JOBS[@]:-}"; do
         [[ -z "${line}" ]] || warn "NO backup is made for ${line%%|*}: ${line#*|} is switched off (another account than the recorded web user). Run both installations under the same account, then run this installer again."
     done
-    for line in "${UNSAFE_JOBS[@]:-}"; do
-        [[ -z "${line}" ]] || warn "UNSAFE, not changed: ${line#*|} runs a script from ${line%%|*} as root, which that account can edit. Run this installer again with --refuse-other-jobs to switch it off (no backup until both use one account)."
+}
+
+# _backup_job_context: sets the caller's dir, shape, helper, folders_all and units (the backup jobs this product installed).
+_backup_job_context() {
+    local etc=/etc/rivetmsp f
+    dir="/etc/systemd/system"
+    if [[ "${RIVETMSP_TRUST_TEST_NONROOT:-}" == "1" && "${EUID}" -ne 0 ]]; then dir="${RIVETMSP_UNIT_DIR:-${dir}}"; etc="${RIVETMSP_ETC_DIR:-${etc}}"; fi
+    shape='^ExecStart=/usr/bin/env bash (/[^[:space:]]+)/deploy/(backup|restore_drill)\.sh([[:space:]]|$)'
+    helper=""
+    [[ ! -f "${etc}/web-update.conf" ]] || helper="$(sed -n -E "s/^APP_DIR=[\"']?([^\"']*[^\"'\/])\/?[\"']?$/\1/p" "${etc}/web-update.conf" | head -n 1)"
+    units=()
+    for f in "${dir}"/rivetmsp-backup-*.service "${dir}"/rivetmsp-restore-drill-*.service "${dir}"/itflow-backup*.service "${dir}"/itflow-restore-drill*.service; do
+        [[ -f "${f}" && ! -L "${f}" ]] && grep -q '^Description=RivetMSP ' "${f}" && units+=("${f}")
     done
+    # A second installation is one when the jobs name more than one folder, or Update App is on record for another one. A switched-off
+    # job no longer names its folder; its saved copy does.
+    folders_all="$(for f in "${units[@]:-}"; do
+        [[ -z "${f}" ]] || cat -- "${f}" "${f}.before-refuse" 2>/dev/null | sed -n -E "s/^ExecStart=.*--app-dir=[\"']?([^\"' ]+).*/\1/p"
+    done | sed 's#/$##' | sort -u | grep -c . || true)"
+}
+
+# preflight_other_jobs <web user that will be on record>: called BEFORE an installer changes anything. Says which jobs it will switch off;
+# at a terminal the person can stop the whole installer. There is no way to keep such a job running.
+preflight_other_jobs() {
+    local web="$1" dir shape helper folders_all f old job answer
+    local -a units=() found=()
+    [[ -n "${web}" ]] || return 0
+    _backup_job_context
+    for f in "${units[@]:-}"; do
+        [[ -n "${f}" ]] || continue
+        old="$(grep -E "${shape}" "${f}" | head -n 1)" || continue
+        job="$(_other_account_job "${old}" "${web}" "${folders_all}" "${helper}")" || continue
+        found+=("${f}|${job%%$'\t'*}")
+        warn "${f} will be SWITCHED OFF: ${job%%$'\t'*}/config.php belongs to ${job#*$'\t'}, but the web user is ${web}. The installed tools serve one web account per server, and this job runs as root a script that ${job#*$'\t'} can edit. There will be NO scheduled backup for ${job%%$'\t'*} until both use one account."
+    done
+    (( ${#found[@]} )) || return 0
+    if [[ -t 0 && "${RIVETMSP_NONINTERACTIVE:-0}" != 1 ]]; then
+        read -r -p "Continue? Answering n stops the installer and changes nothing. [Y/n] " answer
+        if [[ "${answer}" == [nN]* ]]; then
+            for f in "${found[@]}"; do warn "UNSAFE, nothing was changed: ${f%%|*} runs a script from ${f#*|} as root, which that account can edit."; done
+            return 1
+        fi
+    fi
+    return 0
 }
 
 # repoint_backup_units <tooling folder> <1: a web user is on record>: point the backup and restore-drill units THIS product installed
@@ -341,46 +382,24 @@ report_other_jobs() {
 # drop-ins are kept. Anything else that runs those scripts is named, not edited. Returns 1 when a unit needs it but no web user is recorded
 # (the script would then refuse to report or read the database).
 repoint_backup_units() {
-    local dest="$1" have_user="$2" dir="/etc/systemd/system" f old new changed=0 apps=" " web="" other=" " helper="" folders_all etc=/etc/rivetmsp
+    local dest="$1" have_user="$2" dir shape f old new changed=0 apps=" " web="" other=" " helper="" folders_all job target owner d
+    local -a units=()
+    REFUSED_JOBS=()
     [[ "${have_user}" != 1 ]] || web="$(rivetmsp_web_user "" 2>/dev/null)" || web=""
-    if [[ "${RIVETMSP_TRUST_TEST_NONROOT:-}" == "1" && "${EUID}" -ne 0 ]]; then dir="${RIVETMSP_UNIT_DIR:-${dir}}"; fi
-    local shape='^ExecStart=/usr/bin/env bash (/[^[:space:]]+)/deploy/(backup|restore_drill)\.sh([[:space:]]|$)'
-    # A second installation is one when the jobs name more than one folder, or Update App is on record for another one.
-    if [[ "${RIVETMSP_TRUST_TEST_NONROOT:-}" == "1" && "${EUID}" -ne 0 ]]; then etc="${RIVETMSP_ETC_DIR:-${etc}}"; fi
-    [[ ! -f "${etc}/web-update.conf" ]] || helper="$(sed -n -E "s/^APP_DIR=[\"']?([^\"']*[^\"'\/])\/?[\"']?$/\1/p" "${etc}/web-update.conf" | head -n 1)"
-    # (a switched-off job no longer names its folder; its saved copy does)
-    folders_all="$(for f in "${dir}"/rivetmsp-backup-*.service{,.before-refuse} "${dir}"/rivetmsp-restore-drill-*.service{,.before-refuse} "${dir}"/itflow-backup*.service{,.before-refuse} "${dir}"/itflow-restore-drill*.service{,.before-refuse}; do
-        [[ -f "${f}" ]] && grep -q '^Description=RivetMSP ' "${f}" && sed -n -E "s/^ExecStart=.*--app-dir=[\"']?([^\"' ]+).*/\1/p" "${f}"
-    done 2>/dev/null | sed 's#/$##' | sort -u | grep -c . || true)"
-    local -a units=(); local job consent="${REFUSE_OTHER_JOBS:-0}" answer target owner asked=0
-    REFUSED_JOBS=(); UNSAFE_JOBS=()
-    for f in "${dir}"/rivetmsp-backup-*.service "${dir}"/rivetmsp-restore-drill-*.service "${dir}"/itflow-backup*.service "${dir}"/itflow-restore-drill*.service; do
-        [[ -f "${f}" && ! -L "${f}" ]] && grep -q '^Description=RivetMSP ' "${f}" && units+=("${f}")
-    done
-    # a job switched off earlier comes back once its installation belongs to the recorded web user (or is the only one)
+    _backup_job_context
+    # A switched-off job comes back only when both accounts are known, usable and equal.
     for f in "${units[@]:-}"; do
-        [[ -n "${f}" && -f "${f}.before-refuse" && ! -L "${f}.before-refuse" ]] || continue
-        old="$(grep -E "${shape}" "${f}.before-refuse" | head -n 1)" || continue
-        if job="$(_other_account_job "${old}" "${web}" "${folders_all}" "${helper}")"; then
-            REFUSED_JOBS+=("${job%%$'\t'*}|${f}")
-        else
+        [[ -n "${f}" && -f "${f}.before-refuse" && ! -L "${f}.before-refuse" ]] && grep -q '^ExecStart=.*RivetMSP: not run\.' "${f}" || continue
+        target="$(sed -n -E "s/^ExecStart=.*--app-dir=[\"']?([^\"' ]+).*/\1/p" "${f}.before-refuse" | head -n 1)"; target="${target%/}"
+        owner=""; [[ -z "${target}" || ! -f "${target}/config.php" ]] || owner="$(stat -c '%U' -- "${target}/config.php")"
+        if [[ -n "${web}" && "${owner}" == "${web}" ]]; then
             cp -- "${f}.before-refuse" "${f}" && chmod 0644 "${f}" && rm -f -- "${f}.before-refuse"
+            for d in "${f}".d/*.conf.before-refuse; do [[ ! -f "${d}" ]] || mv -f -- "${d}" "${d%.before-refuse}"; done
             info "Restored ${f}"; changed=1
+        else
+            REFUSED_JOBS+=("${target}|${f}")
         fi
     done
-    # say what would be switched off and get a yes BEFORE anything changes
-    for f in "${units[@]:-}"; do
-        [[ -n "${f}" ]] || continue
-        old="$(grep -E "${shape}" "${f}" | head -n 1)" || continue
-        job="$(_other_account_job "${old}" "${web}" "${folders_all}" "${helper}")" || continue
-        target="${job%%$'\t'*}"; owner="${job#*$'\t'}"
-        warn "${f}: ${target}/config.php belongs to ${owner}, but the recorded web user is ${web}. The installed tools serve one web account per server, and this job runs a script that ${owner} can edit, as root. Switching it off means NO scheduled backup for ${target}."
-        asked=1
-    done
-    if (( asked )) && [[ "${consent}" != 1 && -t 0 ]]; then
-        read -r -p "Switch these jobs off? [y/N] " answer
-        [[ "${answer}" == [yY]* ]] && consent=1
-    fi
     for f in "${units[@]:-}"; do
         [[ -n "${f}" ]] || continue
         old="$(grep -E "${shape}" "${f}" | head -n 1)" || continue
@@ -390,15 +409,18 @@ repoint_backup_units() {
             warn "${f} still runs a script from the application folder. NOT changed: no web user is recorded. Run this installer again with --web-user=www-data (the account PHP runs as)."
             return 1
         fi
-        # A job of a second installation under another account may neither run the installed tools as the wrong user nor stay as it is
-        # without a word: with consent it is made to refuse, otherwise it is named as unsafe.
+        # A job of a second installation under another account is made to refuse: it may neither run the installed tools as the wrong user
+        # nor keep running, as root, a script that account can edit. Every other Exec line and drop-in is set aside with it.
         if job="$(_other_account_job "${old}" "${web}" "${folders_all}" "${helper}")"; then
             target="${job%%$'\t'*}"; other+="${f} "
-            if [[ "${consent}" != 1 ]]; then UNSAFE_JOBS+=("${target}|${f}"); continue; fi
             local safe="${target//[^A-Za-z0-9._\/-]/_}"
             install -m 0600 -- "${f}" "${f}.before-refuse"
             awk -v new="ExecStart=/usr/bin/env bash -c 'echo \"RivetMSP: not run. ${safe} belongs to another account than the recorded web user, so no backup is made. Use one account for both installations, then run the installer again. See docs/UPDATING.md.\" >&2; exit 1'" \
-                '/^ExecStart=/ && !done { print "# was: " $0; print new; done = 1; next } { print }' "${f}" > "${f}.new" && chmod 0644 "${f}.new" && mv -f "${f}.new" "${f}"
+                '/^[[:space:]]*Exec[A-Za-z]*[[:space:]]*=/ { print "# was: " $0; if (!done && $0 ~ /^ExecStart=/) { print new; done = 1 } next } { print }' "${f}" > "${f}.new" && chmod 0644 "${f}.new" && mv -f "${f}.new" "${f}"
+            for d in "${f}".d/*.conf; do
+                [[ -f "${d}" ]] && grep -qE '^[[:space:]]*Exec' "${d}" && mv -f -- "${d}" "${d}.before-refuse"
+            done
+            warn "${f} is switched off: NO scheduled backup is made for ${target}."
             REFUSED_JOBS+=("${target}|${f}"); changed=1
             continue
         fi

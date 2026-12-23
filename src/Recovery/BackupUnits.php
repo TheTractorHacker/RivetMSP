@@ -51,11 +51,13 @@ final class BackupUnits
     public static function switchedOff(string $appRoot, ?string $unitDir = null): array
     {
         // the installer writes the path with anything unusual replaced
-        $said = 'RivetMSP: not run. ' . preg_replace('~[^A-Za-z0-9._/-]~', '_', self::canonical($appRoot)) . ' belongs';
+        // as the unit named it, or as it resolves (the app folder may be a link)
+        $said = array_map(static fn (string $d): string => 'RivetMSP: not run. ' . preg_replace('~[^A-Za-z0-9._/-]~', '_', $d) . ' belongs',
+            array_unique([self::canonical($appRoot), rtrim($appRoot, '/')]));
         $found = [];
         foreach (glob(($unitDir ?? self::$unitDir) . '/*.service') ?: [] as $unit) {
             foreach (self::commands($unit) as $command) {
-                if (str_contains($command, $said)) {
+                if (array_filter($said, static fn (string $s): bool => str_contains($command, $s))) {
                     $found[] = $unit;
                     break;
                 }

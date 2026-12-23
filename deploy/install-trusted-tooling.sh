@@ -13,13 +13,18 @@
 # --web-user records the account application code is dropped to (root-owned /etc/rivetmsp/web-user.conf); without it an existing file is kept.
 set -euo pipefail
 DEST="/usr/local/lib/rivetmsp-deploy"; WEB_USER=""; REPOINT=1
-for a in "$@"; do case "$a" in --dest=*) DEST="${a#*=}" ;; --web-user=*) WEB_USER="${a#*=}" ;; --no-repoint-units) REPOINT=0 ;; --refuse-other-jobs) REFUSE_OTHER_JOBS=1 ;; -h|--help) sed -n 2,13p "$0"; exit 0 ;; *) echo "unknown option: $a" >&2; exit 2 ;; esac; done
+for a in "$@"; do case "$a" in --dest=*) DEST="${a#*=}" ;; --web-user=*) WEB_USER="${a#*=}" ;; --no-repoint-units) REPOINT=0 ;; -h|--help) sed -n 2,13p "$0"; exit 0 ;; *) echo "unknown option: $a" >&2; exit 2 ;; esac; done
 [[ "${EUID}" -eq 0 || "${RIVETMSP_TRUST_TEST_NONROOT:-}" == "1" ]] || { echo "Run as root." >&2; exit 1; }
 SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=./lib/common.sh
 source "${SRC}/lib/common.sh"
 [[ ! -L "${SRC}" ]] || { echo "refusing: source is a symlink" >&2; exit 1; }
 PARENT="$(dirname "${DEST}")"
+# before anything changes: which jobs will be switched off (a second installation under another account)
+if (( REPOINT )); then
+    will_be="${WEB_USER}"; [[ -n "${will_be}" ]] || will_be="$(rivetmsp_web_user "" 2>/dev/null)" || will_be=""
+    preflight_other_jobs "${will_be}" || exit 1
+fi
 install -d -m 0755 "${PARENT}"
 rm -rf "${DEST}.new"
 install -d -m 0755 "${DEST}.new"

@@ -3,7 +3,7 @@
 This file documents all notable changes made to ITFlow.
 
 ## [Unreleased]
-- **Backup jobs of a second installation:** on a server where a second installation belongs to another account than the recorded web user, the installers make its job refuse to run and say so (no scheduled backup for it), instead of running it as the wrong user.
+- **Backup jobs of a second installation:** on a server where a second installation belongs to another account than the recorded web user, the installers switch its job off and say so (no scheduled backup for it) instead of running it as the wrong user. At a terminal you can stop the installer first, with nothing changed.
 - **Remember me and two-factor:** a remember-me cookie alone no longer signs in an account that has two-factor, unless "Allow remember-me to skip two-factor" is on (Admin > Security). Such users type their password again; those without administrator or vault access are still not asked for the code.
 - **Wazuh:** after the update, "Link all matching computers" (Administration > Security connections, To confirm) links every clear match at once, each one checked as usual.
 - **Before updating (Security module):** if the installer made this server, check that the database user may create views (see [docs/UPDATING.md](docs/UPDATING.md)). Update the server first and run Update Database, then update the endpoint agents. Until its agent is updated a computer keeps scanning, but its ClamAV findings read "unverified", quarantine is not offered and Linux ClamAV settings cannot be sent to it. Virus findings recorded before this update stay "unverified" until an updated agent scans again.

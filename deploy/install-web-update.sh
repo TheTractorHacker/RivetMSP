@@ -21,7 +21,6 @@ for arg in "$@"; do
         --web-user=*) WEB_USER="${arg#*=}" ;;
         --passphrase-file=*) PASSPHRASE_FILE="${arg#*=}" ;;
         --no-backup-confirmed) NO_BACKUP=1 ;;
-        --refuse-other-jobs) REFUSE_OTHER_JOBS=1 ;;
         *) die "Unknown option: ${arg}" ;;
     esac
 done
@@ -33,6 +32,7 @@ RULE="/etc/sudoers.d/rivetmsp-web-update"
 replace_released_web_rule "${RULE}" "${DEST}"
 # Update App runs as the owner of the code and refuses a root or sudo-capable one, so do not set it up for such a layout.
 require_unprivileged_owner "$(stat -c '%U' "${APP_DIR}/scripts/update_cli.php")"
+preflight_other_jobs "${WEB_USER}" || exit 1
 if [[ -n "${PASSPHRASE_FILE}" ]]; then [[ -f "${PASSPHRASE_FILE}" ]] || die "Passphrase file not found."
 elif [[ "${NO_BACKUP}" -ne 1 ]]; then die "Pass --passphrase-file=<path> or --no-backup-confirmed."; fi
 
