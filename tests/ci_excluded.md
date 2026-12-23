@@ -6,7 +6,7 @@ See ci_tests.txt for what does run. Remove a line here when its test is added th
 
 - `tests/msp_rt1121_r6_data_1.php`
 
-## Fails on beta today; not yet sorted into stale test, setup problem or real bug (18)
+## Fails on beta today; not yet sorted into stale test, setup problem or real bug (17)
 
 Details are kept out of this public file.
 
@@ -25,7 +25,6 @@ Details are kept out of this public file.
 - `tests/msp_rt1121_r7_data_1.php`
 - `tests/rmm_asset_lifecycle.php`
 - `tests/rmm_policy_page_http.php`
-- `tests/security_msp_api_vault.php`
 - `tests/todo_page_http.php`
 
 ## Needs root in a disposable server container (1)
