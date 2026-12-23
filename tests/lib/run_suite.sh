@@ -77,6 +77,11 @@ else list="$(ls $pat 2>/dev/null | grep -E 'tests/(msp|it|security)_.*\.php$')";
 if [[ -z "$list" ]]; then echo "SUITE: 0 tests matched '$pat'; nothing was run"; exit 1; fi
 results="$(printf '%s\n' "$list" | xargs -P "$jobs" -I{} bash -c 'run_one {}' | sort -k2 | tee "$OUT/summary.txt" 2>/dev/null)"
 printf '%s\n' "$results"
+# what each failed test said (CI keeps nothing else: a failure that does not repeat would leave no trace)
+while read -r rc n; do
+    [[ "$rc" =~ ^[0-9]+$ && "$rc" != 0 && -f "$OUT/$n.log" ]] || continue
+    printf '\n----- %s (rc %s), last lines -----\n' "$n" "$rc"; cat "$OUT/$n.log"
+done <<< "$results"
 # RT1121-R4: rc 77 = the test skipped itself (e.g. git history missing): reported separately and NOT green unless ALLOW_SKIP=1 is set
 total=$(printf '%s\n' "$results" | grep -c '^[0-9][0-9]* ')
 skip=$(printf '%s\n' "$results" | grep -c '^77 ')
