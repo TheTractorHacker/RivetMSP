@@ -24,6 +24,17 @@ for sig in INT TERM; do
     untouched && [[ "$o" != *WENT-ON* ]] && ok "$sig: the copy is removed, config.php unchanged" || bad "$sig: $(ls -A "$T/app") $o"
 done
 
+# As root, runuser adds its own TERM to the signal the whole run got. Here the second one is sent just before the rm that removes the copy.
+fresh
+printf '#!/bin/sh\nkill -s INT "$PPID"\n' > "$T/bin/chgrp"; : > "$T/sent"
+cat > "$T/second" <<'SH'
+rm() { echo sent >> "$SENT"; kill -s TERM $$; command rm "$@"; }
+SH
+o="$( ( eval "$key_fn"; APP_DIR="$T/app"; OWNER="$(id -un)"; export PATH="$T/bin:$PATH" SENT="$T/sent"; rivetmsp_web_user() { id -un; }
+        as_web_user() { shift; [[ $1 == bash ]] || { "$@"; return; }; env --default-signal=INT,TERM BASH_ENV="$T/second" "$@"; }
+        announce() { :; }; success() { echo WENT-ON; }; die() { exit 9; }; ensure_settings_key ) 2>&1 )"
+[[ -s "$T/sent" ]] && untouched && [[ "$o" != *WENT-ON* ]] && ok "a second signal during the removal: the copy is still removed" || bad "second signal (sent: $(cat "$T/sent")): $(ls -A "$T/app") $o"
+
 echo "-- restore.sh and the setup code"
 # The PHP that restore.sh passes with -r, run from a file with chmod() replaced: it stops the script just before the rename.
 cat > "$T/stop.php" <<'PHP'
@@ -40,6 +51,18 @@ for sig in "${sigs[@]}"; do
       apply_settings_enc_key ) >/dev/null 2>&1
     [[ "$(cat "$T/mode" 2>/dev/null)" == "600 $T/app/.config.php."???????? ]] && untouched && ok "restore.sh, stopped by ${sig:-exit}: 0600 copy, removed, config.php unchanged" || bad "restore ${sig:-exit}: $(cat "$T/mode" 2>/dev/null) / $(ls -A "$T/app")"
 done
+# the same for restore.sh: a second TERM while the removal runs (is_file() stands in as the moment just before unlink)
+if [[ ${#sigs[@]} -gt 1 ]]; then
+    printf '%s\n' '<?php' \
+        'function chmod($f, $m) { posix_kill(getmypid(), SIGINT); usleep(200000); exit(3); }' \
+        'function is_file($f) { file_put_contents(getenv("MODEFILE"), "sent"); posix_kill(getmypid(), SIGTERM); usleep(200000); return file_exists($f); }' > "$T/stop2.php"
+    fresh
+    ( eval "$apply_fn"; APP_DIR="$T/app"; MANIFEST_SETTINGS_ENC_KEY=abc; SETTINGS_ENC_KEY=old; BACKUP_FILE=b; export MODEFILE="$T/mode"
+      announce() { :; }; info() { :; }; success() { :; }; die() { exit 9; }
+      run_app_php() { shift; { cat "$T/stop2.php"; printf '%s\n' "$2"; } > "$T/run.php"; php -d disable_functions=chmod,is_file "$T/run.php" "${@: -1}"; }
+      apply_settings_enc_key ) >/dev/null 2>&1
+    [[ -s "$T/mode" ]] && untouched && ok "restore.sh, a second signal during the removal: the copy is still removed" || bad "restore second signal: $(cat "$T/mode" 2>/dev/null) / $(ls -A "$T/app")"
+fi
 fresh
 MODEFILE="$T/mode" php -d disable_functions=chmod -r '
 function chmod($f, $m) { file_put_contents(getenv("MODEFILE"), sprintf("%o %s", fileperms($f) & 0777, basename($f))); exit(3); }
