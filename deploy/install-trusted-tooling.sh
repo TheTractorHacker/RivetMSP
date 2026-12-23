@@ -6,15 +6,16 @@
 # read-only for everyone else (the same directory install-web-update.sh uses); run the tools, and point the systemd units, from there.
 # Re-run after every update of deploy/.
 #
-#   sudo bash "$d"/deploy/install-trusted-tooling.sh [--dest=/usr/local/lib/rivetmsp-deploy] [--web-user=www-data]
+# As root, from a fresh download (docs/UPDATING.md, "Running the server tools as root"):
+#   bash <fresh download>/deploy/install-trusted-tooling.sh [--dest=/usr/local/lib/rivetmsp-deploy] [--web-user=www-data]
 # The backup and restore-drill units this product installed are pointed at the copy (--no-repoint-units: leave them).
 #
-#   sudo bash "$d"/deploy/install-trusted-tooling.sh [--no-repoint-units]
+#   bash <fresh download>/deploy/install-trusted-tooling.sh [--no-repoint-units]
 # --web-user records the account application code is dropped to (root-owned /etc/rivetmsp/web-user.conf); without it an existing file is kept.
 set -euo pipefail
 # root-location-check (the same text in every script here; tests/deploy_no_root_from_app.sh)
 if [ "$(id -u)" -eq 0 ]; then
-    for _p in "$(dirname -- "${BASH_SOURCE[0]}")" "${BASH_SOURCE[0]}" "$(dirname -- "${BASH_SOURCE[0]}")/lib" "$(dirname -- "${BASH_SOURCE[0]}")/lib/common.sh"; do
+    for _p in "$(dirname -- "${BASH_SOURCE[0]}")" "${BASH_SOURCE[0]}" "$(dirname -- "${BASH_SOURCE[0]}")/lib" "$(dirname -- "${BASH_SOURCE[0]}")/lib/"*.sh; do
         [ -e "${_p}" ] || continue
         read -r _u _g _m < <(stat -L -c '%u %g %a' -- "${_p}"); _ok=1
         [ "${_u}" = 0 ] || [ "${_u}" = "${SUDO_UID:-0}" ] || _ok=0

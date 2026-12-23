@@ -11,7 +11,8 @@ and not writable by group or others, and never takes the web user from anything 
 
 ## 1. Install the root-owned tooling and record the web user
 
-    sudo bash "$d"/deploy/install-trusted-tooling.sh --web-user=www-data
+    # as root; d is a fresh download (docs/UPDATING.md, "Running the server tools as root")
+    bash "$d"/deploy/install-trusted-tooling.sh --web-user=www-data
 
 Writes `/etc/rivetmsp/web-user.conf` (`WEB_USER=www-data`, root:root 0644) and copies `deploy/` to `/usr/local/lib/rivetmsp-deploy`.
 The web user must be an unprivileged account: it is refused if it is root, in group sudo/admin/wheel/docker/lxd, or has sudo rights.
@@ -37,7 +38,8 @@ The checkout owner works with `umask 022` from now on (`umask 002` would recreat
 
 ## 3. Update App helper (so the Update page runs as root through the audited helper, not as the web user)
 
-    sudo bash "$d"/deploy/install-web-update.sh --app-dir="$APP" --web-user=www-data (--passphrase-file=/root/backup.pass | --no-backup-confirmed)
+    # as root, d as above
+    bash "$d"/deploy/install-web-update.sh --app-dir="$APP" --web-user=www-data (--passphrase-file=/root/backup.pass | --no-backup-confirmed)
 
 ## 4. Verify (read-only)
 

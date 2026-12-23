@@ -515,7 +515,7 @@ rivetmsp_web_user() {
         if [[ -n "${u}" ]]; then src="${f}"; break; fi
     done
     if ! [[ "${u}" =~ ^[a-z_][a-z0-9_-]{0,31}$ ]]; then
-        echo "ERROR: cannot determine the web user (no WEB_USER in a root-owned ${etc}/web-user.conf; the owner of ${app_dir:-APP_DIR} is deliberately NOT used, it may be a sudo-capable admin account). Refusing to run application code as root. Run: sudo bash "$d"/deploy/install-trusted-tooling.sh --web-user=www-data" >&2
+        echo "ERROR: cannot determine the web user (no WEB_USER in a root-owned ${etc}/web-user.conf; the owner of ${app_dir:-APP_DIR} is deliberately NOT used, it may be a sudo-capable admin account). Refusing to run application code as root. Run: from a fresh download by root (docs/UPDATING.md, \"Running the server tools as root\"), run deploy/install-trusted-tooling.sh --web-user=www-data" >&2
         return 1
     fi
     if [[ "${u}" == "root" || "$(id -u "${u}" 2>/dev/null || echo 0)" == "0" ]]; then
@@ -523,7 +523,7 @@ rivetmsp_web_user() {
         return 1
     fi
     if _rivetmsp_user_privileged "${u}"; then
-        echo "ERROR: the web user '${u}' from ${src} is in a privileged group (sudo/admin/wheel/docker/root) or has sudo rights, so running application code as it would still be root. Refusing. Use a dedicated unprivileged web account (www-data): sudo bash "$d"/deploy/install-trusted-tooling.sh --web-user=www-data" >&2
+        echo "ERROR: the web user '${u}' from ${src} is in a privileged group (sudo/admin/wheel/docker/root) or has sudo rights, so running application code as it would still be root. Refusing. Use a dedicated unprivileged web account (www-data): from a fresh download by root (docs/UPDATING.md, \"Running the server tools as root\"), run deploy/install-trusted-tooling.sh --web-user=www-data" >&2
         return 1
     fi
     printf '%s' "${u}"

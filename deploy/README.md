@@ -157,6 +157,8 @@ to `restore.sh`, which overwrites the database and `uploads/` with the real back
 
 ## harden.sh
 
+The `/usr/local/lib/rivetmsp-deploy/` path below exists once the server tools are installed (`install.sh --install-backup-timers` or `install-trusted-tooling.sh`); otherwise run it from the clone you installed from.
+
 ```
 sudo /usr/local/lib/rivetmsp-deploy/harden.sh                    # box-wide hardening only
 sudo /usr/local/lib/rivetmsp-deploy/harden.sh --dry-run          # preview every action, change nothing
@@ -203,7 +205,7 @@ you'll only actually pick up the two extra steps `install.sh` doesn't do itself:
 
 ```bash
 sudo deploy/install.sh --domain=itflow.example.com ...
-sudo /usr/local/lib/rivetmsp-deploy/harden.sh
+sudo ~/RivetMSP/deploy/harden.sh
 ```
 
 `harden.sh` is also the right tool, entirely on its own, for a company that already has ITFlow running

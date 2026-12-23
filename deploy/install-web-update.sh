@@ -2,7 +2,7 @@
 set -euo pipefail
 # root-location-check (the same text in every script here; tests/deploy_no_root_from_app.sh)
 if [ "$(id -u)" -eq 0 ]; then
-    for _p in "$(dirname -- "${BASH_SOURCE[0]}")" "${BASH_SOURCE[0]}" "$(dirname -- "${BASH_SOURCE[0]}")/lib" "$(dirname -- "${BASH_SOURCE[0]}")/lib/common.sh"; do
+    for _p in "$(dirname -- "${BASH_SOURCE[0]}")" "${BASH_SOURCE[0]}" "$(dirname -- "${BASH_SOURCE[0]}")/lib" "$(dirname -- "${BASH_SOURCE[0]}")/lib/"*.sh; do
         [ -e "${_p}" ] || continue
         read -r _u _g _m < <(stat -L -c '%u %g %a' -- "${_p}"); _ok=1
         [ "${_u}" = 0 ] || [ "${_u}" = "${SUDO_UID:-0}" ] || _ok=0
@@ -23,7 +23,8 @@ fi
 
 # RivetMSP - one-time setup so the Update page can update the app safely (see deploy/web-update.sh). Run as root.
 #
-#   sudo bash "$d"/deploy/install-web-update.sh --app-dir=/var/www/itflow.example.com --web-user=www-data \
+# As root, from a fresh download (docs/UPDATING.md, "Running the server tools as root"):
+#   bash <fresh download>/deploy/install-web-update.sh --app-dir=/var/www/itflow.example.com --web-user=www-data \
 #        (--passphrase-file=/root/backup.pass | --no-backup-confirmed)
 #
 # Copies deploy/ to /usr/local/lib/rivetmsp-deploy (root-owned, so the web user cannot edit what it is allowed to run), writes

@@ -28,4 +28,14 @@ if [[ $(id -u) -ne 0 ]]; then
     out="$(SUDO_UID=1 bash "$T/s.sh" 2>&1)"; rc=$?
     if [[ $rc -ne 0 && "$out" != *PASSED_CHECK* ]]; then echo "PASS  refused: owned by another account"; else echo "FAIL  other owner: rc=$rc $out"; fail=1; fi
 fi
+# the web-user refusals explain themselves under set -u (a variable meant for the reader is not expanded)
+E="$(mktemp -d)"; mkdir "$E/etc"
+for who in "" root; do
+    [[ -z "$who" ]] || { printf 'WEB_USER=%s\n' "$(id -un)" > "$E/etc/web-user.conf"; chmod 644 "$E/etc/web-user.conf"; }
+    out="$(RIVETMSP_TRUST_TEST_NONROOT=1 RIVETMSP_TRUST_UID=$(id -u) RIVETMSP_ETC_DIR="$E/etc" bash -c 'set -uo pipefail; source deploy/lib/common.sh; _rivetmsp_user_privileged() { return 0; }; rivetmsp_web_user /x' 2>&1)"
+    if [[ "$out" == *"unbound variable"* || "$out" != *"install-trusted-tooling.sh"* && -z "$who" || "$out" != *"Running application code as it would still be root"* && "$out" != *"running application code as it would still be root"* && -n "$who" ]]; then echo "FAIL  refusal text (${who:-no record}): $out"; fail=1; else echo "PASS  refusal text (${who:-no record})"; fi
+done
+rm -rf "${E:?}"
+# the check also covers every library the scripts source
+if [[ "$ref" == *'/lib/"*.sh'* ]]; then echo "PASS  every file in lib/ is checked"; else echo "FAIL  only some of lib/ is checked"; fail=1; fi
 exit $fail

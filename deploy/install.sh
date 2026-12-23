@@ -15,7 +15,7 @@
 set -Eeuo pipefail
 # root-location-check (the same text in every script here; tests/deploy_no_root_from_app.sh)
 if [ "$(id -u)" -eq 0 ]; then
-    for _p in "$(dirname -- "${BASH_SOURCE[0]}")" "${BASH_SOURCE[0]}" "$(dirname -- "${BASH_SOURCE[0]}")/lib" "$(dirname -- "${BASH_SOURCE[0]}")/lib/common.sh"; do
+    for _p in "$(dirname -- "${BASH_SOURCE[0]}")" "${BASH_SOURCE[0]}" "$(dirname -- "${BASH_SOURCE[0]}")/lib" "$(dirname -- "${BASH_SOURCE[0]}")/lib/"*.sh; do
         [ -e "${_p}" ] || continue
         read -r _u _g _m < <(stat -L -c '%u %g %a' -- "${_p}"); _ok=1
         [ "${_u}" = 0 ] || [ "${_u}" = "${SUDO_UID:-0}" ] || _ok=0
@@ -1050,7 +1050,7 @@ Manual follow-ups (see deploy/README.md's Security model section for the full li
   1. Enable "Enable Cron" in the app's own Settings once you've logged in —
      the system cron entry above is inert until you do.
   2. Set up a backup passphrase and enable deploy/templates/itflow-backup.timer.
-  3. Consider running 'sudo /usr/local/lib/rivetmsp-deploy/harden.sh' too (mysql_secure_installation-
+  3. Consider running 'sudo ${SCRIPT_DIR}/harden.sh' too (mysql_secure_installation-
      equivalent cleanup + unattended-upgrades — see deploy/README.md).
   4. Enable MFA on the admin account.
 EOF
