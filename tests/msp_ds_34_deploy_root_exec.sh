@@ -22,8 +22,8 @@ touch /tmp/ds34_marker_should_not_exist; rm -f /tmp/ds34_marker_should_not_exist
 grep -qF 'as_code_owner "${OWNER}" git -C "${APP_DIR}" checkout' deploy/update.sh; ok $? "update.sh git checkout runs with hooks and fsmonitor disabled"
 # MSP-DS-19: intermediates are staged in a root-only dir, not in the web-writable backups/ directory
 grep -q 'local stage' deploy/backup.sh && grep -q 'local sql_file="${stage}/' deploy/backup.sh && grep -q 'local manifest_file="${stage}/' deploy/backup.sh && grep -q 'local rmm_pg_dump="${stage}/' deploy/backup.sh; ok $? "backup.sh stages dump, manifest, snapshot and RMM dump outside DEST"
-grep -q 'mv -fT "${encrypted}" "${final_encrypted}"' deploy/backup.sh; ok $? "finished archive is renamed into DEST (a planted symlink is replaced, not followed)"
-grep -q 'mv -fT "${tmp_sum}"' deploy/lib/backup_extras.sh; ok $? "checksum file is renamed into place"
+grep -q 'rivetmsp_publish "${APP_DIR}" "${DEST}" "${encrypted}" "${encrypted_name}"' deploy/backup.sh && grep -q 'mv -fT -- "./${tmp}" "./${name}"' deploy/lib/common.sh; ok $? "finished archive is renamed into DEST (a planted symlink is replaced, not followed)"
+grep -q 'rivetmsp_publish "${APP_DIR}" "${DEST}" "${own}.sha256"' deploy/lib/backup_extras.sh; ok $? "checksum file is renamed into place"
 ! grep -q 'chmod o+r "${KEY_FILE}"' deploy/restore_drill.sh; ok $? "restore drill never loosens the key file's mode"
 # behaviour: the planted-symlink scenario with the exact publish step
 d=$(mktemp -d); mkdir "$d/dest" "$d/stage"; echo victim > "$d/victim"; ln -s "$d/victim" "$d/dest/backup-x.tar.gz.enc"; echo data > "$d/stage/backup-x.tar.gz.enc"

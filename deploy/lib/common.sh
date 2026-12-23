@@ -717,7 +717,7 @@ set_tooling_modes() {
 # end. A process started by the one holding it (web-update.sh -> update.sh) keeps it.
 take_update_lock() {
     local app="$1" run="${2:-/run}" key lock note since start
-    command -v flock >/dev/null 2>&1 || return 0
+    command -v flock >/dev/null 2>&1 || die "flock is needed to run one root update or restore at a time (package util-linux). Nothing was done."
     key="$(printf '%s' "$(realpath -- "${app}")" | sha256sum | cut -c1-16)"
     lock="${run}/rivetmsp-update-${key}.lock"; note="${run}/rivetmsp-update-${key}.running"
     [[ "$(readlink /proc/self/fd/9 2>/dev/null)" == "${lock}" ]] && return 0
@@ -1086,4 +1086,124 @@ verify_signin_page() {
         die "The sign-in page does not answer at ${url}: nothing is listening on port ${port}. See 'journalctl -u nginx' and /var/log/nginx/error.log (look for 'bind()'), fix it, run 'sudo systemctl restart nginx', then open ${url}. This install is NOT complete."
     fi
     die "The sign-in page does not answer at ${url} (port ${port} returned HTTP ${code:-nothing}). See /var/log/nginx/error.log and the PHP-FPM log, fix the error, then open ${url}. This install is NOT complete."
+}
+
+# uploads_link_problem APP_DIR: why uploads/ cannot be used because it is a link; prints nothing otherwise. The link is never resolved.
+uploads_link_problem() {
+    [[ -L "$1/uploads" ]] || return 0
+    echo "$1/uploads is a link. The restore and backup scripts do not work through a link: to keep uploads on another disk, mount it there with a bind mount instead (deploy/README.md, \"Uploads on another disk\")"
+}
+
+# printable_name NAME: NAME as it can be shown on a terminal: with control or non-ASCII bytes, in the shell's quoted form.
+printable_name() {
+    local LC_ALL=C
+    if [[ "$1" == *[![:print:]]* ]]; then printf '%q' "$1"; else printf '%s' "$1"; fi
+}
+
+# uploads_owner_problem APP_DIR: why the old content of uploads/ could not be replaced; prints nothing when it can. A file of another
+# account does not matter (it is removed from a folder of the web user's and written again); a FOLDER of another account does, and so does
+# anything the web user cannot read or that is marked immutable or append-only. Looked at as the web user, before anything changes.
+uploads_owner_problem() {
+    local up="$1/uploads" user other way
+    [[ -d "${up}" && ! -L "${up}" ]] || return 0
+    user="$(_app_exec_user "$1")" || exit 1
+    user="${user:-$(id -un)}"
+    way='rename the uploads folder and create a new one (deploy/README.md, "When uploads cannot be replaced")'
+    other="$(run_app_exec "$1" find -P "${up}" -type d '!' -user "${user}" -print -quit 2>/dev/null || true)"
+    if [[ -n "${other}" ]]; then
+        echo "$(printable_name "${other}") is a folder of another account, so the web server account ${user} cannot replace what is in it: ${way}"
+        return 0
+    fi
+    other="$(run_app_exec "$1" find -P "${up}" '(' -type d '(' '!' -readable -o '!' -executable ')' -o -type f '!' -readable ')' -print -quit 2>/dev/null || true)"
+    if [[ -n "${other}" ]]; then
+        echo "$(printable_name "${other}") cannot be read by the web server account ${user}: give it back to that account (owner and read permission), or ${way}"
+        return 0
+    fi
+    command -v lsattr >/dev/null 2>&1 || return 0
+    other="$(run_app_exec "$1" lsattr -R -a "${up}" 2>/dev/null | awk '$1 ~ /^[-A-Za-z]+$/ && $1 ~ /[ia]/ { sub(/^[^ ]+ +/, ""); if ($0 !~ /\/\.\.$/) { print; exit } }' || true)"
+    [[ -z "${other}" ]] || echo "$(printable_name "${other}") is marked immutable or append-only (lsattr shows it), so it cannot be replaced: clear that mark, or ${way}"
+}
+
+# rivetmsp_backup_dir APP_DIR DIR: the folder backups go to. A link made by the administrator is followed once; one the web server account
+# made is refused (status 1). Outside the application folder the path is resolved as usual.
+rivetmsp_backup_dir() {
+    local app="${1%/}" dir="$2" user
+    while [[ "${dir}" == */ && "${dir}" != "/" ]]; do dir="${dir%/}"; done
+    if [[ -L "${dir}" ]]; then
+        user="$(rivetmsp_web_user "${app}" 2>/dev/null)" || user=""
+        [[ "$(stat -c '%U' -- "${dir}")" != "${user}" ]] || return 1
+        dir="$(readlink -f -- "${dir}")" || return 1
+    elif [[ "${dir}" != "${app}"/* ]]; then
+        dir="$(readlink -m -- "${dir}")" || return 1
+    fi
+    printf '%s' "${dir}"
+}
+
+# rivetmsp_in_dir APP_DIR DIR CMD...: run CMD inside DIR, making the folders that are missing. Below APP_DIR (which the web user writes) every
+# step refuses a link and checks that it entered the folder it looked at, so nothing is created or removed anywhere else. CMD works by plain
+# names. Returns 1 when DIR cannot be used that way.
+rivetmsp_in_dir() {
+    local app="${1%/}" dir="$2"; shift 2
+    while [[ "${dir}" == */ && "${dir}" != "/" ]]; do dir="${dir%/}"; done
+    (
+        if [[ -n "${app}" && "${dir}" == "${app}"/* ]]; then
+            cd -P -- "${app}" || exit 1
+            rest="${dir#"${app}"/}"
+        else
+            mkdir -p -- "$(dirname -- "${dir}")" && cd -P -- "$(dirname -- "${dir}")" || exit 1
+            rest="$(basename -- "${dir}")"
+        fi
+        IFS=/ read -r -a parts <<< "${rest}"
+        for part in "${parts[@]}"; do
+            [[ -n "${part}" ]] || continue
+            [[ "${part}" != ".." ]] || exit 1
+            [[ -e "./${part}" || -L "./${part}" ]] || mkdir -- "./${part}" 2>/dev/null || true
+            pin="$(stat -c '%F|%d:%i' -- "./${part}" 2>/dev/null)"
+            [[ "${pin}" == "directory|"* ]] || exit 1
+            cd -P -- "./${part}" || exit 1
+            [[ "$(stat -c '%F|%d:%i' -- .)" == "${pin}" ]] || exit 1
+        done
+        "$@"
+    )
+}
+
+# rivetmsp_by_name CMD...: for rivetmsp_in_dir: CMD sees the folder it is in as DEST (DEST_SHOWN keeps the path for messages).
+rivetmsp_by_name() {
+    # shellcheck disable=SC2034  # read by CMD
+    local DEST_SHOWN="${DEST}" DEST=.
+    "$@"
+}
+
+# rivetmsp_publish APP_DIR DIR SRC NAME: a copy of SRC (absolute path) as DIR/NAME. The copy is a new file (an existing name is never written
+# through), made and renamed over NAME from inside DIR.
+rivetmsp_publish() {
+    rivetmsp_in_dir "$1" "$2" _rivetmsp_put "$3" "$4"
+}
+_rivetmsp_put() {
+    local src="$1" name="$2" tmp=".partial.$$.${RANDOM}${RANDOM}"
+    if ( umask 077; dd if="${src}" of="./${tmp}" bs=1M conv=excl status=none ) && mv -fT -- "./${tmp}" "./${name}"; then return 0; fi
+    rm -f -- "./${tmp}"
+    return 1
+}
+
+# rivetmsp_safe_copy SRC DEST: root's own copy of a file that sits in a folder the web user can write: a plain file with one hard link, never
+# opened through a link, the same file before and after. No fixed size limit: it must fit twice in the free space beside DEST (the copy and what
+# is decrypted from it), and no more than its size is read. The reason for a refusal goes to stderr.
+rivetmsp_safe_copy() {
+    local p="$1" out="$2" before after size free why
+    [[ ! -L "${p}" ]] || { echo "'${p}' is a symlink; refusing to follow it as root." >&2; return 1; }
+    before="$(stat -c '%F|%d:%i:%h:%s' -- "${p}" 2>/dev/null)" || { echo "'${p}' does not exist." >&2; return 1; }
+    [[ "${before}" == "regular file|"* || "${before}" == "regular empty file|"* ]] || { echo "'${p}' is not a regular file; refusing to open it as root." >&2; return 1; }
+    [[ "${before%:*}" == *:1 ]] || { echo "'${p}' has more than one hard link; refusing it." >&2; return 1; }
+    size="${before##*:}"
+    free="$(df -P -B1 -- "$(dirname -- "${out}")" 2>/dev/null | awk 'NR==2 {print $4}' || true)"
+    if [[ "${free}" =~ ^[0-9]+$ ]] && (( size > free / 2 )); then
+        echo "not enough free space in $(dirname -- "$(dirname -- "${out}")"): the archive is ${size} bytes, the drill needs twice that and ${free} are free. Set TMPDIR to a folder on a larger disk." >&2
+        return 1
+    fi
+    if ! why="$( umask 077; LC_ALL=C timeout 3600 dd if="${p}" of="${out}" bs=1M iflag=nofollow,nonblock,fullblock,count_bytes count="$(( size + 1 ))" status=none 2>&1 )"; then
+        rm -f -- "${out}"; echo "'${p}' could not be copied: ${why:-timed out}" >&2; return 1
+    fi
+    after="$(stat -c '%F|%d:%i:%h:%s' -- "${p}" 2>/dev/null || true)"
+    [[ "${after}" == "${before}" && ! -L "${p}" ]] || { rm -f -- "${out}"; echo "'${p}' changed or was replaced while being copied." >&2; return 1; }
 }

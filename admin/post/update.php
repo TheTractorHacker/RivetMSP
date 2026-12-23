@@ -114,7 +114,7 @@ if (isset($_GET['update'])) {
     }
     if ($update_mode === 'helper') {
         if (isset($_GET['force_update'])) {
-            flash_alert('FORCE update discards local changes, so it is not offered through the page when the update helper is installed. Run deploy/update.sh on the server, or git reset --hard there, as the file owner.', 'error');
+            flash_alert('FORCE update discards local changes, so it is not offered through the page when the update helper is installed. Run update.sh from /usr/local/lib/rivetmsp-deploy on the server as root, or git reset --hard there as the file owner.', 'error');
             redirect();
         }
         require_once __DIR__ . '/../../includes/release_channel.php';
