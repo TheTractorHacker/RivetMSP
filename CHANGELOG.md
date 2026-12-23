@@ -3,7 +3,7 @@
 This file documents all notable changes made to ITFlow.
 
 ## [Unreleased]
-- **MySQL:** the database update now runs on MySQL 8.0 and 8.4 (it stopped part way before). On an older MySQL it refuses before anything is applied. MariaDB remains the supported database.
+- **MySQL:** the database update now runs on MySQL 8.0 and 8.4 from database version 2.6.137 (26.10.53) on (it stopped part way before). On an older MySQL, or with an older database on MySQL, it refuses before anything is applied. MariaDB remains the supported database.
 - **Audit trail after an update:** an install updated from 26.10.54 or older has no audit anchor file yet. The alert now says that this is expected once, the Update page lists it as a to-do with a link, and Administration > Audit trail offers the one-time setup straight away.
 - **Scheduled backups after updating from 26.10.53 or earlier:** jobs that run from the app folder make no backup until the installed tools are refreshed. The installers now point those jobs at the root-owned copy, and Admin > Backup, Admin > Update, a notification and an e-mail say so until it is done. Backups that failed or are overdue are shown on both pages. See [docs/UPDATING.md](docs/UPDATING.md#scheduled-backups-after-an-update).
 - The repository check also looks at ACLs. Where one is set, `getfacl` (`apt install acl`) is needed to examine it.

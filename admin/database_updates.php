@@ -35,7 +35,7 @@ if (version_compare(LATEST_DATABASE_VERSION, CURRENT_DATABASE_VERSION, '>')) {
 
     // We need updates!
 
-    // Nothing is applied on MySQL: a later step would fail there and leave the database half updated.
+    // Nothing is applied on an older MySQL, or on MySQL below 2.6.137: a step would fail there and leave the database half updated.
     require_once __DIR__ . '/../includes/db_privileges.php';
     if (($engine_problem = dbEngineProblem($mysqli)) !== '') {
         throw new DbUpdateRefusedException($engine_problem);
