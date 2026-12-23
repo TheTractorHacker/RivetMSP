@@ -316,10 +316,16 @@ warn_units_from_app() {
 # drop-ins are kept. Anything else that runs those scripts is named, not edited. Returns 1 when a unit needs it but no web user is recorded
 # (the script would then refuse to report or read the database).
 repoint_backup_units() {
-    local dest="$1" have_user="$2" dir="/etc/systemd/system" f old new changed=0 apps=" " web="" other=" " target owner group
+    local dest="$1" have_user="$2" dir="/etc/systemd/system" f old new changed=0 apps=" " web="" other=" " target owner group helper="" folders etc=/etc/rivetmsp
     [[ "${have_user}" != 1 ]] || web="$(rivetmsp_web_user "" 2>/dev/null)" || web=""
     if [[ "${RIVETMSP_TRUST_TEST_NONROOT:-}" == "1" && "${EUID}" -ne 0 ]]; then dir="${RIVETMSP_UNIT_DIR:-${dir}}"; fi
     local shape='^ExecStart=/usr/bin/env bash (/[^[:space:]]+)/deploy/(backup|restore_drill)\.sh([[:space:]]|$)'
+    # A second installation is one when the jobs name more than one folder, or Update App is on record for another one.
+    if [[ "${RIVETMSP_TRUST_TEST_NONROOT:-}" == "1" && "${EUID}" -ne 0 ]]; then etc="${RIVETMSP_ETC_DIR:-${etc}}"; fi
+    [[ ! -f "${etc}/web-update.conf" ]] || helper="$(sed -n -E "s/^APP_DIR=[\"']?([^\"']*[^\"'\/])\/?[\"']?$/\1/p" "${etc}/web-update.conf" | head -n 1)"
+    folders="$(for f in "${dir}"/rivetmsp-backup-*.service "${dir}"/rivetmsp-restore-drill-*.service "${dir}"/itflow-backup*.service "${dir}"/itflow-restore-drill*.service; do
+        [[ -f "${f}" ]] && grep -q '^Description=RivetMSP ' "${f}" && sed -n -E "s/^ExecStart=.*--app-dir=[\"']?([^\"' ]+).*/\1/p" "${f}"
+    done 2>/dev/null | sed 's#/$##' | sort -u | grep -c . || true)"
     for f in "${dir}"/rivetmsp-backup-*.service "${dir}"/rivetmsp-restore-drill-*.service "${dir}"/itflow-backup*.service "${dir}"/itflow-restore-drill*.service; do
         [[ -f "${f}" && ! -L "${f}" ]] || continue
         grep -q '^Description=RivetMSP ' "${f}" || continue
@@ -330,15 +336,21 @@ repoint_backup_units() {
             warn "${f} still runs a script from the application folder. NOT changed: no web user is recorded. Run this installer again with --web-user=www-data (the account PHP runs as)."
             return 1
         fi
-        # The root-owned tools serve one web account per server. A job for an installation that belongs to another account would run its
-        # code as the wrong user, so it is left alone and named; that installation keeps warning that no backup is made.
+        # The root-owned tools serve one web account per server. A job for a second installation that belongs to another account would run
+        # that installation's code as the wrong user. It may not keep running a script from the app folder either: that account can edit
+        # it and the job runs as root. So it is made to refuse, loudly, and the old command is kept as a comment.
         target="$(sed -n -E "s/.*--app-dir=[\"']?([^\"' ]+).*/\1/p" <<< "${old}")"
         [[ -n "${target}" ]] || target="$(sed -n -E "s#${shape}.*#\1#p" <<< "${old}")"
-        if [[ -n "${web}" && -f "${target}/config.php" ]]; then
+        target="${target%/}"
+        if [[ -n "${web}" && -f "${target}/config.php" ]] && { (( folders > 1 )) || [[ -n "${helper}" && "${helper}" != "${target}" ]]; }; then
             read -r owner group < <(stat -L -c '%U %G' -- "${target}/config.php")
             if [[ "${owner}" != "${web}" && "${owner}" != "root" && "${group}" != "$(id -gn -- "${web}" 2>/dev/null)" ]]; then
-                warn "${f} NOT changed: ${target}/config.php belongs to ${owner}, but the recorded web user is ${web}. The installed tools serve one web account per server: run both installations as the same account, then run this installer again."
+                local safe="${target//[^A-Za-z0-9._\/-]/_}"
+                awk -v new="ExecStart=/usr/bin/env bash -c 'echo \"RivetMSP: not run. ${safe} belongs to another account than the recorded web user; see docs/UPDATING.md.\" >&2; exit 1'" \
+                    '/^ExecStart=/ && !done { print "# was: " $0; print new; done = 1; next } { print }' "${f}" > "${f}.new" && chmod 0644 "${f}.new" && mv -f "${f}.new" "${f}"
+                warn "${f} is switched to refuse: ${target}/config.php belongs to ${owner}, but the recorded web user is ${web}. NO scheduled backup is made for that installation. The installed tools serve one web account per server: run both installations as the same account, restore the '# was:' line, and run this installer again."
                 other+="${f} "
+                changed=1
                 continue
             fi
         fi

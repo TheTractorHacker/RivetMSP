@@ -44,7 +44,7 @@ Installs up to v26.10.53 run the nightly backup and restore drill from the app f
 Refresh the tools as described under [Who owns the application folder](#who-owns-the-application-folder) ("After an update, refresh the installed tools"). Both installers then:
 
 - point the `rivetmsp-backup-*`, `rivetmsp-restore-drill-*`, `itflow-backup*` and `itflow-restore-drill*` units that RivetMSP installed at `/usr/local/lib/rivetmsp-deploy` and reload systemd, printing each line before and after. Only the script path changes; options and drop-ins are kept. `install-trusted-tooling.sh --no-repoint-units` leaves them alone.
-- leave alone, and name, a unit for an installation whose `config.php` belongs to another account than the recorded web user. The installed tools serve one web account per server; two installations under different accounts are not supported by them.
+- on a server with a second installation whose `config.php` belongs to another account than the recorded web user, make that installation's unit refuse to run, and name it: it may not run a script from the app folder as root, and the installed tools serve one web account per server. **No scheduled backup is made for it** until both installations run as the same account. The old command is kept in the unit as a `# was:` line.
 - name any other unit that still runs a script from the app folder, for you to change. A cron job that runs `backup.sh` is yours to change too.
 
 Then start the backup unit once (`systemctl start <unit>.service`) and check that Admin > Backup shows the run.

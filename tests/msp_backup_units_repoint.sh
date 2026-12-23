@@ -42,15 +42,26 @@ w() { bash -c "source '$ROOT/deploy/lib/common.sh'; warn_units_from_app '$1'" 2>
 [[ -z "$(w /var/www/other)" ]] && ok "no warning for an app with no such unit" || bad "false warning"
 grep -q 'warn_units_from_app "${APP_DIR}"' "$ROOT/deploy/update.sh" && ok "update.sh calls it" || bad "update.sh does not call it"
 grep -q 'repoint_backup_units' "$ROOT/deploy/install-web-update.sh" && ok "install-web-update.sh repoints too" || bad "install-web-update.sh does not"
-# Another installation that runs as another account: its job is not repointed, it is named, and the reason is given.
+# A second installation on the server that belongs to another account: its root job must not keep running a script from that folder
+# (the account can edit it), and must not run the root-owned tools as the wrong user. It only refuses.
 B="$T/appb"; mkdir -p "$B"; echo '<?php' > "$B/config.php"
 bunit() { printf '[Unit]\nDescription=RivetMSP encrypted backup (%s)\n[Service]\nUser=root\nExecStart=/usr/bin/env bash %s/deploy/backup.sh --app-dir=%s --passphrase-file=/etc/itflow/backup-passphrase\n' "$B" "$B" "$B"; }
-bunit > "$T/units/rivetmsp-backup-b.service"; before="$(cat "$T/units/rivetmsp-backup-b.service")"
+bunit > "$T/units/rivetmsp-backup-b.service"
 out="$(install_tools --web-user=www-data)"; rc=$?
-[[ $rc -eq 0 && "$(cat "$T/units/rivetmsp-backup-b.service")" == "${before}" ]] && ok "a job of an installation owned by another account is left alone" || bad "other account's job changed (rc=$rc): ${out}"
-[[ "${out}" == *"rivetmsp-backup-b.service"*"config.php"*"$(id -un)"*"www-data"* ]] && ok "it is named, with both accounts" || bad "not explained: ${out}"
+live="$(grep -v '^[[:space:]]*#' "$T/units/rivetmsp-backup-b.service")"
+[[ $rc -eq 0 && "${live}" != *"$B/deploy/"* && "${live}" != *"${D}/"* && "${live}" == *"ExecStart="*"exit 1"* ]] && ok "another account's job runs nothing from either folder" || bad "job (rc=$rc): ${live}"
+grep -qF "# was: ExecStart=/usr/bin/env bash $B/deploy/backup.sh" "$T/units/rivetmsp-backup-b.service" && ok "the old command is kept as a comment" || bad "old line lost"
+run="$(sed -n 's/^ExecStart=//p' "$T/units/rivetmsp-backup-b.service")"; said="$(eval "${run}" 2>&1)"; rrc=$?
+[[ $rrc -ne 0 && "${said}" == *"not run"* && "${said}" == *"$B"* ]] && ok "starting it fails and says why" || bad "start: rc=$rrc ${said}"
+[[ "${out}" == *"rivetmsp-backup-b.service"*"$(id -un)"*"www-data"* ]] && ok "it is named, with both accounts" || bad "not explained: ${out}"
 [[ "${out}" != *"did not write these lines: $T/units/rivetmsp-backup-b.service"* ]] && ok "and not reported a second time as a foreign job" || bad "reported twice: ${out}"
-grep -qF "bash ${D}/backup.sh" "$T/units/itflow-backup.service" && ok "this installation's jobs are still repointed" || bad "own job not repointed"
-out="$(install_tools --web-user="$(id -un)")"; grep -qF "bash ${D}/backup.sh --app-dir=$B" "$T/units/rivetmsp-backup-b.service" && ok "repointed once the recorded account owns it" || bad "not repointed for its own account: ${out}"
 
+# A single installation whose config.php belongs to a deploy account is not "another installation": its job is repointed as before.
+rm -f "$T"/units/*.service; rm -rf "$T/units"/*.d
+bunit > "$T/units/rivetmsp-backup-b.service"
+out="$(install_tools --web-user=www-data)"; grep -qF "ExecStart=/usr/bin/env bash ${D}/backup.sh --app-dir=$B" "$T/units/rivetmsp-backup-b.service" && ok "the only installation is repointed whoever owns config.php" || bad "single install not repointed: ${out}"
+
+# Update App on record for another folder also marks this one as a second installation.
+bunit > "$T/units/rivetmsp-backup-b.service"; printf 'APP_DIR=/var/www/first.example.com\nWEB_USER=www-data\n' > "$T/etc/web-update.conf"; chmod 644 "$T/etc/web-update.conf"
+out="$(install_tools --web-user=www-data)"; grep -v '^#' "$T/units/rivetmsp-backup-b.service" | grep -q 'exit 1' && ok "a second installation is recognised by the Update App record" || bad "record ignored: ${out}"
 exit $fail

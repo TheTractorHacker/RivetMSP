@@ -315,7 +315,7 @@ $cal_legacy_open = intval(mysqli_fetch_assoc(mysqli_query($mysqli, "SELECT COUNT
             <div class="form-group">
                 <div class="form-check form-switch">
                     <input type="checkbox" class="form-check-input" name="remember_me_skips_mfa" id="rememberSkipsMfa" value="1" <?php if ($sp['remember_me_skips_mfa'] === '1') { echo "checked"; } ?>>
-                    <label class="form-check-label" for="rememberSkipsMfa">Allow remember-me to skip two-factor for administrators and users with vault access</label>
+                    <label class="form-check-label" for="rememberSkipsMfa">Allow remember-me to skip two-factor: for administrators and users with vault access, and to sign in two-factor accounts without the password</label>
                 </div>
                 <small class="form-text text-secondary">Off by default: a remember-me cookie never replaces the second factor for those users, and never signs in any account with two-factor without the password. Other users may still use it instead of the code when they type their password.</small>
             </div>
