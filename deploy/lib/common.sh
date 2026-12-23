@@ -786,7 +786,8 @@ _rivetmsp_private_group() {
 # which it cannot read), the answer is false.
 _rivetmsp_no_acl_write() {
     local marked out
-    marked="$(LC_ALL=C ls -ld -- "$1" 2>/dev/null && LC_ALL=C ls -lAR -- "$2" 2>/dev/null)" || return 1
+    # (a recursive listing does not show the top folder itself, so both folders are listed by name first)
+    marked="$(LC_ALL=C ls -ld -- "$1" "$2" 2>/dev/null && LC_ALL=C ls -lAR -- "$2" 2>/dev/null)" || return 1
     grep -qE '^[-dlbcps][-rwxsStT]{9}[+]' <<< "${marked}" || return 0
     command -v getfacl >/dev/null 2>&1 || return 1
     out="$(getfacl -p -s -- "$1" 2>/dev/null && getfacl -R -s -p -- "$2" 2>/dev/null)" || return 1

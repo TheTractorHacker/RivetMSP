@@ -98,6 +98,9 @@ if command -v setfacl >/dev/null 2>&1 && setfacl -m u:nobody:rwx "$T" 2>/dev/nul
     setfacl -b "$T"; : > "$T/members"; mv "$T/bin/getfacl" "$T/getfacl.shim"
     mk acl1; chmod g+w "$T/acl1/.git/config"; setfacl -m u:nobody:rw "$T/acl1/.git/config"; refused acl1 "a real ACL entry for another account"
     mk acl2; chmod g+w "$T/acl2/.git/config"; setfacl -d -m u:nobody:rwx "$T/acl2/.git/refs"; refused acl2 "a real default ACL"
+    mk acl4; chmod g+w "$T/acl4/.git/config"; setfacl -m u:nobody:rwx "$T/acl4/.git"; refused acl4 "a real ACL on the .git folder itself"
+    mk acl5; chmod g+w "$T/acl5/.git/config"; setfacl -d -m u:nobody:rwx "$T/acl5/.git"; refused acl5 "a real default ACL on the .git folder itself"
+    mk acl6; chmod g+w "$T/acl6/.git/config"; setfacl -m u:nobody:rwx "$T/acl6"; refused acl6 "a real ACL on the app folder itself"
     mk acl3; chmod g+w "$T/acl3/.git/config"; r="$(chk "$T/acl3" "$ME")"; [[ "$r" == "RC=0" ]] && ok "without any ACL the real getfacl lets the private group pass" || bad "no ACL: $r"
     mv "$T/getfacl.shim" "$T/bin/getfacl"; echo www-data > "$T/members"
 else echo "skip real ACL cases (no setfacl or no ACL support here)"; fi
