@@ -600,11 +600,18 @@ apply_settings_enc_key() {
         }
         // the copy holds the same secrets: private (0600) until just before the rename, removed on every exit (update.sh clears one left by a kill)
         $tmp = dirname($path) . "/.config.php." . bin2hex(random_bytes(4));   // not tempnam(): the length of its names differs between PHP versions
-        register_shutdown_function(function () use ($tmp) { if (is_file($tmp)) { @unlink($tmp); } });
+        // Stopped as root, this script is signalled twice (the group, then runuser), and the second must not cut the removal short: further
+        // signals are ignored first, and each handler removes the copy itself.
+        $drop = function () use ($tmp) {
+            if (function_exists("pcntl_signal")) { foreach ([SIGHUP, SIGINT, SIGTERM] as $s) { pcntl_signal($s, SIG_IGN); } }
+            if (is_file($tmp)) { @unlink($tmp); }
+        };
+        register_shutdown_function($drop);
         if (function_exists("pcntl_signal")) {
             pcntl_async_signals(true);
-            pcntl_signal(SIGINT, function () { exit(130); });
-            pcntl_signal(SIGTERM, function () { exit(143); });
+            foreach ([SIGHUP => 129, SIGINT => 130, SIGTERM => 143] as $s => $code) {
+                pcntl_signal($s, function () use ($drop, $code) { $drop(); exit($code); });
+            }
         }
         umask(0077);
         $h = fopen($tmp, "x");
