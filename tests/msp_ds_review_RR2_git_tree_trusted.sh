@@ -9,6 +9,16 @@ T="$(mktemp -d)"; trap 'chmod -R u+rwx "$T" 2>/dev/null; rm -rf "$T"' EXIT
 fail=0; ok(){ echo "ok   $1"; }; bad(){ echo "FAIL $1"; fail=1; }
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
 ME="$(id -un)"
+# the group database is a shim: $T/members = members of the owner's group, $T/other = another account with it as primary group
+mkdir "$T/bin"; echo www-data > "$T/members"; : > "$T/other"
+cat > "$T/bin/getent" <<S
+#!/usr/bin/env bash
+case "\$1" in
+    group)  echo "grp:x:$(id -g):\$(cat "$T/members")" ;;
+    passwd) echo "$ME:x:$(id -u):$(id -g)::/home/x:/bin/sh"; cat "$T/other" ;;
+esac
+S
+chmod +x "$T/bin/getent"; export PATH="$T/bin:$PATH"
 eval "$(sed -n '/^RIVETMSP_GIT_SAFE_ENV=(/p' "$ROOT/deploy/lib/common.sh")"
 chk() { bash -c 'source "$1/deploy/lib/common.sh"; require_git_tree_trusted "$2" "$3"; echo "RC=$?"' _ "$ROOT" "$@" 2>&1; }
 mk() { # mk NAME : upstream + clone with 2 commits, ssh "fork" remote, exploit scripts ready; tree is clean (0755/0644, owned by me)
@@ -47,6 +57,17 @@ mk e; git -C "$T/e" config core.sshCommand "$T/e-ssh.sh"; chmod 770 "$T/e"; refu
 mk f; git -C "$T/f" config core.sshCommand "$T/f-ssh.sh"; mv "$T/f/.git" "$T/f-realgit"; ln -s "$T/f-realgit" "$T/f/.git"; refused f ".git is a symlink"
 mk g; mv "$T/g/.git" "$T/g-realgit"; echo "gitdir: $T/g-realgit" > "$T/g/.git"; refused g ".git is a gitdir: file redirecting elsewhere"
 mk h; chmod 664 "$T/h/.git/refs/heads/$(git -C "$T/h" symbolic-ref --short HEAD)"; refused h "a ref file group-writable (checkout of attacker content)"
+# git run through sudo writes group-writable files (umask 002 on Ubuntu). With the owner's private group nobody else gains anything by that,
+# and refusing it stopped every second update.
+: > "$T/members"
+mk p; chmod -R g+w "$T/p/.git" "$T/p"; r="$(chk "$T/p" "$ME")"; [[ "$r" == "RC=0" ]] && ok "group-writable by the owner's private group passes" || bad "private group refused: $r"
+mk q; chmod o+w "$T/q/.git/config"; refused q "world-writable is refused although the group is private"
+echo "$ME" > "$T/members"; mk r; chmod g+w "$T/r/.git/config"; r="$(chk "$T/r" "$ME")"; [[ "$r" == "RC=0" ]] && ok "a group whose only listed member is the owner is private" || bad "owner listed: $r"
+: > "$T/members"; echo "other:x:4242:$(id -g)::/home/o:/bin/sh" > "$T/other"; mk s; chmod g+w "$T/s/.git/config"; refused s "another account has that group as its primary group"
+: > "$T/other"; extra="$(id -G | tr ' ' '\n' | grep -vx "$(id -g)" | head -1)"
+if [[ -n "$extra" ]]; then mk u; chgrp "$extra" "$T/u/.git/config"; chmod g+w "$T/u/.git/config"; refused u "group-writable by a group that is not the owner's own"; else echo "skip other-group case (the test account has one group)"; fi
+echo www-data > "$T/members"
+
 # the override is explicit and loud
 r="$(RIVETMSP_ALLOW_UNTRUSTED_GIT=1 chk "$T/a" "$ME")"; [[ "$r" == *RC=0* && "$r" == *Refusing* ]] && ok "RIVETMSP_ALLOW_UNTRUSTED_GIT=1 proceeds but still prints the warning" || bad "override: $r"
 

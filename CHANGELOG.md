@@ -3,6 +3,7 @@
 This file documents all notable changes made to ITFlow.
 
 ## [Unreleased]
+- **A second update from the Update page works again on Ubuntu:** files git writes for the web user are group-writable there, and the repository check refused them although only that user is in the group.
 - **Only one update runs at a time,** whether it is started from the Update page, `deploy/update.sh` or `update_cli.php`; a second one is told when the first started and does nothing. `deploy/update.sh --ignore-lock` passes a database lock left by another program.
 - **Update App no longer ends in a gateway error on servers with the helper:** PHP-FPM is reloaded shortly after the answer, one update runs at a time, and the page reports the installed version if the answer is lost.
 - **Before updating from the command line or with Update App:** the application folder has to belong to an ordinary account, normally the web user. `deploy/update.sh` and Update App now stop if it belongs to root or to an account with sudo rights ([docs/UPDATING.md](docs/UPDATING.md#who-owns-the-application-folder)).

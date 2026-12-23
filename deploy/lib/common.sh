@@ -753,6 +753,16 @@ RIVETMSP_GIT_SAFE_ENV=(GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=core.hooksPath GIT_CO
 # A violation is a loud refusal (non-zero die, syslog) naming the first offending path and the fix. RIVETMSP_ALLOW_UNTRUSTED_GIT=1 overrides
 # for an operator who reviewed the tree. The safe env stays as defence in depth. Not a no-op for OWNER == web user (same account: nothing to
 # escalate to, and the check passes on a normally installed tree).
+_rivetmsp_private_group() {
+    local u="$1" gid members others
+    gid="$(id -g "${u}" 2>/dev/null)" || return 1
+    members="$(getent group "${gid}" | cut -d: -f4)" || return 1
+    [[ -z "${members}" || "${members}" == "${u}" ]] || return 1
+    others="$(getent passwd | awk -F: -v g="${gid}" -v u="${u}" '$4 == g && $1 != u' | head -n 1)"
+    [[ -z "${others}" ]] || return 1
+    printf '%s' "${gid}"
+}
+
 require_git_tree_trusted() {
     local app="${1:?app dir}" owner="${2:?owner}" g bad="" msg
     g="${app}/.git"
@@ -760,8 +770,11 @@ require_git_tree_trusted() {
     if [[ -L "${g}" || ! -d "${g}" ]]; then
         bad="${g} is not a plain directory (symlink or gitdir file)"
     else
-        bad="$(find "${app}" -maxdepth 0 \( ! -user "${owner}" ! -user root -o -perm /022 \) -printf '%p (owner %u, mode %m)\n' 2>/dev/null | head -n 1)"
-        [[ -n "${bad}" ]] || bad="$(find "${g}" \( -type l -a ! -user "${owner}" -a ! -user root \) -o \( ! -type l -a \( \( ! -user "${owner}" -a ! -user root \) -o -perm /022 \) \) -printf '%p (owner %u, mode %m)\n' 2>/dev/null | head -n 1)"
+        # Group write by the owner's private group gives no other account anything (git run through sudo creates such files on Ubuntu).
+        local gid; local -a writable=(-perm /022)
+        if gid="$(_rivetmsp_private_group "${owner}")"; then writable=(\( -perm /002 -o -perm /020 ! -group "${gid}" \)); fi
+        bad="$(find "${app}" -maxdepth 0 \( ! -user "${owner}" ! -user root -o "${writable[@]}" \) -printf '%p (owner %u, mode %m)\n' 2>/dev/null | head -n 1)"
+        [[ -n "${bad}" ]] || bad="$(find "${g}" \( -type l -a ! -user "${owner}" -a ! -user root \) -o \( ! -type l -a \( \( ! -user "${owner}" -a ! -user root \) -o "${writable[@]}" \) \) -printf '%p (owner %u, mode %m)\n' 2>/dev/null | head -n 1)"
     fi
     [[ -n "${bad}" ]] || return 0
     msg="Refusing to run git/composer as ${owner}: ${bad} could be changed by another account, and a repository the web user can write can run code as ${owner} (core.sshCommand, remote.*.uploadpack, filter smudge, credential.helper, include.path). Fix: sudo chown -R ${owner} '${g}' && sudo chmod -R go-w '${g}' '${app}', then re-run. RIVETMSP_ALLOW_UNTRUSTED_GIT=1 overrides after you reviewed .git/config and .git/hooks."
