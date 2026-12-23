@@ -12,6 +12,84 @@ const RIVET_PINNED_SQL_MODE = 'STRICT_TRANS_TABLES,ERROR_FOR_DIVISION_BY_ZERO,NO
 /** Marks a database whose setup has started; replaced by the installation's own mark when it completes. */
 const RIVET_DATABASE_SETUP_MARK = 'rivetmsp-setup';
 
+/** The oldest database the database update can start from on MySQL (the same rule as dbEngineProblemFor() in includes/db_privileges.php). */
+const RIVET_MYSQL_OLDEST_DATABASE = '2.6.137';
+
+/** The database version a backup's dump holds (settings.config_current_database_version), read as text; '' when it cannot be read. */
+function rivetDumpDatabaseVersion(string $path): string
+{
+    $fh = @fopen($path, 'rb');
+    if (!$fh) {
+        return '';
+    }
+    $columns = [];      // of CREATE TABLE settings: the INSERTs of mysqldump do not name the columns
+    $creating = false;
+    $version = '';
+    while ($version === '' && ($line = fgets($fh)) !== false) {
+        if ($creating) {
+            if (preg_match('/^\s*`([A-Za-z0-9_]+)`/', $line, $m)) {
+                $columns[] = $m[1];
+            } else {
+                $creating = !str_starts_with($line, ')');
+            }
+            continue;
+        }
+        if (str_starts_with($line, 'CREATE TABLE `settings` (')) {
+            [$creating, $columns] = [true, []];
+            continue;
+        }
+        if (!preg_match('/^INSERT INTO `settings`(?: \(([^)]*)\))? VALUES/', $line, $m)) {
+            continue;
+        }
+        $names = isset($m[1]) ? array_map(static fn ($c) => trim($c, ' `'), explode(',', $m[1])) : $columns;
+        // a string never holds a raw newline, so ";" at the end of a line closes the statement (rows may be one per line)
+        $statement = substr($line, strlen($m[0]));
+        while (!str_ends_with(rtrim($statement), ';') && ($more = fgets($fh)) !== false) {
+            $statement .= $more;
+        }
+        preg_match_all("/'(?:[^'\\\\]++|\\\\.|'')*+'|[(),;]|[^'(),;\\s]++/s", $statement, $tokens);
+        $row = [];
+        $depth = 0;
+        foreach ($tokens[0] as $token) {
+            if ($token === '(') {
+                $depth++;
+            } elseif ($token === ')') {
+                if (--$depth === 0) {
+                    $values = count($row) === count($names) && $names !== [] ? array_combine($names, $row) : [];
+                    if (($values['company_id'] ?? '') === '1' && preg_match('/^\d+(\.\d+){1,3}$/', $values['config_current_database_version'] ?? '')) {
+                        $version = $values['config_current_database_version'];
+                    }
+                    $row = [];
+                }
+            } elseif ($depth > 0 && $token !== ',') {
+                $row[] = trim($token, "'");
+            }
+        }
+    }
+    fclose($fh);
+
+    return $version;
+}
+
+/**
+ * Why the dump at $path must not replace a database on the server that reports $server as SELECT VERSION(), or ''. MariaDB takes any backup.
+ * Anything else takes only one the database update can bring up to date there.
+ */
+function rivetRestoreEngineRefusal(string $server, string $path): string
+{
+    if (stripos($server, 'mariadb') !== false) {
+        return '';
+    }
+    $version = rivetDumpDatabaseVersion($path);
+    if ($version !== '' && version_compare($version, RIVET_MYSQL_OLDEST_DATABASE, '>=')) {
+        return '';
+    }
+    $have = $version === '' ? 'a database whose version cannot be read' : "database version $version";
+
+    return "This backup holds $have and the database server is MySQL ($server). On MySQL the database can only be updated from version "
+        . RIVET_MYSQL_OLDEST_DATABASE . ' (RivetMSP 26.10.53) or newer. Restore this backup on a MariaDB server.';
+}
+
 /** The database comment by which an installation knows its own database (same value as restore_database_mark() in restore_guard.sh). */
 function rivetDatabaseMark(string $installationId, string $database): string
 {
@@ -205,6 +283,12 @@ function rivetDumpRightsRefusal(mysqli $db, string $path): ?string
     return $why === '' ? null : $why;
 }
 
+/** rivetRestoreEngineRefusal() for the server $db is connected to. */
+function rivetDumpEngineRefusal(mysqli $db, string $path): string
+{
+    return rivetRestoreEngineRefusal((string) rivetDatabaseValue($db, 'SELECT VERSION()'), $path);
+}
+
 /** Why a statement of the dump at $path is too long for the server $db is connected to, or null. */
 function rivetDumpPacketRefusal(mysqli $db, string $path): ?string
 {
@@ -391,6 +475,11 @@ function rivetImportRefusal(array $grants, string $database, string $account, st
 if (PHP_SAPI === 'cli' && realpath($argv[0] ?? '') === __FILE__ && ($argv[1] ?? '') === 'rights' && count($argv) === 9) {
     $lines = static fn (string $f): array => array_values(array_filter((array) file($f, FILE_IGNORE_NEW_LINES), 'strlen'));
     echo rivetImportRefusal(preg_split('/\r?\n/', (string) stream_get_contents(STDIN)), $argv[2], $argv[3], $argv[4], $argv[5], $lines($argv[6]), $lines($argv[7]), $lines($argv[8]));
+}
+
+// restore_guard.sh: the server's version and the dump as arguments.
+if (PHP_SAPI === 'cli' && realpath($argv[0] ?? '') === __FILE__ && ($argv[1] ?? '') === 'engine' && count($argv) === 4) {
+    echo rivetRestoreEngineRefusal($argv[2], $argv[3]);
 }
 
 // restore_guard.sh: table names on standard input, the application folder as argument; prints those that are not the application's.

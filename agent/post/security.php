@@ -50,6 +50,10 @@ if ($action === 'clamav_status_all') {
     if ($client < 1) {
         rivetRmmAutoDone(['ok' => false, 'status' => 422, 'error' => 'Choose a client first.'], '', $ret);
     }
+    // Before anything is read about the client's computers: the same answer for every client out of the caller's reach.
+    if (!isset(rivetRmmPatchClients($mysqli, $ctx['uid'])[$client])) {
+        rivetRmmAutoDone(['ok' => false, 'status' => 403, 'error' => 'That client is not available to you.'], '', $ret);
+    }
     $res = mysqli_query($mysqli, 'SELECT device_id FROM endpoint_agent_devices WHERE client_id = ' . $client . ' AND revoked_at IS NULL AND retired_at IS NULL ORDER BY hostname LIMIT 200');
     $n = 0;
     $skipped = 0;
@@ -192,6 +196,10 @@ if (in_array($action, ['wazuh_bulk_start', 'wazuh_bulk_continue', 'wazuh_bulk_st
 }
 if ($action === 'wazuh_link_by_hand') {
     // RivetCore rc.91: an administrator picks the agent of a computer, the way out when a restore or a confirmation is refused. Core checks and audits it.
+    // The permission comes first: nothing is said about a computer to anyone who may not link it.
+    if (empty($session_is_admin) || !rivetSecIsSuperAdmin($mysqli, $ctx['uid'])) {
+        rivetRmmAutoDone(['ok' => false, 'status' => 403, 'error' => 'Only an administrator links computers.'], '', $ret);
+    }
     $dev = rivetRmmAutoInt('device_id') ?? 0;
     if (preg_match('/^(\d+):(\d+)$/D', rivetRmmAutoStr('computer', 40), $pick) === 1) {
         [$client, $dev] = [(int) $pick[1], (int) $pick[2]];

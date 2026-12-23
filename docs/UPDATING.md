@@ -37,6 +37,21 @@ stat -c '%a %n' /usr/local/lib/rivetmsp-deploy /usr/local/lib/rivetmsp-deploy/li
 
 `--no-backup-confirmed` instead of `--passphrase-file` also means no automatic backup before updates. If you only use the backup tools and not Update App, run `bash "$d"/deploy/install-trusted-tooling.sh --web-user=www-data` instead.
 
+## Running the server tools as root
+
+The application folder belongs to the web server account, so nothing in it may be run as root: whoever controls that account could change the file first. Every script in `deploy/` checks its own folder before it loads anything, and stops when another account can change it.
+
+- **Day to day** use the root-owned copy: `sudo /usr/local/lib/rivetmsp-deploy/backup.sh ...` (also `restore.sh`, `restore_drill.sh`, `update.sh`, `harden.sh`; `setup-build-host.sh` needs `--app-dir=<app folder>` from there).
+- **To install or refresh that copy**, start from a fresh download that only root can write, from a root shell:
+
+```
+umask 022
+d=$(mktemp -d /root/rivetmsp.XXXXXX) && git clone --depth 1 --branch <release tag> https://github.com/TheTractorHacker/RivetMSP.git "$d" && git -C "$d" rev-parse HEAD
+bash "$d"/deploy/install-trusted-tooling.sh --web-user=www-data
+```
+
+If you use Update App, run `install-web-update.sh` from the same download instead (see the next sections). `install.sh` may also be run with `sudo` from a clone in your own home folder.
+
 ## Scheduled backups after an update
 
 Installs up to v26.10.53 run the nightly backup and restore drill from the app folder. The newer scripts refuse to run there, so **no backup is made until the installed tools are refreshed**. Admin > Backup and Admin > Update say so, and a notification and e-mail are sent.
