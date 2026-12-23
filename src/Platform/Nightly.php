@@ -91,7 +91,7 @@ final class Nightly
             $what = 'The audit trail has no anchor file. Right after an update from 26.10.54 or older this is expected once: set it up under Administration > Audit trail. At any other time it means the file was removed; look into it before you set it up again.';
             // A database restore leaves setup's own anchor behind: keep the check's explanation, which says to use Re-anchor.
             $detail = str_contains($res['reason'], 'restored from a backup') ? "\n\n" . $res['reason'] : '';
-            RecoveryAlerts::raise($db, 'audit_chain.broken', $what, $what . $detail, 'audit.chain_broken', ['status' => 'broken', 'cause' => 'anchor_missing'], '/admin/audit_trail.php');
+            RecoveryAlerts::raise($db, 'audit_chain.broken', 'The audit trail has no anchor file. Expected once after an update from 26.10.54 or older: set it up under Administration > Audit trail. Otherwise look into it first.', $what . $detail, 'audit.chain_broken', ['status' => 'broken', 'cause' => 'anchor_missing'], '/admin/audit_trail.php');
         } elseif ($res['status'] === 'broken') {
             RecoveryAlerts::raise($db, 'audit_chain.broken', 'Audit trail tampering suspected', $res['reason'] . ' Review Administration > Audit trail and restore from a backup if the change was not yours.',
                 'audit.chain_broken', ['status' => 'broken', 'audit_id' => $res['broken_at']], '/admin/audit_trail.php');

@@ -22,7 +22,7 @@ $ok('M3-16 ...and the message names the one-time step', str_contains($r['reason'
 \RivetMSP\Platform\Nightly::verifyAuditChain($db);
 $msg = (string) $db->query("SELECT alert_last_message FROM recovery_alerts WHERE alert_key = 'audit_chain.broken'")->fetch_row()[0];
 $ok('M3-16 the first nightly run raises "anchor file missing", not "tampering suspected"', str_contains($msg, 'no anchor file') && !str_contains($msg, 'tampering'));
-$ok('the alert says both cases: expected once after an update, otherwise look into it', str_contains($msg, 'expected once') && str_contains($msg, 'any other time') && str_contains($msg, 'Administration > Audit trail'));
+$ok('the alert says both cases: expected once after an update, otherwise look into it', str_contains($msg, 'Expected once') && str_contains($msg, 'Otherwise') && strlen($msg) <= 200 && str_contains($msg, 'Administration > Audit trail'));
 $ok('the pages can ask before any check has run', $chain()->needsAnchorSetup());
 $page = file_get_contents(__DIR__ . '/../admin/update.php');
 $ok('the Update page carries the to-do with the link', str_contains($page, 'needsAnchorSetup()') && str_contains($page, 'audit_trail.php#audit-anchor-setup'));
