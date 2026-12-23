@@ -3,13 +3,15 @@
 # off-site copy with retention. Sourced by backup.sh; kept out of backup.sh so the backup procedure itself stays as it was.
 #
 # Variables used (set by backup.sh): APP_DIR, DEST, RETENTION_DAYS, OFFSITE_ENABLED, OFFSITE_CONFIG, OFFSITE_RETENTION_OVERRIDE,
-# SCRIPT_DIR, LOG_FILE. State kept here: BACKUP_STARTED_TS, BACKUP_RESULT_FILE, BACKUP_STATUS_SENT, BACKUP_OFFSITE_RESULT.
+# SCRIPT_DIR, LOG_FILE. State kept here: BACKUP_STARTED_TS, BACKUP_RESULT_FILE, BACKUP_OWN_FILE (the archive in root's staging folder), BACKUP_UPLOADS_ERROR, BACKUP_STATUS_SENT, BACKUP_OFFSITE_RESULT.
 
 # shellcheck source=./offsite.sh
 source "${SCRIPT_DIR}/lib/offsite.sh"
 
 BACKUP_STARTED_TS="$(date +%s)"
 BACKUP_RESULT_FILE=""
+BACKUP_OWN_FILE=""
+BACKUP_UPLOADS_ERROR=""
 BACKUP_STATUS_SENT=0
 BACKUP_OFFSITE_RESULT=""
 
@@ -28,20 +30,47 @@ backup_make_snapshot() {
     return 0
 }
 
-# backup_write_checksum <encrypted-file>: writes <file>.sha256 ("<hash>  <name>", readable by sha256sum -c) and prints the hash.
+# backup_bundle ARCHIVE APP_DIR TAR_ARGS...: the archive of TAR_ARGS plus APP_DIR/uploads. A linked uploads/ is never followed and the link
+# itself is left out (a restore refuses an archive that holds one), so the database stays restorable; BACKUP_UPLOADS_ERROR then says why the
+# run is reported as failed.
+backup_bundle() {
+    local archive="$1" app="$2" why=""; shift 2
+    local -a uploads=()
+    if [[ -L "${app}/uploads" ]]; then
+        why="it is a link"
+    elif [[ -d "${app}/uploads" ]]; then
+        uploads=(-C "${app}" uploads)
+    else
+        warn "${app}/uploads does not exist; backing up the database only. (Every RivetMSP install creates this directory — check --app-dir is correct.)"
+    fi
+    tar -czf "${archive}" "$@" "${uploads[@]}" || die "tar failed while bundling the backup archive. No encrypted backup was produced this run."
+    # the folder can be replaced by a link between the look and tar (which stores, and never follows, a link): make the archive again without it
+    if [[ ${#uploads[@]} -gt 0 ]] && tar -tvzf "${archive}" | grep -E '^l.* uploads -> ' >/dev/null; then
+        why="it was replaced by a link while the backup ran"
+        tar -czf "${archive}" "$@" || die "tar failed while bundling the backup archive. No encrypted backup was produced this run."
+    fi
+    if [[ -n "${why}" ]]; then
+        BACKUP_UPLOADS_ERROR="The files in uploads/ are NOT in this backup (${why}); the database is. To keep uploads on another disk, use a bind mount instead of a link (deploy/README.md, \"Uploads on another disk\")."
+        error "${BACKUP_UPLOADS_ERROR}"
+    fi
+}
+
+# backup_write_checksum <own-file> <published-file>: writes <published-file>.sha256 ("<hash>  <name>", readable by sha256sum -c) from root's
+# own copy of the archive, keeps the same file next to that copy (for the off-site push) and prints the hash.
 backup_write_checksum() {
-    local enc="$1" hash
-    hash="$(sha256sum "${enc}" | awk '{print $1}')"
-    # MSP-DS-19: write to a private temp file and rename it in, so a symlink the web user planted at <file>.sha256 is replaced, not followed.
-    local tmp_sum; tmp_sum="$(mktemp)"
-    printf '%s  %s\n' "${hash}" "$(basename "${enc}")" > "${tmp_sum}"
-    chmod 600 "${tmp_sum}"; chown root:root "${tmp_sum}" 2>/dev/null || true
-    mv -fT "${tmp_sum}" "${enc}.sha256"
+    local own="$1" enc="$2" hash
+    hash="$(sha256sum "${own}" | awk '{print $1}')"
+    printf '%s  %s\n' "${hash}" "$(basename "${enc}")" > "${own}.sha256"
+    chmod 600 "${own}.sha256"
+    rivetmsp_publish "${APP_DIR}" "${DEST}" "${own}.sha256" "$(basename "${enc}").sha256" || die "Could not write ${enc}.sha256."
     printf '%s' "${hash}"
 }
 
-# backup_cleanup_checksums: remove .sha256 files whose archive retention has already removed.
+# backup_cleanup_checksums: remove .sha256 files whose archive retention has already removed. From inside the folder, by plain name.
 backup_cleanup_checksums() {
+    rivetmsp_in_dir "${APP_DIR}" "${DEST}" rivetmsp_by_name _backup_cleanup_checksums_here
+}
+_backup_cleanup_checksums_here() {
     local s
     while IFS= read -r -d '' s; do
         [[ -f "${s%.sha256}" ]] || rm -f -- "${s}"
@@ -54,10 +83,14 @@ backup_report_status() {
     [[ "${BACKUP_STATUS_SENT}" -eq 1 ]] && return 0
     BACKUP_STATUS_SENT=1
     [[ -f "${APP_DIR}/config.php" && -f "${SCRIPT_DIR}/lib/backup_status.php" ]] || return 0
+    # a run whose uploads/ could not be backed up is a failed run, but it still has a file: record the file with it
+    local withfile=0 own="${BACKUP_OWN_FILE:-${BACKUP_RESULT_FILE}}"
+    [[ "${ok}" == "1" ]] && withfile=1
+    if [[ -n "${BACKUP_UPLOADS_ERROR}" ]]; then ok=0; err="${err:+${err} }${BACKUP_UPLOADS_ERROR}"; fi
     local -a args=(--app-dir="${APP_DIR}" --ok="${ok}" --started="${BACKUP_STARTED_TS}")
-    if [[ "${ok}" == "1" && -n "${BACKUP_RESULT_FILE}" && -f "${BACKUP_RESULT_FILE}" ]]; then
-        size="$(stat -c '%s' "${BACKUP_RESULT_FILE}")"
-        sha="$(awk '{print $1}' "${BACKUP_RESULT_FILE}.sha256" 2>/dev/null || true)"
+    if [[ "${withfile}" == "1" && -n "${BACKUP_RESULT_FILE}" && -f "${own}" ]]; then
+        size="$(stat -c '%s' "${own}")"
+        sha="$(awk '{print $1}' "${own}.sha256" 2>/dev/null || true)"
         args+=(--file="$(basename "${BACKUP_RESULT_FILE}")" --size="${size}" --sha256="${sha}")
     fi
     [[ -n "${err}" ]] && args+=(--error="${err}")
@@ -79,10 +112,10 @@ backup_exit_hook() {
 # An off-site failure never deletes or hides the good local archive; it is recorded and makes the script exit non-zero (3) so the
 # systemd unit shows as failed.
 backup_post_steps() {
-    local rc=0 encrypted="${BACKUP_RESULT_FILE}"
-    [[ -f "${encrypted}" ]] || return 0
-    backup_write_checksum "${encrypted}" >/dev/null
-    backup_cleanup_checksums
+    local rc=0 encrypted="${BACKUP_RESULT_FILE}" own="${BACKUP_OWN_FILE:-${BACKUP_RESULT_FILE}}"
+    [[ -f "${own}" ]] || return 0
+    backup_write_checksum "${own}" "${encrypted}" >/dev/null
+    backup_cleanup_checksums || warn "Could not clean up old checksum files."
     success "Checksum file written: ${encrypted}.sha256"
 
     if [[ "${OFFSITE_ENABLED}" -eq 1 ]]; then
@@ -92,10 +125,14 @@ backup_post_steps() {
             rc=3
         else
             info "Copying to off-site destination (${OFFSITE_METHOD})..."
-            if BACKUP_OFFSITE_RESULT="$(offsite_push "${encrypted}" "${encrypted}.sha256")"; then
+            if BACKUP_OFFSITE_RESULT="$(offsite_push "${own}" "${own}.sha256")"; then
                 success "Off-site: ${BACKUP_OFFSITE_RESULT}"
                 local days="${OFFSITE_RETENTION_OVERRIDE:-${OFFSITE_RETENTION_DAYS:-${RETENTION_DAYS}}}" removed
-                if [[ "${NO_RETENTION:-0}" -eq 1 ]]; then
+                if [[ -n "${BACKUP_UPLOADS_ERROR}" ]]; then
+                    warn "Off-site retention skipped: this backup has no uploads/, so older copies are kept."
+                    # recorded as a problem: what is off-site does not hold the files
+                    BACKUP_OFFSITE_RESULT="failed: uploads/ is not in this backup; only the database was copied off-site"
+                elif [[ "${NO_RETENTION:-0}" -eq 1 ]]; then
                     info "Off-site retention skipped (--no-retention)."
                 else
                     removed="$(offsite_apply_retention "${days}" | tr '\n' ' ')"
@@ -111,5 +148,8 @@ backup_post_steps() {
         warn "No off-site copy (create ${OFFSITE_CONFIG} from deploy/etc/offsite.conf.example, or pass --offsite=<config>). Copies on this disk share its fate."
     fi
     backup_report_status 1
+    # the staged copy is encrypted; removing it here saves the exit clean-up from overwriting a large file
+    [[ "${own}" == "${encrypted}" ]] || rm -f -- "${own}" "${own}.sha256"
+    if [[ -n "${BACKUP_UPLOADS_ERROR}" && "${rc}" -eq 0 ]]; then rc=7; fi
     return "${rc}"
 }

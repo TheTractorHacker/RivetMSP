@@ -72,6 +72,9 @@ unset _rv_v
 #   --ignore-lock                Go on although the database server says an update is running (that lock can be held
 #                               by anything with the app's database account). The root lock shared with
 #                               deploy/update.sh is never skipped.
+#   --restore-even-if-version-unknown
+#                               A backup newer than the installed code is always refused (exit 20). This restores one
+#                               whose version cannot be compared.
 #   --help                       Show this help and exit.
 #
 # Must be run as root — needs to read config.php's db credentials, write
@@ -90,6 +93,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "${SCRIPT_DIR}/lib/common.sh"
 # shellcheck source=./lib/restore_guard.sh
 source "${SCRIPT_DIR}/lib/restore_guard.sh"
+# shellcheck source=./lib/version_check.sh
+source "${SCRIPT_DIR}/lib/version_check.sh"
 
 LOG_FILE="/var/log/itflow-restore.log"
 
@@ -156,6 +161,9 @@ Options:
                               current state before overwriting it.
   --unattended                 Cron-friendly: log file only, no terminal echo.
   --ignore-lock                Go on although the database server says an update is running.
+  --restore-even-if-version-unknown
+                              Restore although the backup's database version cannot be compared with the installed
+                              code. A backup newer than the code is always refused (exit 20).
   --help                       Show this help and exit.
 
 Steps performed, in order: pre-restore safety backup (or confirmed skip) ->
@@ -188,6 +196,7 @@ parse_args() {
             --no-pre-restore-backup-confirmed) NO_PRE_RESTORE_BACKUP_CONFIRMED=1 ;;
             --unattended)               UNATTENDED=1 ;;
             --ignore-lock)             IGNORE_LOCK=1 ;;
+            --restore-even-if-version-unknown) RESTORE_UNKNOWN_VERSION_OK=1 ;;
             --help|-h)
                 print_help
                 exit 0
@@ -430,6 +439,7 @@ import_database() {
 
     restore_check_sql "${defaults_file}" "${SQL_FILE}" "${DB_NAME}"
     restore_require_engine_fit "${defaults_file}" "${SQL_FILE}"
+    check_backup_version "${APP_DIR}" "${SQL_FILE}"
 
     # Views in the dump: drop their DEFINER (another account name, for example on a new box, needs SUPER to keep it), and make sure this
     # account may create them BEFORE the database is dropped.
@@ -483,10 +493,14 @@ set_genesis_anchor_aside() {
         return 0
     fi
     to="${f}.pre-restore-$(date -u +%Y%m%d%H%M%S)"
-    while [[ -e "${to}" ]]; do to="${to}-1"; done
-    if mv -- "${f}" "${to}"; then
+    if [[ -e "${to}" || -L "${to}" || -e "${to}.era" || -L "${to}.era" ]]; then
+        warn "Did not move the setup audit-chain anchor ${f} aside: ${to} (or its .era file) already exists."
+        return 0
+    fi
+    # renamed as the web user, like every write inside the application folder
+    if run_app_exec "${APP_DIR}" mv -T -- "${f}" "${to}"; then
         # R4: the UTC-era file written next to it by setup describes the setup database, not the restored one (the restored database's own signed era marker is adopted instead)
-        if [[ -f "${f}.era" && ! -L "${f}.era" ]]; then mv -- "${f}.era" "${to}.era" 2>/dev/null || true; fi
+        if [[ -f "${f}.era" && ! -L "${f}.era" ]]; then run_app_exec "${APP_DIR}" mv -T -- "${f}.era" "${to}.era" 2>/dev/null || true; fi
         warn "Moved the setup audit-chain anchor aside to ${to}: after this restore use Re-anchor on Administration > Audit trail (the chain is 'anchor missing' until then)."
         log "AUDIT ANCHOR MOVED ${f} -> ${to}"
     else
@@ -507,23 +521,35 @@ restore_uploads() {
     # (3) the copy itself runs AS the web user (run_app_exec), so even a symlink planted between the check and the copy can only reach what the
     # web user could already reach. The archive's uploads/ is staged in a private directory handed to the web user, and the tar is extracted
     # --no-same-owner, so nothing in it keeps an attacker-chosen owner; links inside the archive are skipped (--no-links).
-    local dest="${APP_DIR}/uploads" web=""
-    if [[ -L "${dest}" ]]; then die "${dest} is a symbolic link; refusing to restore uploads through it as root. Remove the link (and inspect where it pointed), then re-run."; fi
+    local dest="${APP_DIR}/uploads" web="" why
+    why="$(uploads_link_problem "${APP_DIR}")" || exit 1
+    [[ -z "${why}" ]] || die "${dest} is a symbolic link; refusing to restore uploads through it: ${why}."
     if [[ -e "${dest}" && ! -d "${dest}" ]]; then die "${dest} exists and is not a directory; refusing to replace it."; fi
     web="$(_app_exec_user "${APP_DIR}")" || die "Refusing to restore uploads: no non-root web user could be determined."
-    if [[ -n "${web}" && -d "${dest}" && "$(stat -c '%U' -- "${dest}")" != "${web}" ]]; then
-        die "${dest} is owned by '$(stat -c '%U' -- "${dest}")', not the web user '${web}'; refusing to write into it as root. Fix the ownership (chown -R ${web} '${dest}') and re-run."
-    fi
+    why="$(uploads_owner_problem "${APP_DIR}")" || exit 1
+    [[ -z "${why}" ]] || die "Refusing to restore uploads: ${why}."
     local stage; stage="$(mktemp -d)"; register_tmpfile "${stage}"
     mv -- "${src_uploads}" "${stage}/uploads"
     if [[ -n "${web}" ]]; then chown -R -h "${web}" "${stage}"; fi
     chmod 700 "${stage}"
 
-    announce "Replacing ${APP_DIR}/uploads with the backup's uploads/ (rsync --delete — anything added since the backup that isn't in it will be removed)."
+    announce "Replacing ${APP_DIR}/uploads with the backup's uploads/: the old content is removed (anything added since the backup is gone), then the backup's files are copied."
+    local removed=0 copied=0
     run_app_exec "${APP_DIR}" mkdir -p -- "${dest}"
+    run_app_exec "${APP_DIR}" find -P "${dest}/" -type d -user "${web:-$(id -un)}" -exec chmod u+rwx {} + 2>/dev/null || true
+    # The delete leaves the .htaccess of uploads/ and at the top of each private folder (kb/) in place, so none of those is ever missing.
+    # Every other folder is emptied and removed: nothing is left in the way of the copy.
+    run_app_exec "${APP_DIR}" sh -c 'cd -P -- "$1" || exit 1
+        find -P . -mindepth 1 ! -type d ! \( -type f \( -path ./.htaccess -o -path ./kb/.htaccess \) \) -delete || exit 1
+        find -P . -mindepth 1 -depth -type d -empty -delete' sh "${dest}" || removed=$?
     # D770/F660 = what install.sh leaves (750/640 widened by u+rwX,g+rwX); the files belong to the web user because the web user wrote them.
-    if ! run_app_exec "${APP_DIR}" rsync -a --delete --no-links --chmod=D770,F660 "${stage}/uploads/" "${dest}/"; then
-        die "rsync failed while restoring uploads/. The database has already been imported at this point — investigate the uploads/ mismatch manually."
+    # -I: every file is written afresh, also one that looks unchanged.
+    local -a copy=(run_app_exec "${APP_DIR}" rsync -a -I --no-links --chmod=D770,F660)
+    # the guard files before any other file, so a copy that fails later leaves them in place
+    "${copy[@]}" --include='*/' --include='.htaccess' --include='index.php' --exclude='*' "${stage}/uploads/" "${dest}/" || copied=$?
+    "${copy[@]}" "${stage}/uploads/" "${dest}/" || copied=$?
+    if [[ "${removed}" -ne 0 || "${copied}" -ne 0 ]]; then
+        die "The files in ${dest} were NOT restored completely: the old content is removed before the copy, so ${dest} now holds only part of the backup's files. The database and the keys are in place. Fix the cause shown above (for example free disk space), then run this restore again with the same backup. The safety backup taken at the start of this run (unless it was switched off) holds the files as they were."
     fi
     success "uploads/ restored."
 }
@@ -578,7 +604,7 @@ apply_settings_enc_key() {
             exit(1);
         }
     ' -- "${APP_DIR}/config.php"; then
-        die "Failed to update \$config_settings_enc_key in ${APP_DIR}/config.php. The database and uploads/ have already been restored — fix config.php by hand (see backup-manifest.json's settings_enc_key inside the extracted archive, already shredded now — re-run with the same --backup to recover it again if needed)."
+        die "Failed to update \$config_settings_enc_key in ${APP_DIR}/config.php. The database has already been restored, uploads/ has not yet — fix config.php by hand (see backup-manifest.json's settings_enc_key inside the extracted archive, already shredded now — re-run with the same --backup to recover it again if needed)."
     fi
     success "config_settings_enc_key updated."
 }
@@ -607,11 +633,11 @@ restore_rmm_postgres() {
     local pg_rc=0
     rmm_pg_prepare "${APP_DIR}" || pg_rc=$?
     if [[ "${pg_rc}" -ne 0 || "${RMM_PG_READY}" != "1" ]]; then
-        die "Could not read the RMM PostgreSQL connection to restore into (scripts/rmm_postgres_backup_env.php exited ${pg_rc}). The control database and uploads/ are already restored; fix the connection in Administration > RMM > Data store, then restore ${dump} by hand with vendor/rivet/rivet-core/scripts/rmm-postgres-restore.sh."
+        die "Could not read the RMM PostgreSQL connection to restore into (scripts/rmm_postgres_backup_env.php exited ${pg_rc}). The control database is already restored, uploads/ is not yet: fix the connection in Administration > RMM > Data store, then run this restore again with the same backup."
     fi
     info "Restoring into PostgreSQL database '${RIVETCORE_PG_DATABASE}' (RMM_PG_RESTORE_CLEAN=1: an existing schema there is replaced)..."
     if ! RMM_PG_RESTORE_CLEAN=1 run_rmm_pg_script "${APP_DIR}" "${APP_DIR}/vendor/rivet/rivet-core/scripts/rmm-postgres-restore.sh" < "${dump}"; then
-        die "rmm-postgres-restore.sh failed. The control database and uploads/ are already restored; the PostgreSQL store may be partially restored — investigate before opening the site (docs/rmm/POSTGRES.md section 8.6)."
+        die "rmm-postgres-restore.sh failed. The control database is already restored, uploads/ is not yet, and the PostgreSQL store may be partially restored — investigate before opening the site (docs/rmm/POSTGRES.md section 8.6), then run this restore again with the same backup."
     fi
     success "RMM PostgreSQL store restored."
 
@@ -656,12 +682,19 @@ main() {
     client_file
     require_no_database_update
     restore_require_own_database "${DB_CLIENT_FILE}" "${DB_NAME}" "${INSTALLATION_ID}" "${CONFIRM_DATABASE}" "${UNATTENDED}" "${APP_DIR}"
+    local why
+    why="$(uploads_link_problem "${APP_DIR}")" || exit 1
+    [[ -z "${why}" ]] || die "Nothing was changed: ${why}."
+    [[ ! -e "${APP_DIR}/uploads" || -d "${APP_DIR}/uploads" ]] || die "Nothing was changed: ${APP_DIR}/uploads is not a directory."
     run_pre_restore_backup
     decrypt_and_extract
     read_manifest
+    if [[ -d "${EXTRACT_DIR}/uploads" ]]; then
+        why="$(uploads_owner_problem "${APP_DIR}")" || exit 1
+        [[ -z "${why}" ]] || die "Nothing was changed: ${why}."
+    fi
     import_database
     set_genesis_anchor_aside
-    restore_uploads
     apply_settings_enc_key
     if [[ -n "${KEY_FILE_RESTORE}" ]]; then
         install_key_file "${KEY_FILE_RESTORE}" "${KEY_FILE_DEST}"
@@ -669,9 +702,12 @@ main() {
         warn "No --key-file given: if this install used the Core key file (/etc/rivetmsp/keys.json), put the offline copy back, or v3 secrets stay unreadable."
     fi
     restore_rmm_postgres
+    # last: the database, the keys and everything else are in place whatever happens to the files
+    restore_uploads
 
     success "=== Restore complete: ${APP_DIR} now reflects ${BACKUP_FILE} ==="
     log "RESTORE OK app_dir=${APP_DIR} backup=${BACKUP_FILE} database=${DB_NAME}"
+    remind_database_update "${APP_DIR}"
     info "Reminder: credential vault data decrypts with each user's own password-derived key, not a separate secret in the dump. If the admin password changed after this backup was taken, that vault data will need the account's password reset to match, or recovery via whatever vault-recovery path the app provides."
 }
 

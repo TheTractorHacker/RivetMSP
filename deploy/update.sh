@@ -206,7 +206,14 @@ check_app_lock() {
 run_pre_update_backup() {
     if [[ -n "${PASSPHRASE_FILE}" ]]; then
         announce "Taking a pre-update backup via deploy/backup.sh before touching anything."
-        if ! "${SCRIPT_DIR}/backup.sh" --app-dir="${APP_DIR}" --passphrase-file="${PASSPHRASE_FILE}"; then
+        local brc=0
+        "${SCRIPT_DIR}/backup.sh" --app-dir="${APP_DIR}" --passphrase-file="${PASSPHRASE_FILE}" || brc=$?
+        if [[ "${brc}" -eq 7 ]]; then
+            # an update does not touch uploads/, and the database is in the archive
+            warn "The pre-update backup holds the database but NOT uploads/ (deploy/backup.sh exit 7: uploads/ is a link). Continuing with the update. Back up uploads/ separately, or use a bind mount instead of the link (deploy/README.md, \"Uploads on another disk\")."
+            return 0
+        fi
+        if [[ "${brc}" -ne 0 ]]; then
             die "Pre-update backup failed (deploy/backup.sh exited non-zero — see its output above). Aborting the update entirely; ${APP_DIR} was NOT touched. Fix the backup failure and re-run."
         fi
         success "Pre-update backup completed successfully."
@@ -271,6 +278,7 @@ run_preflight() {
 ensure_settings_key() {
     local cfg="${APP_DIR}/config.php"
     local q="'"
+    [[ -f "${cfg}" && ! -L "${cfg}" ]] || die "${cfg} is not a regular file; the settings key was not checked."
     if grep -Eq "^\\\$config_settings_enc_key[[:space:]]*=[[:space:]]*[${q}\"][^${q}\"[:space:]]+[${q}\"]" "${cfg}"; then
         return 0
     fi
@@ -278,16 +286,35 @@ ensure_settings_key() {
     local key
     key="$(php -r 'echo bin2hex(random_bytes(32));')" || die "Could not generate a settings key."
     [[ "${#key}" -eq 64 ]] || die "Generated settings key has the wrong length."
-    # Drop any empty definition first so the file never carries two.
-    sed -i -E -e "/^\\\$config_settings_enc_key[[:space:]]*=[[:space:]]*(${q}${q}|\"\")?[[:space:]]*;[[:space:]]*\$/d" "${cfg}"
-    printf "\n\$config_settings_enc_key = '%s';\n" "${key}" >> "${cfg}" || die "Could not append the settings key to ${cfg}."
+    # config.php sits in a folder the web server writes to, so it is written by an unprivileged account, never by root.
+    local writer
+    writer="$(rivetmsp_web_user "${APP_DIR}" 2>/dev/null || true)"
+    [[ -n "${writer}" && "${writer}" != "root" ]] && as_web_user "${writer}" test -w "${cfg}" && as_web_user "${writer}" test -w "${APP_DIR}" || writer="${OWNER}"
+    [[ "${writer}" != "root" ]] || die "No unprivileged account can write ${cfg}; add \$config_settings_enc_key to it by hand."
+    # Any empty definition goes first so the file never carries two. The key is passed on standard input, not on the command line.
+    # The new file is written beside config.php and renamed over it only when complete, so a failed write (full disk, quota) changes nothing.
+    # It keeps config.php's group (the web server reads it through that) with mode 0640.
+    printf '%s\n' "${key}" | as_web_user "${writer}" bash -c '
+        set -e
+        umask 077
+        IFS= read -r key
+        body="$(sed -E -e "$2" "$1")"
+        [[ -n "${body}" ]]
+        tmp="$(mktemp "${1%/*}/.config.php.XXXXXXXX")"
+        trap "rm -f -- \"\${tmp}\"" EXIT
+        printf "%s\n\n\$config_settings_enc_key = \047%s\047;\n" "${body}" "${key}" > "${tmp}"
+        chgrp --reference="$1" -- "${tmp}"
+        chmod 0640 -- "${tmp}"
+        mv -fT -- "${tmp}" "$1"
+    ' _ "${cfg}" "/^\\\$config_settings_enc_key[[:space:]]*=[[:space:]]*(${q}${q}|\"\")?[[:space:]]*;[[:space:]]*\$/d" \
+        || die "Could not add the settings key to ${cfg}; the file was not changed. Fix the cause (for example free disk space), or add \$config_settings_enc_key to it by hand."
     success "Settings key added to ${cfg}. Keep it with your config.php backups."
 }
 
 run_db_migrations() {
     announce "Running scripts/update_cli.php --update_db as ${OWNER}."
     if ! as_code_owner "${OWNER}" RIVETMSP_UPDATE_RUN=1 php "${APP_DIR}/scripts/update_cli.php" --update_db "${CLI_LOCK_ARGS[@]}"; then
-        die "scripts/update_cli.php --update_db failed (see its output above). Code was already updated by the previous step — the database schema may now be behind the code. Investigate before running the app."
+        die "scripts/update_cli.php --update_db failed (see its output above). Code was already updated by the previous step — the database was not brought up to date with it (the message above says why). Investigate before running the app."
     fi
 }
 

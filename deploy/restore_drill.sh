@@ -111,30 +111,36 @@ drill_fail() {   # record "this archive cannot be restored" as the drill result 
     exit 1
 }
 
-# 2. checksum file
-if [[ -f "${BACKUP_FILE}.sha256" ]]; then
-    want="$(awk '{print $1}' "${BACKUP_FILE}.sha256")"
-    got="$(sha256sum "${BACKUP_FILE}" | awk '{print $1}')"
+# 2. root's own copy of the archive, in a private directory (shredded by the shared EXIT trap). Everything below reads that copy: the name in
+# DEST can be given to another file at any moment.
+WORK="$(mktemp -d)"; chmod 700 "${WORK}"; register_tmpfile "${WORK}"
+OWN="${WORK}/archive.enc"
+copyerr="$(rivetmsp_safe_copy "${BACKUP_FILE}" "${OWN}" 2>&1)" || drill_fail "${NAME} was not copied for the drill: ${copyerr//"${OWN}"/the private copy}"
+
+# checksum file
+if [[ -e "${BACKUP_FILE}.sha256" || -L "${BACKUP_FILE}.sha256" ]]; then
+    want="$(_rivetmsp_safe_read "${BACKUP_FILE}.sha256" any 0 | awk '{print $1}')" || drill_fail "${NAME}.sha256 is not a plain regular file (a symlink, FIFO or device was planted there)"
+    got="$(sha256sum "${OWN}" | awk '{print $1}')"
     [[ "${want}" == "${got}" ]] || drill_fail "${NAME} does not match its .sha256 checksum file (the archive is damaged or was altered)"
     success "Checksum matches ${NAME}.sha256"
 else
     warn "No ${NAME}.sha256 checksum file (archives from before the checksum step have none)."
 fi
 
-# 3. decrypt + unpack into a private directory (shredded by the shared EXIT trap)
-WORK="$(mktemp -d)"; chmod 700 "${WORK}"; register_tmpfile "${WORK}"
+# 3. decrypt + unpack
 COMBINED="${WORK}/combined.tar.gz"
 # Same cipher as deploy/backup.sh / restore.sh: current archives use -iter 600000, archives from before that use openssl's default,
 # so try the known sets in that order.
 decrypted=0
 for extra in "-iter 600000" ""; do
     # shellcheck disable=SC2086
-    if openssl enc -d -aes-256-cbc -pbkdf2 ${extra} -in "${BACKUP_FILE}" -out "${COMBINED}" -pass file:"${PASSPHRASE_FILE}" 2>/dev/null \
+    if openssl enc -d -aes-256-cbc -pbkdf2 ${extra} -in "${OWN}" -out "${COMBINED}" -pass file:"${PASSPHRASE_FILE}" 2>/dev/null \
         && tar -tzf "${COMBINED}" >/dev/null 2>&1; then
         decrypted=1; break
     fi
 done
 [[ "${decrypted}" -eq 1 ]] || drill_fail "${NAME} could not be decrypted and unpacked with the passphrase file (wrong passphrase, or a damaged archive)"
+rm -f -- "${OWN}"
 UNPACKED="${WORK}/unpacked"; mkdir -p "${UNPACKED}"
 tar -xzf "${COMBINED}" -C "${UNPACKED}" --no-same-owner --no-same-permissions
 shred -u "${COMBINED}" 2>/dev/null || rm -f "${COMBINED}"

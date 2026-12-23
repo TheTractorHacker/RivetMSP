@@ -69,7 +69,7 @@ file_put_contents($sh . '/app/config/audit_chain_head.json', json_encode(['id' =
 $run();
 $ok('D a non-genesis anchor is left alone by the shell function', is_file($sh . '/app/config/audit_chain_head.json'));
 $main = (string) file_get_contents($root . '/deploy/restore.sh');
-$ok('D main() runs it right after import_database', (bool) preg_match('/import_database\s+set_genesis_anchor_aside\s+restore_uploads/', $main));
+$ok('D main() runs it right after import_database', (bool) preg_match('/import_database\s+set_genesis_anchor_aside\s/', $main));
 $ok('D the setup wizard calls the helper after importing the SQL', (bool) preg_match('/importSqlFile\(\$mysqli, \$sqlPath\);.*?setupAuditAnchorAside\(\)/s', (string) file_get_contents($root . '/setup/index.php')));
 exec('rm -rf ' . escapeshellarg($sh));
 $wipe();

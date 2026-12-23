@@ -155,6 +155,12 @@ to `restore.sh`, which overwrites the database and `uploads/` with the real back
 
 ---
 
+## Root-owned tools
+
+On an installed server, never run a script from the app folder as root: the web server can write there. Run the root-owned copy in
+`/usr/local/lib/rivetmsp-deploy` (`install.sh` makes it). See
+[Running the server tools as root](../docs/UPDATING.md#running-the-server-tools-as-root). A first install runs from a fresh clone.
+
 ## harden.sh
 
 The `/usr/local/lib/rivetmsp-deploy/` path below exists once the server tools are installed (`install.sh --install-backup-timers` or `install-trusted-tooling.sh`); otherwise run it from the clone you installed from.
@@ -368,6 +374,48 @@ account's password is unchanged after a restore, vault data decrypts normally.
 
 ---
 
+## Uploads on another disk
+
+`uploads/` must be a real folder, not a link: `restore.sh` refuses a linked one, and `backup.sh` leaves its files out
+and reports the backup as failed. To keep the files on another disk, mount a folder of that disk at `uploads/` with a bind mount. As root, for an
+app in `/var/www/rivetmsp.example.com` and the new disk at `/mnt/data`:
+
+```bash
+app=/var/www/rivetmsp.example.com
+mkdir -p /mnt/data/rivetmsp-uploads
+cp -a "$app/uploads/." /mnt/data/rivetmsp-uploads/     # skip if the files are already there (uploads is a link to this folder)
+if [ -L "$app/uploads" ]; then rm "$app/uploads"; else mv "$app/uploads" /root/rivetmsp-uploads.old; fi   # not inside the web folder
+mkdir "$app/uploads"
+echo "/mnt/data/rivetmsp-uploads $app/uploads none bind 0 0" >> /etc/fstab
+mount "$app/uploads"
+chown -R www-data:www-data "$app/uploads"
+```
+
+Check that the files are there and the app opens them, then delete `/root/rivetmsp-uploads.old`.
+
+## When uploads cannot be replaced
+
+A restore removes what is in `uploads/` and copies the backup's files, as the web server account. It stops before anything changes when a
+**folder** inside `uploads/` belongs to another account, something there cannot be read by the web server account, or something is marked
+immutable or append-only. Give an unreadable item back to the web server account, or put the whole folder aside
+and create a new one (as root; keep the old one outside the web folder):
+
+```bash
+app=/var/www/rivetmsp.example.com
+mv "$app/uploads" /root/rivetmsp-uploads.old
+install -d -o www-data -g www-data -m 770 "$app/uploads"
+```
+
+Run the restore again, then delete `/root/rivetmsp-uploads.old` once you have what you need from it. With a bind mount, move the folder on the
+other disk aside instead and create a new one in its place, then mount it again.
+
+A linked `backups/` folder that the web server account made is refused: no backup is made. A link the administrator made is followed.
+
+`deploy/backup.sh` exit status: 0 complete, 1 no usable backup, 3 the off-site copy failed, 7 `uploads/` is not in the archive (3 wins when
+both apply). `deploy/update.sh` goes on after 7 with a warning.
+
+---
+
 ## update.sh
 
 ```bash
@@ -420,6 +468,9 @@ older backup, or one whose database version cannot be read, before the database 
 
 `restore.sh` takes the same lock as `update.sh` and Update App and does not start while an update is running; while it runs, an update does
 not start. `--ignore-lock` passes a lock on the database server that another program left behind, never the root lock.
+
+A backup newer than the installed code is refused (database version or RivetCore migrations): install the beta branch or a newer release
+first. An older backup is restored, and the run ends with the database update command.
 
 ## Which database a restore may overwrite
 

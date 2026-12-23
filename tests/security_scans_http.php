@@ -44,8 +44,8 @@ $ok('asking for Beta Co shows Alpha, never Beta', !str_contains($b, 'beta-pc') &
 $ok('admin sees Beta Co', str_contains($b, 'beta-pc') && str_contains($b, '9.9.9-beta'));
 [, , $b] = scratchHttp($app, 'GET', '/agent/security_clamav.php', null, 'vic');
 $ok('viewer sees the list and gets no Check now or Scan', str_contains($b, 'alpha-pc') && !str_contains($b, 'value="clamav_status"') && !str_contains($b, 'value="clamav_scan"'));
-// strip order: Overview, ClamAV, Threats, Quarantine, Findings (manifest order: overview 10, clamav 50, threats 60, quarantine 70, findings 90)
-$ok('the strip follows the manifest order', (bool) preg_match('#rmm-group-tabs.*href="/agent/security.php".*href="/agent/security_clamav.php".*href="/agent/security_threats.php".*href="/agent/security_quarantine.php".*href="/agent/security_findings.php"#s', $b));
+// strip order: results first (rivetRmmNavGroups), setup last
+$ok('the strip has results first', (bool) preg_match('#rmm-group-tabs.*href="/agent/security.php".*href="/agent/security_findings.php".*href="/agent/security_threats.php".*href="/agent/security_clamav.php".*href="/agent/security_quarantine.php"#s', $b));
 
 $csrfOf = function (string $who) use (&$app) { [, , $pb] = scratchHttp($app, 'GET', '/agent/security_findings.php', null, $who); preg_match('/name="csrf_token" value="([^"]+)"/', $pb, $cc); return $cc[1] ?? ''; };
 $act = fn (string $who, array $f) => scratchHttp($app, 'POST', '/agent/post/security.php', ['csrf_token' => $csrfOf($who), 'return' => '/agent/security_findings.php?client_id=5'] + $f, $who, '127.0.0.1', ['Referer: ' . $app['base'] . '/agent/security_findings.php', 'Accept: application/json']);

@@ -42,6 +42,13 @@ unset _rv_v
 # argument parsing below for exactly what it needs. It is also called
 # directly by deploy/update.sh as the mandatory pre-update backup step.
 #
+# Exit codes (the systemd unit and cron treat any non-zero as a failed run):
+#   0  complete backup
+#   1  no usable backup was made
+#   3  archive made, the off-site copy failed
+#   7  archive made, uploads/ is not in it (uploads/ is a link); deploy/update.sh goes on with a warning
+# When both 3 and 7 apply the code is 3.
+#
 # Usage:
 #   backup.sh --app-dir=<path> --passphrase-file=<path> [options]
 #   backup.sh --help
@@ -234,27 +241,37 @@ write_settings_key_file() {
 # admin/post/backup.php output living in the same directory.
 cleanup_old_backups() {
     [[ "${NO_RETENTION}" -eq 0 ]] || { info "Retention skipped (--no-retention): no older backup is deleted."; return 0; }
-    info "Enforcing retention: removing backup-*.enc older than ${RETENTION_DAYS} day(s) from ${DEST}..."
+    info "Enforcing retention: removing backup-*.enc older than ${RETENTION_DAYS} day(s) from ${DEST_SHOWN:-${DEST}}..."
     local -a deleted=()
+    local rc=0   # returned: the caller's "|| warn" switches set -e off in here
     while IFS= read -r -d '' f; do
         deleted+=("$(basename "${f}")")
     done < <(find "${DEST}" -maxdepth 1 -type f -name 'backup-*.enc' -mtime "+${RETENTION_DAYS}" -print0)
+    wait "$!" || rc=1
 
     if [[ "${#deleted[@]}" -gt 0 ]]; then
-        find "${DEST}" -maxdepth 1 -type f -name 'backup-*.enc' -mtime "+${RETENTION_DAYS}" -delete
+        find "${DEST}" -maxdepth 1 -type f -name 'backup-*.enc' -mtime "+${RETENTION_DAYS}" -delete || rc=1
         info "Deleted ${#deleted[@]} backup(s) older than ${RETENTION_DAYS}d: ${deleted[*]}"
     else
         info "No backups older than ${RETENTION_DAYS} day(s) to delete."
     fi
     # The settings-key files that belong to those archives age out with them.
-    find "${DEST}" -maxdepth 1 -type f -name 'backup-*.settings-key' -mtime "+${RETENTION_DAYS}" -delete
+    find "${DEST}" -maxdepth 1 -type f -name 'backup-*.settings-key' -mtime "+${RETENTION_DAYS}" -delete || rc=1
+    # A copy that was killed while being published leaves its temporary file (rivetmsp_publish); a day old, nothing is writing it.
+    find "${DEST}" -maxdepth 1 -type f -name '.partial.*' -mmin +1440 -delete || rc=1
+    return "${rc}"
 }
 
 do_backup() {
     local start_ts end_ts duration
     start_ts="$(date +%s)"
 
-    mkdir -p "${DEST}"
+    local dir
+    dir="$(rivetmsp_backup_dir "${APP_DIR}" "${DEST}")" \
+        || die "${DEST} is a link owned by the web server user; remove it or pass --dest. No backup was made."
+    DEST="${dir}"
+    rivetmsp_in_dir "${APP_DIR}" "${DEST}" true \
+        || die "Cannot use the backup folder: it, or a folder above it inside ${APP_DIR}, is a link or not a folder. To keep backups on another disk, use a bind mount or --dest=<folder outside the application>. No backup was made."
 
     # MSP-DS-19: DEST (usually APP_DIR/backups) is writable by the web user, who could plant symlinks at predictable names there; root
     # would then truncate/chmod/shred whatever they point at. Every intermediate lives in a root-only staging directory instead, and only
@@ -382,14 +399,7 @@ EOF
 
     info "Bundling the database dump with ${APP_DIR}/uploads into ${combined}..."
     local -a tar_members=(-C "$(dirname "${sql_file}")" "$(basename "${sql_file}")" "$(basename "${manifest_file}")" "${snapshot_member[@]}" "${rmm_pg_member[@]}")
-    if [[ -d "${APP_DIR}/uploads" ]]; then
-        tar_members+=(-C "${APP_DIR}" uploads)
-    else
-        warn "${APP_DIR}/uploads does not exist; backing up the database only. (Every ITFlow install creates this directory — check --app-dir is correct.)"
-    fi
-    if ! tar -czf "${combined}" "${tar_members[@]}"; then
-        die "tar failed while bundling the backup archive. No encrypted backup was produced this run."
-    fi
+    backup_bundle "${combined}" "${APP_DIR}" "${tar_members[@]}"
     success "Archive bundled ($(du -h "${combined}" | awk '{print $1}'))."
 
     info "Encrypting archive..."
@@ -412,21 +422,36 @@ EOF
 
     write_settings_key_file "${keyfile}"
 
-    # Publish: rename into DEST (never write through a path the web user controls). -T so a directory or symlink at the name is replaced, not entered.
-    mv -fT "${encrypted}" "${final_encrypted}"
+    # Publish a copy into DEST (never written through a name the web user controls). Root keeps its own file in the staging folder: the
+    # checksum, the report and the off-site copy use that one, not the published name.
+    rivetmsp_publish "${APP_DIR}" "${DEST}" "${encrypted}" "${encrypted_name}" || die "Could not write ${final_encrypted}. No backup was made."
+    # shellcheck disable=SC2034  # read by lib/backup_extras.sh
+    BACKUP_OWN_FILE="${encrypted}"
+    if [[ -f "${keyfile}" ]]; then
+        rivetmsp_publish "${APP_DIR}" "${DEST}" "${keyfile}" "${final_keyfile##*/}" || die "Could not write ${final_keyfile}."
+    fi
     encrypted="${final_encrypted}"
-    [[ -f "${keyfile}" ]] && mv -fT "${keyfile}" "${final_keyfile}"
 
     end_ts="$(date +%s)"
     duration=$(( end_ts - start_ts ))
     local size_human
-    size_human="$(du -h "${encrypted}" | awk '{print $1}')"
+    size_human="$(du -h "${BACKUP_OWN_FILE}" | awk '{print $1}')"
 
     BACKUP_RESULT_FILE="${encrypted}"
-    success "Backup complete: ${encrypted} (${size_human}, ${duration}s)"
+    if [[ -n "${BACKUP_UPLOADS_ERROR}" ]]; then
+        error "Backup written WITHOUT uploads/: ${encrypted} (${size_human}, ${duration}s). ${BACKUP_UPLOADS_ERROR}"
+    else
+        success "Backup complete: ${encrypted} (${size_human}, ${duration}s)"
+    fi
     log "BACKUP OK database=${DB_NAME} file=${encrypted} size=${size_human} duration=${duration}s"
 
-    cleanup_old_backups
+    if [[ -n "${BACKUP_UPLOADS_ERROR}" ]]; then
+        # older archives may be the only ones that hold the files
+        warn "Retention skipped: this backup has no uploads/, so older backups are kept."
+    else
+        # from inside the folder, by plain name: a folder put in its place meanwhile is not touched
+        rivetmsp_in_dir "${APP_DIR}" "${DEST}" rivetmsp_by_name cleanup_old_backups || warn "Retention clean-up failed; the backup itself is complete."
+    fi
 }
 
 main() {
