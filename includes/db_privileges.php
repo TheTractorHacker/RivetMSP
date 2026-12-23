@@ -239,9 +239,32 @@ function dbEngineProblem(mysqli $db): string
     return dbEngineProblemFor($one('SELECT VERSION()'), $one('SELECT config_current_database_version FROM settings LIMIT 1'));
 }
 
+/** Why the database update must not run because the database is newer than this code; '' when it is not. */
+function updateNewerDatabaseProblem(string $current, string $dir): string
+{
+    preg_match('/LATEST_DATABASE_VERSION[\'"]\s*,\s*[\'"]([0-9.]+)/', (string) @file_get_contents($dir . '/includes/database_version.php'), $m);
+    $code = $m[1] ?? '';
+    if ($code === '' || $current === '' || version_compare($current, $code, '<=')) {
+        return '';
+    }
+
+    return "Stopped: the database is newer than this code (database version $current, this code supports $code). The database was not changed. "
+        . 'Install the beta branch, or a newer release, then run the database update again.';
+}
+
 /** The check made before the first database step: database server, PHP and database privileges. '' when the update may run. */
 function updatePreflight(mysqli $db, string $dir, bool $composer): string
 {
+    // Older code must not run against a newer database. There is nothing to go back to from here: the way out is newer code.
+    try {
+        $row = mysqli_fetch_row(mysqli_query($db, 'SELECT config_current_database_version FROM settings LIMIT 1'));
+    } catch (\Throwable $e) {
+        $row = null;   // no readable version: nothing to compare
+    }
+    if (($newer = updateNewerDatabaseProblem((string) ($row[0] ?? ''), $dir)) !== '') {
+        return $newer;
+    }
+
     $problems = array_filter([dbEngineProblem($db), updatePhpProblem($dir), dbPrivilegeProblem($db)]);
     if (!$problems) {
         return '';

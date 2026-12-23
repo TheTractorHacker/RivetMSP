@@ -72,6 +72,9 @@ unset _rv_v
 #   --ignore-lock                Go on although the database server says an update is running (that lock can be held
 #                               by anything with the app's database account). The root lock shared with
 #                               deploy/update.sh is never skipped.
+#   --restore-even-if-version-unknown
+#                               A backup newer than the installed code is always refused (exit 20). This restores one
+#                               whose version cannot be compared.
 #   --help                       Show this help and exit.
 #
 # Must be run as root — needs to read config.php's db credentials, write
@@ -90,6 +93,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "${SCRIPT_DIR}/lib/common.sh"
 # shellcheck source=./lib/restore_guard.sh
 source "${SCRIPT_DIR}/lib/restore_guard.sh"
+# shellcheck source=./lib/version_check.sh
+source "${SCRIPT_DIR}/lib/version_check.sh"
 
 LOG_FILE="/var/log/itflow-restore.log"
 
@@ -156,6 +161,9 @@ Options:
                               current state before overwriting it.
   --unattended                 Cron-friendly: log file only, no terminal echo.
   --ignore-lock                Go on although the database server says an update is running.
+  --restore-even-if-version-unknown
+                              Restore although the backup's database version cannot be compared with the installed
+                              code. A backup newer than the code is always refused (exit 20).
   --help                       Show this help and exit.
 
 Steps performed, in order: pre-restore safety backup (or confirmed skip) ->
@@ -188,6 +196,7 @@ parse_args() {
             --no-pre-restore-backup-confirmed) NO_PRE_RESTORE_BACKUP_CONFIRMED=1 ;;
             --unattended)               UNATTENDED=1 ;;
             --ignore-lock)             IGNORE_LOCK=1 ;;
+            --restore-even-if-version-unknown) RESTORE_UNKNOWN_VERSION_OK=1 ;;
             --help|-h)
                 print_help
                 exit 0
@@ -430,6 +439,7 @@ import_database() {
 
     restore_check_sql "${defaults_file}" "${SQL_FILE}" "${DB_NAME}"
     restore_require_engine_fit "${defaults_file}" "${SQL_FILE}"
+    check_backup_version "${APP_DIR}" "${SQL_FILE}"
 
     # Views in the dump: drop their DEFINER (another account name, for example on a new box, needs SUPER to keep it), and make sure this
     # account may create them BEFORE the database is dropped.
@@ -672,6 +682,7 @@ main() {
 
     success "=== Restore complete: ${APP_DIR} now reflects ${BACKUP_FILE} ==="
     log "RESTORE OK app_dir=${APP_DIR} backup=${BACKUP_FILE} database=${DB_NAME}"
+    remind_database_update "${APP_DIR}"
     info "Reminder: credential vault data decrypts with each user's own password-derived key, not a separate secret in the dump. If the admin password changed after this backup was taken, that vault data will need the account's password reset to match, or recovery via whatever vault-recovery path the app provides."
 }
 

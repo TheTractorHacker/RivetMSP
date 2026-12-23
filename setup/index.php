@@ -297,6 +297,14 @@ if (isset($_POST['restore'])) {
             deleteDir($tempDir);
             die("Nothing was restored: " . htmlspecialchars($engine, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'));
         }
+        // Before anything is dropped: a backup newer than this code is refused (deploy/lib/backup_version.php).
+        require_once __DIR__ . '/../vendor/autoload.php';
+        require_once __DIR__ . '/../deploy/lib/backup_version.php';
+        $versionGate = backupVersionGate($sqlPath, dirname(__DIR__), !empty($_POST['restore_even_if_version_unknown']));
+        if ($versionGate['refusal'] !== '') {
+            deleteDir($tempDir);
+            die("Nothing was restored: " . htmlspecialchars($versionGate['refusal'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'));
+        }
         // Before anything is dropped: this account must be able to create everything in the backup.
         if (($missing = rivetDumpRightsRefusal($mysqli, $sqlPath)) !== null) {
             error_log('RivetMSP setup restore refused: ' . $missing);
@@ -378,7 +386,7 @@ if (isset($_POST['restore'])) {
     // wrapped credential-vault master key) permanently undecryptable.
     $configPath = __DIR__ . '/../config.php';
     $manifestResult = applyManifestSettingsEncKey($tempDir, $passphrase, $configPath, $suppliedKey);
-    $notes = [];
+    $notes = $versionGate['warning'] !== '' ? [$versionGate['warning']] : [];
     $keyringNote = manifestKeyringNote();
     if ($keyringNote !== '') {
         $notes[] = $keyringNote;
@@ -1311,6 +1319,11 @@ if (isset($_POST['add_telemetry'])) {
                                         <label class="form-check-label" for="restore_without_settings_key">Restore without the settings key <span class="text-muted">(only if the
                                         passphrase is lost: saved mail and API passwords and the credential vault cannot be read afterwards, and two-factor sign-in
                                         must be cleared and set up again)</span></label>
+                                    </div>
+                                    <div class="form-check mt-2">
+                                        <input type="checkbox" class="form-check-input" name="restore_even_if_version_unknown" id="restore_even_if_version_unknown" value="1">
+                                        <label class="form-check-label" for="restore_even_if_version_unknown">Restore even if the version is unknown <span class="text-muted">(only
+                                        if this backup's database version cannot be read; a backup newer than this installation is always refused)</span></label>
                                     </div>
                                     <div class="form-group mt-3">
                                         <label>Original settings key <span class="text-muted">(only for a backup whose manifest has no key)</span></label>
