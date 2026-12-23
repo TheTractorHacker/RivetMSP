@@ -62,7 +62,10 @@ $short_hash = static fn($hash): string => strlen((string) $hash) > 12 ? substr((
 
 require_once "../includes/db_privileges.php";
 $db_problem = dbPrivilegeProblem($mysqli);
-if ($db_problem !== '') {
+$engine_problem = dbEngineProblem($mysqli);
+if ($engine_problem !== '') {
+    $status = ['crit', 'This database server cannot be updated', $engine_problem];
+} elseif ($db_problem !== '') {
     $status = updateDatabaseHeadline($core_check, $db_problem);
 } elseif ($db_update_pending && $db_cmp === 0) {
     $status = ['warn', 'Database update needed', count($core_pending) . ' RivetCore migration' . (count($core_pending) === 1 ? ' has' : 's have') . ' not been applied yet. Run the database update to finish installing this release.'];

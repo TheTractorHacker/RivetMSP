@@ -197,10 +197,36 @@ function updateGoBack(string $dir, bool $composer, string $databaseVersion): str
         . " && sudo systemctl reload php" . PHP_MAJOR_VERSION . '.' . PHP_MINOR_VERSION . "-fpm";
 }
 
-/** The check made before the first database step: PHP and database privileges. '' when the update may run. */
+/**
+ * The database updates use MariaDB statements (ADD COLUMN IF NOT EXISTS and others). On MySQL they would stop half way, so no update is
+ * started there. $version is SELECT VERSION(); '' when it cannot be told apart.
+ */
+function dbEngineProblemFor(string $version): string
+{
+    if ($version === '' || stripos($version, 'mariadb') !== false) {
+        return '';
+    }
+
+    return "The database server is MySQL ($version). The database update needs MariaDB and would stop half way on MySQL, so it is not run. "
+        . 'Stay on the version you have, or move the database to MariaDB first.';
+}
+
+function dbEngineProblem(mysqli $db): string
+{
+    try {
+        $r = mysqli_query($db, 'SELECT VERSION()');
+        $version = (string) ($r ? (mysqli_fetch_row($r)[0] ?? '') : '');
+    } catch (\Throwable $e) {
+        $version = '';
+    }
+
+    return dbEngineProblemFor($version);
+}
+
+/** The check made before the first database step: database server, PHP and database privileges. '' when the update may run. */
 function updatePreflight(mysqli $db, string $dir, bool $composer): string
 {
-    $problems = array_filter([updatePhpProblem($dir), dbPrivilegeProblem($db)]);
+    $problems = array_filter([dbEngineProblem($db), updatePhpProblem($dir), dbPrivilegeProblem($db)]);
     if (!$problems) {
         return '';
     }

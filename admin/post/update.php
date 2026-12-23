@@ -97,6 +97,12 @@ if (isset($_GET['update'])) {
     // failing halfway and leaving a mixed-ownership tree.
     // One update at a time. With the helper only look: it and its update_cli.php steps take the locks themselves.
     require_once __DIR__ . '/../../includes/update_lock.php';
+    require_once __DIR__ . '/../../includes/db_privileges.php';
+    if (($engine_problem = dbEngineProblem($mysqli)) !== '') {
+        flash_alert(htmlspecialchars($engine_problem, ENT_QUOTES), 'error');
+        redirect();
+    }
+
     require_once __DIR__ . '/../../includes/update_helper.php';
     $update_mode = updateHelperMode(dirname(__DIR__, 2));
     $busy = $update_mode === 'helper'

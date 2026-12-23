@@ -74,6 +74,10 @@ nginx -t && systemctl reload nginx
 
 The nginx snippet is shared by every RivetMSP instance on the box, and `/usr/bin/php` by every cron job: move them together. Copy any settings you changed in the old version's `php.ini` or pool file, and check other nginx files (`grep -r fpm.sock /etc/nginx`), for example a hand-added `/mcp` block.
 
+## MariaDB and MySQL
+
+Updating needs MariaDB. The database update uses MariaDB statements, so on a MySQL server the Update page, `deploy/update.sh` and `update_cli.php` refuse before anything is applied. Stay on the version you have, or move the database to MariaDB first.
+
 ## Database privileges
 
 Updates need the app's database account to hold `CREATE VIEW` and `SHOW VIEW` (the `rpt_*` reporting views). Accounts created by an earlier `deploy/install.sh` have neither. The update tools and the Update page check this first and print the exact statement; on a server you can also run it ahead of time in `sudo mysql` (database and user names are in `config.php`):

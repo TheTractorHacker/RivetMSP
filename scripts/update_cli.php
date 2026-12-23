@@ -120,7 +120,7 @@ if (isset($options['preflight']) || isset($options['update']) || isset($options[
     require_once __DIR__ . '/../includes/db_privileges.php';
     // Before a pull the problem is just reported. Before database steps (the first update runs this file only from here on: the old
     // updater has already pulled) it also says how to go back.
-    $problem = isset($options['update_db']) ? updatePreflight($mysqli, dirname(__DIR__), false) : dbPrivilegeProblem($mysqli);
+    $problem = isset($options['update_db']) ? updatePreflight($mysqli, dirname(__DIR__), false) : (dbEngineProblem($mysqli) ?: dbPrivilegeProblem($mysqli));
     if ($problem !== '') {
         fwrite(STDERR, $problem . "\n");
         exit(3);
