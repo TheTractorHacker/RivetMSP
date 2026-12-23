@@ -432,3 +432,5 @@ tests/msp_update_backup_passphrase.php
 tests/msp_update_refuse_mysql.php
 tests/msp_db_schema_helpers.php
 tests/msp_db_sql_mode.php
+tests/msp_key_retire.php
+tests/msp_crypto_registry_complete.php
