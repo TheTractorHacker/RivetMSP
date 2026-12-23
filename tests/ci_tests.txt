@@ -444,3 +444,6 @@ tests/msp_client_scope_lists.php
 tests/msp_deploy_backup_files.sh
 tests/msp_restore_small_checks.sh
 tests/msp_uploads_swap.sh
+tests/msp_missing_key_notice.php
+tests/msp_unreadable_values_kept.php
+tests/deploy_no_root_from_app.sh

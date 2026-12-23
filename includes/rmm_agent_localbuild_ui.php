@@ -77,11 +77,8 @@ function rivetLocalBuildBox(array $lv, string $csrf): string
         }
         $o .= '</tbody></table></div>';
     }
-    // run as root from the root-owned copy only, never from this web folder
-    $rootCopy = '/usr/local/lib/rivetmsp-deploy/setup-build-host.sh';
-    $setupCmd = is_file($rootCopy) ? "sudo $rootCopy --app-dir=" . escapeshellarg(dirname(__DIR__))
-        : 'Install the root-owned tools first (docs/UPDATING.md, "Who owns the application folder"), then run setup-build-host.sh from that copy.';
-    $o .= '<div class="alert alert-info py-2 small mb-2" data-lb-onecmd><strong>Easiest: use this server.</strong> Run this one command on the server that hosts this site (as root). It installs Docker, a locked-down <code>rivetit-build</code> account, the pinned and checksum-verified build script and a timer, creates the build host and its token for you, and checks the connection. Safe to run again; add <code>--uninstall</code> to remove it.'
+    $setupCmd = 'sudo /usr/local/lib/rivetmsp-deploy/setup-build-host.sh --app-dir=' . escapeshellarg(dirname(__DIR__));
+    $o .= '<div class="alert alert-info py-2 small mb-2" data-lb-onecmd><strong>Easiest: use this server.</strong> Run this one command on the server that hosts this site (as root). It uses the root-owned copy of the server tools (docs/UPDATING.md, "Running the server tools as root"). It installs Docker, a locked-down <code>rivetit-build</code> account, the pinned and checksum-verified build script and a timer, creates the build host and its token for you, and checks the connection. Safe to run again; add <code>--uninstall</code> to remove it.'
         . '<div class="input-group input-group-sm mt-1"><input class="form-control font-monospace" id="lb_onecmd" readonly value="' . $h($setupCmd) . '" aria-label="One-line setup command" data-lb-onecmd-input><button type="button" class="btn btn-outline-secondary" data-lb-copy="lb_onecmd">Copy</button></div>'
         . '<div class="mt-1 text-muted">Docker group membership is root-equivalent for that one account; it is never given to the web server. The token goes straight into <code>/etc/rivetit/build-host.conf</code> (mode 600) and is never shown. Add <code>--check</code> to preview. Prefer a separate computer? Use the steps below.</div></div>';
     $o .= '<details class="small mb-3" id="agent-localbuild-setup"><summary>How to set up a build host (about 10 minutes)</summary><ol class="mt-2">'
