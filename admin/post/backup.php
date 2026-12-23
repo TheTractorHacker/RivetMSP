@@ -18,7 +18,11 @@ $BACKUP_DIR = $_SERVER['DOCUMENT_ROOT'] . '/backups';
 // ── Shared helpers ─────────────────────────────────────────────────────────────
 
 function fwrite_ln($fh, string $s): void {
-    fwrite($fh, $s . PHP_EOL);
+    $line = $s . PHP_EOL;
+    // a full disk writes part of a line, or nothing: that dump must not pass for a backup
+    if (fwrite($fh, $line) !== strlen($line)) {
+        throw new RuntimeException('The database dump could not be written (is the disk full?); no backup was made.');
+    }
 }
 
 /**
@@ -113,7 +117,9 @@ function dump_database_streaming(mysqli $mysqli, string $sqlFile): void {
     fwrite_ln($fh, "SET FOREIGN_KEY_CHECKS = 1;");
     fwrite_ln($fh, "SET UNIQUE_CHECKS = 1;");
     fwrite_ln($fh, "COMMIT;");
-    fclose($fh);
+    if (!fclose($fh)) {
+        throw new RuntimeException('The database dump could not be written (is the disk full?); no backup was made.');
+    }
 }
 
 function zip_uploads(string $uploadsPath, string $zipFilePath): void {
@@ -133,7 +139,9 @@ function zip_uploads(string $uploadsPath, string $zipFilePath): void {
         if (!$fp || strpos($fp, $real . DIRECTORY_SEPARATOR) !== 0) continue;
         $zip->addFile($fp, substr($fp, strlen($real) + 1));
     }
-    $zip->close();
+    if (!$zip->close()) {
+        throw new RuntimeException('The uploaded files could not be packed (is the disk full?); no backup was made.');
+    }
 }
 
 /** Raised when a backup is requested without a usable backup passphrase. Callers show message(); cron logs it. */
@@ -298,8 +306,14 @@ function build_backup(mysqli $mysqli, string $type, string $backupDir): array {
 
     foreach ([$sqlFile, $uploadsZip, $versionFile] as $f) @chmod($f, 0600);
 
-    dump_database_streaming($mysqli, $sqlFile);
-    zip_uploads(dirname(__DIR__, 2) . '/uploads', $uploadsZip);
+    try {
+        dump_database_streaming($mysqli, $sqlFile);
+        zip_uploads(dirname(__DIR__, 2) . '/uploads', $uploadsZip);
+    } catch (\Throwable $e) {
+        foreach ([$sqlFile, $uploadsZip, $versionFile] as $f) { @unlink($f); }
+        \RivetMSP\Recovery\BackupStatus::finishFromZip($mysqli, $statusId, $finalZip, false);
+        throw $e;
+    }
 
     // RivetCore 1.0.0-rc.40/41 RMM data store, PostgreSQL case only (docs/rmm/POSTGRES.md section 8.4):
     // a SECOND database, dumped in the same run via RivetCore\Rmm\Store\BackupHook's exact command (never
@@ -507,6 +521,9 @@ if (isset($_GET['backup_download_fresh'])) {
     } catch (BackupPassphraseRequired | BackupUnencryptedNotAllowed $e) {
         flash_alert(htmlspecialchars($e->getMessage(), ENT_QUOTES), 'error');
         redirect();
+    } catch (RuntimeException $e) {
+        flash_alert(htmlspecialchars($e->getMessage(), ENT_QUOTES), 'error');
+        redirect();
     }
     register_shutdown_function(function() use ($result) { @unlink($result['path']); });
 
@@ -527,6 +544,9 @@ if (isset($_GET['backup_save'])) {
     try {
         $result = build_backup($mysqli, 'manual', $BACKUP_DIR);
     } catch (BackupPassphraseRequired | BackupUnencryptedNotAllowed $e) {
+        flash_alert(htmlspecialchars($e->getMessage(), ENT_QUOTES), 'error');
+        redirect();
+    } catch (RuntimeException $e) {
         flash_alert(htmlspecialchars($e->getMessage(), ENT_QUOTES), 'error');
         redirect();
     }
@@ -719,6 +739,10 @@ if (isset($_GET['cron_backup']) && php_sapi_name() === 'cli') {
     } catch (BackupPassphraseRequired | BackupUnencryptedNotAllowed $e) {
         logApp('Backup', 'error', 'Auto-backup refused: ' . $e->getMessage());
         fwrite(STDERR, 'Auto-backup refused: ' . $e->getMessage() . "\n");
+        exit(1);
+    } catch (RuntimeException $e) {
+        logApp('Backup', 'error', 'Auto-backup failed: ' . $e->getMessage());
+        fwrite(STDERR, 'Auto-backup failed: ' . $e->getMessage() . "\n");
         exit(1);
     }
     prune_backups($BACKUP_DIR, $config_backup_retain_count);
