@@ -432,6 +432,7 @@ tests/msp_update_owner_unprivileged.sh
 tests/msp_update_web_reload.sh
 tests/msp_update_single_run.php
 tests/update_git_lock.php
+tests/update_git_slow.php
 tests/update_helper_mode.php
 tests/msp_update_lock_handle.sh
 tests/restore_upload_guard.php
