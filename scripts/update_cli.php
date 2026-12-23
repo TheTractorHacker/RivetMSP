@@ -21,7 +21,6 @@ if ($currentUser !== $fileOwner) {
 }
 
 require_once "../config.php";
-require_once "../functions.php";
 
 // A function to print the help message so that we don't duplicate it
 function printHelp() {
@@ -30,6 +29,7 @@ function printHelp() {
     echo "  --help          Show this help message.\n";
     echo "  --update        Perform a git pull to update the application.\n";
     echo "  --force_update  Perform a git fetch and hard reset to the release channel branch.\n";
+    echo "  --check_php[=ref]  Check that this server's PHP satisfies the next release, changing no files (--update does this itself).\n";
     echo "  --update_db     Update the database structure to the latest version.\n";
     echo "  --rewrap_secrets  Encrypt stored secrets that are still plaintext (needs \$config_settings_enc_key in config.php; safe to repeat).\n";
     echo "\nIf no options are provided, a standard update (git pull) is performed.\n";
@@ -41,11 +41,12 @@ $allowed_options = [
     'update',
     'force_update',
     'update_db',
-    'rewrap_secrets'
+    'rewrap_secrets',
+    'check_php'
 ];
 
 // Parse command-line options
-$options = getopt('', ['update', 'force_update', 'update_db', 'rewrap_secrets', 'help']);
+$options = getopt('', ['update', 'force_update', 'update_db', 'rewrap_secrets', 'check_php::', 'help']);
 
 // Check for invalid options by comparing argv against allowed options
 $argv_copy = $argv;
@@ -80,6 +81,42 @@ if (isset($options['help'])) {
 if (count($options) === 0) {
     $options['update'] = true;
 }
+
+// Before anything changes: does this server's PHP satisfy the incoming release? Runs ahead of functions.php, which may already load
+// vendor/ code that an old PHP cannot.
+if (isset($options['check_php']) || isset($options['update']) || isset($options['force_update'])) {
+    require_once __DIR__ . '/../includes/php_requirement.php';
+    $target = is_string($options['check_php'] ?? null) ? $options['check_php'] : '';
+    if ($target === '') {
+        exec("timeout 60 git fetch " . escapeshellarg(RELEASE_REMOTE) . " 2>&1");
+        $target = RELEASE_REMOTE . '/' . releaseChannelBranch(releaseChannelConfigured($mysqli ?? null, dirname(__DIR__)));
+    }
+    if (!preg_match('#^[A-Za-z0-9][A-Za-z0-9._/-]{0,100}$#', $target)) {
+        fwrite(STDERR, "Not a valid git ref.\n");
+        exit(1);
+    }
+    $php = phpRequirementCheck(dirname(__DIR__), $target);
+    if ($php['warning'] !== '') {
+        fwrite(STDERR, "Warning: " . $php['warning'] . "\n");
+    }
+    if (!$php['ok']) {
+        fwrite(STDERR, $php['message'] . "\n");
+        exit(3);
+    }
+}
+
+// Database steps with a PHP too old for this code (an older updater has already pulled it) stop here with what to do, not halfway.
+if (isset($options['update_db'])) {
+    require_once __DIR__ . '/../includes/php_requirement.php';
+    $min = phpRequirementMinimum((string) file_get_contents(__DIR__ . '/../composer.json'));
+    if ($min !== null && !phpRequirementMet(PHP_VERSION, $min)) {
+        fwrite(STDERR, "The database was not changed: this release needs PHP $min or newer, and the command line runs " . PHP_VERSION . ".\n"
+            . phpRequirementSteps(dirname(__DIR__), $min, PHP_VERSION) . "\n");
+        exit(3);
+    }
+}
+
+require_once "../functions.php";
 
 // If "update" or "force_update" is requested
 if (isset($options['update']) || isset($options['force_update'])) {

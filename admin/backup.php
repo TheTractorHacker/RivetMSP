@@ -26,6 +26,8 @@ function fmt_age(?int $ts): string {
 }
 $backup_passphrase_ready = strlen((string) $config_backup_passphrase) >= 16;
 $backup_ready = $backup_passphrase_ready && (int) $config_backup_allow_unencrypted_override === 1;
+require_once "../includes/update_helper.php";
+echo updateHelperNotice(dirname(__DIR__));
 ?>
 
 <?php if (!$backup_passphrase_ready): ?>

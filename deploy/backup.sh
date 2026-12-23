@@ -69,6 +69,7 @@ APP_DIR=""
 RETENTION_DAYS=14
 DEST=""
 PASSPHRASE_FILE=""
+NO_RETENTION=0
 OFFSITE_ENABLED=0
 OFFSITE_DISABLED=0
 OFFSITE_CONFIG="/etc/itflow/offsite.conf"
@@ -98,6 +99,7 @@ Options:
                               too. <config> defaults to /etc/itflow/offsite.conf
                               (template: deploy/etc/offsite.conf.example; rclone,
                               S3, SFTP or a mounted directory).
+  --no-retention              Delete no older backup, here or off-site (deploy/restore.sh uses this for its safety backup).
   --no-offsite                Skip the off-site copy even if /etc/itflow/offsite.conf
                               exists (without --offsite/--no-offsite, that file's
                               presence turns the off-site copy on).
@@ -120,6 +122,7 @@ parse_args() {
             --passphrase-file=*)  PASSPHRASE_FILE="${arg#*=}" ;;
             --offsite)            OFFSITE_ENABLED=1 ;;
             --no-offsite)         OFFSITE_DISABLED=1 ;;
+            --no-retention)       NO_RETENTION=1 ;;
             --offsite=*)          OFFSITE_ENABLED=1; OFFSITE_CONFIG="${arg#*=}" ;;
             --offsite-retention-days=*) OFFSITE_RETENTION_OVERRIDE="${arg#*=}" ;;
             --help|-h)
@@ -203,6 +206,7 @@ write_settings_key_file() {
 # why this only ever touches backup-*.enc, never the app's own
 # admin/post/backup.php output living in the same directory.
 cleanup_old_backups() {
+    [[ "${NO_RETENTION}" -eq 0 ]] || { info "Retention skipped (--no-retention): no older backup is deleted."; return 0; }
     info "Enforcing retention: removing backup-*.enc older than ${RETENTION_DAYS} day(s) from ${DEST}..."
     local -a deleted=()
     while IFS= read -r -d '' f; do

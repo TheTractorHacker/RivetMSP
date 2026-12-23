@@ -390,7 +390,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (isset($_POST['login']) || isset($_
                     $mfa_is_complete = false;
                     $extended_log    = '';
 
-                    if (empty($token)) {
+                    // A stored second factor that cannot be decrypted: sign-in is refused until it is reset.
+                    $mfa_seed_unreadable = empty($token) && trim((string) ($selectedRow['user_token'] ?? '')) !== '';
+                    if (empty($token) && !$mfa_seed_unreadable) {
                         $mfa_is_complete = true; // no MFA configured
                     }
 
@@ -428,7 +430,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (isset($_POST['login']) || isset($_
                         $extended_log       = 'with a MFA recovery code';
                     }
 
-                    if ($mfa_is_complete) {
+                    if ($mfa_seed_unreadable) {
+                        header("HTTP/1.1 403 Forbidden");
+                        logAction("Login", "Failed", "$user_name was refused: the stored two-factor seed could not be read (MFA Failed)", 0, $user_id);
+                        unset($_SESSION['pending_mfa_login']);
+                        $response = "<div class='alert alert-danger'>Your two-factor setup could not be read. Ask an administrator to reset it.</div>";
+                    } elseif ($mfa_is_complete) {
 
                         // Remember me token creation
                         if (isset($_POST['remember_me'])) {

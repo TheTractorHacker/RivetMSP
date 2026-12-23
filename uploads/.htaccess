@@ -5,3 +5,11 @@ RemoveType .php .phtml .phar .phps
 <FilesMatch "\.(php|phtml|phar|phps|cgi|pl|sh)$">
   Require all denied
 </FilesMatch>
+
+# Files the browser could run as a page are sent as downloads (nginx does this for all of uploads/)
+<IfModule mod_headers.c>
+    <FilesMatch "\.(?i:svg|svgz|xml)$">
+        Header always set Content-Disposition "attachment"
+        Header always set X-Content-Type-Options "nosniff"
+    </FilesMatch>
+</IfModule>

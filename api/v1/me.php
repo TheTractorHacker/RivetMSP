@@ -61,6 +61,11 @@ if ($method === 'PUT' && isset(json_decode(file_get_contents('php://input'), tru
         api_error(401, 'Current password is required to register a biometric key');
     }
     $bio_totp_secret = secUserTotpSecret($bio_user['user_token'] ?? '', (int) $api_user_id);
+    // A stored second factor that cannot be decrypted: refused until it is reset, as at sign-in.
+    if (empty($bio_totp_secret) && trim((string) ($bio_user['user_token'] ?? '')) !== '') {
+        $bio_audit('denied', 'stored two-factor seed could not be read');
+        api_error(403, 'Your two-factor setup could not be read. Ask an administrator to reset it.');
+    }
     if (!empty($bio_totp_secret)) {
         $bio_code = trim((string) ($body['totp_code'] ?? ''));
         $bio_code_ok = $bio_code !== '' && (

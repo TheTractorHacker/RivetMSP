@@ -86,6 +86,14 @@ if (isset($_GET['update'])) {
     $release_channel = releaseChannelConfigured($mysqli, dirname(__DIR__, 2));
     $release_branch  = releaseChannelBranch($release_channel);
     exec("timeout 30 git fetch " . escapeshellarg(RELEASE_REMOTE) . " 2>&1");
+    // Before the branch switch or pull: the release must run on this server's PHP (vendor/ is tracked, so a pull takes effect at once).
+    require_once __DIR__ . '/../../includes/php_requirement.php';
+    $php = phpRequirementCheck(dirname(__DIR__, 2), RELEASE_REMOTE . '/' . $release_branch);
+    if (!$php['ok']) {
+        logAction("App", "Update", "Update stopped: the server's PHP is too old for the new release");
+        flash_alert('<pre class="small mb-0" style="white-space:pre-wrap">' . htmlspecialchars($php['message'], ENT_QUOTES) . '</pre>', 'error');
+        redirect();
+    }
     $ensure = releaseChannelEnsureBranch(dirname(__DIR__, 2), $release_channel);
     if (!$ensure['ok']) {
         flash_alert('The update did not run: ' . htmlspecialchars($ensure['message'], ENT_QUOTES), 'error');

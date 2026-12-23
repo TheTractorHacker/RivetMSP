@@ -252,6 +252,11 @@ $uid = intval($user['user_id']);
 require_once __DIR__ . '/../../includes/security_crypto.php';
 require_once __DIR__ . '/../../includes/security_policy.php';
 $totp_secret = secUserTotpSecret($user['user_token'] ?? '', $uid);   // wrapped or legacy plaintext
+// A stored second factor that cannot be decrypted: no token until it is reset.
+if (empty($totp_secret) && trim((string) ($user['user_token'] ?? '')) !== '') {
+    logAction('Login', 'Failed', "{$user['user_name']} was refused a mobile API token: the stored two-factor seed could not be read (MFA Failed)");
+    api_error(403, 'Your two-factor setup could not be read. Ask an administrator to reset it.');
+}
 if (!empty($totp_secret)) {
     if (empty($totp)) {
         api_response(200, ['requires_2fa' => true]);

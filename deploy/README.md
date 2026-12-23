@@ -37,8 +37,8 @@ sudo deploy/install.sh --help
 
 ### What it does, in order
 
-1. **Packages** — installs nginx, MariaDB, PHP 8.4 (added via the `ondrej/php` PPA if Ubuntu's default
-   repos don't carry it), certbot, ufw, fail2ban, git, composer, and friends. Anything already installed
+1. **Packages** — installs nginx, MariaDB, PHP 8.5 (Ubuntu 26.04 from its own repos; Ubuntu 24.04 via the
+   `ondrej/php` PPA; updating an older server: [docs/UPDATING.md](../docs/UPDATING.md#php-version)), certbot, ufw, fail2ban, git, composer, and friends. Anything already installed
    (e.g. because another instance is already running on this box) is left alone.
 2. **Application code** — if run from inside an existing checkout of this repo, that checkout is copied
    into the new instance's app directory (so a second company doesn't need its own GitHub network
@@ -410,3 +410,38 @@ regardless of anything else:
    `plugins/totp`) and WebAuthn/passkeys are both real, working authentication methods. None of this is
    turned on by default for the account `scripts/setup_cli.php` creates; do it as one of the first
    things after logging in for the first time.
+
+## Objects of another database account
+
+Views, triggers and routines in a backup name the database account they belong to. When that is not the account in `config.php`, the
+restore stops before changing anything. If the named account does not exist yet, it prints the commands to run. If it already exists (or
+is a system account), no command is printed: restore such a backup only if you know where it comes from, and then give the account in
+`config.php` the right to act as the named one (MariaDB `SET USER`, MySQL `SET_ANY_DEFINER` or `SET_USER_ID`) yourself, restore, and take
+the right away again.
+
+## Settings key and two-factor after a restore
+
+Saved mail and API passwords, the credential vault and the two-factor seeds are encrypted with `$config_settings_enc_key` from `config.php`.
+A restore takes the key from the backup when its passphrase is given. If the restored server does not have it, those values cannot be read,
+and an account with two-factor sign-in is refused ("Your two-factor setup could not be read").
+
+**Put the original key in.** Take it from the old server's `config.php`, or from the backup zip itself (on any computer; `openssl` asks for
+the backup passphrase; for a backup made before the passphrase used 600000 iterations, leave out `-iter 600000`):
+
+```bash
+unzip backup.zip backup-manifest.json.enc
+openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -salt -in backup-manifest.json.enc | grep settings_enc_key
+```
+
+Set `$config_settings_enc_key` in `config.php` to that value, editing the file as the web server account
+(`sudo -u www-data nano /var/www/<site>/config.php`). Do this before saving new passwords or settings: those are encrypted with the key that
+is in place when you save them.
+
+**If the key is lost,** clear two-factor for the account that has to get in, then set it up again after signing in (the database name is
+`$database` in `config.php`):
+
+```bash
+sudo mariadb <database> -e "UPDATE users SET user_token = NULL WHERE user_email = 'you@example.com' AND user_type = 1"
+```
+
+Saved passwords have to be entered again.

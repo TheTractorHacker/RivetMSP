@@ -17,6 +17,8 @@ $git_log_raw = shell_exec("git log HEAD.." . escapeshellarg(RELEASE_REMOTE . '/'
 $channel_status = $updates->channel_status;
 $channels = releaseChannels();
 
+require_once "../includes/update_helper.php";
+echo updateHelperNotice(dirname(__DIR__));
 $update_checks = updateChecks(dirname(__DIR__), defined('CURRENT_DATABASE_VERSION') ? (string) CURRENT_DATABASE_VERSION : null, (string) LATEST_DATABASE_VERSION);
 $check_problems = count(array_filter($update_checks, static fn($c) => $c['status'] === 'fail'));
 $check_warnings = count(array_filter($update_checks, static fn($c) => $c['status'] === 'warn'));

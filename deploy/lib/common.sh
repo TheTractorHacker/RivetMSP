@@ -154,6 +154,18 @@ service_is_active() {
 }
 
 # command_exists(name): thin wrapper kept for readability at call sites.
+# nginx_snippet_shared_move SNIPPET PHP_VERSION VHOST_DIR OWN_DOMAIN: the sites that would move to PHP_VERSION if the shared locations
+# snippet (which names one PHP-FPM socket) were replaced. Prints nothing when no other site is affected.
+nginx_snippet_shared_move() {
+    local snippet="$1" version="$2" dir="$3" own="$4" f
+    [[ -f "${snippet}" ]] || return 0
+    grep -E '^[[:space:]]*fastcgi_pass[[:space:]]+unix:' "${snippet}" | grep -qvF "php${version}-fpm.sock" || return 0
+    for f in "${dir}"/*; do
+        [[ -f "${f}" && "${f##*/}" != "${own}.conf" ]] || continue
+        if grep -qE '^[[:space:]]*include[[:space:]].*itflow-locations\.conf' "${f}"; then printf '%s\n' "${f##*/}"; fi
+    done
+}
+
 # php_fpm_unit(): print the name of the active PHP-FPM systemd unit, or nothing (exit 1) when none is active. A source-built PHP
 # (this project's servers run /opt/php-8.5.12) installs php<full version>-fpm, apt installs php<major.minor>-fpm, so try the full
 # version first. PHP_FPM_UNIT_CANDIDATES (space separated) overrides the list; tests use it with a stubbed systemctl.
