@@ -3,6 +3,7 @@
 This file documents all notable changes made to ITFlow.
 
 ## [Unreleased]
+- **A backup that cannot be written now fails.** With a full disk the database dump could be cut off and the backup was still recorded as made; it could not be restored. The free space is checked first, the finished zip is read back before it counts, and older backups are only removed after a good one. Partial files that an interrupted backup left behind are removed after a day.
 - **A backup that cannot be written now fails.** With a full disk the database dump could be cut off and the backup was still recorded as made; it could not be restored. The free space is checked first, the finished zip is read back before it counts, and older backups are only removed after a good one.
 - **Temporary copies of `config.php`** made while it is rewritten are private, are removed when the script is stopped, and `deploy/update.sh` deletes ones older than an hour that a killed run left.
 - **API:** `include_other_rmm` left out of a run or a new schedule means true, so existing API clients running on a tag, a client or all computers now also reach computers marked as managed by another RMM. Send `false` to keep them out. An update of a schedule without it keeps the stored value.
