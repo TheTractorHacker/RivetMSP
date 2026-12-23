@@ -743,6 +743,9 @@ _cleanup_tmpfiles() {
 # (post-merge, reference-transaction, ...) and core.fsmonitor run arbitrary commands. GIT_CONFIG_COUNT/KEY/VALUE is "command" scope, wins over
 # .git/config, and is inherited by every git the child starts. Use as: sudo -u "${OWNER}" env "${RIVETMSP_GIT_SAFE_ENV[@]}" git ...
 RIVETMSP_GIT_SAFE_ENV=(GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=/dev/null GIT_CONFIG_KEY_1=core.fsmonitor GIT_CONFIG_VALUE_1=false)
+# Put before every command run for the code owner: sudo gives an account with a private group umask 002 (Ubuntu), and git then leaves
+# group-writable files behind.
+RIVETMSP_UMASK=(sh -c 'umask 022; exec "$@"' sh)
 
 # require_git_tree_trusted APP_DIR OWNER: MSP-DS-34 (re-review RR2). RIVETMSP_GIT_SAFE_ENV switches off hooks and fsmonitor, but a repository the web
 # user can write can run code as OWNER through many more keys (core.sshCommand, remote.*.uploadpack, filter.*.smudge + info/attributes,
@@ -795,7 +798,7 @@ ensure_updater_remote() {
     name="$(sed -n "s/.*define('RELEASE_REMOTE', *'\([^']*\)').*/\1/p" "${rf}" | head -1)"
     [[ -n "${name}" && "${name}" != "origin" ]] || return 0
     local -a g=(git -C "${app}")
-    [[ -n "${owner}" ]] && g=(sudo -u "${owner}" env "${RIVETMSP_GIT_SAFE_ENV[@]}" git -C "${app}")
+    [[ -n "${owner}" ]] && g=(sudo -u "${owner}" env "${RIVETMSP_GIT_SAFE_ENV[@]}" "${RIVETMSP_UMASK[@]}" git -C "${app}")
     if "${g[@]}" remote get-url "${name}" >/dev/null 2>&1; then
         return 0
     fi
@@ -819,7 +822,7 @@ ignore_git_filemode() {
     [[ -d "${app}/.git" ]] || return 0
     [[ -n "${owner}" ]] && require_git_tree_trusted "${app}" "${owner}"
     local -a g=(git -C "${app}")
-    [[ -n "${owner}" ]] && g=(sudo -u "${owner}" env "${RIVETMSP_GIT_SAFE_ENV[@]}" git -C "${app}")
+    [[ -n "${owner}" ]] && g=(sudo -u "${owner}" env "${RIVETMSP_GIT_SAFE_ENV[@]}" "${RIVETMSP_UMASK[@]}" git -C "${app}")
     [[ "$("${g[@]}" config --get core.fileMode 2>/dev/null || true)" == "false" ]] && return 0
     "${g[@]}" config core.fileMode false || warn "Could not set core.fileMode=false in ${app}; a later update may be blocked by file-mode differences."
 }

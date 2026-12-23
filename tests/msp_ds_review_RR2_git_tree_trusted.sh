@@ -68,6 +68,26 @@ echo "$ME" > "$T/members"; mk r; chmod g+w "$T/r/.git/config"; r="$(chk "$T/r" "
 if [[ -n "$extra" ]]; then mk u; chgrp "$extra" "$T/u/.git/config"; chmod g+w "$T/u/.git/config"; refused u "group-writable by a group that is not the owner's own"; else echo "skip other-group case (the test account has one group)"; fi
 echo www-data > "$T/members"
 
+echo "$ME,otheruser" > "$T/members"; mk v; chmod g+w "$T/v/.git/config"; refused v "the owner and another account are both members of the group"
+echo "otheruser" > "$T/members"; mk w; chmod g+w "$T/w/.git/config"; refused w "another account is a member of the owner's group (as sysadmin with www-data in it)"
+# the owner being a member of other people's groups does not matter: only who is in the owner's own group does
+: > "$T/members"; mk x; chmod g+w "$T/x/.git/config"; r="$(chk "$T/x" "$ME")"; [[ "$r" == "RC=0" ]] && ok "owner in other groups ($(id -G | wc -w) here), own group private: passes" || bad "owner with extra groups refused: $r"
+echo www-data > "$T/members"
+
+# git, composer and update_cli run for the owner with umask 022, whatever sudo sets (002 on Ubuntu)
+cat > "$T/bin/sudo" <<'S'
+#!/usr/bin/env bash
+[[ "$1" == -u ]] || exit 9
+shift 2; umask 002; exec "$@"
+S
+chmod +x "$T/bin/sudo"
+# (a rewritten file keeps its mode, so look at a new one: that is what a fetch or checkout creates)
+bash -c 'source "$1/deploy/lib/common.sh"; umask 002; sudo -u "$2" "${RIVETMSP_UMASK[@]}" touch "$3/new-file"' _ "$ROOT" "$ME" "$T" >/dev/null 2>&1
+[[ "$(stat -c %a "$T/new-file" 2>/dev/null)" == 644 ]] && ok "a file written for the owner is not group-writable although sudo gives umask 002" || bad "umask: mode $(stat -c %a "$T/new-file" 2>/dev/null)"
+n="$(grep -hE '^[^#]*sudo -u "\$\{(OWNER|owner)\}"' "$ROOT"/deploy/*.sh "$ROOT"/deploy/lib/common.sh | grep -vc 'RIVETMSP_UMASK')"
+[[ "$n" == 0 ]] && ok "every command run as the owner sets the umask" || bad "$n owner commands without the umask"
+rm "$T/bin/sudo"
+
 # the override is explicit and loud
 r="$(RIVETMSP_ALLOW_UNTRUSTED_GIT=1 chk "$T/a" "$ME")"; [[ "$r" == *RC=0* && "$r" == *Refusing* ]] && ok "RIVETMSP_ALLOW_UNTRUSTED_GIT=1 proceeds but still prints the warning" || bad "override: $r"
 

@@ -52,19 +52,19 @@ OWNER="$(stat -c '%U' "${APP_DIR}/scripts/update_cli.php")"
 require_unprivileged_owner "${OWNER}"
 # MSP-DS-34 (RR2): the sudo rule lets the web user start this, and every git below runs as OWNER, so first refuse a repository the web user could have rigged.
 require_git_tree_trusted "${APP_DIR}" "${OWNER}"
-g() { sudo -u "${OWNER}" env "${RIVETMSP_GIT_SAFE_ENV[@]}" git -C "${APP_DIR}" "$@"; }
+g() { sudo -u "${OWNER}" env "${RIVETMSP_GIT_SAFE_ENV[@]}" "${RIVETMSP_UMASK[@]}" git -C "${APP_DIR}" "$@"; }
 
 if [[ -n "${BRANCH}" ]]; then
     current="$(g rev-parse --abbrev-ref HEAD)"
     if [[ "${current}" != "${BRANCH}" ]]; then
         announce "Release channel change: ${current} -> ${BRANCH}"
-        timeout 60 sudo -u "${OWNER}" env "${RIVETMSP_GIT_SAFE_ENV[@]}" git -C "${APP_DIR}" fetch "${REMOTE}" || die "git fetch ${REMOTE} failed."
+        timeout 60 sudo -u "${OWNER}" env "${RIVETMSP_GIT_SAFE_ENV[@]}" "${RIVETMSP_UMASK[@]}" git -C "${APP_DIR}" fetch "${REMOTE}" || die "git fetch ${REMOTE} failed."
         g rev-parse --verify --quiet "refs/remotes/${REMOTE}/${BRANCH}" >/dev/null || die "${REMOTE}/${BRANCH} does not exist."
         # forward only: never install older code
         g merge-base --is-ancestor HEAD "refs/remotes/${REMOTE}/${BRANCH}" || die "${REMOTE}/${BRANCH} does not contain the code this server runs; refusing to move to older code."
         # Before the checkout: the branch must run on this server's PHP.
         if grep -q "preflight" "${APP_DIR}/scripts/update_cli.php"; then
-            sudo -u "${OWNER}" env "${RIVETMSP_GIT_SAFE_ENV[@]}" php "${APP_DIR}/scripts/update_cli.php" --preflight="${REMOTE}/${BRANCH}" || die "Update stopped by the pre-update check (see above). Nothing was changed."
+            sudo -u "${OWNER}" env "${RIVETMSP_GIT_SAFE_ENV[@]}" "${RIVETMSP_UMASK[@]}" php "${APP_DIR}/scripts/update_cli.php" --preflight="${REMOTE}/${BRANCH}" || die "Update stopped by the pre-update check (see above). Nothing was changed."
         fi
         g checkout -B "${BRANCH}" --track "${REMOTE}/${BRANCH}" || die "Could not switch to ${BRANCH}."
     fi
