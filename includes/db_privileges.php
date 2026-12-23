@@ -198,17 +198,17 @@ function updateGoBack(string $dir, bool $composer, string $databaseVersion): str
 }
 
 /**
- * The database updates use MariaDB statements (ADD COLUMN IF NOT EXISTS and others). On MySQL they would stop half way, so no update is
- * started there. $version is SELECT VERSION(); '' when it cannot be told apart.
+ * The database updates are run and tested on MariaDB and on MySQL 8.0 and 8.4. An older MySQL is refused before anything is applied: some
+ * statements would fail there and leave the database half updated. $version is SELECT VERSION(); '' when it cannot be told apart.
  */
 function dbEngineProblemFor(string $version): string
 {
-    if ($version === '' || stripos($version, 'mariadb') !== false) {
+    if ($version === '' || stripos($version, 'mariadb') !== false || version_compare($version, '8.0', '>=')) {
         return '';
     }
 
-    return "The database server is MySQL ($version). The database update needs MariaDB and would stop half way on MySQL, so it is not run. "
-        . 'Stay on the version you have, or move the database to MariaDB first.';
+    return "The database server is MySQL $version. The database update needs MariaDB, or MySQL 8.0 or newer, so it is not run. "
+        . 'Stay on the version you have, or upgrade the database server first.';
 }
 
 function dbEngineProblem(mysqli $db): string

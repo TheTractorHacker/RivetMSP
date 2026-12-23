@@ -15,6 +15,8 @@ preg_match_all($bad, $code, $m);
 $ok('steps after 2.6.137 use no MariaDB-only IF [NOT] EXISTS on columns or indexes (use dbAddMissing)' . ($m[0] ? ': ' . implode(' | ', array_slice($m[0], 0, 4)) : ''), $from !== false && $m[0] === []);
 $ok('the check itself finds each form', preg_match($bad, 'ADD COLUMN IF NOT EXISTS `a`') && preg_match($bad, 'ADD INDEX IF NOT EXISTS `a`') && preg_match($bad, 'ADD UNIQUE KEY IF NOT EXISTS `a`') && preg_match($bad, 'CREATE INDEX IF NOT EXISTS a') && preg_match($bad, 'DROP COLUMN IF EXISTS a') && !preg_match($bad, 'CREATE TABLE IF NOT EXISTS `a`'));
 
+$ok('text made from a number names its collation before it is compared (MySQL 8 refuses otherwise)', !preg_match('~=\\s*CAST\\([^)]*AS CHAR\\)~i', $code));
+
 require __DIR__ . '/../includes/db_schema_helpers.php';
 mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
 $db = new mysqli('localhost', getenv('RIVETMSP_TEST_DB_USER'), getenv('RIVETMSP_TEST_DB_PASS'), getenv('RIVETMSP_TEST_DB_NAME'));

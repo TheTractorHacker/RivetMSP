@@ -1,15 +1,15 @@
 <?php
-// The database update uses MariaDB-only statements and would stop half way on MySQL, so it is refused before anything changes.
+// MySQL older than 8.0 is refused before the database update changes anything; MariaDB and MySQL 8.0 and newer are not.
 // Run: bash tests/lib/with_scratch_db.sh php tests/msp_update_refuse_mysql.php
 if (getenv('RIVETMSP_TEST_DB') !== '1' || !preg_match('/scratch/i', (string) getenv('RIVETMSP_TEST_DB_NAME'))) { fwrite(STDERR, "scratch DB only\n"); exit(2); }
 require dirname(__DIR__) . '/includes/db_privileges.php';
 $fail = 0;
 $ok = function (string $n, bool $c) use (&$fail) { echo ($c ? 'ok   ' : 'FAIL ') . $n . "\n"; $fail += $c ? 0 : 1; };
-foreach (['8.0.46-0ubuntu0.24.04.1', '8.4.13', '8.0.36-28 Percona'] as $v) {
+foreach (['5.7.44-log', '5.7.44-48 Percona', '5.6.51'] as $v) {
     $p = dbEngineProblemFor($v);
-    $ok("MySQL $v is refused, with the reason and the version", str_contains($p, 'MariaDB') && str_contains($p, $v));
+    $ok("MySQL $v is refused, with the reason and the version", str_contains($p, 'MySQL 8.0') && str_contains($p, $v));
 }
-foreach (['11.8.9-MariaDB-ubu2404', '10.11.6-MariaDB-0+deb12u1', '5.5.5-10.6.18-MariaDB-log', ''] as $v) {
+foreach (['8.0.46-0ubuntu0.24.04.1', '8.4.13', '8.0.36-28 Percona', '11.8.9-MariaDB-ubu2404', '10.11.6-MariaDB-0+deb12u1', '5.5.5-10.6.18-MariaDB-log', ''] as $v) {
     $ok("'$v' is not refused", dbEngineProblemFor($v) === '');
 }
 $db = new mysqli('localhost', getenv('RIVETMSP_TEST_DB_USER'), getenv('RIVETMSP_TEST_DB_PASS'), getenv('RIVETMSP_TEST_DB_NAME'));

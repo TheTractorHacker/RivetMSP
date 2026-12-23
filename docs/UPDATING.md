@@ -76,7 +76,7 @@ The nginx snippet is shared by every RivetMSP instance on the box, and `/usr/bin
 
 ## MariaDB and MySQL
 
-Updating needs MariaDB. The database update uses MariaDB statements, so on a MySQL server the Update page, `deploy/update.sh` and `update_cli.php` refuse before anything is applied. Stay on the version you have, or move the database to MariaDB first.
+RivetMSP is supported on MariaDB. The database update also runs on MySQL 8.0 and 8.4. On an older MySQL the Update page, `deploy/update.sh` and `update_cli.php` refuse before anything is applied.
 
 ## Database privileges
 
