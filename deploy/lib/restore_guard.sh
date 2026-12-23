@@ -95,6 +95,17 @@ restore_check_sql() {
         || die "The database dump in this backup did not pass the restore input checks: ${why}. Nothing was changed."
 }
 
+# restore_require_engine_fit DEFAULTS_FILE DUMP: a server that is not MariaDB takes only a backup the database update can bring up to date
+# there. Call before anything is dropped.
+restore_require_engine_fit() {
+    local defaults="$1" dump="$2" server why
+    server="$(mysql --defaults-file="${defaults}" "${MYSQL_SANDBOX_ARGS[@]}" -N -B -e 'SELECT VERSION()')" \
+        || die "Cannot read the database server's version. Nothing was changed."
+    why="$(php -d memory_limit=1G "${_RESTORE_GUARD_DIR}/restore_guard.php" engine "${server}" "${dump}")" \
+        || die "Cannot check the backup against the database server. Nothing was changed."
+    [[ -z "${why}" ]] || die "${why} Nothing was changed."
+}
+
 # restore_import_sql DEFAULTS_FILE DB DUMP: the import itself, with the options above and, when this is root, as the unprivileged user
 # "nobody" (the dump is read by this shell and handed over on standard input).
 restore_import_sql() {
