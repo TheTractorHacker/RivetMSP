@@ -28,6 +28,8 @@ $rivetit_db_version = static function () use ($mysqli): string {
 };
 @set_time_limit(0);
 
+require_once __DIR__ . '/../includes/db_schema_helpers.php';
+
 // Check if we need an update
 if (version_compare(LATEST_DATABASE_VERSION, CURRENT_DATABASE_VERSION, '>')) {
 
@@ -8641,7 +8643,7 @@ if (version_compare(LATEST_DATABASE_VERSION, CURRENT_DATABASE_VERSION, '>')) {
         // MSP-DS-39 payroll: a fixed company workweek (default 'period' = the legacy behaviour), and the DB-level one-live-run-per-period / one-live-period-per-dates
         // keys (generated columns that are NULL once archived, so archived rows never collide). Duplicate DRAFT runs / EMPTY periods are archived first and logged; finalized
         // duplicates are never archived (the update refuses, see the preflight above).
-        mysqli_query($mysqli, "ALTER TABLE `settings` ADD COLUMN IF NOT EXISTS `config_payroll_workweek_start` varchar(10) NOT NULL DEFAULT 'period'");
+        dbAddMissing($mysqli, 'settings', ['config_payroll_workweek_start' => "varchar(10) NOT NULL DEFAULT 'period'"]);
         $ds39_log = static function (string $description) use ($mysqli): void {
             $d = mysqli_real_escape_string($mysqli, mb_strcut($description, 0, 1000, 'UTF-8'));
             mysqli_query($mysqli, "INSERT INTO `logs` SET log_type = 'Database', log_action = 'Update', log_description = '$d'");
@@ -8700,9 +8702,7 @@ if (version_compare(LATEST_DATABASE_VERSION, CURRENT_DATABASE_VERSION, '>')) {
         // MSP-DS-115: every accounting entity-map row records the provider and realm/tenant it was written under, and is only read for the connection that is current.
         // Existing rows are tagged with the connection they belong to: the one remembered by the last connect/disconnect (platform_settings accounting_map_connection,
         // "provider|realm"), else the integration's current one. Rows that cannot be attributed stay untagged and are ignored until re-synced (never reused for another company).
-        mysqli_query($mysqli, "ALTER TABLE `accounting_entity_map`
-            ADD COLUMN IF NOT EXISTS `map_provider` varchar(30) NOT NULL DEFAULT '',
-            ADD COLUMN IF NOT EXISTS `map_realm_id` varchar(64) NOT NULL DEFAULT ''");
+        dbAddMissing($mysqli, 'accounting_entity_map', ['map_provider' => "varchar(30) NOT NULL DEFAULT ''", 'map_realm_id' => "varchar(64) NOT NULL DEFAULT ''"]);
         $ds115_bound = '';
         $ds115_res = mysqli_query($mysqli, "SELECT setting_value FROM platform_settings WHERE setting_key = 'accounting_map_connection' LIMIT 1");
         if ($ds115_res && ($ds115_row = mysqli_fetch_assoc($ds115_res))) {
@@ -8906,24 +8906,21 @@ if (version_compare(LATEST_DATABASE_VERSION, CURRENT_DATABASE_VERSION, '>')) {
     if ($rivetit_db_version() == '2.6.145') {
         // DB 2.6.146: WAN IP address(es) on locations (the site's public internet address, room for a backup line) and the public IP an RMM
         // device reports (Tactical sends public_ip). Both optional; empty = not set.
-        mysqli_query($mysqli, "ALTER TABLE `locations` ADD COLUMN IF NOT EXISTS `location_wan_ip` varchar(255) DEFAULT NULL");
-        mysqli_query($mysqli, "ALTER TABLE `assets` ADD COLUMN IF NOT EXISTS `asset_public_ip` varchar(64) DEFAULT NULL");
+        dbAddMissing($mysqli, 'locations', ['location_wan_ip' => 'varchar(255) DEFAULT NULL']);
+        dbAddMissing($mysqli, 'assets', ['asset_public_ip' => 'varchar(64) DEFAULT NULL']);
         mysqli_query($mysqli, "UPDATE `settings` SET `config_current_database_version` = '2.6.146'");
     }
 
     if ($rivetit_db_version() == '2.6.146') {
         // DB 2.6.147: a technician-set "custom name" (display name) for an RMM device, on its asset_rmm_links row. Display only: the hostname stays beside it and no sync writes this column.
         // Additive and idempotent (ADD COLUMN IF NOT EXISTS).
-        mysqli_query($mysqli, "ALTER TABLE `asset_rmm_links` ADD COLUMN IF NOT EXISTS `display_name` varchar(100) DEFAULT NULL AFTER `hostname`");
+        dbAddMissing($mysqli, 'asset_rmm_links', ['display_name' => 'varchar(100) DEFAULT NULL AFTER `hostname`']);
         mysqli_query($mysqli, "UPDATE `settings` SET `config_current_database_version` = '2.6.147'");
     }
 
     if ($rivetit_db_version() == '2.6.147') {
         // DB 2.6.148: subnet, default gateway and DNS servers on a network interface (asset_interfaces), filled by hand or by an RMM that reports them.
-        mysqli_query($mysqli, "ALTER TABLE `asset_interfaces`
-            ADD COLUMN IF NOT EXISTS `interface_subnet` varchar(64) DEFAULT NULL AFTER `interface_ipv6`,
-            ADD COLUMN IF NOT EXISTS `interface_gateway` varchar(200) DEFAULT NULL AFTER `interface_subnet`,
-            ADD COLUMN IF NOT EXISTS `interface_dns` varchar(255) DEFAULT NULL AFTER `interface_gateway`");
+        dbAddMissing($mysqli, 'asset_interfaces', ['interface_subnet' => 'varchar(64) DEFAULT NULL AFTER `interface_ipv6`', 'interface_gateway' => 'varchar(200) DEFAULT NULL AFTER `interface_subnet`', 'interface_dns' => 'varchar(255) DEFAULT NULL AFTER `interface_gateway`']);
         mysqli_query($mysqli, "UPDATE `settings` SET `config_current_database_version` = '2.6.148'");
     }
 
@@ -8932,18 +8929,15 @@ if (version_compare(LATEST_DATABASE_VERSION, CURRENT_DATABASE_VERSION, '>')) {
         // DB 2.6.149: the asset Trash. asset_trashed_at = when the asset was deleted into the Trash (it is purged ASSET_TRASH_DAYS later; a trashed asset also has
         // asset_archived_at set, so every list that hides archived assets hides it too). asset_lc_wait / asset_lc_wait_at = why the daily job could not
         // retire (archived 30 days) or purge (trashed 30 days) the asset's device yet, and when it last tried (it retries once a day). Additive and idempotent.
-        mysqli_query($mysqli, "ALTER TABLE `assets`
-            ADD COLUMN IF NOT EXISTS `asset_trashed_at` datetime DEFAULT NULL AFTER `asset_archived_at`,
-            ADD COLUMN IF NOT EXISTS `asset_lc_wait` varchar(255) DEFAULT NULL AFTER `asset_trashed_at`,
-            ADD COLUMN IF NOT EXISTS `asset_lc_wait_at` datetime DEFAULT NULL AFTER `asset_lc_wait`");
-        mysqli_query($mysqli, "ALTER TABLE `assets` ADD INDEX IF NOT EXISTS `idx_assets_trashed` (`asset_trashed_at`)");
-        mysqli_query($mysqli, "ALTER TABLE `assets` ADD INDEX IF NOT EXISTS `idx_assets_archived` (`asset_archived_at`)");
+        dbAddMissing($mysqli, 'assets', ['asset_trashed_at' => 'datetime DEFAULT NULL AFTER `asset_archived_at`', 'asset_lc_wait' => 'varchar(255) DEFAULT NULL AFTER `asset_trashed_at`', 'asset_lc_wait_at' => 'datetime DEFAULT NULL AFTER `asset_lc_wait`']);
+        dbAddMissing($mysqli, 'assets', [], ['idx_assets_trashed' => ['asset_trashed_at']]);
+        dbAddMissing($mysqli, 'assets', [], ['idx_assets_archived' => ['asset_archived_at']]);
         mysqli_query($mysqli, "UPDATE `settings` SET `config_current_database_version` = '2.6.149'");
     }
 
     if ($rivetit_db_version() == '2.6.149') {
         // Personal to-do list (RivetCore rc.83 Todo module, migration 0063 via the Core catch-up below): the module switch, OFF by default.
-        mysqli_query($mysqli, "ALTER TABLE `settings` ADD COLUMN IF NOT EXISTS `config_core_todo_enabled` tinyint(1) NOT NULL DEFAULT 0");
+        dbAddMissing($mysqli, 'settings', ['config_core_todo_enabled' => 'tinyint(1) NOT NULL DEFAULT 0']);
         mysqli_query($mysqli, "UPDATE `settings` SET `config_current_database_version` = '2.6.150'");
     }
 
@@ -8965,11 +8959,8 @@ if (version_compare(LATEST_DATABASE_VERSION, CURRENT_DATABASE_VERSION, '>')) {
     if ($rivetit_db_version() == '2.6.151') {
         // DB 2.6.152: indexes for hot queries found with EXPLAIN on a scratch DB (issue #96, same as RivetIT DB 2.6.254): the notification bell (user + not dismissed,
         // newest first) and the ticket paths (assigned technician + open, contact, ticket number without its prefix). Additive and idempotent; no data changes.
-        mysqli_query($mysqli, "ALTER TABLE `notifications` ADD INDEX IF NOT EXISTS `idx_notifications_user_dismissed` (`notification_user_id`,`notification_dismissed_at`,`notification_timestamp`)");
-        mysqli_query($mysqli, "ALTER TABLE `tickets`
-            ADD INDEX IF NOT EXISTS `idx_tickets_assigned_closed` (`ticket_assigned_to`,`ticket_closed_at`),
-            ADD INDEX IF NOT EXISTS `idx_tickets_contact` (`ticket_contact_id`),
-            ADD INDEX IF NOT EXISTS `idx_tickets_number` (`ticket_number`)");
+        dbAddMissing($mysqli, 'notifications', [], ['idx_notifications_user_dismissed' => ['notification_user_id', 'notification_dismissed_at', 'notification_timestamp']]);
+        dbAddMissing($mysqli, 'tickets', [], ['idx_tickets_assigned_closed' => ['ticket_assigned_to', 'ticket_closed_at'], 'idx_tickets_contact' => ['ticket_contact_id'], 'idx_tickets_number' => ['ticket_number']]);
         mysqli_query($mysqli, "UPDATE `settings` SET `config_current_database_version` = '2.6.152'");
     }
 
