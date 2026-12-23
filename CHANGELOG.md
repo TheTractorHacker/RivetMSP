@@ -3,6 +3,7 @@
 This file documents all notable changes made to ITFlow.
 
 ## [Unreleased]
+- **A missing encryption key is noticed:** Admin > Security and a nightly alert say when stored secrets name a key that is not in the key file, and tell that apart from a key file that cannot be read. Retiring a key is refused when the vault check cannot be asked. See docs/KEY_MANAGEMENT.md, "Repairing a removed key".
 - **Forms keep a stored secret that can't be read** (its key is missing or it is damaged): software licence key, credential username, password and OTP secret, Comet webhook secret, login key. Saving with the field empty no longer overwrites it, and the form says so. An RMM Client ID and Secret pair that can't be read is replaced only when both are typed.
 - **Server tools:** no script in `deploy/` runs as root from a folder that another account can change. Run them from `/usr/local/lib/rivetmsp-deploy`, or from a fresh download (docs/UPDATING.md, "Running the server tools as root"). On-screen and documented commands now say so.
 - **Wazuh:** after the update, "Link all matching computers" (Administration > Security connections, To confirm) links every clear match at once, each one checked as usual.
