@@ -71,6 +71,17 @@ file_put_contents("$units/rivetmsp-backup-a.service", $unit('/usr/local/lib/rive
 $ok(BackupUnits::watch($mysqli, $app) === 'ok', 'fixed: ok');
 $ok((int) $mysqli->query("SELECT COUNT(*) FROM recovery_alerts WHERE alert_key='backup.units'")->fetch_row()[0] === 0, 'fixed: the alert is cleared');
 
+// A job the installer switched off because a second installation belongs to another account: this app says so.
+file_put_contents("$units/rivetmsp-backup-a.service", "[Service]\nUser=root\n# was: ExecStart=/usr/bin/env bash $app/deploy/backup.sh\nExecStart=/usr/bin/env bash -c 'echo \"RivetMSP: not run. " . realpath($app) . " belongs to another account than the recorded web user\" >&2; exit 1'\n");
+$ok(BackupUnits::switchedOff($app, $units) === ["$units/rivetmsp-backup-a.service"] && $find() === [], 'a switched-off job of this installation is found');
+$ok(BackupUnits::switchedOff("$tmp/appx", $units) === [], 'another installation\'s is not');
+symlink($app, "$tmp/linked");
+file_put_contents("$units/rivetmsp-backup-a.service", str_replace(realpath($app), "$tmp/linked", (string) file_get_contents("$units/rivetmsp-backup-a.service")));
+$ok(BackupUnits::switchedOff($app, $units) === ["$units/rivetmsp-backup-a.service"] && BackupUnits::switchedOff("$tmp/linked", $units) !== [], 'found when the unit names the app folder through a link, from either path');
+$said = implode(' ', BackupUnits::warnings($mysqli, $app, true));
+$ok(str_contains($said, 'switched off') && str_contains($said, 'rivetmsp-backup-a.service') && str_contains($said, 'same account'), 'the Backup page says why there is no scheduled backup');
+file_put_contents("$units/rivetmsp-backup-a.service", $unit('/usr/local/lib/rivetmsp-deploy'));
+
 // The warning on Admin > Backup and Admin > Update.
 $run = function (string $kind, int $okFlag, int $hoursAgo) use ($mysqli) {
     $mysqli->query("INSERT INTO backup_runs (run_kind, run_started_at, run_finished_at, run_ok) VALUES ('$kind', NOW() - INTERVAL $hoursAgo HOUR, NOW() - INTERVAL $hoursAgo HOUR, $okFlag)");

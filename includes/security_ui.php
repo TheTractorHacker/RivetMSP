@@ -111,6 +111,36 @@ function rivetSecClientPicker(string $page, array $clients, int $selected, bool 
         . '<script nonce="' . rmmH($GLOBALS['csp_nonce'] ?? '') . '">document.querySelectorAll("[data-sec-autosubmit]").forEach(function(s){s.addEventListener("change",function(){s.form.submit();});});</script>';
 }
 
+/** The page title and its actions; the explanation opens from the "?" beside it, so the content starts near the top. */
+function rivetSecPageHead(string $icon, string $title, string $intro = '', string $actionsHtml = ''): string
+{
+    $about = $intro === '' ? '' : '<details class="secx-about"><summary class="btn btn-sm btn-outline-secondary" title="About this page"><i class="fas fa-question" aria-hidden="true"></i><span class="visually-hidden">About this page</span></summary><div class="secx-about-pop">' . rmmH($intro) . '</div></details>';
+
+    return rmmxHead($icon, $title, '', $actionsHtml . $about);
+}
+
+/** A finding's title for people: the tool's agent number is dropped (the computer has its own column). */
+function rivetSecPlainTitle(string $title): string
+{
+    return (string) preg_replace('/\s*\(Wazuh agent [^)]*\)$/', '', $title);
+}
+
+/** The title cell: "4916 vulnerabilities (78 critical, 1364 high)" reads as the total with one chip per severity. */
+function rivetSecTitleHtml(string $title): string
+{
+    $t = rivetSecPlainTitle($title);
+    if (preg_match('/^(\d+ vulnerabilit(?:y|ies)) \(((?:\d+ (?:critical|high|medium|low)(?:, )?)+)\)$/', $t, $m) !== 1) {
+        return rmmH($t);
+    }
+    $chips = '';
+    foreach (explode(', ', $m[2]) as $part) {
+        [$n, $sev] = explode(' ', $part);
+        $chips .= '<span class="secx-count-chip"><i class="rmmx-sev-' . rmmH($sev) . '" aria-hidden="true"></i>' . (int) $n . ' ' . rmmH($sev) . '</span>';
+    }
+
+    return rmmH($m[1]) . '<span class="secx-count-chips">' . $chips . '</span>';
+}
+
 /** A read error as a red alert with an icon, one sentence (Core words the message; it never carries a stack or a URL). */
 function rivetSecError(string $message): string
 {
@@ -220,7 +250,7 @@ function rivetSecWazuhAdminPage(array $vm, array $ctx, array $clients): string
     $global = $vm['client_id'] === 0;
     $cur = $vm['integration'];
     $inh = $cur === null && is_array($vm['inherited']) ? $vm['inherited'] : null;
-    $o = rmmxHead('shield-alt', 'Security connections: Wazuh', 'Connect Wazuh once for every client, or give a client its own manager. Rivet reads the manager\'s health, agents and findings; it does not copy the Wazuh index and changes nothing on the manager except groups.');
+    $o = rivetSecPageHead('shield-alt', 'Security connections: Wazuh', 'Connect Wazuh once for every client, or give a client its own manager. Rivet reads the manager\'s health, agents and findings; it does not copy the Wazuh index and changes nothing on the manager except groups.');
     $o .= rivetSecClientPicker($page, $clients, $vm['client_id'], $vm['super'], 'Company-wide (default)');
     if ($vm['note'] !== '') {
         return $o . '<div class="alert alert-warning" role="alert">' . rmmH($vm['note']) . '</div>';
@@ -312,7 +342,7 @@ function rivetSecWazuhAdminPage(array $vm, array $ctx, array $clients): string
 function rivetSecWazuhPage(array $vm, array $ctx, array $clients): string
 {
     $page = '/agent/security_wazuh.php';
-    $o = rmmxHead('shield-alt', 'Wazuh', 'Each client brings its own Wazuh manager. This page shows the state of the connection; Rivet reads its health, agents and findings and does not copy the Wazuh index.');
+    $o = rivetSecPageHead('shield-alt', 'Wazuh', 'Each client brings its own Wazuh manager. This page shows the state of the connection; Rivet reads its health, agents and findings and does not copy the Wazuh index.');
     $o .= rivetSecClientPicker($page, $clients, $vm['client_id'], count($clients) > 1);
     if ($vm['note'] !== '') {
         return $o . '<div class="alert alert-warning" role="alert">' . rmmH($vm['note']) . '</div>';
@@ -365,8 +395,8 @@ function rivetSecSevPill(string $sev): string
 {
     return match ($sev) {
         'critical' => rivetRmmUiPill('crit', 'Critical'),
-        'high' => rivetRmmUiPill('crit', 'High'),
-        'medium' => rivetRmmUiPill('warn', 'Medium'),
+        'high' => '<span class="badge rmmx-pill-sev-high"><i class="fas fa-exclamation-circle me-1" aria-hidden="true"></i>High</span>',
+        'medium' => '<span class="badge rmmx-pill-sev-medium"><i class="fas fa-exclamation-triangle me-1" aria-hidden="true"></i>Medium</span>',
         'low' => rivetRmmUiPill('info', 'Low'),
         default => rivetRmmUiPill('off', ucfirst($sev !== '' ? $sev : 'info')),
     };
@@ -557,7 +587,7 @@ function rivetSecUncheckedConnections(\mysqli $mysqli, array $clientIds, array $
 function rivetSecOverviewPage(array $vm, array $ctx, array $clients): string
 {
     $page = '/agent/security.php';
-    $o = rmmxHead('shield-alt', 'Security overview', 'How the security tools on your endpoints are doing: connections, coverage, open findings and stale signatures. Read from what the tools last reported; nothing here calls a provider.');
+    $o = rivetSecPageHead('shield-alt', 'Security overview', 'How the security tools on your endpoints are doing: connections, coverage, open findings and stale signatures. Read from what the tools last reported; nothing here calls a provider.');
     $o .= rivetSecClientPicker($page, $clients, $vm['client_id'], true);
     if ($vm['error'] !== '') {
         return $o . rivetSecError($vm['error']);
@@ -579,8 +609,11 @@ function rivetSecOverviewPage(array $vm, array $ctx, array $clients): string
     }
     $down = (int) ($ps['down'] ?? 0) + (int) ($ps['degraded'] ?? 0) + count(array_filter($unchecked, static fn (array $p): bool => $p['enabled']));
     $pct = $cov['percent'] ?? null;
+    // green only when every connection is healthy: red when one is down, orange when one is degraded, grey while some have not answered yet
+    $healthy = (int) ($ps['ok'] ?? 0);
+    $tone = (int) ($ps['down'] ?? 0) > 0 ? 'danger' : ((int) ($ps['degraded'] ?? 0) > 0 ? 'warn' : ($providers !== [] && $healthy === count($providers) ? 'ok' : 'neutral'));
     $o .= rmmxKpiGrid([
-        ['icon' => 'fa-plug', 'value' => (string) (int) ($ps['ok'] ?? 0) . '/' . count($providers), 'label' => 'Connections healthy', 'tone' => $down > 0 ? 'warn' : 'ok', 'sub' => $down > 0 ? $down . ' need attention' : ''],
+        ['icon' => 'fa-plug', 'value' => $healthy . '/' . count($providers), 'label' => 'Connections healthy', 'tone' => $tone, 'sub' => $down > 0 ? $down . ($down === 1 ? ' needs attention' : ' need attention') : ''],
         ['icon' => 'fa-desktop', 'value' => $pct === null ? '-' : rtrim(rtrim(number_format((float) $pct, 1), '0'), '.') . '%', 'label' => 'Devices covered', 'tone' => 'neutral',
             'sub' => (int) ($cov['devices_covered'] ?? 0) . ' of ' . (int) ($cov['devices_total'] ?? 0)],
         ['icon' => 'fa-bug', 'value' => (string) (int) ($sev['critical'] ?? 0), 'label' => 'Critical findings', 'tone' => (int) ($sev['critical'] ?? 0) > 0 ? 'danger' : 'neutral', 'sub' => (int) ($sev['high'] ?? 0) . ' high'],
@@ -590,9 +623,14 @@ function rivetSecOverviewPage(array $vm, array $ctx, array $clients): string
     ]);
     $o .= rivetSecClamavLine($clam);
     $wz = is_array($cov['providers']['wazuh'] ?? null) ? $cov['providers']['wazuh'] : null;
-    if ($wz !== null) {
-        $o .= '<p class="mb-3"><strong>Wazuh on computers:</strong> ' . (int) $wz['installed_ok'] . ' working, ' . (int) $wz['installed_problem'] . ' with a problem, ' . (int) $wz['not_installed'] . ' not installed, '
-            . (int) $wz['never_checked'] . ' never checked, ' . (int) $wz['unsupported'] . ' not supported.</p>';
+    $counts = [];
+    foreach (['installed_ok' => 'working', 'installed_problem' => 'with a problem', 'not_installed' => 'not installed', 'never_checked' => 'never checked', 'unsupported' => 'not supported'] as $k => $word) {
+        if ($wz !== null && (int) ($wz[$k] ?? 0) > 0) {
+            $counts[] = (int) $wz[$k] . ' ' . $word;
+        }
+    }
+    if ($counts !== []) {
+        $o .= '<p class="mb-3"><strong>Wazuh on computers:</strong> ' . implode(', ', $counts) . '.</p>';
     }
     $o .= rivetSecSeverityBar($sev);
     $why = array_filter($providers, static fn (array $p): bool => $p['provider'] === 'wazuh') !== [] ? rivetSecSchedulerBlockers($ctx['mysqli']) : [];
@@ -671,10 +709,10 @@ function rivetSecOverviewPage(array $vm, array $ctx, array $clients): string
         foreach ($threats as $x) {
             $sev = (string) $x['severity'];
             $dn = $devices[(int) $x['device_id']]['hostname'] ?? '';
-            $rows[] = ['cells' => [rivetSecSevPill($sev), rmmH((string) $x['title']) . rivetSecRefLink((string) ($x['ref'] ?? '')), rivetSecDeviceLink($devices, (int) $x['device_id']), $cname((int) $x['client_id']), rmmxWhen($x['last_seen'] ?? null)],
-                'sort' => [$rank[$sev] ?? 0, (string) $x['title'], $dn, $clients[(int) $x['client_id']] ?? '', strtotime((string) ($x['last_seen'] ?? '')) ?: 0], 'filters' => ['severity' => $sev, 'client' => $clients[(int) $x['client_id']] ?? ''],
-                'detail' => '<div class="mb-3">' . rivetSecSevPill($sev) . '</div><p class="fw-semibold">' . rmmH((string) $x['title']) . '</p>' . rivetSecDl(['Computer' => rivetSecDeviceLink($devices, (int) $x['device_id']), 'Client' => $cname((int) $x['client_id']), 'Last seen' => rmmxWhen($x['last_seen'] ?? null), 'In the tool' => rivetSecRefLink((string) ($x['ref'] ?? ''))])
-                    . rivetSecExtraFields($x, ['title', 'severity', 'ref', 'last_seen', 'client_id', 'device_id']) . '<a class="btn btn-sm btn-outline-secondary" href="' . rmmH($link('security_threats.php')) . '">Handle it under Threat detections</a>', 'title' => (string) $x['title']];
+            $rows[] = ['cells' => [rivetSecSevPill($sev), rivetSecTitleHtml((string) $x['title']) . rivetSecRefLink((string) ($x['ref'] ?? '')), rivetSecDeviceLink($devices, (int) $x['device_id']), $cname((int) $x['client_id']), rmmxWhen($x['last_seen'] ?? null)],
+                'sort' => [$rank[$sev] ?? 0, rivetSecPlainTitle((string) $x['title']), $dn, $clients[(int) $x['client_id']] ?? '', strtotime((string) ($x['last_seen'] ?? '')) ?: 0], 'filters' => ['severity' => $sev, 'client' => $clients[(int) $x['client_id']] ?? ''],
+                'detail' => '<div class="mb-3">' . rivetSecSevPill($sev) . '</div><p class="fw-semibold">' . rivetSecTitleHtml((string) $x['title']) . '</p>' . rivetSecDl(['Computer' => rivetSecDeviceLink($devices, (int) $x['device_id']), 'Client' => $cname((int) $x['client_id']), 'Last seen' => rmmxWhen($x['last_seen'] ?? null), 'In the tool' => rivetSecRefLink((string) ($x['ref'] ?? ''))])
+                    . rivetSecExtraFields($x, ['title', 'severity', 'ref', 'last_seen', 'client_id', 'device_id']) . '<a class="btn btn-sm btn-outline-secondary" href="' . rmmH($link('security_threats.php')) . '">Handle it under Threat detections</a>', 'title' => rivetSecPlainTitle((string) $x['title'])];
         }
         $o .= $card('Recent detections', '<div class="p-3">' . rmmxDataTable(['toolbar' => count($rows) > 5, 'stack' => true, 'id' => 'sec-recent', 'label' => 'detections', 'per_page' => 10, 'rows' => $rows, 'search' => 'Search detections...',
             'cols' => [['label' => 'Severity', 'sort' => 'num'], ['label' => 'Detection', 'sort' => 'text', 'class' => 'rmmx-msg'], ['label' => 'Computer', 'sort' => 'text'], ['label' => 'Client', 'sort' => 'text', 'hide' => true], ['label' => 'Seen', 'sort' => 'date', 'hide' => true]],
@@ -821,8 +859,8 @@ function rivetSecFindingsPage(array $vm, array $ctx, array $clients, bool $threa
 {
     $page = $threats ? '/agent/security_threats.php' : '/agent/security_findings.php';
     $o = $threats
-        ? rmmxHead('virus', 'Threat detections', 'Malware, virus and intrusion detections reported by your security tools. Acknowledge a detection to say someone is on it, resolve it when it is dealt with, or ignore it when it is a false alarm.')
-        : rmmxHead('clipboard-list', 'Findings', 'Everything the security tools reported for one client: vulnerabilities, configuration problems, file changes and detections. Each links to the tool that found it; Rivet keeps a summary, not a copy.');
+        ? rivetSecPageHead('virus', 'Threat detections', 'Malware, virus and intrusion detections reported by your security tools. Acknowledge a detection to say someone is on it, resolve it when it is dealt with, or ignore it when it is a false alarm.')
+        : rivetSecPageHead('clipboard-list', 'Findings', 'Everything the security tools reported for one client: vulnerabilities, configuration problems, file changes and detections. Each links to the tool that found it; Rivet keeps a summary, not a copy.');
     $o .= rivetSecClientPicker($page, $clients, $vm['client_id']);
     if ($vm['client_id'] < 1) {
         return $o . rmmxEmpty('building', 'No client to show', 'You do not have access to any client.');
@@ -853,7 +891,7 @@ function rivetSecFindingsPage(array $vm, array $ctx, array $clients, bool $threa
         $markPill = $mark !== '' ? ' ' . rivetRmmUiPill(...RIVET_SEC_MARKS[$mark]) : '';
         $canAct = $x['provider'] === 'clamav' && (int) ($x['device_id'] ?? 0) > 0 && ($status === 'open' || $status === 'acknowledged') && ($x['kind'] ?? '') !== \RivetCore\Security\ClamAv\ClamAvService::KIND_RESULT_LOST;
         $why = $manage && $canAct && $block !== null ? '<div class="small text-muted mt-1">' . rmmH(\RivetCore\Security\ClamAv\FindingOutcome::blockText($block)) . '</div>' : '';
-        $cells = [rivetSecSevPill($sev), rmmH((string) $x['title']) . $markPill . rivetSecRefLink((string) ($x['ref'] ?? '')) . '<div class="small text-muted">' . rmmH((string) ($x['kind'] ?? '')) . '</div>' . $why, rivetSecDeviceLink($devices, (int) ($x['device_id'] ?? 0)),
+        $cells = [rivetSecSevPill($sev), rivetSecTitleHtml((string) $x['title']) . $markPill . rivetSecRefLink((string) ($x['ref'] ?? '')) . '<div class="small text-muted">' . rmmH((string) ($x['kind'] ?? '')) . '</div>' . $why, rivetSecDeviceLink($devices, (int) ($x['device_id'] ?? 0)),
             rmmH(ucfirst((string) $x['provider'])), rivetSecStatusPill($status), rmmxWhen($x['last_seen'] ?? null)];
         $acts = [];
         if ($manage) {
@@ -876,13 +914,13 @@ function rivetSecFindingsPage(array $vm, array $ctx, array $clients, bool $threa
             // one action in sight, the rest behind "More" (all of them are in the row's drawer too)
             $cells[] = '<div class="d-flex align-items-start" style="gap:4px">' . ($acts[0] ?? '') . (count($acts) > 1 ? '<details class="rmmx-pop"><summary class="btn btn-sm btn-outline-secondary" aria-label="More actions"><i class="fas fa-ellipsis-h" aria-hidden="true"></i></summary><div class="rmmx-menu">' . implode('', array_slice($acts, 1)) . '</div></details>' : '') . '</div>';
         }
-        $detail = '<div class="mb-3">' . rivetSecSevPill($sev) . ' ' . rivetSecStatusPill($status) . $markPill . '</div><p class="fw-semibold">' . rmmH((string) $x['title']) . '</p>' . $why
+        $detail = '<div class="mb-3">' . rivetSecSevPill($sev) . ' ' . rivetSecStatusPill($status) . $markPill . '</div><p class="fw-semibold">' . rivetSecTitleHtml((string) $x['title']) . '</p>' . $why
             . rivetSecDl(['Computer' => rivetSecDeviceLink($devices, (int) ($x['device_id'] ?? 0)), 'Client' => rmmH($clients[(int) $x['client_id']] ?? ''), 'Tool' => rmmH(rivetSecProvLabel((string) $x['provider'])), 'Kind' => rmmH((string) ($x['kind'] ?? '')),
                 'First seen' => rmmxWhen($x['first_seen'] ?? null), 'Last seen' => rmmxWhen($x['last_seen'] ?? null), 'In the tool' => ($x['ref'] ?? '') !== '' ? (rivetSecRefLink((string) $x['ref']) ?: rmmH((string) $x['ref'])) : ''])
             . rivetSecExtraFields($x, ['title', 'severity', 'status', 'provider', 'kind', 'ref', 'first_seen', 'last_seen', 'client_id', 'device_id', 'external_id'])
             . ($acts !== [] ? '<h3 class="h6 mt-3">Actions</h3><div class="d-flex flex-wrap" style="gap:6px">' . implode('', $acts) . '</div>' : '');
-        $rows[] = ['cells' => $cells, 'sort' => [$rank[$sev] ?? 0, (string) $x['title'], $dev, (string) $x['provider'], $status, strtotime((string) ($x['last_seen'] ?? '')) ?: 0], 'filters' => ['severity' => $sev, 'status' => $status, 'tool' => (string) $x['provider'], 'computer' => $dev, 'kind' => (string) ($x['kind'] ?? '')],
-            'detail' => $detail, 'title' => (string) $x['title'], 'class' => in_array($sev, ['critical', 'high'], true) ? 'rmmx-row-crit' : ''];
+        $rows[] = ['cells' => $cells, 'sort' => [$rank[$sev] ?? 0, rivetSecPlainTitle((string) $x['title']), $dev, (string) $x['provider'], $status, strtotime((string) ($x['last_seen'] ?? '')) ?: 0], 'filters' => ['severity' => $sev, 'status' => $status, 'tool' => (string) $x['provider'], 'computer' => $dev, 'kind' => (string) ($x['kind'] ?? '')],
+            'detail' => $detail, 'title' => rivetSecPlainTitle((string) $x['title']), 'class' => in_array($sev, ['critical', 'high'], true) ? 'rmmx-row-crit' : ''];
     }
     $o .= rmmxTabCounts([basename($page) => $vm['open'] ?? null]);
     $o .= rmmxDataTable(['stack' => true, 'id' => $threats ? 'sec-threats' : 'sec-findings', 'label' => $threats ? 'detections' : 'findings', 'cols' => $cols, 'rows' => $rows, 'per_page' => 25, 'search' => 'Search title, computer, kind...',
@@ -928,7 +966,7 @@ function rivetSecClamavView(array $ctx, int $clientId): array
 function rivetSecClamavPage(array $vm, array $ctx, array $clients): string
 {
     $page = '/agent/security_clamav.php';
-    $o = rmmxHead('virus-slash', 'ClamAV', 'On-demand and scheduled virus scans through the endpoint agent. ClamAV stays a separate program on each computer; Rivet starts it, reads what it finds and, when a person asks, moves one file into quarantine. It is not real-time protection.');
+    $o = rivetSecPageHead('virus-slash', 'ClamAV', 'On-demand and scheduled virus scans through the endpoint agent. ClamAV stays a separate program on each computer; Rivet starts it, reads what it finds and, when a person asks, moves one file into quarantine. It is not real-time protection.');
     $o .= rivetSecClientPicker($page, $clients, $vm['client_id']);
     if ($vm['client_id'] < 1) {
         return $o . rmmxEmpty('building', 'No client to show', 'You do not have access to any client.');
@@ -1029,7 +1067,7 @@ function rivetSecQuarantineView(array $ctx, array $get, int $clientId): array
 function rivetSecQuarantinePage(array $vm, array $ctx, array $clients): string
 {
     $page = '/agent/security_quarantine.php';
-    $o = rmmxHead('lock', 'Quarantine', 'Files ClamAV found that have been moved into quarantine. The file stays on its computer, locked away from running; Rivet keeps only a record. Restore puts it back where it was, "Not a threat" restores it and records that the scanner was wrong, Delete removes it for good.');
+    $o = rivetSecPageHead('lock', 'Quarantine', 'Files ClamAV found that have been moved into quarantine. The file stays on its computer, locked away from running; Rivet keeps only a record. Restore puts it back where it was, "Not a threat" restores it and records that the scanner was wrong, Delete removes it for good.');
     $o .= rivetSecClientPicker($page, $clients, $vm['client_id']);
     if ($vm['client_id'] < 1) {
         return $o . rmmxEmpty('building', 'No client to show', 'You do not have access to any client.');
@@ -1107,10 +1145,38 @@ function rivetSecAgentsView(array $ctx, int $clientId): array
     $items = is_array($a['data']['items'] ?? null) ? $a['data']['items'] : [];
     $vm['capped'] = count($items) > 500;
     $vm['agents'] = array_slice($items, 0, 500);
-    $g = rivetSecApi($ctx, 'GET', ['wazuh', 'groups'], ['client_id' => (string) $clientId]);
-    $vm['groups'] = $g['ok'] && is_array($g['data']['items'] ?? null) ? $g['data']['items'] : [];
+    $vm['groups'] = rivetSecWazuhGroups($ctx, $clientId, ($conn['data']['scope'] ?? '') === 'global', $items);
 
     return $vm;
+}
+
+/**
+ * The groups offered beside one client's agents. On the company-wide connection Core counts them over the client's linked agents, which the list just read already
+ * holds, so the manager is not asked for every agent a second time. A connection of the client's own also has groups with no agent in them: only the manager knows those.
+ *
+ * @param list<array<string,mixed>> $agents
+ * @return list<array{name:string,agent_count:int}>
+ */
+function rivetSecWazuhGroups(array $ctx, int $clientId, bool $shared, array $agents): array
+{
+    if (!$shared) {
+        $g = rivetSecApi($ctx, 'GET', ['wazuh', 'groups'], ['client_id' => (string) $clientId]);
+
+        return $g['ok'] && is_array($g['data']['items'] ?? null) ? $g['data']['items'] : [];
+    }
+    $count = [];
+    foreach ($agents as $a) {
+        foreach (is_array($a['groups'] ?? null) ? $a['groups'] : [] as $name) {
+            $count[(string) $name] = ($count[(string) $name] ?? 0) + 1;
+        }
+    }
+    ksort($count);
+    $out = [];
+    foreach ($count as $name => $n) {
+        $out[] = ['name' => (string) $name, 'agent_count' => $n];
+    }
+
+    return $out;
 }
 
 function rivetSecAgentStatusPill(string $status): string
@@ -1127,7 +1193,7 @@ function rivetSecAgentStatusPill(string $status): string
 function rivetSecAgentsPage(array $vm, array $ctx, array $clients, bool $manage, bool $managerEdit): string
 {
     $page = '/agent/security_agents.php';
-    $o = rmmxHead('network-wired', 'Managed agents', 'The Wazuh agents of this client and the computers they belong to. Rivet links an agent to a computer only when exactly one computer has the same host name; it never creates a computer and never guesses.');
+    $o = rivetSecPageHead('network-wired', 'Managed agents', 'The Wazuh agents of this client and the computers they belong to. Rivet links an agent to a computer only when exactly one computer has the same host name; it never creates a computer and never guesses.');
     $o .= rivetSecClientPicker($page, $clients, $vm['client_id']);
     if ($vm['client_id'] < 1) {
         return $o . rmmxEmpty('building', 'No client to show', 'You do not have access to any client.');
@@ -1152,7 +1218,7 @@ function rivetSecAgentsPage(array $vm, array $ctx, array $clients, bool $manage,
     if ($vm['agents'] === []) {
         $o .= '<div class="card-body">' . rmmxEmpty('network-wired', 'No agents', 'The manager reports no agents for this connection.') . '</div></div>';
     } else {
-        $cols = [['label' => 'Agent', 'sort' => 'text'], ['label' => 'Address', 'sort' => 'text', 'hide' => true], ['label' => 'Status', 'sort' => 'text'], ['label' => 'Version', 'sort' => 'text', 'hide' => true], ['label' => 'Groups', 'hide' => true], ['label' => 'Computer', 'sort' => 'text']];
+        $cols = [['label' => 'Agent', 'sort' => 'text'], ['label' => 'Status', 'sort' => 'text'], ['label' => 'Groups', 'class' => 'rmmx-msg'], ['label' => 'Computer', 'sort' => 'text']];
         if ($managerEdit) {
             $cols[] = ['label' => 'Add to group'];
         }
@@ -1166,13 +1232,14 @@ function rivetSecAgentsPage(array $vm, array $ctx, array $clients, bool $manage,
                 $comp .= ' ' . rivetRmmAutoActionForm('security', 'wazuh_unlink', ['client_id' => $vm['client_id'], 'device_id' => $did], $ctx['csrf'], $return, 'Unlink', 'btn btn-sm btn-link p-0 align-baseline',
                     'End the link between agent ' . (string) ($a['name'] ?? '') . ' and this computer? Its Wazuh findings are resolved, and the two are not linked again until an administrator confirms it.');
             }
-            $cells = [rmmH((string) ($a['name'] ?? '')) . '<div class="small text-muted">' . rmmH((string) ($a['id'] ?? '')) . (($a['os'] ?? '') !== '' ? ' · ' . rmmH((string) $a['os']) : '') . '</div>', rmmH((string) ($a['ip'] ?? '')),
-                rivetSecAgentStatusPill($stt) . '<div class="small text-muted">' . rmmxWhen($a['last_keep_alive'] ?? null) . '</div>', rmmH((string) ($a['version'] ?? '')), rmmH($grp), $comp];
+            $sub = implode(' · ', array_filter([(string) ($a['ip'] ?? ''), (string) ($a['os'] ?? ''), (string) ($a['version'] ?? '')], static fn (string $v): bool => $v !== ''));
+            $cells = [rmmH((string) ($a['name'] ?? '')) . '<div class="small text-muted">' . rmmH($sub) . '</div>',
+                rivetSecAgentStatusPill($stt) . '<div class="small text-muted">' . rmmxWhen($a['last_keep_alive'] ?? null) . '</div>', $grp === '' ? '<span class="text-muted">-</span>' : rmmH($grp), $comp];
             if ($managerEdit) {
                 $cell = '';
                 if ($did > 0 && $groupNames !== []) {
                     $cell = '<form method="post" action="/agent/post/security.php" class="d-flex" style="gap:4px">' . rivetRmmAutoHidden($ctx['csrf'], $return) . '<input type="hidden" name="action" value="wazuh_group_assign"><input type="hidden" name="client_id" value="' . $vm['client_id'] . '"><input type="hidden" name="device_id" value="' . $did . '">'
-                        . '<label class="visually-hidden" for="ag' . $did . '">Group</label><select class="form-select form-select-sm w-auto" id="ag' . $did . '" name="group">';
+                        . '<label class="visually-hidden" for="ag' . $did . '">Group</label><select class="form-select form-select-sm w-auto" id="ag' . $did . '" name="group" required><option value="" selected disabled>Choose group…</option>';
                     foreach ($groupNames as $n) {
                         $cell .= '<option value="' . rmmH($n) . '">' . rmmH($n) . '</option>';
                     }
@@ -1180,11 +1247,11 @@ function rivetSecAgentsPage(array $vm, array $ctx, array $clients, bool $manage,
                 }
                 $cells[] = $cell;
             }
-            $rows[] = ['cells' => $cells, 'sort' => [(string) ($a['name'] ?? ''), (string) ($a['ip'] ?? ''), $stt, (string) ($a['version'] ?? ''), $did > 0 ? ($devices[$did]['hostname'] ?? '') : ''], 'filters' => ['status' => $stt, 'linked' => $did > 0 ? 'linked' : 'unlinked', 'os' => (string) ($a['os'] ?? '')],
+            $rows[] = ['cells' => $cells, 'sort' => [(string) ($a['name'] ?? ''), $stt, $grp, $did > 0 ? ($devices[$did]['hostname'] ?? '') : ''], 'filters' => ['status' => $stt, 'linked' => $did > 0 ? 'linked' : 'unlinked', 'os' => (string) ($a['os'] ?? '')],
                 'detail' => rivetSecDl(['Agent' => rmmH((string) ($a['name'] ?? '')), 'Agent id' => rmmH((string) ($a['id'] ?? '')), 'Status' => rivetSecAgentStatusPill($stt), 'Last keep-alive' => rmmxWhen($a['last_keep_alive'] ?? null), 'Address' => rmmH((string) ($a['ip'] ?? '')), 'System' => rmmH((string) ($a['os'] ?? '')), 'Version' => rmmH((string) ($a['version'] ?? '')), 'Groups' => rmmH($grp), 'Computer' => $comp])
                     . rivetSecExtraFields($a, ['name', 'id', 'status', 'last_keep_alive', 'ip', 'os', 'version', 'device_id']), 'title' => (string) ($a['name'] ?? 'Agent')];
         }
-        $o .= '<div class="card-body">' . rmmxDataTable(['id' => 'sec-agents', 'label' => 'agents', 'cols' => $cols, 'rows' => $rows, 'search' => 'Search agent, address, group...',
+        $o .= '<div class="card-body">' . rmmxDataTable(['stack' => true, 'id' => 'sec-agents', 'label' => 'agents', 'cols' => $cols, 'rows' => $rows, 'search' => 'Search agent, address, group...',
             'filters' => [['key' => 'status', 'label' => 'Status'], ['key' => 'linked', 'label' => 'Computer', 'options' => ['linked' => 'Linked', 'unlinked' => 'Not linked']], ['key' => 'os', 'label' => 'System']]]) . '</div></div>' . ($vm['capped'] ? '<p class="small text-muted">Showing the first 500 agents.</p>' : '');
     }
     $o .= '<div class="card mb-3"><div class="card-header"><h4 class="card-title mb-0">Groups</h4></div><div class="card-body">';
@@ -1982,7 +2049,7 @@ function rivetSecScanRows(\mysqli $mysqli, int $clientId, string $kind, string $
 function rivetSecScansPage(array $ctx, array $clients, int $clientId, array $get): string
 {
     $page = '/agent/security_scans.php';
-    $o = rmmxHead('history', 'Scan history', 'Every ClamAV request sent to this client\'s computers, newest first: scans, status checks and quarantine jobs, and how each ended. File names and threat names are on the Threat detections and Quarantine tabs.');
+    $o = rivetSecPageHead('history', 'Scan history', 'Every ClamAV request sent to this client\'s computers, newest first: scans, status checks and quarantine jobs, and how each ended. File names and threat names are on the Threat detections and Quarantine tabs.');
     $o .= rivetSecClientPicker($page, $clients, $clientId);
     if ($clientId < 1) {
         return $o . rmmxEmpty('building', 'No client to show', 'You do not have access to any client.');

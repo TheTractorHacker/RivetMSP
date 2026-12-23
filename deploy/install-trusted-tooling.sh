@@ -41,6 +41,11 @@ SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "${SRC}/lib/common.sh"
 [[ ! -L "${SRC}" ]] || { echo "refusing: source is a symlink" >&2; exit 1; }
 PARENT="$(dirname "${DEST}")"
+# before anything changes: which jobs will be switched off (a second installation under another account)
+if (( REPOINT )); then
+    will_be="${WEB_USER}"; [[ -n "${will_be}" ]] || will_be="$(rivetmsp_web_user "" 2>/dev/null)" || will_be=""
+    preflight_other_jobs "${will_be}" || exit 1
+fi
 install -d -m 0755 "${PARENT}"
 rm -rf "${DEST}.new"
 install -d -m 0755 "${DEST}.new"
@@ -65,4 +70,5 @@ if (( REPOINT )); then
     have_user=0
     ( rivetmsp_web_user "" ) >/dev/null 2>&1 && have_user=1
     repoint_backup_units "${DEST}" "${have_user}" || exit 1
+    report_other_jobs
 fi

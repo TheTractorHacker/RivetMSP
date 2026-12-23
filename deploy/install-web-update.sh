@@ -50,6 +50,7 @@ done
 id "${WEB_USER}" >/dev/null 2>&1 || die "User ${WEB_USER} does not exist."
 DEST=/usr/local/lib/rivetmsp-deploy
 RULE="/etc/sudoers.d/rivetmsp-web-update"
+preflight_other_jobs "${WEB_USER}" "${APP_DIR}" || exit 1   # before anything changes, the sudo rule included
 replace_released_web_rule "${RULE}" "${DEST}"
 # Update App runs as the owner of the code and refuses a root or sudo-capable one, so do not set it up for such a layout.
 require_unprivileged_owner "$(stat -c '%U' "${APP_DIR}/scripts/update_cli.php")"
@@ -78,3 +79,4 @@ visudo -cf "${TMP}" >/dev/null || { rm -f "${TMP}"; die "The generated sudoers r
 install -m 0440 -o root -g root "${TMP}" "${RULE}"; rm -f "${TMP}"
 repoint_backup_units "${DEST}" 1   # scheduled backups must run this copy too
 success "Installed ${DEST}, /etc/rivetmsp/web-update.conf and ${RULE}. Administration > Update > Update App now runs through it."
+report_other_jobs

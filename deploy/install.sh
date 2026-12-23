@@ -817,7 +817,7 @@ install_backup_timers() {
     fi
 
     # The timers run as root: they execute a root-owned copy, never the web-user-writable app tree (MSP-DS-34).
-    bash "${SCRIPT_DIR}/install-trusted-tooling.sh"
+    RIVETMSP_NONINTERACTIVE="${NON_INTERACTIVE}" bash "${SCRIPT_DIR}/install-trusted-tooling.sh"
 
     local unit
     for unit in backup restore-drill; do
