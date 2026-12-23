@@ -69,6 +69,9 @@ unset _rv_v
 #                               /var/log/itflow-restore.log only. Without
 #                               this flag, output goes to both the terminal
 #                               and the logfile.
+#   --ignore-lock                Go on although the database server says an update is running (that lock can be held
+#                               by anything with the app's database account). The root lock shared with
+#                               deploy/update.sh is never skipped.
 #   --help                       Show this help and exit.
 #
 # Must be run as root — needs to read config.php's db credentials, write
@@ -101,6 +104,7 @@ KEY_FILE_DEST="/etc/rivetmsp/keys.json"
 CONFIRM_RESTORE=0
 CONFIRM_DATABASE=""
 NO_PRE_RESTORE_BACKUP_CONFIRMED=0
+IGNORE_LOCK=0
 UNATTENDED=0
 
 # Populated later by read_app_config() / decrypt_and_extract() / read_manifest().
@@ -151,6 +155,7 @@ Options:
                               Skip taking a safety backup of --app-dir's
                               current state before overwriting it.
   --unattended                 Cron-friendly: log file only, no terminal echo.
+  --ignore-lock                Go on although the database server says an update is running.
   --help                       Show this help and exit.
 
 Steps performed, in order: pre-restore safety backup (or confirmed skip) ->
@@ -182,6 +187,7 @@ parse_args() {
             --confirm-database=*)      CONFIRM_DATABASE="${arg#*=}" ;;
             --no-pre-restore-backup-confirmed) NO_PRE_RESTORE_BACKUP_CONFIRMED=1 ;;
             --unattended)               UNATTENDED=1 ;;
+            --ignore-lock)             IGNORE_LOCK=1 ;;
             --help|-h)
                 print_help
                 exit 0
@@ -392,6 +398,22 @@ load_settings_key_file() {
     success "Settings-encryption key read from ${path}$( [[ -n "${want_fp}" ]] && printf ' (fingerprint matches the backup)' ) - will apply it to config.php after import."
 }
 
+# require_no_database_update: Update Database, the Update page and update_cli.php hold a lock on the database server while they run
+# (includes/update_lock.php). The lock file taken by take_update_lock keeps them from starting after this run has begun.
+require_no_database_update() {
+    if [[ "${IGNORE_LOCK}" -eq 1 ]]; then
+        warn "--ignore-lock: not checking the database update lock."
+        logger -t rivetmsp-deploy -p user.warning "restore.sh --ignore-lock: the database update lock was skipped for ${APP_DIR}" 2>/dev/null || true
+        return 0
+    fi
+    local name free
+    name="rivetmsp_update_$(printf '%s' "${DB_NAME}" | sha256sum | cut -c1-16)"
+    free="$(mysql --defaults-file="${DB_CLIENT_FILE}" -N -B -e "SELECT IS_FREE_LOCK('${name}')")" \
+        || die "Cannot ask the database server whether an update is running. Nothing was changed."
+    [[ "${free}" == "1" ]] \
+        || die "An update is already running. Nothing was changed. If you know no update is running, run the restore again with --ignore-lock."
+}
+
 # client_file: a root-only mysql defaults file for the database in config.php, in DB_CLIENT_FILE.
 DB_CLIENT_FILE=""
 client_file() {
@@ -407,6 +429,7 @@ import_database() {
     local defaults_file="${DB_CLIENT_FILE}"
 
     restore_check_sql "${defaults_file}" "${SQL_FILE}" "${DB_NAME}"
+    restore_require_engine_fit "${defaults_file}" "${SQL_FILE}"
 
     # Views in the dump: drop their DEFINER (another account name, for example on a new box, needs SUPER to keep it), and make sure this
     # account may create them BEFORE the database is dropped.
@@ -609,6 +632,9 @@ main() {
     require_trusted_tooling "${BASH_SOURCE[0]}"
     setup_logging
 
+    # One of restore and update at a time: the same lock as deploy/update.sh and the Update App helper, held until this script ends.
+    take_update_lock "${APP_DIR}"
+
     info "=== RivetMSP restore starting: ${BACKUP_FILE} -> ${APP_DIR} ==="
 
     BACKUP_FINGERPRINT="$(backup_fingerprint)"
@@ -628,6 +654,7 @@ main() {
     fi
     info "Database that will be replaced: '${DB_NAME}' on host '${DB_HOST}'."
     client_file
+    require_no_database_update
     restore_require_own_database "${DB_CLIENT_FILE}" "${DB_NAME}" "${INSTALLATION_ID}" "${CONFIRM_DATABASE}" "${UNATTENDED}" "${APP_DIR}"
     run_pre_restore_backup
     decrypt_and_extract
