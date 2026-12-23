@@ -521,6 +521,25 @@ set_tooling_modes() {
     chmod -R u=rwX,go=rX "$1"
 }
 
+# take_update_lock <app dir> [run dir]: one root update at a time (see includes/update_lock.php). The lock file is root-only, because anyone
+# who can open a file can hold a lock on it; the note beside it is what the web side reads. The lock goes when the process and what it started
+# end. A process started by the one holding it (web-update.sh -> update.sh) keeps it.
+take_update_lock() {
+    local app="$1" run="${2:-/run}" key lock note since start
+    command -v flock >/dev/null 2>&1 || return 0
+    key="$(printf '%s' "$(realpath -- "${app}")" | sha256sum | cut -c1-16)"
+    lock="${run}/rivetmsp-update-${key}.lock"; note="${run}/rivetmsp-update-${key}.running"
+    [[ "$(readlink /proc/self/fd/9 2>/dev/null)" == "${lock}" ]] && return 0
+    ( umask 077; : >> "${lock}" ) || die "Cannot open the update lock ${lock}."
+    exec 9<"${lock}"
+    if ! flock -n 9; then
+        since="$(awk '{print $3}' "${note}" 2>/dev/null)"
+        die "An update is already running${since:+, started at $(date -d "@${since}" '+%Y-%m-%d %H:%M %Z')}. Nothing was done."
+    fi
+    start="$(sed 's/.*) //' "/proc/$$/stat" | awk '{print $20}')"
+    printf '%s %s %s\n' "$$" "${start}" "$(date +%s)" > "${note}" && chmod 0644 "${note}"
+}
+
 # require_unprivileged_owner <user>: update_cli.php and composer load config.php and other files of the application, which the web user can
 # write. They run as the owner of the code, so that account must be neither root nor root-equivalent.
 require_unprivileged_owner() {
@@ -564,7 +583,7 @@ run_app_exec() {
     local owner; owner="$(_app_exec_user "${app_dir}")" || die "Refusing to run application code as root."
     if _rivetmsp_root_mode; then
         [[ -n "${owner}" && "${owner}" != "root" ]] || die "Refusing to run application code as root (no web user)."
-        ( cd / && runuser -u "${owner}" -- "$@" )
+        ( cd / && as_web_user "${owner}" "$@" )
     else
         ( cd / && "$@" )
     fi
@@ -582,7 +601,7 @@ run_rmm_pg_script() {
     if _rivetmsp_root_mode; then
         [[ -n "${owner}" && "${owner}" != "root" ]] || die "Refusing to run application code as root (no web user)."
         [[ -n "${RMM_PG_USER_PASSFILE:-}" && -f "${RMM_PG_USER_PASSFILE}" && ! -L "${RMM_PG_USER_PASSFILE}" ]] || die "No password file prepared for the RMM PostgreSQL step."
-        ( cd / && PGPASSFILE="${RMM_PG_USER_PASSFILE}" runuser -u "${owner}" -- "${script}" "$@" )
+        ( export PGPASSFILE="${RMM_PG_USER_PASSFILE}"; cd / && as_web_user "${owner}" "${script}" "$@" )
     else
         ( cd / && "${script}" "$@" )
     fi
@@ -724,6 +743,20 @@ _cleanup_tmpfiles() {
 # (post-merge, reference-transaction, ...) and core.fsmonitor run arbitrary commands. GIT_CONFIG_COUNT/KEY/VALUE is "command" scope, wins over
 # .git/config, and is inherited by every git the child starts. Use as: sudo -u "${OWNER}" env "${RIVETMSP_GIT_SAFE_ENV[@]}" git ...
 RIVETMSP_GIT_SAFE_ENV=(GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=/dev/null GIT_CONFIG_KEY_1=core.fsmonitor GIT_CONFIG_VALUE_1=false)
+# Put before every command run for the code owner: sudo gives an account with a private group umask 002 (Ubuntu), and git then leaves
+# group-writable files behind.
+RIVETMSP_UMASK=(sh -c 'umask 022; exec "$@"' sh)
+
+# Every switch to another account goes through these two. They close the update lock's descriptor (take_update_lock): a process left behind by
+# code that account can write would otherwise keep the lock and stop every later root update. tests/msp_update_lock_handle.sh looks for others.
+as_web_user() { local u="$1"; shift; runuser -u "${u}" -- "$@" 9>&-; }
+# as_code_owner <user> [NAME=value ...] <command> [args]: git, composer and update_cli for the code owner, with the safe git env and umask 022.
+as_code_owner() {
+    local u="$1"; shift
+    local -a extra=()
+    while [[ "${1:-}" == *=* ]]; do extra+=("$1"); shift; done
+    sudo -u "${u}" env "${RIVETMSP_GIT_SAFE_ENV[@]}" "${extra[@]}" "${RIVETMSP_UMASK[@]}" "$@" 9>&-
+}
 
 # require_git_tree_trusted APP_DIR OWNER: MSP-DS-34 (re-review RR2). RIVETMSP_GIT_SAFE_ENV switches off hooks and fsmonitor, but a repository the web
 # user can write can run code as OWNER through many more keys (core.sshCommand, remote.*.uploadpack, filter.*.smudge + info/attributes,
@@ -734,6 +767,28 @@ RIVETMSP_GIT_SAFE_ENV=(GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=core.hooksPath GIT_CO
 # A violation is a loud refusal (non-zero die, syslog) naming the first offending path and the fix. RIVETMSP_ALLOW_UNTRUSTED_GIT=1 overrides
 # for an operator who reviewed the tree. The safe env stays as defence in depth. Not a no-op for OWNER == web user (same account: nothing to
 # escalate to, and the check passes on a normally installed tree).
+_rivetmsp_private_group() {
+    local u="$1" gid members others
+    gid="$(id -g "${u}" 2>/dev/null)" || return 1
+    members="$(getent group "${gid}" | cut -d: -f4)" || return 1
+    [[ -z "${members}" || "${members}" == "${u}" ]] || return 1
+    others="$(getent passwd | awk -F: -v g="${gid}" -v u="${u}" '$4 == g && $1 != u' | head -n 1)"
+    [[ -z "${others}" ]] || return 1
+    # the listing must be able to show others: a second group with this id, or an account source that does not list accounts, keeps it strict
+    [[ "$(getent group | awk -F: -v g="${gid}" '$3 == g' | wc -l)" -le 1 ]] || return 1
+    getent passwd | awk -F: -v u="${u}" '$1 == u { found = 1 } END { exit !found }' || return 1
+    printf '%s' "${gid}"
+}
+
+# _rivetmsp_no_acl_write <app dir> <.git>: true when getfacl shows that no access or default ACL gives a named user or group write access. With
+# an ACL the group bits are only the mask, so the private-group rule would not see who else can write. No getfacl, or it fails: false.
+_rivetmsp_no_acl_write() {
+    command -v getfacl >/dev/null 2>&1 || return 1
+    local out
+    out="$(getfacl -p -- "$1" 2>/dev/null && getfacl -R -s -p -- "$2" 2>/dev/null)" || return 1
+    ! grep -qE '^(default:)?(user|group):[^:]+:[r-]w' <<< "${out}"
+}
+
 require_git_tree_trusted() {
     local app="${1:?app dir}" owner="${2:?owner}" g bad="" msg
     g="${app}/.git"
@@ -741,10 +796,14 @@ require_git_tree_trusted() {
     if [[ -L "${g}" || ! -d "${g}" ]]; then
         bad="${g} is not a plain directory (symlink or gitdir file)"
     else
-        bad="$(find "${app}" -maxdepth 0 \( ! -user "${owner}" ! -user root -o -perm /022 \) -printf '%p (owner %u, mode %m)\n' 2>/dev/null | head -n 1)"
-        [[ -n "${bad}" ]] || bad="$(find "${g}" \( -type l -a ! -user "${owner}" -a ! -user root \) -o \( ! -type l -a \( \( ! -user "${owner}" -a ! -user root \) -o -perm /022 \) \) -printf '%p (owner %u, mode %m)\n' 2>/dev/null | head -n 1)"
+        # Group write by the owner's private group gives no other account anything (git run through sudo creates such files on Ubuntu).
+        local gid; local -a writable=(-perm /022)
+        if gid="$(_rivetmsp_private_group "${owner}")" && _rivetmsp_no_acl_write "${app}" "${g}"; then writable=(\( -perm /002 -o -perm /020 ! -group "${gid}" \)); fi
+        bad="$(find "${app}" -maxdepth 0 \( ! -user "${owner}" ! -user root -o "${writable[@]}" \) -printf '%p (owner %u, mode %m)\n' 2>/dev/null | head -n 1)"
+        [[ -n "${bad}" ]] || bad="$(find "${g}" \( -type l -a ! -user "${owner}" -a ! -user root \) -o \( ! -type l -a \( \( ! -user "${owner}" -a ! -user root \) -o "${writable[@]}" \) \) -printf '%p (owner %u, mode %m)\n' 2>/dev/null | head -n 1)"
     fi
     [[ -n "${bad}" ]] || return 0
+    command -v getfacl >/dev/null 2>&1 || bad="${bad} (getfacl is not installed, so group write is never accepted: apt install acl)"
     msg="Refusing to run git/composer as ${owner}: ${bad} could be changed by another account, and a repository the web user can write can run code as ${owner} (core.sshCommand, remote.*.uploadpack, filter smudge, credential.helper, include.path). Fix: sudo chown -R ${owner} '${g}' && sudo chmod -R go-w '${g}' '${app}', then re-run. RIVETMSP_ALLOW_UNTRUSTED_GIT=1 overrides after you reviewed .git/config and .git/hooks."
     if [[ "${RIVETMSP_ALLOW_UNTRUSTED_GIT:-}" == "1" ]]; then warn "${msg}"; return 0; fi
     logger -t rivetmsp-deploy -p user.crit "${msg}" 2>/dev/null || true
@@ -763,7 +822,7 @@ ensure_updater_remote() {
     name="$(sed -n "s/.*define('RELEASE_REMOTE', *'\([^']*\)').*/\1/p" "${rf}" | head -1)"
     [[ -n "${name}" && "${name}" != "origin" ]] || return 0
     local -a g=(git -C "${app}")
-    [[ -n "${owner}" ]] && g=(sudo -u "${owner}" env "${RIVETMSP_GIT_SAFE_ENV[@]}" git -C "${app}")
+    [[ -n "${owner}" ]] && g=(as_code_owner "${owner}" git -C "${app}")
     if "${g[@]}" remote get-url "${name}" >/dev/null 2>&1; then
         return 0
     fi
@@ -787,7 +846,7 @@ ignore_git_filemode() {
     [[ -d "${app}/.git" ]] || return 0
     [[ -n "${owner}" ]] && require_git_tree_trusted "${app}" "${owner}"
     local -a g=(git -C "${app}")
-    [[ -n "${owner}" ]] && g=(sudo -u "${owner}" env "${RIVETMSP_GIT_SAFE_ENV[@]}" git -C "${app}")
+    [[ -n "${owner}" ]] && g=(as_code_owner "${owner}" git -C "${app}")
     [[ "$("${g[@]}" config --get core.fileMode 2>/dev/null || true)" == "false" ]] && return 0
     "${g[@]}" config core.fileMode false || warn "Could not set core.fileMode=false in ${app}; a later update may be blocked by file-mode differences."
 }

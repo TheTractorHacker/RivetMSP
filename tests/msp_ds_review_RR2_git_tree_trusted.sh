@@ -9,6 +9,17 @@ T="$(mktemp -d)"; trap 'chmod -R u+rwx "$T" 2>/dev/null; rm -rf "$T"' EXIT
 fail=0; ok(){ echo "ok   $1"; }; bad(){ echo "FAIL $1"; fail=1; }
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
 ME="$(id -un)"
+# the group database is a shim: $T/members = members of the owner's group, $T/other = another account with it as primary group
+mkdir "$T/bin"; echo www-data > "$T/members"; : > "$T/other"; : > "$T/acl"; : > "$T/dupgroup"
+printf '#!/usr/bin/env bash\n[[ -e "%s/acl.fails" ]] && exit 1\ncat "%s/acl"\n' "$T" "$T" > "$T/bin/getfacl"; chmod +x "$T/bin/getfacl"
+cat > "$T/bin/getent" <<S
+#!/usr/bin/env bash
+case "\$1" in
+    group)  echo "grp:x:$(id -g):\$(cat "$T/members")"; if [[ -z "\$2" ]]; then cat "$T/dupgroup"; fi ;;
+    passwd) echo "$ME:x:$(id -u):$(id -g)::/home/x:/bin/sh"; cat "$T/other" ;;
+esac
+S
+chmod +x "$T/bin/getent"; export PATH="$T/bin:$PATH"
 eval "$(sed -n '/^RIVETMSP_GIT_SAFE_ENV=(/p' "$ROOT/deploy/lib/common.sh")"
 chk() { bash -c 'source "$1/deploy/lib/common.sh"; require_git_tree_trusted "$2" "$3"; echo "RC=$?"' _ "$ROOT" "$@" 2>&1; }
 mk() { # mk NAME : upstream + clone with 2 commits, ssh "fork" remote, exploit scripts ready; tree is clean (0755/0644, owned by me)
@@ -47,12 +58,62 @@ mk e; git -C "$T/e" config core.sshCommand "$T/e-ssh.sh"; chmod 770 "$T/e"; refu
 mk f; git -C "$T/f" config core.sshCommand "$T/f-ssh.sh"; mv "$T/f/.git" "$T/f-realgit"; ln -s "$T/f-realgit" "$T/f/.git"; refused f ".git is a symlink"
 mk g; mv "$T/g/.git" "$T/g-realgit"; echo "gitdir: $T/g-realgit" > "$T/g/.git"; refused g ".git is a gitdir: file redirecting elsewhere"
 mk h; chmod 664 "$T/h/.git/refs/heads/$(git -C "$T/h" symbolic-ref --short HEAD)"; refused h "a ref file group-writable (checkout of attacker content)"
+# git run through sudo writes group-writable files (umask 002 on Ubuntu). With the owner's private group nobody else gains anything by that,
+# and refusing it stopped every second update.
+: > "$T/members"
+mk p; chmod -R g+w "$T/p/.git" "$T/p"; r="$(chk "$T/p" "$ME")"; [[ "$r" == "RC=0" ]] && ok "group-writable by the owner's private group passes" || bad "private group refused: $r"
+mk q; chmod o+w "$T/q/.git/config"; refused q "world-writable is refused although the group is private"
+echo "$ME" > "$T/members"; mk r; chmod g+w "$T/r/.git/config"; r="$(chk "$T/r" "$ME")"; [[ "$r" == "RC=0" ]] && ok "a group whose only listed member is the owner is private" || bad "owner listed: $r"
+: > "$T/members"; echo "other:x:4242:$(id -g)::/home/o:/bin/sh" > "$T/other"; mk s; chmod g+w "$T/s/.git/config"; refused s "another account has that group as its primary group"
+: > "$T/other"; extra="$(id -G | tr ' ' '\n' | grep -vx "$(id -g)" | head -1)"
+if [[ -n "$extra" ]]; then mk u; chgrp "$extra" "$T/u/.git/config"; chmod g+w "$T/u/.git/config"; refused u "group-writable by a group that is not the owner's own"; else echo "skip other-group case (the test account has one group)"; fi
+echo www-data > "$T/members"
+
+echo "$ME,otheruser" > "$T/members"; mk v; chmod g+w "$T/v/.git/config"; refused v "the owner and another account are both members of the group"
+echo "otheruser" > "$T/members"; mk w; chmod g+w "$T/w/.git/config"; refused w "another account is a member of the owner's group (as sysadmin with www-data in it)"
+# the owner being a member of other people's groups does not matter: only who is in the owner's own group does
+: > "$T/members"; mk x; chmod g+w "$T/x/.git/config"; r="$(chk "$T/x" "$ME")"; [[ "$r" == "RC=0" ]] && ok "owner in other groups ($(id -G | wc -w) here), own group private: passes" || bad "owner with extra groups refused: $r"
+echo www-data > "$T/members"
+
+# POSIX ACLs: the group bits then show the mask, so a folder opened to another account looks like the private group
+: > "$T/members"; mk z; chmod g+w "$T/z/.git/config"
+for entry in 'user:www-data:rw-' 'group:www-data:rwx' 'default:user:www-data:rwx' 'user:www-data:rwx   #effective:r--'; do
+    printf '# file: x\nuser::rw-\n%s\nmask::rwx\n' "$entry" > "$T/acl"; refused z "an ACL entry $entry"
+done
+printf '# file: x\nuser::rw-\nuser:www-data:r-x\ngroup::rw-\ndefault:group::rwx\n' > "$T/acl"; r="$(chk "$T/z" "$ME")"; [[ "$r" == "RC=0" ]] && ok "ACLs that give no named account write access keep the private-group rule" || bad "read-only ACL: $r"
+: > "$T/acl"; touch "$T/acl.fails"; refused z "getfacl failing"; rm "$T/acl.fails"
+echo "dup:x:$(id -g):" > "$T/dupgroup"; refused z "a second group with the same id"; : > "$T/dupgroup"
+echo www-data > "$T/members"
+
+# the same with real ACLs (not the shim), where this file system takes them
+if command -v setfacl >/dev/null 2>&1 && setfacl -m u:nobody:rwx "$T" 2>/dev/null; then
+    setfacl -b "$T"; : > "$T/members"; mv "$T/bin/getfacl" "$T/getfacl.shim"
+    mk acl1; chmod g+w "$T/acl1/.git/config"; setfacl -m u:nobody:rw "$T/acl1/.git/config"; refused acl1 "a real ACL entry for another account"
+    mk acl2; chmod g+w "$T/acl2/.git/config"; setfacl -d -m u:nobody:rwx "$T/acl2/.git/refs"; refused acl2 "a real default ACL"
+    mk acl3; chmod g+w "$T/acl3/.git/config"; r="$(chk "$T/acl3" "$ME")"; [[ "$r" == "RC=0" ]] && ok "without any ACL the real getfacl lets the private group pass" || bad "no ACL: $r"
+    mv "$T/getfacl.shim" "$T/bin/getfacl"; echo www-data > "$T/members"
+else echo "skip real ACL cases (no setfacl or no ACL support here)"; fi
+
+# git, composer and update_cli run for the owner with umask 022, whatever sudo sets (002 on Ubuntu)
+cat > "$T/bin/sudo" <<'S'
+#!/usr/bin/env bash
+[[ "$1" == -u ]] || exit 9
+shift 2; umask 002; exec "$@"
+S
+chmod +x "$T/bin/sudo"
+# (a rewritten file keeps its mode, so look at a new one: that is what a fetch or checkout creates)
+bash -c 'source "$1/deploy/lib/common.sh"; umask 002; sudo -u "$2" "${RIVETMSP_UMASK[@]}" touch "$3/new-file"' _ "$ROOT" "$ME" "$T" >/dev/null 2>&1
+[[ "$(stat -c %a "$T/new-file" 2>/dev/null)" == 644 ]] && ok "a file written for the owner is not group-writable although sudo gives umask 002" || bad "umask: mode $(stat -c %a "$T/new-file" 2>/dev/null)"
+n="$(grep -hE '^[^#]*sudo -u "\$\{(OWNER|owner)\}"' "$ROOT"/deploy/*.sh "$ROOT"/deploy/lib/common.sh | grep -c .)"
+grep -qE '^ +sudo -u "\$\{u\}" env .*"\$\{RIVETMSP_UMASK\[@\]\}"' "$ROOT/deploy/lib/common.sh" && [[ "$n" == 0 ]] && ok "every command run as the owner goes through as_code_owner, which sets the umask" || bad "$n owner commands go around as_code_owner"
+rm "$T/bin/sudo"
+
 # the override is explicit and loud
 r="$(RIVETMSP_ALLOW_UNTRUSTED_GIT=1 chk "$T/a" "$ME")"; [[ "$r" == *RC=0* && "$r" == *Refusing* ]] && ok "RIVETMSP_ALLOW_UNTRUSTED_GIT=1 proceeds but still prints the warning" || bad "override: $r"
 
 # wiring: every path that runs git/composer/update_cli as OWNER calls the check first
 grep -q 'require_git_tree_trusted "${APP_DIR}" "${OWNER}"' "$ROOT/deploy/update.sh" && ok "update.sh checks after determine_owner" || bad "update.sh not wired"
-l1="$(grep -n 'require_git_tree_trusted' "$ROOT/deploy/web-update.sh" | head -1 | cut -d: -f1)"; l2="$(grep -n 'sudo -u "${OWNER}"' "$ROOT/deploy/web-update.sh" | head -1 | cut -d: -f1)"
+l1="$(grep -n 'require_git_tree_trusted' "$ROOT/deploy/web-update.sh" | head -1 | cut -d: -f1)"; l2="$(grep -nE '^[^#]*as_code_owner "\$\{OWNER\}"' "$ROOT/deploy/web-update.sh" | head -1 | cut -d: -f1)"
 [[ -n "$l1" && "$l1" -lt "$l2" ]] && ok "web-update.sh checks before its first git as OWNER" || bad "web-update.sh ordering"
 grep -c 'require_git_tree_trusted "${app}" "${owner}"' "$ROOT/deploy/lib/common.sh" | grep -q '^2$' && ok "ensure_updater_remote and ignore_git_filemode check too" || bad "common.sh helpers not wired"
 exit $fail

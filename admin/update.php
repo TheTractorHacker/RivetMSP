@@ -141,7 +141,7 @@ $render_check = static function (array $chk) use ($h, $pill, $check_kind, $check
 ?>
 <link rel="stylesheet" href="/css/admin_update.css?v=<?= (int) @filemtime(__DIR__ . '/../css/admin_update.css') ?>">
 
-<div class="upd-page" data-upd-last-app="<?= (int) $history_last_ids['app'] ?>" data-upd-last-database="<?= (int) $history_last_ids['database'] ?>">
+<div class="upd-page" data-upd-last-app="<?= (int) $history_last_ids['app'] ?>" data-upd-last-database="<?= (int) $history_last_ids['database'] ?>" data-upd-version="<?= $h($current_version) ?>">
 
     <!-- Outcome of the update this browser just started (filled by js/admin_update.js from the result message; hidden otherwise). -->
     <div class="alert upd-result mb-3" id="upd-result" role="status" hidden>

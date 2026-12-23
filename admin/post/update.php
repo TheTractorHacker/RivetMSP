@@ -91,8 +91,17 @@ if (isset($_GET['update'])) {
     // update goes through the root-owned helper (backup, git as the file owner, composer, migrations, PHP-FPM reload) and failures are reported.
     // Without the helper, a checkout the web user itself owns still updates in the page as before; any other layout is refused with the fix instead of
     // failing halfway and leaving a mixed-ownership tree.
+    // One update at a time. With the helper only look: it and its update_cli.php steps take the locks themselves.
+    require_once __DIR__ . '/../../includes/update_lock.php';
     require_once __DIR__ . '/../../includes/update_helper.php';
     $update_mode = updateHelperMode(dirname(__DIR__, 2));
+    $busy = $update_mode === 'helper'
+        ? (string) rivetUpdateBusy($mysqli, dirname(__DIR__, 2))
+        : rivetUpdateLockTake($mysqli, dirname(__DIR__, 2));
+    if ($busy !== '') {
+        flash_alert($busy, 'error');
+        redirect();
+    }
     if ($update_mode === 'helper') {
         if (isset($_GET['force_update'])) {
             flash_alert('FORCE update discards local changes, so it is not offered through the page when the update helper is installed. Run deploy/update.sh on the server, or git reset --hard there, as the file owner.', 'error');
@@ -110,7 +119,7 @@ if (isset($_GET['update'])) {
         redirect();
     }
     if ($update_mode === 'unsupported') {
-        flash_alert('The update did not run: the app files are not owned by the web server user, so the page cannot update them safely. On the server, run as root: <code>deploy/install-web-update.sh --app-dir=' . htmlspecialchars(dirname(__DIR__, 2), ENT_QUOTES) . ' --web-user=' . htmlspecialchars(updateCheckWebUser(), ENT_QUOTES) . ' --passphrase-file=&lt;file&gt;</code> (or <code>deploy/update.sh</code> by hand).', 'error');
+        flash_alert('The update did not run: the app files are not owned by the web server user, so the page cannot update them safely. See <strong>Who owns the application folder</strong> in docs/UPDATING.md for what to do. Do not run files from the app folder as root.', 'error');
         redirect();
     }
 
@@ -188,16 +197,15 @@ if (isset($_GET['update_db'])) {
         redirect();
     }
 
-    if (($backup_error = update_pre_backup(true)) !== null) {
-        flash_alert($backup_error, 'error');
+    // One update at a time: a second click, Update App or a run on the server must not go side by side with these steps.
+    require_once __DIR__ . '/../../includes/update_lock.php';
+    if (($busy = rivetUpdateLockTake($mysqli, dirname(__DIR__, 2))) !== '') {
+        flash_alert($busy, 'error');
         redirect();
     }
 
-    // One database update at a time: a second click or a CLI run while one is going must not run the same steps twice.
-    require_once __DIR__ . '/../../includes/redis_guards.php';
-    $update_lock = rivetLocks() ? rivetLocks()->acquire('update_db', 900) : null;
-    if ($update_lock !== null && !$update_lock->held()) {
-        flash_alert('A database update is already running. Wait for it to finish.', 'error');
+    if (($backup_error = update_pre_backup(true)) !== null) {
+        flash_alert($backup_error, 'error');
         redirect();
     }
 
@@ -209,31 +217,18 @@ if (isset($_GET['update_db'])) {
         require_once ('database_updates.php');
     } catch (\DbUpdateRefusedException $e) {
         // A migration step refused to run because data needs an admin decision first (nothing of that step was applied): show why.
-        if ($update_lock !== null) {
-            $update_lock->release();
-        }
         flash_alert($e->getMessage(), 'error');
         redirect();
     } catch (\RivetCore\Migration\MigrationInProgressException $e) {
         // Another process holds the RivetCore migration lock for this schema: not a failure, just try again shortly.
-        if ($update_lock !== null) {
-            $update_lock->release();
-        }
         flash_alert('Another database update is running (RivetCore migration lock). Wait for it to finish and try again.', 'error');
         redirect();
     } catch (\Throwable $e) {
         // Safe to run again: a step that throws has not advanced the version, and Core records only what finished.
-        if ($update_lock !== null) {
-            $update_lock->release();
-        }
         logAction("Database", "Update", "$session_name: the database update stopped");
         error_log('Database update stopped: ' . $e->getMessage());
         flash_alert('The database update stopped: ' . htmlspecialchars($e->getMessage(), ENT_QUOTES) . ' Fix the cause and run it again.', 'error');
         redirect();
-    }
-
-    if ($update_lock !== null) {
-        $update_lock->release();
     }
 
     logAction("Database", "Update", "$session_name updated the database structure");

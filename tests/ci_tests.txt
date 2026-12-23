@@ -419,6 +419,10 @@ tests/ticket_change_client_contacts.php
 tests/update_fpm_unit.sh
 tests/rmm_alert_text_followups.php
 tests/msp_update_owner_unprivileged.sh
+tests/msp_update_web_reload.sh
+tests/msp_update_single_run.php
+tests/update_helper_mode.php
+tests/msp_update_lock_handle.sh
 tests/restore_upload_guard.php
 tests/restore_wizard_refuses.sh
 tests/restore_wizard_passphrase.sh
