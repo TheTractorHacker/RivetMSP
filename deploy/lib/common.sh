@@ -780,12 +780,17 @@ _rivetmsp_private_group() {
     printf '%s' "${gid}"
 }
 
-# _rivetmsp_no_acl_write <app dir> <.git>: true when getfacl shows that no access or default ACL gives a named user or group write access. With
-# an ACL the group bits are only the mask, so the private-group rule would not see who else can write. No getfacl, or it fails: false.
+# _rivetmsp_no_acl_write <app dir> <.git>: true when no ACL can give another account write access. With an ACL the group bits are only the
+# mask, so the private-group rule would not see who else can write. `ls` marks any ACL, access or default, with a "+": without a mark there
+# is none. With a mark, getfacl has to show that no named user or group may write; if it is missing, fails or shows nothing (an NFSv4 ACL,
+# which it cannot read), the answer is false.
 _rivetmsp_no_acl_write() {
+    local marked out
+    marked="$(LC_ALL=C ls -ld -- "$1" 2>/dev/null && LC_ALL=C ls -lAR -- "$2" 2>/dev/null)" || return 1
+    grep -qE '^[-dlbcps][-rwxsStT]{9}[+]' <<< "${marked}" || return 0
     command -v getfacl >/dev/null 2>&1 || return 1
-    local out
-    out="$(getfacl -p -- "$1" 2>/dev/null && getfacl -R -s -p -- "$2" 2>/dev/null)" || return 1
+    out="$(getfacl -p -s -- "$1" 2>/dev/null && getfacl -R -s -p -- "$2" 2>/dev/null)" || return 1
+    [[ -n "${out}" ]] || return 1
     ! grep -qE '^(default:)?(user|group):[^:]+:[r-]w' <<< "${out}"
 }
 
@@ -803,7 +808,7 @@ require_git_tree_trusted() {
         [[ -n "${bad}" ]] || bad="$(find "${g}" \( -type l -a ! -user "${owner}" -a ! -user root \) -o \( ! -type l -a \( \( ! -user "${owner}" -a ! -user root \) -o "${writable[@]}" \) \) -printf '%p (owner %u, mode %m)\n' 2>/dev/null | head -n 1)"
     fi
     [[ -n "${bad}" ]] || return 0
-    command -v getfacl >/dev/null 2>&1 || bad="${bad} (getfacl is not installed, so group write is never accepted: apt install acl)"
+    command -v getfacl >/dev/null 2>&1 || bad="${bad} (if an ACL is set here, getfacl is needed to examine it: apt install acl)"
     msg="Refusing to run git/composer as ${owner}: ${bad} could be changed by another account, and a repository the web user can write can run code as ${owner} (core.sshCommand, remote.*.uploadpack, filter smudge, credential.helper, include.path). Fix: sudo chown -R ${owner} '${g}' && sudo chmod -R go-w '${g}' '${app}', then re-run. RIVETMSP_ALLOW_UNTRUSTED_GIT=1 overrides after you reviewed .git/config and .git/hooks."
     if [[ "${RIVETMSP_ALLOW_UNTRUSTED_GIT:-}" == "1" ]]; then warn "${msg}"; return 0; fi
     logger -t rivetmsp-deploy -p user.crit "${msg}" 2>/dev/null || true

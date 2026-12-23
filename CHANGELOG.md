@@ -3,7 +3,7 @@
 This file documents all notable changes made to ITFlow.
 
 ## [Unreleased]
-- The repository check reads POSIX ACLs with `getfacl`. If it is missing (`apt install acl`), group-writable files in `.git` are refused.
+- The repository check also looks at ACLs. Where one is set, `getfacl` (`apt install acl`) is needed to examine it.
 - **A second update from the Update page works again on Ubuntu:** files git writes for the web user are group-writable there, and the repository check refused them although only that user is in the group.
 - **Only one update runs at a time,** whether it is started from the Update page, `deploy/update.sh` or `update_cli.php`; a second one is told when the first started and does nothing. `deploy/update.sh --ignore-lock` passes a database lock left by another program.
 - **Update App no longer ends in a gateway error on servers with the helper:** PHP-FPM is reloaded shortly after the answer, one update runs at a time, and the page reports the installed version if the answer is lost.

@@ -18,6 +18,12 @@ for how in 'as_web_user "$5" "$4"' 'as_code_owner "$5" "$4"' 'as_code_owner "$5"
     if [[ -s "$T/child" ]] && kill -0 "$(cat "$T/child")" 2>/dev/null; then r="$(take)"; [[ "$r" == *PASSED* ]] && ok "a child left behind does not keep the lock ($how)" || bad "$how: $r"; kill "$(cat "$T/child")"; else bad "$how: the command did not run"; fi
 done
 # no switch to another account goes around the two functions (or closes the descriptor itself)
-left="$(grep -nE '(^|[;&|(]|\$\()[[:space:]]*((if|!|timeout [0-9]+)[[:space:]]+)*(runuser|sudo -u|su -|su -s|setpriv)[[:space:]]|g=\((sudo|runuser) |[[:space:]]&&[[:space:]]+sudo -u ' "$ROOT"/deploy/*.sh "$ROOT"/deploy/lib/*.sh | grep -vE '^[^:]*:[0-9]+:[[:space:]]*#' | grep -vE '9>&-' | grep -vE ':[[:space:]]*(die|info|warn|announce) |\|\| die "|\(run: ')"
+# sudo with any options before -u / --user (sudo -n -u, sudo --preserve-env=X -u, sudo -E -H --user=x)
+switch='(^|[;&|(=]|\$\()[[:space:]]*((if|!|then|else|do|exec|env|nice|timeout [0-9]+)[[:space:]]+)*(runuser|sudo([[:space:]]+-[^[:space:]]+)*[[:space:]]+(-[a-zA-Z]*u|--user)|su -|su -s|setpriv)([[:space:]=]|$)|[[:space:]](&&|\|\|)[[:space:]]+(sudo([[:space:]]+-[^[:space:]]+)*[[:space:]]+(-u|--user)|runuser)[[:space:]=]'
+for line in 'sudo -u x id' 'sudo -n -u x id' '  sudo --preserve-env=A,B -u x id' 'sudo -E -H --user=x id' 'sudo -nu x id' 'if ! sudo -n -u x id; then' 'x="$(sudo -n -u x id)"' 'g=(sudo -u x git)' 'true && sudo -n -u x id' 'runuser -u x -- id'; do
+    grep -qE "$switch" <<< "$line" || bad "the search misses: $line"
+done
+for line in 'sudo -n true' 'sudo -n -l -U x' 'as_code_owner x git pull'; do grep -qE "$switch" <<< "$line" && bad "the search takes this for a switch: $line"; done
+left="$(grep -nE "$switch" "$ROOT"/deploy/*.sh "$ROOT"/deploy/lib/*.sh | grep -vE '^[^:]*:[0-9]+:[[:space:]]*#' | grep -vE '9>&-' | grep -vE ':[[:space:]]*(die|info|warn|announce) |\|\| die "|\(run: ')"
 [[ -z "$left" ]] && ok "every switch to another account closes the lock descriptor" || bad "goes around: $left"
 exit $fail
