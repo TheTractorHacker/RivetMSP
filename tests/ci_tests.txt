@@ -298,6 +298,8 @@ tests/msp_mrr_9.php
 tests/msp_nav_manifest.php
 tests/msp_pdf_view_inline.php
 tests/msp_restore_input_checks.sh
+tests/msp_restore_mysql_floor.sh
+tests/msp_restore_update_lock.sh
 tests/restore_definer_rewrite.php
 tests/msp_restore_drill_schedule.php
 tests/msp_rmm_reason_labels.php
@@ -440,3 +442,4 @@ tests/msp_key_retire.php
 tests/msp_crypto_registry_complete.php
 tests/msp_client_scope_lists.php
 tests/msp_unreadable_values_kept.php
+tests/deploy_no_root_from_app.sh

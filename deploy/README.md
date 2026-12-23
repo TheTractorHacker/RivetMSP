@@ -157,10 +157,12 @@ to `restore.sh`, which overwrites the database and `uploads/` with the real back
 
 ## harden.sh
 
+The `/usr/local/lib/rivetmsp-deploy/` path below exists once the server tools are installed (`install.sh --install-backup-timers` or `install-trusted-tooling.sh`); otherwise run it from the clone you installed from.
+
 ```
-sudo deploy/harden.sh                    # box-wide hardening only
-sudo deploy/harden.sh --dry-run          # preview every action, change nothing
-sudo deploy/harden.sh --domain itflow.example.com --app-root /var/www/itflow.example.com \
+sudo /usr/local/lib/rivetmsp-deploy/harden.sh                    # box-wide hardening only
+sudo /usr/local/lib/rivetmsp-deploy/harden.sh --dry-run          # preview every action, change nothing
+sudo /usr/local/lib/rivetmsp-deploy/harden.sh --domain itflow.example.com --app-root /var/www/itflow.example.com \
     --ssl-cert /etc/ssl/certs/itflow.example.com.crt \
     --ssl-cert-key /etc/ssl/private/itflow.example.com.key
                                           # also (re)render that vhost hardened
@@ -203,7 +205,7 @@ you'll only actually pick up the two extra steps `install.sh` doesn't do itself:
 
 ```bash
 sudo deploy/install.sh --domain=itflow.example.com ...
-sudo deploy/harden.sh
+sudo ~/RivetMSP/deploy/harden.sh
 ```
 
 `harden.sh` is also the right tool, entirely on its own, for a company that already has ITFlow running
@@ -248,7 +250,7 @@ sudo systemctl enable --now itflow-backup.timer
 sudo systemctl list-timers itflow-backup.timer     # confirm the next scheduled run
 ```
 
-Run `deploy/backup.sh` once by hand first (`sudo deploy/backup.sh --app-dir=<path> --passphrase-file=/etc/itflow/backup-passphrase`)
+Run `deploy/backup.sh` once by hand first (`sudo /usr/local/lib/rivetmsp-deploy/backup.sh --app-dir=<path> --passphrase-file=/etc/itflow/backup-passphrase`)
 to confirm it succeeds and to see where it writes output, before trusting the timer to run it
 unattended.
 
@@ -283,7 +285,7 @@ if they differ. An archive written before this change still carries the key in i
 actually have:
 
 ```bash
-sudo deploy/restore.sh --app-dir=/var/www/<scratch-instance> \
+sudo /usr/local/lib/rivetmsp-deploy/restore.sh --app-dir=/var/www/<scratch-instance> \
     --backup=<dest>/backup-<dbname>-<timestamp>.tar.gz.enc \
     --passphrase-file=/etc/itflow/backup-passphrase \
     --confirm-restore
@@ -308,7 +310,7 @@ deleting the other's files (`backup.sh` only ever touches its own `backup-*.enc`
 ## restore.sh
 
 ```
-sudo deploy/restore.sh --app-dir=<path> --backup=<path> \
+sudo /usr/local/lib/rivetmsp-deploy/restore.sh --app-dir=<path> --backup=<path> \
     --passphrase-file=<path> --confirm-restore [options]
 ```
 
@@ -369,7 +371,7 @@ account's password is unchanged after a restore, vault data decrypts normally.
 ## update.sh
 
 ```bash
-sudo deploy/update.sh
+sudo /usr/local/lib/rivetmsp-deploy/update.sh
 ```
 
 Wraps `scripts/update_cli.php`: pulls application code updates, then runs any pending database
@@ -410,6 +412,14 @@ regardless of anything else:
    `plugins/totp`) and WebAuthn/passkeys are both real, working authentication methods. None of this is
    turned on by default for the account `scripts/setup_cli.php` creates; do it as one of the first
    things after logging in for the first time.
+
+## Restore on MySQL, and a restore during an update
+
+On MySQL the database update only runs from database version 2.6.137 (26.10.53) on. `restore.sh` and the setup wizard therefore refuse an
+older backup, or one whose database version cannot be read, before the database is replaced. Restore it on MariaDB.
+
+`restore.sh` takes the same lock as `update.sh` and Update App and does not start while an update is running; while it runs, an update does
+not start. `--ignore-lock` passes a lock on the database server that another program left behind, never the root lock.
 
 ## Which database a restore may overwrite
 

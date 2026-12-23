@@ -292,6 +292,11 @@ if (isset($_POST['restore'])) {
             deleteDir($tempDir);
             die("Nothing was restored: the database dump did not pass the restore input checks: " . htmlspecialchars($refusal, ENT_QUOTES, 'UTF-8'));
         }
+        // Before anything is dropped: on MySQL the backup must be one the database update can bring up to date.
+        if (($engine = rivetDumpEngineRefusal($mysqli, $sqlPath)) !== '') {
+            deleteDir($tempDir);
+            die("Nothing was restored: " . htmlspecialchars($engine, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'));
+        }
         // Before anything is dropped: this account must be able to create everything in the backup.
         if (($missing = rivetDumpRightsRefusal($mysqli, $sqlPath)) !== null) {
             error_log('RivetMSP setup restore refused: ' . $missing);
