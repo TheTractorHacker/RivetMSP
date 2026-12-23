@@ -4,6 +4,7 @@ require_once "includes/inc_all_admin.php";
 require_once "../includes/database_version.php";
 require_once "../includes/update_checks.php";
 require_once "../includes/core_migrations.php";
+require_once "../includes/backup_warning.php";
 
 $updates = fetchUpdates();
 
@@ -63,7 +64,10 @@ $short_hash = static fn($hash): string => strlen((string) $hash) > 12 ? substr((
 
 require_once "../includes/db_privileges.php";
 $db_problem = dbPrivilegeProblem($mysqli);
-if ($db_problem !== '') {
+$engine_problem = dbEngineProblem($mysqli);
+if ($engine_problem !== '') {
+    $status = ['crit', 'This database server cannot be updated', $engine_problem];
+} elseif ($db_problem !== '') {
     $status = updateDatabaseHeadline($core_check, $db_problem);
 } elseif ($db_update_pending && $db_cmp === 0) {
     $status = ['warn', 'Database update needed', count($core_pending) . ' RivetCore migration' . (count($core_pending) === 1 ? ' has' : 's have') . ' not been applied yet. Run the database update to finish installing this release.'];
@@ -141,7 +145,7 @@ $render_check = static function (array $chk) use ($h, $pill, $check_kind, $check
 ?>
 <link rel="stylesheet" href="/css/admin_update.css?v=<?= (int) @filemtime(__DIR__ . '/../css/admin_update.css') ?>">
 
-<div class="upd-page" data-upd-last-app="<?= (int) $history_last_ids['app'] ?>" data-upd-last-database="<?= (int) $history_last_ids['database'] ?>">
+<div class="upd-page" data-upd-last-app="<?= (int) $history_last_ids['app'] ?>" data-upd-last-database="<?= (int) $history_last_ids['database'] ?>" data-upd-version="<?= $h($current_version) ?>">
 
     <!-- Outcome of the update this browser just started (filled by js/admin_update.js from the result message; hidden otherwise). -->
     <div class="alert upd-result mb-3" id="upd-result" role="status" hidden>
@@ -153,6 +157,15 @@ $render_check = static function (array $chk) use ($h, $pill, $check_kind, $check
             </div>
         </div>
     </div>
+
+    <?= backupWarningHtml($mysqli, dirname(__DIR__)) ?>
+    <?php if (!$db_update_pending && (new \RivetMSP\Audit\AuditChain($mysqli))->needsAnchorSetup()) { ?>
+    <div class="alert alert-warning mb-3" id="update-anchor-todo" role="alert">
+        <strong>To do: set up the audit trail anchor.</strong> The audit trail has no anchor file, and new entries stay unsealed until it is set up.
+        Right after an update from 26.10.54 or older this is expected once; at any other time, look into why the file is gone first.
+        <a href="audit_trail.php#audit-anchor-setup" class="alert-link">Set it up under Administration &gt; Audit trail</a>.
+    </div>
+    <?php } ?>
 
     <section class="card card-dark mb-3 upd-hero upd-hero-<?= $h($status[0]) ?>" id="update-status" aria-labelledby="upd-status-title" data-upd-state="<?= $h($status[0]) ?>">
         <div class="card-body">
@@ -226,6 +239,7 @@ $render_check = static function (array $chk) use ($h, $pill, $check_kind, $check
                 foreach (glob($_SERVER['DOCUMENT_ROOT'] . '/backups/*.zip') ?: [] as $upd_bf) {
                     $upd_last_backup = max($upd_last_backup, (int) filemtime($upd_bf));
                 }
+                $upd_passphrase = mysqli_fetch_row(mysqli_query($mysqli, 'SELECT config_backup_passphrase FROM settings WHERE company_id = 1'))[0] ?? '';
                 $upd_backup_stale = !$upd_last_backup || $upd_last_backup < time() - 86400;
                 ?>
                 <label class="alert alert-secondary upd-backup mb-0 d-flex flex-nowrap align-items-start gap-2" for="updBackup">
@@ -243,6 +257,9 @@ $render_check = static function (array $chk) use ($h, $pill, $check_kind, $check
                         </span>
                     </span>
                 </label>
+                <?php if (strlen((string) decryptSetting($upd_passphrase)) < 16) { ?>
+                    <div class="alert alert-warning upd-backup mb-0 small" id="upd-passphrase-needed"><?= backupPassphraseNeededHtml() ?></div>
+                <?php } ?>
 
                 <div class="upd-actions mt-3">
                     <?php if ($db_update_pending) { ?>

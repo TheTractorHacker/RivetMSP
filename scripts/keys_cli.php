@@ -53,6 +53,8 @@ if ($cmd === 'help' || isset($flags['help'])) {
 }
 
 require_once $root . '/config.php';
+require_once __DIR__ . '/../includes/db_sql_mode.php';
+dbUseAppSqlMode($mysqli);
 require_once $root . '/vendor/autoload.php';
 
 use RivetMSP\Crypto\KeyAdmin;
