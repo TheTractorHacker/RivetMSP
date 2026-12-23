@@ -50,10 +50,10 @@ done
 id "${WEB_USER}" >/dev/null 2>&1 || die "User ${WEB_USER} does not exist."
 DEST=/usr/local/lib/rivetmsp-deploy
 RULE="/etc/sudoers.d/rivetmsp-web-update"
+preflight_other_jobs "${WEB_USER}" "${APP_DIR}" || exit 1   # before anything changes, the sudo rule included
 replace_released_web_rule "${RULE}" "${DEST}"
 # Update App runs as the owner of the code and refuses a root or sudo-capable one, so do not set it up for such a layout.
 require_unprivileged_owner "$(stat -c '%U' "${APP_DIR}/scripts/update_cli.php")"
-preflight_other_jobs "${WEB_USER}" || exit 1
 if [[ -n "${PASSPHRASE_FILE}" ]]; then [[ -f "${PASSPHRASE_FILE}" ]] || die "Passphrase file not found."
 elif [[ "${NO_BACKUP}" -ne 1 ]]; then die "Pass --passphrase-file=<path> or --no-backup-confirmed."; fi
 

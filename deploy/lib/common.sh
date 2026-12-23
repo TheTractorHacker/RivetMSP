@@ -355,10 +355,19 @@ _backup_job_context() {
 # preflight_other_jobs <web user that will be on record>: called BEFORE an installer changes anything. Says which jobs it will switch off;
 # at a terminal the person can stop the whole installer. There is no way to keep such a job running.
 preflight_other_jobs() {
-    local web="$1" dir shape helper folders_all f old job answer
+    local web="$1" helper_will_be="${2:-}" dir shape helper folders_all f old job answer unsafe=0
     local -a units=() found=()
-    [[ -n "${web}" ]] || return 0
     _backup_job_context
+    [[ -z "${helper_will_be}" ]] || helper="${helper_will_be%/}"
+    if [[ -z "${web}" ]]; then
+        # with no web user on record nothing can be decided: change nothing at all
+        for f in "${units[@]:-}"; do
+            [[ -n "${f}" ]] && grep -qE "${shape}" "${f}" || continue
+            warn "UNSAFE, nothing was changed: ${f} runs a script from the application folder as root and no web user is recorded. Run this installer again with --web-user=www-data (the account PHP runs as)."
+            unsafe=1
+        done
+        return "${unsafe}"
+    fi
     for f in "${units[@]:-}"; do
         [[ -n "${f}" ]] || continue
         old="$(grep -E "${shape}" "${f}" | head -n 1)" || continue
@@ -414,12 +423,19 @@ repoint_backup_units() {
         if job="$(_other_account_job "${old}" "${web}" "${folders_all}" "${helper}")"; then
             target="${job%%$'\t'*}"; other+="${f} "
             local safe="${target//[^A-Za-z0-9._\/-]/_}"
-            install -m 0600 -- "${f}" "${f}.before-refuse"
-            awk -v new="ExecStart=/usr/bin/env bash -c 'echo \"RivetMSP: not run. ${safe} belongs to another account than the recorded web user, so no backup is made. Use one account for both installations, then run the installer again. See docs/UPDATING.md.\" >&2; exit 1'" \
-                '/^[[:space:]]*Exec[A-Za-z]*[[:space:]]*=/ { print "# was: " $0; if (!done && $0 ~ /^ExecStart=/) { print new; done = 1 } next } { print }' "${f}" > "${f}.new" && chmod 0644 "${f}.new" && mv -f "${f}.new" "${f}"
+            # override files first, then the unit, then a check: "switched off" is only said when nothing can run the script any more
+            local broke="UNSAFE: ${f} could NOT be switched off, so it may still run a script from ${target} as root, which another account can edit. Fix the cause shown above and run this installer again."
             for d in "${f}".d/*.conf; do
-                [[ -f "${d}" ]] && grep -qE '^[[:space:]]*Exec' "${d}" && mv -f -- "${d}" "${d}.before-refuse"
+                if [[ -f "${d}" ]] && grep -qE '^[[:space:]]*Exec' "${d}"; then mv -f -- "${d}" "${d}.before-refuse" || die "${broke}"; fi
             done
+            install -m 0600 -- "${f}" "${f}.before-refuse" || die "${broke}"
+            [[ ! -e "${f}.new" || -f "${f}.new" ]] || die "${broke}"
+            awk -v new="ExecStart=/usr/bin/env bash -c 'echo \"RivetMSP: not run. ${safe} belongs to another account than the recorded web user, so no backup is made. Use one account for both installations, then run the installer again. See docs/UPDATING.md.\" >&2; exit 1'" \
+                '/^[[:space:]]*Exec[A-Za-z]*[[:space:]]*=/ { print "# was: " $0; if (!done && $0 ~ /^ExecStart=/) { print new; done = 1 } next } { print }' "${f}" > "${f}.new" || die "${broke}"
+            { chmod 0644 "${f}.new" && mv -fT -- "${f}.new" "${f}"; } || die "${broke}"
+            grep -q '^ExecStart=.*RivetMSP: not run\.' "${f}" && [[ "$(grep -cE '^[[:space:]]*Exec' "${f}")" == 1 ]] || die "${broke}"
+            ! grep -qsE '^[[:space:]]*Exec' "${f}".d/*.conf || die "${broke}"
+            if [[ "${EUID}" -eq 0 ]] && command -v systemctl >/dev/null 2>&1; then systemctl daemon-reload || die "${broke}"; fi
             warn "${f} is switched off: NO scheduled backup is made for ${target}."
             REFUSED_JOBS+=("${target}|${f}"); changed=1
             continue

@@ -57,7 +57,8 @@ final class BackupUnits
         $found = [];
         foreach (glob(($unitDir ?? self::$unitDir) . '/*.service') ?: [] as $unit) {
             foreach (self::commands($unit) as $command) {
-                if (array_filter($said, static fn (string $s): bool => str_contains($command, $s))) {
+                if (array_filter($said, static fn (string $s): bool => str_contains($command, $s))
+                    || (preg_match('~RivetMSP: not run\. (\S+) belongs~', $command, $m) && self::canonical($m[1]) === self::canonical($appRoot))) {
                     $found[] = $unit;
                     break;
                 }

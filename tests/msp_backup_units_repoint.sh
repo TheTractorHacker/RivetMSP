@@ -19,7 +19,7 @@ install_tools() { bash "$ROOT/deploy/install-trusted-tooling.sh" --dest="$D" "$@
 
 before="$(cat "$T/units/rivetmsp-backup-x.service")"
 out="$(install_tools)"; rc=$?
-[[ $rc -ne 0 && "$(cat "$T/units/rivetmsp-backup-x.service")" == "${before}" && "${out}" == *"--web-user=www-data"* ]] \
+[[ $rc -ne 0 && "$(cat "$T/units/rivetmsp-backup-x.service")" == "${before}" && "${out}" == *"--web-user=www-data"* && "${out}" == *"UNSAFE"* && ! -e "$D" ]] \
     && ok "no web user recorded: nothing repointed, non-zero, and the command is given" || bad "repointed without a web user (rc=$rc): ${out}"
 out="$(install_tools --web-user=www-data)"; rc=$?
 [[ $rc -eq 0 ]] && ok "installer succeeds with a web user" || bad "installer failed: ${out}"
@@ -72,6 +72,17 @@ refused="$(cat "$U")"; rm -f "$T/etc/web-user.conf"
 out="$(install_tools < /dev/null)"; [[ "$(cat "$U")" == "${refused}" && -f "$U.before-refuse" ]] && ok "with no usable web user nothing is restored" || bad "restored without a web user: $(cat "$U")"
 out="$(install_tools --web-user="$(id -un)" < /dev/null)"
 [[ "$(live)" == *"bash ${D}/backup.sh --app-dir=$B"* && ! -e "$U.before-refuse" && -f "$U.d/10-own.conf" && "${out}" == *"did not write these lines"*"10-own.conf"* ]] && ok "once the accounts are equal, running it again brings the job back, and names their own override" || bad "not restored: $(live)"
+
+# A switch-off that fails must fail loudly, never report success, and be retried by the next run.
+for broke in dropin unit; do
+    fresh; echo 'WEB_USER=www-data' > "$T/etc/web-user.conf"
+    if [[ $broke == dropin ]]; then chmod 555 "$U.d"; else mkdir "$U.new"; fi
+    out="$(install_tools --web-user=www-data < /dev/null)"; rc=$?
+    if [[ $broke == dropin ]]; then chmod 755 "$U.d"; else rmdir "$U.new"; fi
+    [[ $rc -ne 0 && "${out}" == *"UNSAFE"* && "${out}" != *"is switched off"* ]] && ok "failed ${broke} step: non-zero, UNSAFE, nothing claimed" || bad "failed ${broke} step: rc=$rc ${out}"
+    out="$(install_tools --web-user=www-data < /dev/null)"; rc=$?
+    [[ $rc -eq 0 && "$(live)" == *"exit 1"* && "$(live)" != *"$B/deploy/"* ]] && ok "and the next run completes it" || bad "retry after ${broke}: rc=$rc $(live)"
+done
 
 # A single installation whose config.php belongs to a deploy account is not "another installation": its job is repointed as before.
 rm -f "$T"/units/*.service; rm -rf "$T/units"/*.d
