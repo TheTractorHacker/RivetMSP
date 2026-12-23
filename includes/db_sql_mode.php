@@ -2,8 +2,8 @@
 
 /*
  * The queries are written for MariaDB's default SQL mode. MySQL also has ONLY_FULL_GROUP_BY on, which rejects grouped list queries
- * (Clients, Assets, Credentials, Network and others stopped with an error), and NO_ZERO_DATE / NO_ZERO_IN_DATE, which MariaDB does not set.
- * Each connection to a MySQL server drops those three for itself; the server's own setting is not changed. MariaDB is left alone.
+ * (Clients, Assets, Credentials, Network and others stopped with an error), and NO_ZERO_DATE, which rejects the '0000-00-00' the asset import
+ * writes. Each connection to a MySQL server drops those two for itself; strict mode and the server's own setting stay. MariaDB is left alone.
  */
 
 function dbSqlModeStatement(string $serverInfo): string
@@ -12,8 +12,8 @@ function dbSqlModeStatement(string $serverInfo): string
         return '';
     }
 
-    return "SET SESSION sql_mode = TRIM(BOTH ',' FROM REPLACE(REPLACE(REPLACE(CONCAT(',', @@SESSION.sql_mode, ','), "
-        . "',ONLY_FULL_GROUP_BY,', ','), ',NO_ZERO_DATE,', ','), ',NO_ZERO_IN_DATE,', ','))";
+    return "SET SESSION sql_mode = TRIM(BOTH ',' FROM REPLACE(REPLACE(CONCAT(',', @@SESSION.sql_mode, ','), "
+        . "',ONLY_FULL_GROUP_BY,', ','), ',NO_ZERO_DATE,', ','))";
 }
 
 function dbUseAppSqlMode(mysqli $db): void
