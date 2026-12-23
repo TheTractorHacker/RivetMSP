@@ -3,6 +3,16 @@
 This file documents all notable changes made to ITFlow.
 
 ## [Unreleased]
+- **Wazuh:** after the update, "Link all matching computers" (Administration > Security connections, To confirm) links every clear match at once, each one checked as usual.
+- **Before updating (Security module):** if the installer made this server, check that the database user may create views (see [docs/UPDATING.md](docs/UPDATING.md)). Update the server first and run Update Database, then update the endpoint agents. Until its agent is updated a computer keeps scanning, but its ClamAV findings read "unverified", quarantine is not offered and Linux ClamAV settings cannot be sent to it. Virus findings recorded before this update stay "unverified" until an updated agent scans again.
+- **Wazuh links made before this update are hidden** until a sync brings suggestions and an administrator confirms which computer they belong to ("Link all matching computers" does every clear match at once). Findings and alerts are kept. Computers with the same name at two clients are never linked again automatically: link them by hand. Wazuh 5.0.0 or newer is required.
+- **Wazuh:** Sync now, the last sync with what could not be read, a warning when the server looks restored or rebuilt (nothing is imported until an administrator accepts it), suggested matches, group mapping, hidden links and an "All clients" view. Wazuh 5.0.0 or newer is required. Tested against a simulated manager only.
+- **ClamAV:** findings are marked confirmed, unverified or not listed; a result that could not be saved is shown so the computer can be scanned again.
+- **Configuration:** the editor shows the saved draft against the newest revision before publishing, and nobody approves what they wrote. When a revision builds on somebody's revision that is not approved yet, approve that one first.
+- **After updating, on servers that use Update App or the installed deploy tools:** they keep their old root-owned copy until you refresh it: `install-web-update.sh` again with the same options as before (recorded in `/etc/rivetmsp/web-update.conf`), or `install-trusted-tooling.sh` if you only use the backup tools. As root, run it from a fresh clone of the official repository, not from the app folder ([docs/UPDATING.md](docs/UPDATING.md#who-owns-the-application-folder)):
+  1. `d=$(mktemp -d /root/rivetmsp.XXXXXX) && git clone --depth 1 --branch vRELEASE_VERSION https://github.com/TheTractorHacker/RivetMSP.git "$d" && git -C "$d" rev-parse HEAD`
+  2. Compare the printed commit id with the one on the RELEASE_VERSION release page on GitHub. Go on only if they are the same.
+  3. `bash "$d"/deploy/install-web-update.sh --app-dir=<app folder> --web-user=www-data --passphrase-file=<file>` (or `--no-backup-confirmed` instead of the passphrase file)
 - **MySQL:** list pages such as Clients, Assets, Credentials and Network open on MySQL 8.0 and 8.4; they stopped with a database error there. The application now sets the SQL mode of its own connection to match MariaDB's.
 - **MySQL:** the database update now runs on MySQL 8.0 and 8.4 from database version 2.6.137 (26.10.53) on (it stopped part way before). On an older MySQL, or with an older database on MySQL, it refuses before anything is applied. MariaDB remains the supported database.
 - **Restore on MySQL:** a backup whose database is older than 2.6.137 (26.10.53), or whose database version cannot be read, is refused before the database is replaced, by `deploy/restore.sh` and by the setup page. Restore such a backup on MariaDB.
@@ -16,21 +26,8 @@ This file documents all notable changes made to ITFlow.
 - **Before updating from the command line or with Update App:** the application folder has to belong to an ordinary account, normally the web user. `deploy/update.sh` and Update App now stop if it belongs to root or to an account with sudo rights ([docs/UPDATING.md](docs/UPDATING.md#who-owns-the-application-folder)).
 - Backups taken by the deploy scripts work again on servers where the Update App helper is installed.
 - The Update page finds the Update App helper after it was installed from a folder with restricted permissions; run `install-web-update.sh` again, from a fresh clone as above, to fix an existing one.
-- **After updating, on servers that use Update App or the installed deploy tools:** they keep their old root-owned copy until you run `install-web-update.sh` again (same options as before), or `install-trusted-tooling.sh` if you only use the backup tools. Run it as root from a fresh clone of the official repository, not from the app folder ([docs/UPDATING.md](docs/UPDATING.md#who-owns-the-application-folder)).
 
 ### Changed
-- Restore: stricter checks on backup files. Update before restoring a backup you did not make yourself.
-
-- Setup: restoring a backup zip onto a server with another database name works, and is refused before anything changes when the database account cannot create everything in it. Setup reads the `config.php` it has just written, accepts the empty `index.php` guard files every backup holds in `uploads/`, and checks the uploaded files before it changes the database.
-- Setup: the restore keeps this server's own `uploads/.htaccess` and guard files. Files a web server could run (such as `.php`, `.sh`, `.py`) and web pages (`.html`, `.js`) are named and nothing changes, unless you tick "Restore without these files"; a file with script text under an ordinary name is restored and listed.
-- Apache: uploaded `.svg` and `.xml` files are sent as downloads (needs `mod_headers`).
-- Setup restore: the backup passphrase is checked before anything changes; going on without the settings key is an explicit tick. The restore ends on a page that says what was restored and whether the key was applied.
-- Sign-in: an account whose two-factor setup cannot be read is not signed in until it is reset (see "Settings key and two-factor after a restore" in deploy/README.md).
-- Restore on MySQL: the server has no database comments, so a restore over a database that holds data asks for its name (`--confirm-database=<name>`).
-- If you installed the update helper, its root-owned copy (with the restore tool) is not updated with the app. As root, download this release into a folder only root can write, and run the installer from there, with the options recorded in `/etc/rivetmsp/web-update.conf`:
-  1. `d=$(mktemp -d /root/rivetmsp.XXXXXX) && git clone --depth 1 --branch v26.10.54 https://github.com/TheTractorHacker/RivetMSP.git "$d" && git -C "$d" rev-parse HEAD`
-  2. Compare the printed commit id with the one on the 26.10.54 release page on GitHub. Go on only if they are the same.
-  3. `bash "$d"/deploy/install-web-update.sh --app-dir=<app folder> --web-user=www-data --passphrase-file=<file>` (or `--no-backup-confirmed` instead of the passphrase file)
 - **Encryption keys:** the rewrap and the per-key use count now cover every value sealed under the key file. Run the rewrap again before retiring an old key.
 - Updated the bundled symfony/http-foundation library to 7.4.27 and Carbon to 3.16.1; CI now checks both Composer lock files for published advisories.
 - Knowledge base category lists (pages, pop-ups and the API) and the change title on the Problems list now follow the user's client access.
@@ -232,6 +229,25 @@ This file documents all notable changes made to ITFlow.
 - **Mail requests:** converting a held mail request drops the sender's Cc watchers (the verdict is not stored with the request); same-client contact matching in replies and conversion compares the real address, not the collation-folded one.
 - **Uploads:** a refused image upload is reported to the user (the favicon accepts a PNG) and `uploads/` sends a sandbox CSP header on nginx too.
 - **Tests:** `tests/msp_mrr_18_21.php` was also edited in round 2 (legacy-head fixtures kept as v1, commit d82226238); `tests/lib/with_scratch_db.sh` never uses the host socket, has per-run ini/temp directories and cleans up on INT/TERM.
+
+## [26.10.54] - 2026-12-23
+
+No database change.
+
+### Changed
+- New installations: the installer sets up PHP 8.5, which this version needs.
+- Restore: stricter checks on backup files. Update before restoring a backup you did not make yourself.
+- `deploy/restore.sh` onto a server with another database name takes four extra commands; it prints them and changes nothing until then.
+- Setup: restoring a backup zip onto a server with another database name works, and is refused before anything changes when the database account cannot create everything in it. Setup reads the `config.php` it has just written, accepts the empty `index.php` guard files every backup holds in `uploads/`, and checks the uploaded files before it changes the database.
+- Setup: the restore keeps this server's own `uploads/.htaccess` and guard files. Files a web server could run (such as `.php`, `.sh`, `.py`) and web pages (`.html`, `.js`) are named and nothing changes, unless you tick "Restore without these files"; a file with script text under an ordinary name is restored and listed.
+- Apache: uploaded `.svg` and `.xml` files are sent as downloads (needs `mod_headers`).
+- Setup restore: the backup passphrase is checked before anything changes; going on without the settings key is an explicit tick. The restore ends on a page that says what was restored and whether the key was applied.
+- Sign-in: an account whose two-factor setup cannot be read is not signed in until it is reset (see "Settings key and two-factor after a restore" in deploy/README.md).
+- Restore on MySQL: the server has no database comments, so a restore over a database that holds data asks for its name (`--confirm-database=<name>`).
+- If you installed the update helper, its root-owned copy (with the restore tool) is not updated with the app. As root, download this release into a folder only root can write, and run the installer from there, with the options recorded in `/etc/rivetmsp/web-update.conf`:
+  1. `d=$(mktemp -d /root/rivetmsp.XXXXXX) && git clone --depth 1 --branch v26.10.54 https://github.com/TheTractorHacker/RivetMSP.git "$d" && git -C "$d" rev-parse HEAD`
+  2. Compare the printed commit id with the one on the 26.10.54 release page on GitHub. Go on only if they are the same.
+  3. `bash "$d"/deploy/install-web-update.sh --app-dir=<app folder> --web-user=www-data --passphrase-file=<file>` (or `--no-backup-confirmed` instead of the passphrase file)
 
 ## [26.10.53] - 2026-11-15
 
