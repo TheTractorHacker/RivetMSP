@@ -40,6 +40,8 @@ sudo deploy/install.sh --help
 1. **Packages** — installs nginx, MariaDB, PHP 8.5 (Ubuntu 26.04 from its own repos; Ubuntu 24.04 via the
    `ondrej/php` PPA; updating an older server: [docs/UPDATING.md](../docs/UPDATING.md#php-version)), certbot, ufw, fail2ban, git, composer, and friends. Anything already installed
    (e.g. because another instance is already running on this box) is left alone.
+   Before anything is added, the server is checked: the installer stops if MySQL is on it, or if a package step
+   would remove a package. An installed MariaDB keeps its version.
 2. **Application code** — if run from inside an existing checkout of this repo, that checkout is copied
    into the new instance's app directory (so a second company doesn't need its own GitHub network
    access); otherwise it's cloned fresh from GitHub. `composer install --no-dev` runs if `composer.json`

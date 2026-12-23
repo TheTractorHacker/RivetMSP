@@ -317,7 +317,14 @@ user=${DB_USER}
 password=${DB_PASS}
 EOF
 
-    if ! mysqldump --defaults-extra-file="${defaults_file}" \
+    # MySQL's mysqldump reports an error about tablespaces unless the account has the global PROCESS privilege, which the app's account does
+    # not need. MariaDB's is run as before.
+    local dump_version
+    dump_version="$(mysqldump --version 2>/dev/null || true)"
+    local -a dump_args=()
+    [[ "${dump_version,,}" == *mariadb* ]] || dump_args=(--no-tablespaces)
+
+    if ! mysqldump --defaults-extra-file="${defaults_file}" "${dump_args[@]}" \
         --single-transaction --quick --routines --triggers \
         "${DB_NAME}" > "${sql_file}"; then
         die "mysqldump failed for database '${DB_NAME}'. No encrypted backup was produced this run; the (600, root-only) partial dump will be shredded on exit."
