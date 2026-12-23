@@ -9,18 +9,6 @@ This file documents all notable changes made to ITFlow.
 - **After updating, on servers that use Update App or the installed deploy tools:** they keep their old root-owned copy until you run `sudo deploy/install-web-update.sh` again (same options as before), or `sudo deploy/install-trusted-tooling.sh` if you only use the backup tools ([docs/UPDATING.md](docs/UPDATING.md#who-owns-the-application-folder)).
 
 ### Changed
-- Restore: stricter checks on backup files. Update before restoring a backup you did not make yourself.
-
-- Setup: restoring a backup zip onto a server with another database name works, and is refused before anything changes when the database account cannot create everything in it. Setup reads the `config.php` it has just written, accepts the empty `index.php` guard files every backup holds in `uploads/`, and checks the uploaded files before it changes the database.
-- Setup: the restore keeps this server's own `uploads/.htaccess` and guard files. Files a web server could run (such as `.php`, `.sh`, `.py`) and web pages (`.html`, `.js`) are named and nothing changes, unless you tick "Restore without these files"; a file with script text under an ordinary name is restored and listed.
-- Apache: uploaded `.svg` and `.xml` files are sent as downloads (needs `mod_headers`).
-- Setup restore: the backup passphrase is checked before anything changes; going on without the settings key is an explicit tick. The restore ends on a page that says what was restored and whether the key was applied.
-- Sign-in: an account whose two-factor setup cannot be read is not signed in until it is reset (see "Settings key and two-factor after a restore" in deploy/README.md).
-- Restore on MySQL: the server has no database comments, so a restore over a database that holds data asks for its name (`--confirm-database=<name>`).
-- If you installed the update helper, its root-owned copy (with the restore tool) is not updated with the app. As root, download this release into a folder only root can write, and run the installer from there, with the options recorded in `/etc/rivetmsp/web-update.conf`:
-  1. `d=$(mktemp -d /root/rivetmsp.XXXXXX) && git clone --depth 1 --branch v26.10.54 https://github.com/TheTractorHacker/RivetMSP.git "$d" && git -C "$d" rev-parse HEAD`
-  2. Compare the printed commit id with the one on the 26.10.54 release page on GitHub. Go on only if they are the same.
-  3. `bash "$d"/deploy/install-web-update.sh --app-dir=<app folder> --web-user=www-data --passphrase-file=<file>` (or `--no-backup-confirmed` instead of the passphrase file)
 - Missing off-site backups are easier to see: the notice on Admin > Backup is now a warning, and Server status shows an "Off-site copy" line. Both stay quiet when backups are marked as made outside RivetMSP.
 - Updated the bundled guzzle library to 8.8.1.
 - CSV export of software or payments for one client, and of invoices without dates, no longer fails. A ticket that does not exist or is not yours says so.
@@ -219,6 +207,25 @@ This file documents all notable changes made to ITFlow.
 - **Mail requests:** converting a held mail request drops the sender's Cc watchers (the verdict is not stored with the request); same-client contact matching in replies and conversion compares the real address, not the collation-folded one.
 - **Uploads:** a refused image upload is reported to the user (the favicon accepts a PNG) and `uploads/` sends a sandbox CSP header on nginx too.
 - **Tests:** `tests/msp_mrr_18_21.php` was also edited in round 2 (legacy-head fixtures kept as v1, commit d82226238); `tests/lib/with_scratch_db.sh` never uses the host socket, has per-run ini/temp directories and cleans up on INT/TERM.
+
+## [26.10.54] - 2026-12-23
+
+No database change.
+
+### Changed
+- New installations: the installer sets up PHP 8.5, which this version needs.
+- Restore: stricter checks on backup files. Update before restoring a backup you did not make yourself.
+- `deploy/restore.sh` onto a server with another database name takes four extra commands; it prints them and changes nothing until then.
+- Setup: restoring a backup zip onto a server with another database name works, and is refused before anything changes when the database account cannot create everything in it. Setup reads the `config.php` it has just written, accepts the empty `index.php` guard files every backup holds in `uploads/`, and checks the uploaded files before it changes the database.
+- Setup: the restore keeps this server's own `uploads/.htaccess` and guard files. Files a web server could run (such as `.php`, `.sh`, `.py`) and web pages (`.html`, `.js`) are named and nothing changes, unless you tick "Restore without these files"; a file with script text under an ordinary name is restored and listed.
+- Apache: uploaded `.svg` and `.xml` files are sent as downloads (needs `mod_headers`).
+- Setup restore: the backup passphrase is checked before anything changes; going on without the settings key is an explicit tick. The restore ends on a page that says what was restored and whether the key was applied.
+- Sign-in: an account whose two-factor setup cannot be read is not signed in until it is reset (see "Settings key and two-factor after a restore" in deploy/README.md).
+- Restore on MySQL: the server has no database comments, so a restore over a database that holds data asks for its name (`--confirm-database=<name>`).
+- If you installed the update helper, its root-owned copy (with the restore tool) is not updated with the app. As root, download this release into a folder only root can write, and run the installer from there, with the options recorded in `/etc/rivetmsp/web-update.conf`:
+  1. `d=$(mktemp -d /root/rivetmsp.XXXXXX) && git clone --depth 1 --branch v26.10.54 https://github.com/TheTractorHacker/RivetMSP.git "$d" && git -C "$d" rev-parse HEAD`
+  2. Compare the printed commit id with the one on the 26.10.54 release page on GitHub. Go on only if they are the same.
+  3. `bash "$d"/deploy/install-web-update.sh --app-dir=<app folder> --web-user=www-data --passphrase-file=<file>` (or `--no-backup-confirmed` instead of the passphrase file)
 
 ## [26.10.53] - 2026-11-15
 
