@@ -31,10 +31,8 @@ function rivetUpdateRootStarted(string $note): ?int
         return null;
     }
     $stat = @file_get_contents("/proc/{$m[1]}/stat");
-    if ($stat === false) {   // /proc hidden from this account: "not permitted" still means the process is there
-        $alive = function_exists('posix_kill') && (posix_kill((int) $m[1], 0) || posix_get_last_error() === 1);
-
-        return $alive ? (int) $m[3] : null;
+    if ($stat === false) {   // /proc hidden from this account: the process group of a live process can still be asked for
+        return function_exists('posix_getpgid') && posix_getpgid((int) $m[1]) !== false ? (int) $m[3] : null;
     }
     $fields = preg_split('/\s+/', trim(substr($stat, (int) strrpos($stat, ')') + 1)));
 
