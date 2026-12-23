@@ -67,9 +67,15 @@ switch ($action) {
         rivetRmmAutoDone($r, 'The saved draft is valid.', $editor);
 
     case 'config_profile_publish':
-        $r = rivetSecApi($ctx, 'POST', array_merge($base, ['profiles', $pid, 'publish']), [], ['client_id' => $client]);
+        $seen = rivetRmmAutoStr('content_hash', 64);
+        $r = rivetSecApi($ctx, 'POST', array_merge($base, ['profiles', $pid, 'publish']), [], ['client_id' => $client] + ($seen !== '' ? ['content_hash' => $seen] : []));
+        if (!$r['ok'] && $r['status'] === 409) {
+            $r['error'] = 'Somebody changed this draft. Reload it.';
+        }
         $unchanged = !empty($r['data']['unchanged']);
-        rivetRmmAutoDone($r, $unchanged ? 'Nothing changed since the last revision, so no new revision was made.' : 'Revision ' . (int) ($r['data']['number'] ?? 0) . ' published.' . (($r['data']['approval']['status'] ?? '') === 'pending' ? ' It waits for approval.' : ''),
+        $first = ($r['data']['approval']['status'] ?? '') === 'pending' ? rivetSecCfgWaitsOn($ctx, $client, $pid) : null;
+        $why = $first === null ? '' : ' Approve ' . $first['who'] . ' revision #' . $first['number'] . ' first; then somebody other than you can approve this one.';
+        rivetRmmAutoDone($r, $unchanged ? 'Nothing changed since the last revision, so no new revision was made.' : 'Revision ' . (int) ($r['data']['number'] ?? 0) . ' published.' . (($r['data']['approval']['status'] ?? '') === 'pending' ? ' It waits for approval.' . $why : ''),
             $r['ok'] ? '/admin/config_revisions.php?client_id=' . $client . '&profile_id=' . $pid : $editor);
 
     case 'config_profile_delete':
@@ -79,9 +85,6 @@ switch ($action) {
     case 'config_revision_approve':
     case 'config_revision_reject':
         $verb = $action === 'config_revision_approve' ? 'approve' : 'reject';
-        if ($verb === 'approve' && rivetSecRevisionProfileGone($mysqli, $client, $rid)) {
-            rivetRmmAutoDone(['ok' => false, 'status' => 409, 'error' => 'The profile of this revision has been deleted, so it cannot be approved. Reject it instead.'], '', $ret);
-        }
         $r = rivetSecApi($ctx, 'POST', array_merge($base, ['revisions', $rid, $verb]), [], ['client_id' => $client, 'reason' => rivetRmmAutoStr('reason', 200)]);
         rivetRmmAutoDone($r, $verb === 'approve' ? 'Revision approved.' : 'Revision rejected.', '/admin/config_approvals.php?client_id=' . $client);
 

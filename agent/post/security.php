@@ -121,6 +121,111 @@ if (in_array($action, ['wazuh_sync', 'wazuh_group_create', 'wazuh_group_assign']
     $r = rivetSecApi($ctx, 'POST', ['wazuh', 'groups', $group, 'assign'], [], ['client_id' => $client, 'device_id' => $dev]);
     rivetRmmAutoDone($r, 'Added to the group in Wazuh.', $ret);
 }
+if ($action === 'wazuh_sync_now') {
+    $r = rivetSecApi($ctx, 'POST', ['wazuh', 'sync_now'], $client === 0 ? ['scope' => 'global'] : [], $client === 0 ? [] : ['client_id' => $client]);
+    $d = $r['data'];
+    $why = ['held' => 'Nothing was imported: the Wazuh server looks restored or rebuilt and an administrator has to accept it.', 'indexer_unavailable' => 'Agents were synced. Findings were not read: no Indexer is set up, or it did not answer.',
+        'health_down' => 'The manager did not answer.', 'health_unknown' => 'The manager did not answer clearly.'];
+    $msg = 'Synced: ' . (int) ($d['matched'] ?? 0) . ' of ' . (int) ($d['agents'] ?? 0) . ' agents matched, ' . (int) ($d['findings'] ?? 0) . ' findings read, ' . (int) ($d['resolved'] ?? 0) . ' resolved.';
+    $waiting = rivetSecWaitingWords((int) ($d['waiting'] ?? 0));
+    rivetRmmAutoDone($r, trim((isset($d['reason']) ? ($why[$d['reason']] ?? 'The sync was not complete.') : $msg) . ' ' . $waiting), $ret);
+}
+if (in_array($action, ['wazuh_suggestion_confirm', 'wazuh_suggestion_reject'], true)) {
+    // Company-wide decisions (RivetCore rc.91): Core allows these to administrators only.
+    $id = rivetRmmAutoInt('suggestion_id') ?? 0;
+    $op = $action === 'wazuh_suggestion_confirm' ? 'confirm' : 'reject';
+    $r = rivetSecApi($ctx, 'POST', ['wazuh', 'suggestions', $id, $op]);
+    rivetRmmAutoDone($r, $op === 'confirm' ? 'Linked. Findings arrive with the next sync.' : 'Rejected. These two are not offered together again.', $ret);
+}
+if ($action === 'wazuh_group_map') {
+    $group = rivetRmmAutoStr('group', 128);
+    $to = rivetRmmAutoInt('map_client') ?? 0;
+    if ($group === '') {
+        rivetRmmAutoDone(['ok' => false, 'status' => 422, 'error' => 'Enter a group name.'], '', $ret);
+    }
+    $r = rivetSecApi($ctx, 'PUT', ['wazuh', 'group_mappings', rawurlencode($group)], [], ['client_id' => $to > 0 ? $to : null]);
+    rivetRmmAutoDone($r, $to > 0 ? 'Group mapped. It applies at the next sync.' : 'Mapping removed.', $ret);
+}
+if (in_array($action, ['wazuh_link_restore', 'wazuh_link_discard'], true)) {
+    $dev = rivetRmmAutoInt('device_id') ?? 0;
+    $op = $action === 'wazuh_link_restore' ? 'restore' : 'discard';
+    $r = rivetSecApi($ctx, 'POST', ['wazuh', 'hidden_links', $dev, $op], [], ['client_id' => $client]);
+    rivetRmmAutoDone($r, $op === 'restore' ? 'Restored. The link and its findings are shown again.' : 'Discarded.', $ret);
+}
+if (in_array($action, ['wazuh_bulk_start', 'wazuh_bulk_continue', 'wazuh_bulk_stop'], true)) {
+    // "Link all matching computers": administrators only; each row goes through Core's own confirm.
+    if (empty($session_is_admin) || !rivetSecIsSuperAdmin($mysqli, $ctx['uid'])) {
+        rivetRmmAutoDone(['ok' => false, 'status' => 403, 'error' => 'Only an administrator links computers.'], '', $ret);
+    }
+    $page = RIVET_SEC_ADMIN_CONNECTIONS . '?client_id=0&view=bulk';
+    if ($action === 'wazuh_bulk_stop') {
+        unset($_SESSION['wazuh_bulk']);
+        rivetRmmAutoDone(['ok' => true, 'status' => 200, 'data' => []], 'Closed. Computers already linked stay linked.', $page);
+    }
+    if ($action === 'wazuh_bulk_start') {
+        $list = rivetSecWazuhBulkList($ctx);
+        if (is_string($list)) {
+            rivetRmmAutoDone(['ok' => false, 'status' => 502, 'error' => $list], '', $page);
+        }
+        $todo = [];
+        $gone = [];
+        $names = rivetRmmPatchClients($mysqli, $ctx['uid']);
+        foreach (array_slice(is_array($_POST['pick'] ?? null) ? $_POST['pick'] : [], 0, 500) as $pick) {
+            if (!is_string($pick) || preg_match('/^(\d{1,18}):([0-9a-f]{40})$/D', $pick, $p) !== 1) {
+                continue;
+            }
+            $x = $list['rows'][(int) $p[1]] ?? null;
+            if ($x === null) {
+                $gone[] = ['Suggestion ' . (int) $p[1], 'It changed since the list was shown, or it is no longer a clear match. Look at it under To confirm.'];
+                continue;
+            }
+            $todo[(int) $p[1]] = [$p[2], ($names[(int) $x['client_id']] ?? 'Client #' . (int) $x['client_id']) . ': ' . $x['device_hostname'] . ' - agent ' . $x['current_agent_name'] . ' (' . ((string) ($x['current_agent_ip'] ?? '') !== '' ? $x['current_agent_ip'] : 'no address') . ')'];
+        }
+        if ($todo === [] && $gone === []) {
+            rivetRmmAutoDone(['ok' => false, 'status' => 422, 'error' => 'Tick at least one computer.'], '', $page);
+        }
+        $_SESSION['wazuh_bulk'] = ['todo' => $todo, 'linked' => [], 'refused' => $gone, 'total' => count($todo) + count($gone)];
+    }
+    rivetSecWazuhBulkStep($ctx);
+    $job = $_SESSION['wazuh_bulk'] ?? ['linked' => [], 'refused' => [], 'todo' => []];
+    rivetRmmAutoDone(['ok' => true, 'status' => 200, 'data' => []], count($job['linked']) . ' linked, ' . count($job['refused']) . ' refused, ' . count($job['todo']) . ' to go.', $page);
+}
+if ($action === 'wazuh_link_by_hand') {
+    // RivetCore rc.91: an administrator picks the agent of a computer, the way out when a restore or a confirmation is refused. Core checks and audits it.
+    $dev = rivetRmmAutoInt('device_id') ?? 0;
+    if (preg_match('/^(\d+):(\d+)$/D', rivetRmmAutoStr('computer', 40), $pick) === 1) {
+        [$client, $dev] = [(int) $pick[1], (int) $pick[2]];
+    }
+    $agent = rivetRmmAutoStr('agent_id', 20);
+    if ($client < 1 || $dev < 1 || preg_match('/^\d{1,10}$/D', $agent) !== 1) {
+        rivetRmmAutoDone(['ok' => false, 'status' => 422, 'error' => 'Choose a computer and give the agent id as a number.'], '', $ret);
+    }
+    $agent = str_pad($agent, 3, '0', STR_PAD_LEFT);   // Wazuh ids have at least three digits
+    if (rivetSecWazuhLinked($ctx, $client, $dev)) {
+        rivetRmmAutoDone(['ok' => false, 'status' => 409, 'error' => 'This computer is already linked. Unlink it first.'], '', $ret);
+    }
+    $r = rivetSecApi($ctx, 'POST', ['wazuh', 'devices', $dev, 'link'], [], ['client_id' => $client, 'agent_id' => $agent]);
+    $said = 'Linked to Wazuh agent ' . $agent;
+    if ($r['ok']) {
+        // Say what that agent is, so a wrong id is noticed at once.
+        $list = rivetSecApi($ctx, 'GET', ['wazuh', 'agents'], ['client_id' => (string) $client]);
+        foreach ($list['ok'] ? (array) ($list['data']['items'] ?? []) : [] as $a) {
+            if ((string) ($a['id'] ?? '') === $agent) {
+                $said .= ': ' . (string) $a['name'] . ' (' . ((string) ($a['ip'] ?? '') !== '' ? (string) $a['ip'] : 'no address') . ')';
+            }
+        }
+    }
+    rivetRmmAutoDone($r, $said . '. If that is not this computer, unlink it under Managed agents. Findings arrive with the next sync.', $ret);
+}
+if ($action === 'wazuh_accept_rebuild') {
+    $r = rivetSecApi($ctx, 'POST', ['wazuh', 'accept_rebuild'], [], ['client_id' => $client]);
+    rivetRmmAutoDone($r, 'Accepted. ' . (int) ($r['data']['adopted'] ?? 0) . ' links taken over, ' . (int) ($r['data']['waiting'] ?? 0) . ' waiting under Hidden links. Sync now to import again.', $ret);
+}
+if ($action === 'wazuh_unlink') {
+    $dev = rivetRmmAutoInt('device_id') ?? 0;
+    $r = rivetSecApi($ctx, 'POST', ['wazuh', 'devices', $dev, 'unlink'], [], ['client_id' => $client]);
+    rivetRmmAutoDone($r, 'Unlinked. An administrator can link them again under Administration > Security connections, To confirm.', $ret);
+}
 // Company-wide connection (RivetCore rc.88): scope=global, no client. Only a super administrator may touch it; Core checks the same rule again.
 $global = rivetRmmAutoStr('scope', 10) === 'global';
 if ($global) {
