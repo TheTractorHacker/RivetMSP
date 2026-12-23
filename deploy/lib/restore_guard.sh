@@ -102,7 +102,7 @@ restore_import_sql() {
     if [[ "${EUID}" -eq 0 ]] && command_exists runuser && id nobody >/dev/null 2>&1; then
         dir="$(mktemp -d)"; register_tmpfile "${dir}"; chmod 711 "${dir}"
         install -m 0400 -o nobody "${defaults}" "${dir}/client.cnf"
-        ( cd / && runuser -u nobody -- mysql --defaults-file="${dir}/client.cnf" "${MYSQL_SANDBOX_ARGS[@]}" "${db}" ) < "${dump}"
+        ( cd / && runuser -u nobody -- mysql --defaults-file="${dir}/client.cnf" "${MYSQL_SANDBOX_ARGS[@]}" "${db}" 9>&- ) < "${dump}"
     else
         mysql --defaults-file="${defaults}" "${MYSQL_SANDBOX_ARGS[@]}" "${db}" < "${dump}"
     fi

@@ -3,12 +3,26 @@
 This file documents all notable changes made to ITFlow.
 
 ## [Unreleased]
+- **After updating, on servers that use Update App or the installed deploy tools:** they keep their old root-owned copy until you refresh it: `install-web-update.sh` again with the same options as before (recorded in `/etc/rivetmsp/web-update.conf`), or `install-trusted-tooling.sh` if you only use the backup tools. As root, run it from a fresh clone of the official repository, not from the app folder ([docs/UPDATING.md](docs/UPDATING.md#who-owns-the-application-folder)):
+  1. `d=$(mktemp -d /root/rivetmsp.XXXXXX) && git clone --depth 1 --branch vRELEASE_VERSION https://github.com/TheTractorHacker/RivetMSP.git "$d" && git -C "$d" rev-parse HEAD`
+  2. Compare the printed commit id with the one on the RELEASE_VERSION release page on GitHub. Go on only if they are the same.
+  3. `bash "$d"/deploy/install-web-update.sh --app-dir=<app folder> --web-user=www-data --passphrase-file=<file>` (or `--no-backup-confirmed` instead of the passphrase file)
+- **MySQL:** list pages such as Clients, Assets, Credentials and Network open on MySQL 8.0 and 8.4; they stopped with a database error there. The application now sets the SQL mode of its own connection to match MariaDB's.
+- **MySQL:** the database update now runs on MySQL 8.0 and 8.4 from database version 2.6.137 (26.10.53) on (it stopped part way before). On an older MySQL, or with an older database on MySQL, it refuses before anything is applied. MariaDB remains the supported database.
+- **Audit trail after an update:** an install updated from 26.10.54 or older has no audit anchor file yet. The alert now says that this is expected once, the Update page lists it as a to-do with a link, and Administration > Audit trail offers the one-time setup straight away.
+- **Scheduled backups after updating from 26.10.53 or earlier:** jobs that run from the app folder make no backup until the installed tools are refreshed. The installers now point those jobs at the root-owned copy, and Admin > Backup, Admin > Update, a notification and an e-mail say so until it is done. Backups that failed or are overdue are shown on both pages. See [docs/UPDATING.md](docs/UPDATING.md#scheduled-backups-after-an-update).
+- The repository check also looks at ACLs. Where one is set, `getfacl` (`apt install acl`) is needed to examine it.
+- **A second update from the Update page works again on Ubuntu:** files git writes for the web user are group-writable there, and the repository check refused them although only that user is in the group.
+- **Only one update runs at a time,** whether it is started from the Update page, `deploy/update.sh` or `update_cli.php`; a second one is told when the first started and does nothing. `deploy/update.sh --ignore-lock` passes a database lock left by another program.
+- **Update App no longer ends in a gateway error on servers with the helper:** PHP-FPM is reloaded shortly after the answer, one update runs at a time, and the page reports the installed version if the answer is lost.
 - **Before updating from the command line or with Update App:** the application folder has to belong to an ordinary account, normally the web user. `deploy/update.sh` and Update App now stop if it belongs to root or to an account with sudo rights ([docs/UPDATING.md](docs/UPDATING.md#who-owns-the-application-folder)).
 - Backups taken by the deploy scripts work again on servers where the Update App helper is installed.
-- The Update page finds the Update App helper after it was installed from a folder with restricted permissions; run `deploy/install-web-update.sh` again to fix an existing one.
-- **After updating, on servers that use Update App or the installed deploy tools:** they keep their old root-owned copy until you run `sudo deploy/install-web-update.sh` again (same options as before), or `sudo deploy/install-trusted-tooling.sh` if you only use the backup tools ([docs/UPDATING.md](docs/UPDATING.md#who-owns-the-application-folder)).
+- The Update page finds the Update App helper after it was installed from a folder with restricted permissions; run `install-web-update.sh` again, from a fresh clone as above, to fix an existing one.
 
 ### Changed
+- **Encryption keys:** the rewrap and the per-key use count now cover every value sealed under the key file. Run the rewrap again before retiring an old key.
+- Updated the bundled symfony/http-foundation library to 7.4.27 and Carbon to 3.16.1; CI now checks both Composer lock files for published advisories.
+- Knowledge base category lists (pages, pop-ups and the API) and the change title on the Problems list now follow the user's client access.
 - Missing off-site backups are easier to see: the notice on Admin > Backup is now a warning, and Server status shows an "Off-site copy" line. Both stay quiet when backups are marked as made outside RivetMSP.
 - Updated the bundled guzzle library to 8.8.1.
 - CSV export of software or payments for one client, and of invoices without dates, no longer fails. A ticket that does not exist or is not yours says so.

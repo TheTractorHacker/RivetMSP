@@ -18,6 +18,8 @@ if (!defined('API_VIA_ROUTER')) {
 // Includes
 require_once __DIR__ . '../../../functions.php';
 require_once __DIR__ . "../../../config.php";
+require_once __DIR__ . '/../../includes/db_sql_mode.php';
+dbUseAppSqlMode($mysqli);
 
 // JSON header
 header('Content-Type: application/json');

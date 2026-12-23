@@ -117,7 +117,7 @@ if [[ -n "${FETCH_BASE}" ]]; then
     warn "--fetch-base is for tests: the files are still checked against the pinned SHA-256 values."
 fi
 
-as_user() { local u="$1"; shift; runuser -u "${u}" -- "$@"; }
+as_user() { local u="$1"; shift; runuser -u "${u}" -- "$@" 9>&-; }
 web_php() { as_user "${WEB_USER}" "${PHP_BIN}" "${APP_DIR}/scripts/build_host_setup.php" "$@"; }
 
 confirm() {

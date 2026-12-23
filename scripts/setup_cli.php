@@ -285,6 +285,8 @@ register_shutdown_function(function () {
 });
 
 require "../config.php";
+require_once __DIR__ . '/../includes/db_sql_mode.php';
+dbUseAppSqlMode($mysqli);
 
 // The key file (RivetCore\Crypto, docs/KEY_MANAGEMENT.md): a fresh install starts on it, with the config.php key as kid k1. A restore
 // (setup with --settings-enc-key) gets the same, and deploy/restore.sh --key-file then puts the original key file over it.

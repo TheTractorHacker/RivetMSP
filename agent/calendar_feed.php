@@ -5,6 +5,8 @@
  */
 
 require_once $_SERVER['DOCUMENT_ROOT'] . '/config.php';
+require_once __DIR__ . '/../includes/db_sql_mode.php';
+dbUseAppSqlMode($mysqli);
 
 // Load the configured timezone from ITFlow settings
 $tz_row = mysqli_fetch_assoc(mysqli_query($mysqli, "SELECT config_timezone FROM settings WHERE company_id = 1 LIMIT 1"));

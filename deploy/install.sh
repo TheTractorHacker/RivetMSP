@@ -37,7 +37,7 @@ PHP_SOCK="/run/php/php${PHP_VERSION}-fpm.sock"
 # install.sh is run from inside an already-cloned checkout (see
 # provision_app_code). Both are near-universally preinstalled on Ubuntu, but
 # are listed explicitly so a minimal/container base image still works.
-REQUIRED_BASE_PACKAGES=(nginx mariadb-server redis-server certbot python3-certbot-nginx ufw fail2ban git composer openssl unattended-upgrades gettext-base rsync curl iproute2)
+REQUIRED_BASE_PACKAGES=(nginx mariadb-server redis-server certbot python3-certbot-nginx ufw fail2ban git composer openssl unattended-upgrades gettext-base rsync curl iproute2 acl)
 
 # php8.5-mysqli is not a real ondrej/php package name — mysqli/pdo_mysql
 # ship together in php8.5-mysql. php8.5-sodium does not exist either:
@@ -869,7 +869,7 @@ run_fresh_setup() {
     [[ "${NON_INTERACTIVE}" -eq 1 ]] && setup_args+=(--non-interactive)
 
     # MSP-DS-95: the passwords travel in the environment (sudo --preserve-env), never on the argv of sudo/env where /proc/PID/cmdline shows them
-    ( cd "${APP_DIR}/scripts" && export ITFLOW_DB_PASSWORD="${DB_PASSWORD}" ITFLOW_ADMIN_PASSWORD="${ADMIN_PASSWORD}" && sudo --preserve-env=ITFLOW_DB_PASSWORD,ITFLOW_ADMIN_PASSWORD -u www-data env RIVETMSP_SKIP_KEYFILE=1 php setup_cli.php "${setup_args[@]}" < /dev/null )
+    ( cd "${APP_DIR}/scripts" && export ITFLOW_DB_PASSWORD="${DB_PASSWORD}" ITFLOW_ADMIN_PASSWORD="${ADMIN_PASSWORD}" && sudo --preserve-env=ITFLOW_DB_PASSWORD,ITFLOW_ADMIN_PASSWORD -u www-data env RIVETMSP_SKIP_KEYFILE=1 php setup_cli.php "${setup_args[@]}" < /dev/null 9>&- )
     verify_setup_completed
     success "Application setup complete."
     create_key_file
@@ -930,7 +930,7 @@ run_restore_setup() {
     )
 
     # MSP-DS-95: environment, not argv
-    ( cd "${APP_DIR}/scripts" && export ITFLOW_DB_PASSWORD="${DB_PASSWORD}" ITFLOW_ADMIN_PASSWORD="${placeholder_password}" && sudo --preserve-env=ITFLOW_DB_PASSWORD,ITFLOW_ADMIN_PASSWORD -u www-data env RIVETMSP_SKIP_KEYFILE=1 php setup_cli.php "${setup_args[@]}" < /dev/null )
+    ( cd "${APP_DIR}/scripts" && export ITFLOW_DB_PASSWORD="${DB_PASSWORD}" ITFLOW_ADMIN_PASSWORD="${placeholder_password}" && sudo --preserve-env=ITFLOW_DB_PASSWORD,ITFLOW_ADMIN_PASSWORD -u www-data env RIVETMSP_SKIP_KEYFILE=1 php setup_cli.php "${setup_args[@]}" < /dev/null 9>&- )
     verify_setup_completed
     success "Placeholder setup complete."
 
@@ -957,7 +957,7 @@ run_db_migrations() {
     info "Bringing the database schema up to date (scripts/update_cli.php --update_db)..."
     local i out
     for (( i = 1; i <= 200; i++ )); do
-        if ! out="$( cd "${APP_DIR}/scripts" && sudo -u www-data php update_cli.php --update_db 2>&1 )"; then
+        if ! out="$( cd "${APP_DIR}/scripts" && sudo -u www-data php update_cli.php --update_db 2>&1 9>&- )"; then
             warn "update_cli.php --update_db failed: ${out}"
             return 1
         fi
