@@ -73,12 +73,16 @@ function rivetDumpDatabaseVersion(string $path): string
 
 /**
  * Why the dump at $path must not replace a database on the server that reports $server as SELECT VERSION(), or ''. MariaDB takes any backup.
- * Anything else takes only one the database update can bring up to date there.
+ * Anything else needs MySQL 8.0 or newer, and takes only a backup the database update can bring up to date there (same two rules as
+ * dbEngineProblemFor() in includes/db_privileges.php).
  */
 function rivetRestoreEngineRefusal(string $server, string $path): string
 {
     if (stripos($server, 'mariadb') !== false) {
         return '';
+    }
+    if (version_compare($server, '8.0', '<')) {
+        return "The database server is MySQL $server. RivetMSP needs MariaDB, or MySQL 8.0 or newer. Restore this backup on one of those.";
     }
     $version = rivetDumpDatabaseVersion($path);
     if ($version !== '' && version_compare($version, RIVET_MYSQL_OLDEST_DATABASE, '>=')) {

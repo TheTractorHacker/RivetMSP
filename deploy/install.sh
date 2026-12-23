@@ -943,7 +943,7 @@ run_restore_setup() {
     if ! "${SCRIPT_DIR}/restore.sh" --app-dir="${APP_DIR}" --backup="${RESTORE_FROM}" \
         --passphrase-file="${RESTORE_PASSPHRASE_FILE}" --confirm-restore \
         --no-pre-restore-backup-confirmed "${restore_key_args[@]}"; then
-        die "deploy/restore.sh failed (see its output above). ${APP_DIR}/config.php exists but points at a placeholder instance, not the restored one — fix the restore failure and re-run deploy/restore.sh directly against ${APP_DIR} (it no longer needs install.sh once config.php exists). If it says the database is not marked as this installation's own (on MySQL it always does), add --confirm-database=${DB_NAME}."
+        die "deploy/restore.sh failed (see its output above). ${APP_DIR}/config.php exists but points at a placeholder instance, not the restored one — fix the restore failure and re-run deploy/restore.sh directly against ${APP_DIR} (it no longer needs install.sh once config.php exists). Only if it says the database is not marked as this installation's own (on MySQL it always does), add --confirm-database=${DB_NAME}; that does not help with any other refusal."
     fi
     success "Restore onto the new instance complete."
 }
@@ -951,6 +951,21 @@ run_restore_setup() {
 # ---------------------------------------------------------------------------
 # Main
 # ---------------------------------------------------------------------------
+# check_restore_engine(): --restore-from on a server that is not MariaDB: the refusal deploy/restore.sh would make, made before this
+# instance is set up. The archive is opened the way restore.sh opens it, in a subshell whose temporary files go when it ends.
+check_restore_engine() {
+    local server why
+    server="$(mysql -u root -N -e 'SELECT VERSION()')" || die "Cannot read the database server's version. Nothing was set up for this instance."
+    [[ "${server,,}" != *mariadb* ]] || return 0
+    why="$(
+        source "${SCRIPT_DIR}/restore.sh"
+        BACKUP_FILE="${RESTORE_FROM}"; PASSPHRASE_FILE="${RESTORE_PASSPHRASE_FILE}"
+        decrypt_and_extract >&2
+        php -d memory_limit=1G "${SCRIPT_DIR}/lib/restore_guard.php" engine "${server}" "${SQL_FILE}"
+    )" || die "Cannot check ${RESTORE_FROM} against the database server. Nothing was set up for this instance."
+    [[ -z "${why}" ]] || die "${why} Nothing was set up for this instance."
+}
+
 # run_db_migrations(): bring the schema (and RivetCore's own tables) to the latest version after setup or a restore (the backup
 # may be older than this code). update_cli.php applies the pending steps; repeat until it reports the latest version or stops.
 run_db_migrations() {
@@ -981,6 +996,7 @@ main() {
     confirm_shared_snippet_move
 
     install_packages
+    [[ -z "${RESTORE_FROM}" ]] || check_restore_engine
     configure_redis
     provision_app_code
     setup_upload_dirs

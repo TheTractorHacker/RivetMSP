@@ -41,6 +41,9 @@ for server in 8.0.46-0ubuntu0.24.04.1 8.4.13; do
         [[ -z "$out" ]] && ok "MySQL $server takes $f.sql" || bad "$server $f: $out"
     done
 done
+for f in old new later; do
+    [[ "$(engine 5.7.44-log "$T/$f.sql")" == *"MySQL 8.0 or newer"* ]] && ok "MySQL 5.7 refuses $f.sql" || bad "5.7 takes $f.sql"
+done
 for server in 11.8.9-MariaDB-ubu2404 5.5.5-10.6.18-MariaDB-log; do
     [[ -z "$(engine "$server" "$T/old.sql")$(engine "$server" "$T/none.sql")" ]] && ok "$server takes any backup" || bad "$server refused"
 done

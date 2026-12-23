@@ -606,7 +606,7 @@ set_tooling_modes() {
 # end. A process started by the one holding it (web-update.sh -> update.sh) keeps it.
 take_update_lock() {
     local app="$1" run="${2:-/run}" key lock note since start
-    command -v flock >/dev/null 2>&1 || return 0
+    command -v flock >/dev/null 2>&1 || die "flock is needed to run one root update or restore at a time (package util-linux). Nothing was done."
     key="$(printf '%s' "$(realpath -- "${app}")" | sha256sum | cut -c1-16)"
     lock="${run}/rivetmsp-update-${key}.lock"; note="${run}/rivetmsp-update-${key}.running"
     [[ "$(readlink /proc/self/fd/9 2>/dev/null)" == "${lock}" ]] && return 0

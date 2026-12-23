@@ -85,4 +85,23 @@ o="$( ( source "$ROOT/deploy/restore.sh"; set +e; APP_DIR="$g/app" EXTRACT_DIR="
 u="$g/app/uploads"
 [[ "$o" != *MISSING* && "$o" == *"uploads/ restored"* ]] && ok "uploads/ and kb/ guards are there after every step" || bad "guards: $o"
 [[ ! -e "$u/kb/7" && -f "$u/kb/8/new.pdf" && -f "$u/kb/1/a.pdf" && ! -e "$u/clients/.htaccess" ]] && ok "old files, links, other .htaccess files and folders in the way are removed" || bad "cleanup: $(find "$u" | sort)"
+echo "-- install --restore-from on a server that is not MariaDB"
+mkdir -p "$T/c/src/uploads"; echo 'pass' > "$T/c/pp"; chmod 600 "$T/c/pp"
+archive() {   # $1: database version in the dump
+    printf 'INSERT INTO `settings` (`company_id`, `config_current_database_version`) VALUES (1, %s);\n' "'$1'" > "$T/c/src/backup.sql"
+    tar -czf "$T/c/a.tgz" -C "$T/c/src" backup.sql
+    openssl enc -aes-256-cbc -pbkdf2 -iter 600000 -salt -in "$T/c/a.tgz" -out "$T/c/a.enc" -pass file:"$T/c/pp"
+}
+check() {   # $1: what the server says it is
+    run "SCRIPT_DIR=\"$ROOT/deploy\"; eval \"\$(sed -n '/^check_restore_engine() {/,/^}/p' \"$ROOT/deploy/install.sh\")\"; mysql() { echo '$1'; }
+        RESTORE_FROM=\"$T/c/a.enc\"; RESTORE_PASSPHRASE_FILE=\"$T/c/pp\"; check_restore_engine; echo WENT-ON"
+}
+archive 2.6.136
+o="$(check 8.4.0)"; [[ "$o" == *"2.6.136"*"Nothing was set up"* && "$o" != *WENT-ON* ]] && ok "an old backup is refused on MySQL before the instance is set up" || bad "old: $o"
+o="$(check 11.8.0-MariaDB)"; [[ "$o" == *WENT-ON* ]] && ok "MariaDB takes it" || bad "mariadb: $o"
+archive 2.6.153
+o="$(check 8.4.0)"; [[ "$o" == *WENT-ON* ]] && ok "a new enough backup goes on" || bad "new: $o"
+o="$(check 5.7.44)"; [[ "$o" == *"8.0 or newer"* && "$o" != *WENT-ON* ]] && ok "MySQL 5.7 is refused" || bad "5.7: $o"
+a="$(grep -n '|| check_restore_engine' "$ROOT/deploy/install.sh" | cut -d: -f1)"; b="$(grep -n '^    provision_database$' "$ROOT/deploy/install.sh" | cut -d: -f1)"
+[[ -n "$a" && -n "$b" && "$a" -lt "$b" ]] && ok "the installer checks before it creates the database" || bad "order: $a $b"
 exit $fail
