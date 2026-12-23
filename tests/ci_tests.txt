@@ -418,6 +418,7 @@ tests/security_wazuh_status_scratch.php
 tests/ticket_change_client_contacts.php
 tests/update_fpm_unit.sh
 tests/rmm_alert_text_followups.php
+tests/msp_update_owner_unprivileged.sh
 tests/restore_upload_guard.php
 tests/restore_wizard_refuses.sh
 tests/restore_wizard_passphrase.sh

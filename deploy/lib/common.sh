@@ -450,7 +450,8 @@ rivetmsp_web_user() {
 }
 
 # _rivetmsp_user_privileged <user>: true when the account is root-equivalent: member of sudo/admin/wheel/docker/lxd/root, or listed in sudoers
-# (`sudo -n -l -U user` prints "may run the following commands"). Application code must never run as such an account.
+# (`sudo -n -l -U user` prints "may run the following commands") with anything besides this product's own Update App rule, which
+# deploy/install-web-update.sh gives the web user. Application code must never run as such an account.
 _rivetmsp_user_privileged() {
     local u="$1" g out
     # test hook (only with RIVETMSP_TRUST_TEST_NONROOT=1 and a non-root caller): lets a test use its own, possibly sudo-capable, account
@@ -459,10 +460,74 @@ _rivetmsp_user_privileged() {
         case "${g}" in sudo|admin|wheel|docker|lxd|root) return 0 ;; esac
     done
     if command -v sudo >/dev/null 2>&1; then
-        out="$(sudo -n -l -U "${u}" 2>&1 || true)"
-        [[ "${out}" == *"may run the following commands"* ]] && return 0
+        local rc=0
+        out="$(LC_ALL=C sudo -n -l -U "${u}" 2>&1)" || rc=$?
+        if [[ "${out}" == *"may run the following commands"* ]]; then
+            _rivetmsp_only_update_rule "${out}" || return 0
+        elif (( rc != 0 )); then
+            return 0   # the rules could not be read
+        fi
     fi
     return 1
+}
+
+# _rivetmsp_only_update_rule <sudo -l output>: true when every rule listed after "may run the following commands" is exactly the root-owned
+# Update App helper: the current rule, or the one released up to v26.10.53 (the helper, and the helper with --branch=*, on one line).
+# Anything else, including a line in a format not recognised here, is false.
+_rivetmsp_only_update_rule() {
+    local line seen=0 found=0 helper='/usr/local/lib/rivetmsp-deploy/web-update\.sh' re
+    re="^[[:space:]]*\(root\)[[:space:]]+NOPASSWD:[[:space:]]+${helper}(,[[:space:]]+${helper}[[:space:]]+--branch\\\\?=\\*)?[[:space:]]*$"
+    while IFS= read -r line; do
+        if (( ! seen )); then
+            [[ "${line}" == *"may run the following commands"* ]] && seen=1
+            continue
+        fi
+        [[ "${line}" =~ ^[[:space:]]*$ ]] && continue
+        [[ "${line}" =~ $re ]] || return 1
+        found=1
+    done <<< "$1"
+    (( found ))
+}
+
+# web_update_rule_text <web user> <helper folder>: the sudo rule deploy/install-web-update.sh installs. No environment passing: env_reset is
+# forced for the command and SETENV is off. A command with no argument list allows any arguments (the helper validates its one optional
+# --branch=<name>); sudo-rs and newer sudo reject the old `web-update.sh --branch=*` wildcard form.
+web_update_rule_text() {
+    printf 'Defaults!%s/web-update.sh env_reset, !setenv\n%s ALL=(root) NOPASSWD: %s/web-update.sh\n' "$2" "$1" "$2"
+}
+
+# replace_released_web_rule <rule file> <helper folder>: rewrite a rule file that holds exactly the text released up to v26.10.53 into the
+# current one. Any other content is left alone, and the old file stays whenever the new one cannot be checked or put in place.
+replace_released_web_rule() {
+    local rule="$1" dest="$2" have user tmp
+    [[ -f "${rule}" && ! -L "${rule}" ]] || return 0
+    have="$(cat -- "${rule}"; printf x)"; have="${have%x}"
+    user="${have%% *}"
+    [[ "${user}" =~ ^[a-z_][a-z0-9_-]{0,31}$ ]] || return 0
+    [[ "${have}" == "${user} ALL=(root) NOPASSWD: ${dest}/web-update.sh, ${dest}/web-update.sh --branch=*"$'\n' ]] || return 0
+    # a name with a dot is not read by sudo, so the half-written file is never live
+    tmp="$(mktemp "$(dirname "${rule}")/.rivetmsp-rule.XXXXXX")" || { warn "Could not replace the old Update App rule; it was kept."; return 0; }
+    if web_update_rule_text "${user}" "${dest}" > "${tmp}" && chmod 0440 "${tmp}" && visudo -cf "${tmp}" >/dev/null && mv -fT "${tmp}" "${rule}"; then
+        info "Replaced the old Update App sudo rule with the current one."
+    else
+        rm -f "${tmp}"
+        warn "Could not replace the old Update App rule; it was kept."
+    fi
+}
+
+# set_tooling_modes <root-owned copy of deploy/>: explicit modes, whatever the app tree had. The web user must be able to enter the folder (the
+# Update page looks for the helper there) and can change nothing in it.
+set_tooling_modes() {
+    chmod -R u=rwX,go=rX "$1"
+}
+
+# require_unprivileged_owner <user>: update_cli.php and composer load config.php and other files of the application, which the web user can
+# write. They run as the owner of the code, so that account must be neither root nor root-equivalent.
+require_unprivileged_owner() {
+    local u="${1:?owner}" uid
+    uid="$(id -u "${u}" 2>/dev/null)" || die "The code owner '${u}' is not a user account on this server."
+    if [[ "${u}" != "root" && "${uid}" != "0" ]] && ! _rivetmsp_user_privileged "${u}"; then return 0; fi
+    die "Refusing to update: the application files are owned by '${u}', which is root or has sudo rights, and the update would run application code as that account. See \"Who owns the application folder\" in docs/UPDATING.md for what to do."
 }
 
 # write_web_user_conf <user>: install-time half of rivetmsp_web_user (root only): /etc/rivetmsp/web-user.conf, root:root 0644.

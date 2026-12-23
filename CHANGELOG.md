@@ -3,6 +3,10 @@
 This file documents all notable changes made to ITFlow.
 
 ## [Unreleased]
+- **Before updating from the command line or with Update App:** the application folder has to belong to an ordinary account, normally the web user. `deploy/update.sh` and Update App now stop if it belongs to root or to an account with sudo rights ([docs/UPDATING.md](docs/UPDATING.md#who-owns-the-application-folder)).
+- Backups taken by the deploy scripts work again on servers where the Update App helper is installed.
+- The Update page finds the Update App helper after it was installed from a folder with restricted permissions; run `deploy/install-web-update.sh` again to fix an existing one.
+- **After updating, on servers that use Update App or the installed deploy tools:** they keep their old root-owned copy until you run `sudo deploy/install-web-update.sh` again (same options as before), or `sudo deploy/install-trusted-tooling.sh` if you only use the backup tools ([docs/UPDATING.md](docs/UPDATING.md#who-owns-the-application-folder)).
 
 ### Changed
 - Restore: stricter checks on backup files. Update before restoring a backup you did not make yourself.
