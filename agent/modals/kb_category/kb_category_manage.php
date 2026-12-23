@@ -1,8 +1,11 @@
 <?php
 
 require_once '../../../includes/modal_header.php';
+require_once dirname(__DIR__, 3) . '/includes/search_scope.php';
+// Company-wide categories and those of the caller's own clients.
+$kb_category_scope = searchClientScope((string) $client_access_string, (bool) $session_is_admin, 'kb_category_client_id', true);
 
-$sql_categories = mysqli_query($mysqli, "SELECT * FROM kb_categories WHERE kb_category_archived_at IS NULL ORDER BY kb_category_name ASC");
+$sql_categories = mysqli_query($mysqli, "SELECT * FROM kb_categories WHERE kb_category_archived_at IS NULL $kb_category_scope ORDER BY kb_category_name ASC");
 
 ob_start();
 

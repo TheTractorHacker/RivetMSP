@@ -434,3 +434,4 @@ tests/msp_db_schema_helpers.php
 tests/msp_db_sql_mode.php
 tests/msp_key_retire.php
 tests/msp_crypto_registry_complete.php
+tests/msp_client_scope_lists.php
