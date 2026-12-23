@@ -316,7 +316,8 @@ warn_units_from_app() {
 # drop-ins are kept. Anything else that runs those scripts is named, not edited. Returns 1 when a unit needs it but no web user is recorded
 # (the script would then refuse to report or read the database).
 repoint_backup_units() {
-    local dest="$1" have_user="$2" dir="/etc/systemd/system" f old new changed=0 apps=" "
+    local dest="$1" have_user="$2" dir="/etc/systemd/system" f old new changed=0 apps=" " web="" other=" " target owner group
+    [[ "${have_user}" != 1 ]] || web="$(rivetmsp_web_user "" 2>/dev/null)" || web=""
     if [[ "${RIVETMSP_TRUST_TEST_NONROOT:-}" == "1" && "${EUID}" -ne 0 ]]; then dir="${RIVETMSP_UNIT_DIR:-${dir}}"; fi
     local shape='^ExecStart=/usr/bin/env bash (/[^[:space:]]+)/deploy/(backup|restore_drill)\.sh([[:space:]]|$)'
     for f in "${dir}"/rivetmsp-backup-*.service "${dir}"/rivetmsp-restore-drill-*.service "${dir}"/itflow-backup*.service "${dir}"/itflow-restore-drill*.service; do
@@ -328,6 +329,18 @@ repoint_backup_units() {
         if [[ "${have_user}" != 1 ]]; then
             warn "${f} still runs a script from the application folder. NOT changed: no web user is recorded. Run this installer again with --web-user=www-data (the account PHP runs as)."
             return 1
+        fi
+        # The root-owned tools serve one web account per server. A job for an installation that belongs to another account would run its
+        # code as the wrong user, so it is left alone and named; that installation keeps warning that no backup is made.
+        target="$(sed -n -E "s/.*--app-dir=[\"']?([^\"' ]+).*/\1/p" <<< "${old}")"
+        [[ -n "${target}" ]] || target="$(sed -n -E "s#${shape}.*#\1#p" <<< "${old}")"
+        if [[ -n "${web}" && -f "${target}/config.php" ]]; then
+            read -r owner group < <(stat -L -c '%U %G' -- "${target}/config.php")
+            if [[ "${owner}" != "${web}" && "${owner}" != "root" && "${group}" != "$(id -gn -- "${web}" 2>/dev/null)" ]]; then
+                warn "${f} NOT changed: ${target}/config.php belongs to ${owner}, but the recorded web user is ${web}. The installed tools serve one web account per server: run both installations as the same account, then run this installer again."
+                other+="${f} "
+                continue
+            fi
         fi
         sed -i -E "s#${shape}#ExecStart=/usr/bin/env bash ${dest}/\2.sh\3#" "${f}"
         new="$(grep '^ExecStart=' "${f}" | head -n 1)"
@@ -344,7 +357,7 @@ repoint_backup_units() {
     # for RivetMSP folders, so another product's jobs on the same server are not mentioned.
     local s app left=""
     for f in "${dir}"/*.service "${dir}"/*.service.d/*.conf; do
-        [[ -f "${f}" ]] || continue
+        [[ -f "${f}" && "${other}" != *" ${f} "* ]] || continue
         while IFS= read -r s; do
             [[ "${s}" == */deploy/*.sh && "${s}" != "${dest}/"* ]] || continue
             app="${s%/deploy/*}"

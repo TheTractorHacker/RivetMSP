@@ -42,4 +42,15 @@ w() { bash -c "source '$ROOT/deploy/lib/common.sh'; warn_units_from_app '$1'" 2>
 [[ -z "$(w /var/www/other)" ]] && ok "no warning for an app with no such unit" || bad "false warning"
 grep -q 'warn_units_from_app "${APP_DIR}"' "$ROOT/deploy/update.sh" && ok "update.sh calls it" || bad "update.sh does not call it"
 grep -q 'repoint_backup_units' "$ROOT/deploy/install-web-update.sh" && ok "install-web-update.sh repoints too" || bad "install-web-update.sh does not"
+# Another installation that runs as another account: its job is not repointed, it is named, and the reason is given.
+B="$T/appb"; mkdir -p "$B"; echo '<?php' > "$B/config.php"
+bunit() { printf '[Unit]\nDescription=RivetMSP encrypted backup (%s)\n[Service]\nUser=root\nExecStart=/usr/bin/env bash %s/deploy/backup.sh --app-dir=%s --passphrase-file=/etc/itflow/backup-passphrase\n' "$B" "$B" "$B"; }
+bunit > "$T/units/rivetmsp-backup-b.service"; before="$(cat "$T/units/rivetmsp-backup-b.service")"
+out="$(install_tools --web-user=www-data)"; rc=$?
+[[ $rc -eq 0 && "$(cat "$T/units/rivetmsp-backup-b.service")" == "${before}" ]] && ok "a job of an installation owned by another account is left alone" || bad "other account's job changed (rc=$rc): ${out}"
+[[ "${out}" == *"rivetmsp-backup-b.service"*"config.php"*"$(id -un)"*"www-data"* ]] && ok "it is named, with both accounts" || bad "not explained: ${out}"
+[[ "${out}" != *"did not write these lines: $T/units/rivetmsp-backup-b.service"* ]] && ok "and not reported a second time as a foreign job" || bad "reported twice: ${out}"
+grep -qF "bash ${D}/backup.sh" "$T/units/itflow-backup.service" && ok "this installation's jobs are still repointed" || bad "own job not repointed"
+out="$(install_tools --web-user="$(id -un)")"; grep -qF "bash ${D}/backup.sh --app-dir=$B" "$T/units/rivetmsp-backup-b.service" && ok "repointed once the recorded account owns it" || bad "not repointed for its own account: ${out}"
+
 exit $fail

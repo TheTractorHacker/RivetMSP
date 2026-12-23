@@ -3,6 +3,7 @@
 This file documents all notable changes made to ITFlow.
 
 ## [Unreleased]
+- **Backup jobs of a second installation:** the installers no longer repoint a job whose `config.php` belongs to another account than the recorded web user; they name it instead.
 - **Remember me and two-factor:** a remember-me cookie alone no longer signs in an account that has two-factor, unless "Allow remember-me to skip two-factor" is on (Admin > Security). Such users type their password again; those without administrator or vault access are still not asked for the code.
 - **After updating, on servers that use Update App or the installed deploy tools:** they keep their old root-owned copy until you refresh it: `install-web-update.sh` again with the same options as before (recorded in `/etc/rivetmsp/web-update.conf`), or `install-trusted-tooling.sh` if you only use the backup tools. As root, run it from a fresh clone of the official repository, not from the app folder ([docs/UPDATING.md](docs/UPDATING.md#who-owns-the-application-folder)):
   1. `d=$(mktemp -d /root/rivetmsp.XXXXXX) && git clone --depth 1 --branch vRELEASE_VERSION https://github.com/TheTractorHacker/RivetMSP.git "$d" && git -C "$d" rev-parse HEAD`
