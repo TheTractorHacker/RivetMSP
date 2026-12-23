@@ -28,6 +28,8 @@ $backup_passphrase_ready = strlen((string) $config_backup_passphrase) >= 16;
 $backup_ready = $backup_passphrase_ready;
 ?>
 
+<?php require_once __DIR__ . '/../includes/backup_warning.php'; echo backupWarningHtml($mysqli, dirname(__DIR__)); ?>
+
 <?php if (!$backup_passphrase_ready): ?>
 <div class="alert alert-danger" role="alert">
     <i class="fas fa-exclamation-triangle me-2"></i><strong>Backups are turned off until a backup passphrase is set.</strong>

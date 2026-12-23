@@ -4,6 +4,7 @@ require_once "includes/inc_all_admin.php";
 require_once "../includes/database_version.php";
 require_once "../includes/update_checks.php";
 require_once "../includes/core_migrations.php";
+require_once "../includes/backup_warning.php";
 
 $updates = fetchUpdates();
 
@@ -151,6 +152,8 @@ $render_check = static function (array $chk) use ($h, $pill, $check_kind, $check
             </div>
         </div>
     </div>
+
+    <?= backupWarningHtml($mysqli, dirname(__DIR__)) ?>
 
     <section class="card card-dark mb-3 upd-hero upd-hero-<?= $h($status[0]) ?>" id="update-status" aria-labelledby="upd-status-title" data-upd-state="<?= $h($status[0]) ?>">
         <div class="card-body">

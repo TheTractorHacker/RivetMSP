@@ -3,6 +3,7 @@
 This file documents all notable changes made to ITFlow.
 
 ## [Unreleased]
+- **Scheduled backups after updating from 26.10.53 or earlier:** jobs that run from the app folder make no backup until the installed tools are refreshed. The installers now point those jobs at the root-owned copy, and Admin > Backup, Admin > Update, a notification and an e-mail say so until it is done. Backups that failed or are overdue are shown on both pages. See [docs/UPDATING.md](docs/UPDATING.md#scheduled-backups-after-an-update).
 - The repository check also looks at ACLs. Where one is set, `getfacl` (`apt install acl`) is needed to examine it.
 - **A second update from the Update page works again on Ubuntu:** files git writes for the web user are group-writable there, and the repository check refused them although only that user is in the group.
 - **Only one update runs at a time,** whether it is started from the Update page, `deploy/update.sh` or `update_cli.php`; a second one is told when the first started and does nothing. `deploy/update.sh --ignore-lock` passes a database lock left by another program.

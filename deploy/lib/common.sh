@@ -289,6 +289,86 @@ apply_real_ip_block() {
     rm -f "${tmp}"
 }
 
+# _unit_scripts <file>: the backup and restore-drill scripts a unit or cron file runs (commented lines ignored).
+_unit_scripts() { sed -E '/^[[:space:]]*#/d' -- "$1" 2>/dev/null | grep -oE '/[^[:space:]"'\'']*/(backup|restore_drill)\.sh' || true; }
+
+# units_from_app_folder <app dir>: unit, drop-in and /etc/cron.d files that run a backup script of this installation from its own folder.
+units_from_app_folder() {
+    local app="${1%/}" dir="/etc/systemd/system" cron="/etc/cron.d" f
+    if [[ "${RIVETMSP_TRUST_TEST_NONROOT:-}" == "1" && "${EUID}" -ne 0 ]]; then dir="${RIVETMSP_UNIT_DIR:-${dir}}"; cron="${RIVETMSP_CRON_DIR:-/nonexistent}"; fi
+    for f in "${dir}"/*.service "${dir}"/*.service.d/*.conf "${cron}"/*; do
+        [[ -f "${f}" ]] || continue
+        if _unit_scripts "${f}" | grep -qF -e "${app}/deploy/"; then printf '%s\n' "${f}"; fi
+    done
+}
+
+# warn_units_from_app <app dir>: the last thing update.sh says when a scheduled backup would not run.
+warn_units_from_app() {
+    local found
+    found="$(units_from_app_folder "$1")"
+    [[ -n "${found}" ]] || return 0
+    warn "SCHEDULED BACKUPS WILL NOT RUN: these still run a backup script from the application folder: $(printf '%s' "${found}" | tr '\n' ' ')"
+    warn "Refresh the installed tools now: docs/UPDATING.md, \"Scheduled backups after an update\"."
+}
+
+# repoint_backup_units <tooling folder> <1: a web user is on record>: point the backup and restore-drill units THIS product installed
+# (name, RivetMSP description and the shipped ExecStart form) at the root-owned copy. Only that one path changes: options, other lines and
+# drop-ins are kept. Anything else that runs those scripts is named, not edited. Returns 1 when a unit needs it but no web user is recorded
+# (the script would then refuse to report or read the database).
+repoint_backup_units() {
+    local dest="$1" have_user="$2" dir="/etc/systemd/system" f old new changed=0 apps=" "
+    if [[ "${RIVETMSP_TRUST_TEST_NONROOT:-}" == "1" && "${EUID}" -ne 0 ]]; then dir="${RIVETMSP_UNIT_DIR:-${dir}}"; fi
+    local shape='^ExecStart=/usr/bin/env bash (/[^[:space:]]+)/deploy/(backup|restore_drill)\.sh([[:space:]]|$)'
+    for f in "${dir}"/rivetmsp-backup-*.service "${dir}"/rivetmsp-restore-drill-*.service "${dir}"/itflow-backup*.service "${dir}"/itflow-restore-drill*.service; do
+        [[ -f "${f}" && ! -L "${f}" ]] || continue
+        grep -q '^Description=RivetMSP ' "${f}" || continue
+        old="$(grep -E "${shape}" "${f}" | head -n 1)" || continue
+        [[ -n "${old}" ]] || continue
+        [[ "${old}" =~ ${shape} && "${BASH_REMATCH[1]}" != "${dest}" ]] && apps+="${BASH_REMATCH[1]} "
+        if [[ "${have_user}" != 1 ]]; then
+            warn "${f} still runs a script from the application folder. NOT changed: no web user is recorded. Run this installer again with --web-user=www-data (the account PHP runs as)."
+            return 1
+        fi
+        sed -i -E "s#${shape}#ExecStart=/usr/bin/env bash ${dest}/\2.sh\3#" "${f}"
+        new="$(grep '^ExecStart=' "${f}" | head -n 1)"
+        info "Repointed ${f}"
+        info "  was: ${old}"
+        info "  now: ${new}"
+        changed=1
+    done
+    if (( changed )) && [[ "${EUID}" -eq 0 ]] && command -v systemctl >/dev/null 2>&1; then
+        systemctl daemon-reload
+        info "Reloaded systemd."
+    fi
+    # What is left was not installed by this product, or a drop-in overrides the command: named for the administrator, not edited. Only
+    # for RivetMSP folders, so another product's jobs on the same server are not mentioned.
+    local s app left=""
+    for f in "${dir}"/*.service "${dir}"/*.service.d/*.conf; do
+        [[ -f "${f}" ]] || continue
+        while IFS= read -r s; do
+            [[ "${s}" == */deploy/*.sh && "${s}" != "${dest}/"* ]] || continue
+            app="${s%/deploy/*}"
+            [[ "${apps}" == *" ${app} "* || -d "${app}/src/Recovery" ]] || continue
+            left+="${f} "
+            break
+        done < <(_unit_scripts "${f}")
+    done
+    [[ -z "${left}" ]] || warn "Not changed, because this product did not write these lines: ${left}- change the script path to ${dest}/ by hand."
+    return 0
+}
+
+# report_refused_backup <app dir> <message>: record a refused run so the application shows and mails it. Installs up to v26.10.53 have no
+# web-user record yet; www-data, when it is an ordinary account, is then used for this report only. It can already change that code, so
+# running it as www-data gives nothing away.
+report_refused_backup() {
+    local app="$1" msg="$2" user
+    user="$(rivetmsp_web_user "${app}" 2>/dev/null)" || user=""
+    if [[ -z "${user}" ]] && id www-data >/dev/null 2>&1 && ! _rivetmsp_user_privileged www-data; then user=www-data; fi
+    [[ -n "${user}" ]] || return 0
+    local -a cmd=("${PHP_BIN:-php}" "${app}/deploy/lib/backup_status.php" --app-dir="${app}" --ok=0 --started="$(date +%s)" --error="${msg}")
+    if _rivetmsp_root_mode; then ( cd / && as_web_user "${user}" "${cmd[@]}" ); else ( cd / && "${cmd[@]}" ); fi
+}
+
 # require_trusted_tooling <calling-script>: refuse to run privileged tooling (backup, restore, restore drill, update) from a tree the web
 # user can write, because that user could replace common.sh or the script itself and become root at the next timer run. The refusal is
 # loud: non-zero exit, a syslog entry, and (best effort, as the web user) a failed-backup report the application shows to administrators.
@@ -305,11 +385,11 @@ require_trusted_tooling() {
                 warn "Running although the tooling is not root-protected (${why}); RIVETMSP_ALLOW_UNTRUSTED_TOOLING=1 was set."
                 return 0
             fi
-            msg="Refusing to run as root from a tree the web user can modify (${why}). Run: sudo deploy/install-trusted-tooling.sh, then use /usr/local/lib/rivetmsp-deploy/$(basename "${caller:-backup.sh}") and point the systemd units there."
+            msg="Refusing to run as root from a tree the web user can modify (${why}). Refresh the installed tools from a fresh download: docs/UPDATING.md, \"Scheduled backups after an update\". That installer points the scheduled jobs at /usr/local/lib/rivetmsp-deploy."
             logger -t rivetmsp-deploy -p user.crit "${msg}" 2>/dev/null || true
             if [[ -n "${APP_DIR:-}" && -f "${APP_DIR}/deploy/lib/backup_status.php" ]]; then
                 # subshell: with no resolvable web user run_app_php dies, and that must not pre-empt the refusal below
-                ( run_app_php "${APP_DIR}" "${APP_DIR}/deploy/lib/backup_status.php" --app-dir="${APP_DIR}" --ok=0 --started="$(date +%s)" --error="${msg}" ) >/dev/null 2>&1 || true
+                ( report_refused_backup "${APP_DIR}" "${msg}" ) >/dev/null 2>&1 || true
             fi
             die "${msg}"
         fi
