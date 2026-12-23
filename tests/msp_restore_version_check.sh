@@ -62,6 +62,13 @@ gate 2.6.100 0 0001_a 0002_b; [[ "$out" == $'R:\nW:' ]] && ok "wizard: the same 
 gate 2.6.99 0 0001_a; [[ "$out" == R:$'\n'W:*older*"php update_cli.php --update_db"* ]] && ok "wizard: an older backup goes on with the update command" || bad "wizard older: $out"
 gate 2.6.101 1 0001_a 0002_b; [[ "$out" == R:*newer*2.6.101*2.6.100*"beta branch"* ]] && ok "wizard: a newer backup is refused, override or not" || bad "wizard newer: $out"
 gate "" 0; [[ "$out" == R:*"cannot be compared"* ]] && ok "wizard: no readable version is refused" || bad "wizard unknown: $out"
+# the installed code's Core migration list cannot be read: the override question says that
+mv "$A/vendor/autoload.php" "$A/vendor/autoload.off"
+dump "$T/d.sql" cli 2.6.100 0001_a; run "$T/d.sql"
+[[ $rc -eq 20 && "$out" == *"list of RivetCore migrations cannot be read"*--restore-even-if-version-unknown* ]] && untouched && ok "restore.sh says the Core migration list cannot be read" || bad "core list: $rc $out"
+out="$(php -r 'require $argv[1] . "/deploy/lib/backup_version.php"; echo backupVersionGate($argv[3], $argv[2], false)["refusal"];' "$ROOT" "$A" "$T/d.sql" 2>&1)"
+[[ "$out" == *"list of RivetCore migrations cannot be read"*"Restore even if the version is unknown"* ]] && ok "wizard says the Core migration list cannot be read" || bad "wizard core list: $out"
+mv "$A/vendor/autoload.off" "$A/vendor/autoload.php"
 gate "" 1; [[ "$out" == R:$'\n'W:*"--update_db"* ]] && ok "wizard: the box restores it" || bad "wizard override: $out"
 bash "$ROOT/deploy/restore.sh" --help 2>&1 | grep -q -- --restore-even-if-version-unknown && ok "restore.sh --help names the override" || bad "help"
 exit $fail

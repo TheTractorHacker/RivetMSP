@@ -7,7 +7,7 @@
  *
  *   php backup_version.php <dump.sql> <app-dir>/includes/database_version.php   (installed Core migration ids on stdin, one per line)
  *
- * Prints three lines: verdict (newer|older|same|unknown), the backup's version, what the installed code supports.
+ * Prints verdict (newer|older|same|unknown), the backup's version, what the installed code supports and, for unknown, what could not be read.
  */
 
 require_once __DIR__ . '/restore_guard.php';   // rivetDumpDatabaseVersion()
@@ -45,7 +45,7 @@ function backupVersionOfCode(string $file): string
 
 /**
  * @param list<string> $codeCore ids the installed rivet-core knows; empty when that list could not be read
- * @return array{verdict: string, backup: string, code: string}
+ * @return array{verdict: string, backup: string, code: string, why: string}
  */
 function backupVersionCompare(string $dump, string $versionFile, array $codeCore): array
 {
@@ -60,11 +60,18 @@ function backupVersionCompare(string $dump, string $versionFile, array $codeCore
     } else {
         $verdict = version_compare($db, $code, '<') || array_diff($codeCore, $core) !== [] ? 'older' : 'same';
     }
+    $why = '';
+    if ($verdict === 'unknown') {
+        $why = $db === '' ? "the backup's database version cannot be read"
+            : ($code === '' ? "the installed code's database version cannot be read"
+                : "the installed code's list of RivetCore migrations cannot be read (check vendor/), so the backup's migrations cannot be checked");
+    }
 
     return [
         'verdict' => $verdict,
         'backup' => 'database version ' . ($db ?: 'unreadable') . ($unknownCore === [] ? '' : ', Core migration(s) ' . implode(' ', $unknownCore)),
         'code' => 'database version ' . ($code ?: 'unreadable') . ($codeCore === [] ? ', Core migration list unreadable' : ''),
+        'why' => $why,
     ];
 }
 
@@ -84,10 +91,10 @@ function backupVersionGate(string $dump, string $appDir, bool $unknownOk): array
     $v = backupVersionCompare($dump, $appDir . '/includes/database_version.php', $codeCore);
     $both = "Backup: {$v['backup']}. Installed code: {$v['code']}.";
     if ($v['verdict'] === 'newer') {
-        return ['refusal' => "this backup is newer than the installed code. $both Install the beta branch, or a newer release, then restore again.", 'warning' => ''];
+        return ['refusal' => "this backup is newer than the installed code. $both There is no override, because older code does not work with a newer database. Install the beta branch, or a newer release, then restore again.", 'warning' => ''];
     }
     if ($v['verdict'] === 'unknown' && !$unknownOk) {
-        return ['refusal' => "the version cannot be compared. $both If you know this backup is not newer than the installed code, tick \"Restore even if the version is unknown\" and send it again.", 'warning' => ''];
+        return ['refusal' => "the version cannot be compared, because {$v['why']}. $both It is refused because a backup newer than the code would not work here, and that cannot be ruled out. To override, if you know this backup is not newer, tick \"Restore even if the version is unknown\" and send it again.", 'warning' => ''];
     }
     if ($v['verdict'] === 'same') {
         return ['refusal' => '', 'warning' => ''];

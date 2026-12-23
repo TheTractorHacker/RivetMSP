@@ -33,4 +33,41 @@ preg_match('/csrf_token=([A-Za-z0-9%_-]{16,})/', $page, $t) || preg_match('/csrf
 scratchHttp($app, 'GET', '/admin/post.php?update_db&csrf_token=' . ($t[1] ?? '') . '&no_backup=1', null, 'ada', '127.0.0.1', ["Referer: {$app['base']}/admin/update.php"]);
 [, , $after] = scratchHttp($app, 'GET', '/admin/update.php', null, 'ada');
 $ok('the Update Database button is refused with both versions and does nothing', str_contains($after, "database version $newer") && str_contains($after, "supports $code") && $version() === $newer);
+// --update --update_db in one run: a newer database must not stop the pull that brings the newer code. A small repository stands in for the
+// release: only the two files the updater reads are tracked. (The app copy is hard linked, so a file is removed before it is written.)
+$git = static function (string $in, string $args): void {
+    exec('git -C ' . escapeshellarg($in) . ' -c user.name=t -c user.email=t@example.test ' . $args . ' 2>&1', $o, $rc);
+    if ($rc !== 0) { throw new RuntimeException("git $args: " . implode("\n", $o)); }
+};
+$write = static function (string $file, string $text): void { @unlink($file); file_put_contents($file, $text); };
+$release = static fn (string $to): string => "<?php\nDEFINE(\"LATEST_DATABASE_VERSION\", \"$to\");\n";
+$upstream = sys_get_temp_dir() . '/upstream_' . bin2hex(random_bytes(4));
+register_shutdown_function(static fn () => exec('rm -rf -- ' . escapeshellarg($upstream)));
+$write("$dir/includes/database_version.php", $release($code));
+$write("$dir/composer.json", (string) file_get_contents("$dir/composer.json"));
+$git($dir, 'init -q -b master');
+$git($dir, 'add includes/database_version.php composer.json');
+$git($dir, 'commit -qm installed');
+exec('git clone -q ' . escapeshellarg($dir) . ' ' . escapeshellarg($upstream));
+$git($dir, 'remote add fork ' . escapeshellarg($upstream));
+$publish = static function (string $to) use ($upstream, $git, $release): void {
+    file_put_contents("$upstream/includes/database_version.php", $release($to));
+    $git($upstream, 'commit -qam ' . escapeshellarg("release $to"));
+};
+$both = static function () use ($dir): array {
+    $o = []; $rc = 0;
+    exec('cd ' . escapeshellarg("$dir/scripts") . ' && ' . escapeshellarg(PHP_BINARY) . ' update_cli.php --update --update_db 2>&1', $o, $rc);
+    return [$rc, implode("\n", $o)];
+};
+$installed = static fn (): string => (string) file_get_contents("$dir/includes/database_version.php");
+
+$publish('98.0.0');
+$set($newer);
+[$rc, $out] = $both();
+$ok("--update --update_db pulls first, then refuses a database still newer [$rc]", $rc === 3 && str_contains($installed(), '98.0.0')
+    && str_contains($out, "database version $newer") && str_contains($out, 'supports 98.0.0') && $version() === $newer);
+$publish($newer);
+[$rc, $out] = $both();
+$ok("--update --update_db goes on when the pull brings code for that database [$rc]", $rc === 0 && str_contains($installed(), $newer) && $version() === $newer);
+if ($fail) { echo $out, "\n"; }
 exit($fail ? 1 : 0);

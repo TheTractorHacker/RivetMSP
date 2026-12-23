@@ -21,14 +21,14 @@ check_backup_version() {
             _BACKUP_IS_OLDER="The backup (${r[1]}) is older than the installed code (${r[2]})."
             info "Version check: ${_BACKUP_IS_OLDER} The database update must be run after the restore." ;;
         newer)
-            error "Refusing to restore: this backup is newer than the installed code. Backup: ${r[1]}. Installed code: ${r[2]}. Nothing was changed. Install the beta branch, or a newer release, then run this again."
+            error "Refusing to restore: this backup is newer than the installed code. Backup: ${r[1]}. Installed code: ${r[2]}. Nothing was changed. There is no override, because older code does not work with a newer database. Install the beta branch, or a newer release, then run this again."
             exit "${RIVETMSP_EXIT_VERSION}" ;;
         *)
             if [[ "${RESTORE_UNKNOWN_VERSION_OK}" -eq 1 ]]; then
                 _BACKUP_IS_OLDER="The backup's version could not be compared with the installed code (backup: ${r[1]}; code: ${r[2]})."
                 warn "${_BACKUP_IS_OLDER} Continuing: --restore-even-if-version-unknown was passed."
             else
-                error "Refusing to restore: the version cannot be compared. Backup: ${r[1]}. Installed code: ${r[2]}. Nothing was changed. If you know this backup is not newer than the installed code, run again with --restore-even-if-version-unknown."
+                error "Refusing to restore: the version cannot be compared, because ${r[3]}. Backup: ${r[1]}. Installed code: ${r[2]}. Nothing was changed. It is refused because a backup newer than the code would not work here, and that cannot be ruled out. To override, if you know this backup is not newer, run the same command again with --restore-even-if-version-unknown."
                 exit "${RIVETMSP_EXIT_VERSION}"
             fi ;;
     esac
