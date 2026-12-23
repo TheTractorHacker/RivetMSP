@@ -55,6 +55,15 @@ $ok('the run is recorded as failed, with the reason', $run && (int) $run['run_ok
 unset($GLOBALS['backup_free_space']);
 $r = build_backup($mysqli, 'manual', "$tmp/out");
 $ok('with room, the backup is made under its final name and no partial file stays', is_file($r['path']) && (glob("$tmp/out/.*.partial") ?: []) === [] && backup_zip_problem($r['path'], 'pass-for-the-test-1234') === '');
+// What a killed or timed-out run left behind is removed by the next run: only its own names, only after a day.
+$old = time() - 2 * 86400;
+$mine = ['.itflow_20200102030405_auto.partial', '.itflow_20200102030406_manual.partial', '.itflow_20200102030406_manual.partial.a1B2c3'];
+$kept = ['.itflow_20200102030407_auto.partial' /* fresh */, 'itflow_20200102030405_auto.zip', '.other.partial', '.itflow_notes.partial', 'x.itflow_20200102030405_auto.partial', '.itflow_20200102030405_auto.partial.keep-this'];
+foreach (array_merge($mine, $kept) as $n) { file_put_contents("$tmp/out/$n", 'x'); if ($n !== $kept[0]) { touch("$tmp/out/$n", $old); } }
+build_backup($mysqli, 'manual', "$tmp/out");
+$ok('old leftovers of its own are removed', array_filter($mine, fn ($n) => file_exists("$tmp/out/$n")) === []);
+$ok('a fresh one, other files and finished backups stay', array_filter($kept, fn ($n) => !file_exists("$tmp/out/$n")) === []);
+
 shell_exec('rm -rf ' . escapeshellarg($tmp));
 
 echo $fail ? "$fail FAILED\n" : "ALL PASSED\n";

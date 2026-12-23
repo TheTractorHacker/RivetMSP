@@ -362,9 +362,24 @@ function backup_zip_problem(string $path, string $passphrase): string {
     return $why;
 }
 
+/**
+ * Removes what a killed or timed-out backup run left in the backups folder: its hidden partial zip (and ZipArchive's working copy of it), which
+ * holds backup data and fills the disk. Only names this file writes, and only after a day, so a run that is still going is never touched.
+ */
+function backup_remove_stale_partials(string $backupDir): void {
+    foreach (@scandir($backupDir) ?: [] as $name) {
+        $path = $backupDir . '/' . $name;
+        if (preg_match('/^\.itflow_\d{14}_(manual|auto)\.partial(\.[A-Za-z0-9]{6})?$/D', $name) && is_file($path) && !is_link($path)
+            && (int) @filemtime($path) < time() - 86400) {
+            @unlink($path);
+        }
+    }
+}
+
 function build_backup(mysqli $mysqli, string $type, string $backupDir): array {
     // Refuse before any temp file or dump is created. Throws BackupPassphraseRequired or BackupUnencryptedNotAllowed.
     $passphrase   = backup_require_passphrase();
+    backup_remove_stale_partials($backupDir);   // first: the room they take is room this run may need
     // Status record (Recovery): a failed or interrupted run is alerted, see src/Recovery/BackupStatus.php.
     $statusId     = \RivetMSP\Recovery\BackupStatus::begin($mysqli, $type === 'auto' ? 'app_auto' : 'app_manual');
     $timestamp    = date('YmdHis');
