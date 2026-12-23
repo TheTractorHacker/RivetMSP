@@ -198,29 +198,45 @@ function updateGoBack(string $dir, bool $composer, string $databaseVersion): str
 }
 
 /**
- * The database updates are run and tested on MariaDB and on MySQL 8.0 and 8.4. An older MySQL is refused before anything is applied: some
- * statements would fail there and leave the database half updated. $version is SELECT VERSION(); '' when it cannot be told apart.
+ * The database updates are run and tested on MariaDB, and on MySQL 8.0 and 8.4 from database version 2.6.137 on. The earlier steps are written
+ * for MariaDB only, so anything else is refused before a step is applied: it would stop half way. $version is SELECT VERSION() and $dbVersion
+ * the database version in settings; '' when it could not be read, which is refused too (MariaDB does not depend on $dbVersion).
  */
-function dbEngineProblemFor(string $version): string
+function dbEngineProblemFor(string $version, string $dbVersion): string
 {
-    if ($version === '' || stripos($version, 'mariadb') !== false || version_compare($version, '8.0', '>=')) {
+    $stay = 'so it is not run. Stay on the version you have';
+    if ($version === '') {
+        return "The database server did not say which version it is, $stay and try again.";
+    }
+    if (stripos($version, 'mariadb') !== false) {
         return '';
     }
+    if (version_compare($version, '8.0', '<')) {
+        return "The database server is MySQL $version. The database update needs MariaDB, or MySQL 8.0 or newer, $stay, or upgrade the database server first.";
+    }
+    if ($dbVersion === '' || version_compare($dbVersion, '2.6.137', '<')) {
+        $have = $dbVersion === '' ? 'of an unknown version' : "at version $dbVersion";
 
-    return "The database server is MySQL $version. The database update needs MariaDB, or MySQL 8.0 or newer, so it is not run. "
-        . 'Stay on the version you have, or upgrade the database server first.';
+        return "The database server is MySQL $version and the database is $have. On MySQL the database can only be updated from version 2.6.137 "
+            . "(RivetMSP 26.10.53) or newer, because the earlier steps need MariaDB, $stay.";
+    }
+
+    return '';
 }
 
 function dbEngineProblem(mysqli $db): string
 {
-    try {
-        $r = mysqli_query($db, 'SELECT VERSION()');
-        $version = (string) ($r ? (mysqli_fetch_row($r)[0] ?? '') : '');
-    } catch (\Throwable $e) {
-        $version = '';
-    }
+    $one = static function (string $sql) use ($db): string {
+        try {
+            $r = mysqli_query($db, $sql);
 
-    return dbEngineProblemFor($version);
+            return (string) ($r ? (mysqli_fetch_row($r)[0] ?? '') : '');
+        } catch (\Throwable $e) {
+            return '';
+        }
+    };
+
+    return dbEngineProblemFor($one('SELECT VERSION()'), $one('SELECT config_current_database_version FROM settings LIMIT 1'));
 }
 
 /** The check made before the first database step: database server, PHP and database privileges. '' when the update may run. */
