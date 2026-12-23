@@ -441,3 +441,6 @@ tests/msp_db_sql_mode.php
 tests/msp_key_retire.php
 tests/msp_crypto_registry_complete.php
 tests/msp_client_scope_lists.php
+tests/msp_deploy_backup_files.sh
+tests/msp_restore_small_checks.sh
+tests/msp_uploads_swap.sh

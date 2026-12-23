@@ -1030,7 +1030,7 @@ Manual follow-ups (see deploy/README.md's Security model section for the full li
   1. Enable "Enable Cron" in the app's own Settings once you've logged in —
      the system cron entry above is inert until you do.
   2. Set up a backup passphrase and enable deploy/templates/itflow-backup.timer.
-  3. Consider running 'sudo deploy/harden.sh' too (mysql_secure_installation-
+  3. Consider running 'sudo /usr/local/lib/rivetmsp-deploy/harden.sh' too (mysql_secure_installation-
      equivalent cleanup + unattended-upgrades — see deploy/README.md).
   4. Enable MFA on the admin account.
 EOF

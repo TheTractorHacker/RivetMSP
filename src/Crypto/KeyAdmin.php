@@ -197,7 +197,7 @@ final class KeyAdmin
         }
         $isRoot = function_exists('posix_geteuid') && posix_geteuid() === 0;
         $dir = dirname($path);
-        $howTo = 'Create it by hand: sudo php ' . dirname(__DIR__, 2) . '/scripts/keys_cli.php generate --path=' . $path . ' (then chown root:www-data and chmod 0640).';
+        $howTo = 'Create it by hand: sudo php ' . dirname(__DIR__, 2) . '/scripts/keys_cli.php generate --path=' . $path . ' (then chown root:www-data and chmod 0640). This runs application code as root: only with an app folder you trust.';
         try {
             if (!is_dir($dir)) {
                 if (!@mkdir($dir, 0755, true) && !is_dir($dir)) {

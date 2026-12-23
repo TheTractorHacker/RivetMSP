@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+# Small restore and update checks. No database, no root: mysql is a stand-in.   bash tests/msp_restore_small_checks.sh
+set -uo pipefail
+root="$(cd "$(dirname "$0")/.." && pwd)"
+tmp="$(mktemp -d)"; trap 'rm -rf "${tmp}"' EXIT
+fail=0
+ok() { echo "ok   $1"; }
+bad() { echo "FAIL $1"; fail=1; }
+
+# accounts a dump names
+eval "$(sed -n '/^restore_other_accounts() {/,/^}/p' "${root}/deploy/lib/restore_guard.sh")"
+DB_HOST=localhost
+mysql() {
+    local sql="${*: -1}"
+    case "${sql}" in
+        *"FROM mysql.user WHERE"*) [[ "${sql}" == *"'new'"* ]] && echo 0 || echo 1 ;;
+        "SELECT COUNT(*) FROM mysql.user") echo 5 ;;
+        "SHOW CREATE USER"*) echo "CREATE USER x ACCOUNT LOCK" ;;
+        "SHOW GRANTS FOR 'ours'"*) printf '%s\n' 'GRANT USAGE ON *.* TO `ours`@`localhost`' 'GRANT ALL PRIVILEGES ON `db`.* TO `ours`@`localhost`' ;;
+        "SHOW GRANTS"*) echo 'GRANT USAGE ON *.* TO `x`@`localhost`' ;;
+    esac
+}
+printf '%s\n' app@localhost App@localhost ours@localhost bare@localhost new@localhost > "${tmp}/definers"
+got="$(restore_other_accounts "${tmp}/definers" app@LOCALHOST db | tr '\n' ' ')"
+[[ "${got}" == "App@localhost bare@localhost " ]] && ok "user names compare with their case; a locked account needs a grant on this database" || bad "accounts: ${got}"
+
+# printed commands are capped
+php -r '
+require $argv[1];
+$ask = fn (int $n) => rivetImportRefusal(["GRANT ALL PRIVILEGES ON `db`.* TO `app`@`localhost`"], "db", "app@localhost", "11.4.2-MariaDB", "0\t0",
+    array_map(fn ($i) => "u$i@localhost", range(1, $n)), []);
+exit(substr_count($ask(10), "CREATE USER") === 10 && substr_count($ask(11), "CREATE USER") === 0 && str_contains($ask(11), "11 accounts") ? 0 : 1);
+' "${root}/deploy/lib/restore_guard.php" && ok "account commands are printed for at most 10 accounts" || bad "command cap"
+
+# a folder with a reserved name is refused before anything changes
+php -r '
+require $argv[1];
+foreach (["a/.htaccess/b.txt" => true, "a/.user.ini/b.txt" => true, "a/.htaccess" => false, "a/b.txt" => false] as $name => $refused) {
+    $z = new ZipArchive(); $f = $argv[2] . "/z" . md5($name) . ".zip"; $z->open($f, ZipArchive::CREATE); $z->addFromString($name, "x"); $z->close();
+    $z->open($f); $r = setupStageUploads($z, $argv[2] . "/s" . md5($name)); $z->close();
+    if (($r["error"] !== null) !== $refused) { echo "$name\n"; exit(1); }
+}
+' "${root}/setup/setup_functions.php" "${tmp}" && ok "a reserved folder name in uploads.zip is refused" || bad "reserved folder name"
+
+# backup exit 7 (no uploads/): update.sh goes on with a warning, any other failure stops it
+upd="$(sed -n '/^run_pre_update_backup() {/,/^}/p' "${root}/deploy/update.sh")"
+got=""
+for code in 7 3 1; do
+    printf '#!/bin/sh\nexit %s\n' "${code}" > "${tmp}/backup.sh"; chmod 755 "${tmp}/backup.sh"
+    got+="$( ( eval "${upd}"; SCRIPT_DIR="${tmp}"; APP_DIR=/app; PASSPHRASE_FILE=/pp; announce(){ :; }; success(){ :; }; warn(){ :; }; die(){ exit 9; }; run_pre_update_backup ); echo $? ) "
+done
+[[ "${got}" == "0 9 9 " ]] && ok "update.sh goes on after backup exit 7 only" || bad "update.sh: ${got}"
+# backup.sh ends with 7 when the missing files are the one problem
+got="$(bash -c 'SCRIPT_DIR="$1/deploy"; source "$1/deploy/lib/common.sh"; source "$1/deploy/lib/backup_extras.sh"; set +e
+    BACKUP_RESULT_FILE="$2/a.enc"; : > "$2/a.enc"; APP_DIR="$2"; DEST="$2"; OFFSITE_ENABLED=0; OFFSITE_CONFIG=none
+    backup_report_status() { :; }
+    for why in "" "no uploads"; do BACKUP_UPLOADS_ERROR="$why"; backup_post_steps >/dev/null 2>&1; printf "%s " $?; done' _ "${root}" "${tmp}")"
+[[ "${got}" == "0 7 " ]] && ok "backup.sh: exit 7 for missing uploads" || bad "codes: ${got}"
+exit "${fail}"

@@ -155,12 +155,18 @@ to `restore.sh`, which overwrites the database and `uploads/` with the real back
 
 ---
 
+## Root-owned tools
+
+On an installed server, never run a script from the app folder as root: the web server can write there. Run the root-owned copy in
+`/usr/local/lib/rivetmsp-deploy` (`install.sh` makes it). To create or refresh it, see "After an update, refresh the installed tools" under
+[Who owns the application folder](../docs/UPDATING.md#who-owns-the-application-folder). A first install runs from a fresh clone.
+
 ## harden.sh
 
 ```
-sudo deploy/harden.sh                    # box-wide hardening only
-sudo deploy/harden.sh --dry-run          # preview every action, change nothing
-sudo deploy/harden.sh --domain itflow.example.com --app-root /var/www/itflow.example.com \
+sudo /usr/local/lib/rivetmsp-deploy/harden.sh                    # box-wide hardening only
+sudo /usr/local/lib/rivetmsp-deploy/harden.sh --dry-run          # preview every action, change nothing
+sudo /usr/local/lib/rivetmsp-deploy/harden.sh --domain itflow.example.com --app-root /var/www/itflow.example.com \
     --ssl-cert /etc/ssl/certs/itflow.example.com.crt \
     --ssl-cert-key /etc/ssl/private/itflow.example.com.key
                                           # also (re)render that vhost hardened
@@ -203,7 +209,7 @@ you'll only actually pick up the two extra steps `install.sh` doesn't do itself:
 
 ```bash
 sudo deploy/install.sh --domain=itflow.example.com ...
-sudo deploy/harden.sh
+sudo /usr/local/lib/rivetmsp-deploy/harden.sh
 ```
 
 `harden.sh` is also the right tool, entirely on its own, for a company that already has ITFlow running
@@ -248,7 +254,7 @@ sudo systemctl enable --now itflow-backup.timer
 sudo systemctl list-timers itflow-backup.timer     # confirm the next scheduled run
 ```
 
-Run `deploy/backup.sh` once by hand first (`sudo deploy/backup.sh --app-dir=<path> --passphrase-file=/etc/itflow/backup-passphrase`)
+Run `deploy/backup.sh` once by hand first (`sudo /usr/local/lib/rivetmsp-deploy/backup.sh --app-dir=<path> --passphrase-file=/etc/itflow/backup-passphrase`)
 to confirm it succeeds and to see where it writes output, before trusting the timer to run it
 unattended.
 
@@ -283,7 +289,7 @@ if they differ. An archive written before this change still carries the key in i
 actually have:
 
 ```bash
-sudo deploy/restore.sh --app-dir=/var/www/<scratch-instance> \
+sudo /usr/local/lib/rivetmsp-deploy/restore.sh --app-dir=/var/www/<scratch-instance> \
     --backup=<dest>/backup-<dbname>-<timestamp>.tar.gz.enc \
     --passphrase-file=/etc/itflow/backup-passphrase \
     --confirm-restore
@@ -308,7 +314,7 @@ deleting the other's files (`backup.sh` only ever touches its own `backup-*.enc`
 ## restore.sh
 
 ```
-sudo deploy/restore.sh --app-dir=<path> --backup=<path> \
+sudo /usr/local/lib/rivetmsp-deploy/restore.sh --app-dir=<path> --backup=<path> \
     --passphrase-file=<path> --confirm-restore [options]
 ```
 
@@ -366,10 +372,52 @@ account's password is unchanged after a restore, vault data decrypts normally.
 
 ---
 
+## Uploads on another disk
+
+`uploads/` must be a real folder, not a link: `restore.sh` refuses a linked one, and `backup.sh` leaves its files out
+and reports the backup as failed. To keep the files on another disk, mount a folder of that disk at `uploads/` with a bind mount. As root, for an
+app in `/var/www/rivetmsp.example.com` and the new disk at `/mnt/data`:
+
+```bash
+app=/var/www/rivetmsp.example.com
+mkdir -p /mnt/data/rivetmsp-uploads
+cp -a "$app/uploads/." /mnt/data/rivetmsp-uploads/     # skip if the files are already there (uploads is a link to this folder)
+if [ -L "$app/uploads" ]; then rm "$app/uploads"; else mv "$app/uploads" /root/rivetmsp-uploads.old; fi   # not inside the web folder
+mkdir "$app/uploads"
+echo "/mnt/data/rivetmsp-uploads $app/uploads none bind 0 0" >> /etc/fstab
+mount "$app/uploads"
+chown -R www-data:www-data "$app/uploads"
+```
+
+Check that the files are there and the app opens them, then delete `/root/rivetmsp-uploads.old`.
+
+## When uploads cannot be replaced
+
+A restore removes what is in `uploads/` and copies the backup's files, as the web server account. It stops before anything changes when a
+**folder** inside `uploads/` belongs to another account, something there cannot be read by the web server account, or something is marked
+immutable or append-only. Give an unreadable item back to the web server account, or put the whole folder aside
+and create a new one (as root; keep the old one outside the web folder):
+
+```bash
+app=/var/www/rivetmsp.example.com
+mv "$app/uploads" /root/rivetmsp-uploads.old
+install -d -o www-data -g www-data -m 770 "$app/uploads"
+```
+
+Run the restore again, then delete `/root/rivetmsp-uploads.old` once you have what you need from it. With a bind mount, move the folder on the
+other disk aside instead and create a new one in its place, then mount it again.
+
+A linked `backups/` folder that the web server account made is refused: no backup is made. A link the administrator made is followed.
+
+`deploy/backup.sh` exit status: 0 complete, 1 no usable backup, 3 the off-site copy failed, 7 `uploads/` is not in the archive (3 wins when
+both apply). `deploy/update.sh` goes on after 7 with a warning.
+
+---
+
 ## update.sh
 
 ```bash
-sudo deploy/update.sh
+sudo /usr/local/lib/rivetmsp-deploy/update.sh
 ```
 
 Wraps `scripts/update_cli.php`: pulls application code updates, then runs any pending database

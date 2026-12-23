@@ -181,7 +181,7 @@ foreach (($kp_inventory['totals'] ?? []) as $kp_label => $kp_n) {
             <?php if ($kp_status['source'] === 'file' && $kp_status['writable']) { ?>
                 <button type="submit" name="keys_action" value="add_key" class="btn btn-outline-primary confirm-link"><i class="fas fa-fw fa-plus me-1"></i>Add a new key and make it active</button>
             <?php } elseif ($kp_status['source'] === 'file') { ?>
-                <span class="text-secondary small align-self-center">The web server cannot write the key file (as it should not): add, activate and retire keys with <code>sudo php scripts/keys_cli.php</code>. The rewrap works from here.</span>
+                <span class="text-secondary small align-self-center">The web server cannot write the key file (as it should not): add, activate and retire keys with <code>sudo php scripts/keys_cli.php</code> (it runs application code as root: only with an app folder you trust). The rewrap works from here.</span>
             <?php } ?>
         </form>
     </div>

@@ -25,20 +25,24 @@ mysql_require_sandbox() {
 }
 
 # restore_other_accounts DEFINERS_FILE ACCOUNT DB: the accounts the dump names that no command may be printed for, one per line: those that
-# already exist on the server and were not made by an earlier run of these commands (locked, with rights on DB only). "?" when that cannot
+# already exist on the server and were not made by an earlier run of these commands (locked, with rights on DB and on nothing else). "?" when that cannot
 # be looked up (the database is on another machine, or root has no access to it).
 restore_other_accounts() {
-    local definer user host grants escaped
+    local definer user host ahost grants escaped
     case "${DB_HOST:-localhost}" in localhost|127.0.0.1|::1) ;; *) echo '?'; return 0 ;; esac
     mysql -N -B -e 'SELECT COUNT(*) FROM mysql.user' >/dev/null 2>&1 || { echo '?'; return 0; }
     escaped="$(printf '%s' "$3" | sed 's/[_%]/\\&/g')"
     while IFS= read -r definer; do
-        [[ -n "${definer}" && "${definer,,}" != "${2,,}" ]] || continue
-        [[ "${definer}" =~ ^[A-Za-z0-9_.\$-]+@[A-Za-z0-9_.%:-]+$ ]] || continue   # never looked up; no command is printed for such a name anyway
+        [[ -n "${definer}" ]] || continue
         user="${definer%@*}"; host="${definer##*@}"
+        # user names are case-sensitive in MariaDB and MySQL, host names are not
+        ahost="${2##*@}"
+        [[ "${user}" != "${2%@*}" || "${host,,}" != "${ahost,,}" ]] || continue
+        [[ "${definer}" =~ ^[A-Za-z0-9_.\$-]+@[A-Za-z0-9_.%:-]+$ ]] || continue   # never looked up; no command is printed for such a name anyway
         [[ "$(mysql -N -B -e "SELECT COUNT(*) FROM mysql.user WHERE User = '${user}' AND LOWER(Host) = '${host,,}'")" != 0 ]] || continue
         grants="$(mysql -N -B --raw -e "SHOW GRANTS FOR '${user}'@'${host}'" 2>/dev/null)" || { printf '%s\n' "${definer}"; continue; }
         if mysql -N -B --raw -e "SHOW CREATE USER '${user}'@'${host}'" 2>/dev/null | grep -q 'ACCOUNT LOCK' \
+            && grep -qF -e " ON \`${escaped}\`.* TO " -e " ON \`$3\`.* TO " <<< "${grants}" \
             && ! grep -v '^GRANT USAGE ON \*\.\* TO ' <<< "${grants}" | grep -vF -e " ON \`${escaped}\`.* TO " -e " ON \`$3\`.* TO " | grep -q .; then
             continue
         fi
