@@ -20,13 +20,15 @@ port=$((20000 + RANDOM % 20000))
 php -d mysqli.default_socket="$SOCK" -d session.save_path="$T" -S "127.0.0.1:$port" -t "$T/app" > "$T/server.log" 2>&1 & pid=$!
 for _ in $(seq 50); do curl -s -o /dev/null "http://127.0.0.1:$port/setup/index.php" && break; read -t 0.2 <> <(:) || true; done
 
-# make_zip <file> <extra uploads entry, or ""> <extra SQL>
+# make_zip <file> <extra uploads entry, or ""> <extra SQL> [database version, "" for none]
+version="$(sed -n 's/.*"LATEST_DATABASE_VERSION", "\([0-9.]*\)".*/\1/p' "$ROOT/includes/database_version.php")"
 make_zip() {
     php -r '$u = new ZipArchive; $u->open("$argv[1].u", ZipArchive::CREATE); $u->addFromString("tickets/index.php", "");
         if ($argv[2] !== "") $u->addFromString($argv[2], "<?php echo 1;"); $u->close();
         $z = new ZipArchive; $z->open($argv[1], ZipArchive::CREATE);
-        $z->addFromString("db.sql", "DROP TABLE IF EXISTS `restored`;\nCREATE TABLE `restored` (`a` int);\n" . $argv[3]);
-        $z->addFile("$argv[1].u", "uploads.zip"); $z->close();' -- "$1" "$2" "$3"
+        $v = $argv[4] === "" ? "" : "CREATE TABLE `settings` (\n  `company_id` int,\n  `config_current_database_version` varchar(10)\n);\nINSERT INTO `settings` VALUES (1,\x27$argv[4]\x27);\n";
+        $z->addFromString("db.sql", "DROP TABLE IF EXISTS `restored`;\nCREATE TABLE `restored` (`a` int);\n" . $v . $argv[3]);
+        $z->addFile("$argv[1].u", "uploads.zip"); $z->close();' -- "$1" "$2" "$3" "${4-$version}"
 }
 send() { curl -s -m 60 -F restore=1 -F "confirm_database=$db" -F "backup_zip=@$1;type=application/zip" "http://127.0.0.1:$port/setup/index.php?restore"; }
 untouched() { [[ "$(q -e "SELECT v FROM $db.keep_me" 2>/dev/null)" == 7 && "$(q -e "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='$db'")" == 1 && -f "$T/app/uploads/tickets/kept.txt" ]]; }
@@ -45,6 +47,10 @@ out="$(send "$T/big.zip")"; q -e "SET GLOBAL max_allowed_packet = $packet"
 [[ "$out" == *"Nothing was restored"*"max_allowed_packet"* ]] && untouched && ok "a statement longer than max_allowed_packet: refused before anything changes" || bad "packet: ${out:0:300}"
 make_zip "$T/both.zip" tickets/a.php.txt ""
 out="$(send "$T/both.zip")"; [[ "$out" == *"tickets/a.php.txt"* ]] && untouched && ok "with the privilege, a refused file type still changes nothing without the tick box" || bad "no tick: ${out:0:300}"
+make_zip "$T/newer.zip" "" "" 99.0.0
+out="$(send "$T/newer.zip")"; [[ "$out" == *"Nothing was restored: this backup is newer than the installed code"*"99.0.0"*"$version"* ]] && untouched && ok "a backup newer than the code: refused before anything changes" || bad "newer: ${out:0:300}"
+make_zip "$T/unknown.zip" "" "" ""
+out="$(send "$T/unknown.zip")"; [[ "$out" == *"Nothing was restored: the version cannot be compared"* ]] && untouched && ok "a backup without a version: refused without the tick box" || bad "unknown: ${out:0:300}"
 out="$(send "$T/view.zip")"
 [[ "$(q -e "SELECT definer FROM information_schema.views WHERE table_schema='$db'" )" == "$u@localhost" && "$(q -e "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='$db' AND table_name='keep_me'")" == 0 ]] \
     && ok "with the privilege the same zip restores, and the view is this account's" || bad "restore: ${out:0:300}"

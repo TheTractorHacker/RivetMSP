@@ -119,8 +119,9 @@ if (isset($options['update']) || isset($options['force_update']) || isset($optio
 if (isset($options['preflight']) || isset($options['update']) || isset($options['force_update']) || isset($options['update_db'])) {
     require_once __DIR__ . '/../includes/db_privileges.php';
     // Before a pull the problem is just reported. Before database steps (the first update runs this file only from here on: the old
-    // updater has already pulled) it also says how to go back.
-    $problem = isset($options['update_db']) ? updatePreflight($mysqli, dirname(__DIR__), false) : (dbEngineProblem($mysqli) ?: dbPrivilegeProblem($mysqli));
+    // updater has already pulled) it also says how to go back. With a pull asked for in the same run, a database newer than the code is
+    // not a reason to stop yet: the pull is what brings newer code. The database step below checks it again.
+    $problem = isset($options['update_db']) && !isset($options['update']) && !isset($options['force_update']) ? updatePreflight($mysqli, dirname(__DIR__), false) : (dbEngineProblem($mysqli) ?: dbPrivilegeProblem($mysqli));
     if ($problem !== '') {
         fwrite(STDERR, $problem . "\n");
         exit(3);
@@ -196,6 +197,13 @@ if (isset($options['update']) || isset($options['force_update'])) {
 
 // If "update_db" is requested
 if (isset($options['update_db'])) {
+    if (isset($options['update']) || isset($options['force_update'])) {
+        require_once __DIR__ . '/../includes/db_privileges.php';
+        if (($problem = updateNewerDatabaseProblemIn($mysqli, dirname(__DIR__))) !== '') {   // reads the pulled code's version
+            fwrite(STDERR, $problem . "\n");
+            exit(3);
+        }
+    }
     require_once "../includes/database_version.php";
 
     $latest_db_version = LATEST_DATABASE_VERSION;

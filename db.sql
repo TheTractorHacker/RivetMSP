@@ -5283,6 +5283,7 @@ CREATE TABLE `rmm_schedules` (
   `updated_at` datetime NOT NULL DEFAULT current_timestamp(),
   `execution_context` varchar(16) NOT NULL DEFAULT 'system',
   `user_session` varchar(64) DEFAULT NULL,
+  `include_other_rmm` tinyint(1) NOT NULL DEFAULT 0,
   PRIMARY KEY (`schedule_id`),
   UNIQUE KEY `uniq_name` (`name`),
   KEY `idx_due` (`enabled`,`next_run_at`)
@@ -8179,6 +8180,7 @@ INSERT INTO `rivet_core_migrations` VALUES ('0075_wazuh_connection_hardening','2
 INSERT INTO `rivet_core_migrations` VALUES ('0076_clamav_finding_detail','2026-12-22 00:00:00');
 INSERT INTO `rivet_core_migrations` VALUES ('0077_clamav_apply_attempts','2026-12-22 00:00:00');
 INSERT INTO `rivet_core_migrations` VALUES ('0078_clamav_apply_claims','2026-12-22 00:00:00');
+INSERT INTO `rivet_core_migrations` VALUES ('0084_rmm_schedule_other_rmm','2026-12-23 00:00:00');
 INSERT INTO `rmm_patch_rings` VALUES (1,'pilot',0,10,'Try updates first, on a few machines');
 INSERT INTO `rmm_patch_rings` VALUES (2,'broad',7,20,'Most machines: a week after the pilot');
 INSERT INTO `rmm_patch_rings` VALUES (3,'last',14,30,'Sensitive machines: two weeks after the pilot');
