@@ -26,6 +26,8 @@ jobs:
         run: bash tests/lib/ci_check_lists.sh
       - name: deploy/install.sh installs the PHP composer.json requires
         run: bash tests/lib/check_php_version.sh
+      - name: The changelog is ready for the version in includes/app_version.php
+        run: bash tests/lib/check_release_version.sh
 
   lint:
     runs-on: ubuntu-latest
