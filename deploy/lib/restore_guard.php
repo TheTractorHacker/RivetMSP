@@ -73,12 +73,16 @@ function rivetDumpDatabaseVersion(string $path): string
 
 /**
  * Why the dump at $path must not replace a database on the server that reports $server as SELECT VERSION(), or ''. MariaDB takes any backup.
- * Anything else takes only one the database update can bring up to date there.
+ * Anything else needs MySQL 8.0 or newer, and takes only a backup the database update can bring up to date there (same two rules as
+ * dbEngineProblemFor() in includes/db_privileges.php).
  */
 function rivetRestoreEngineRefusal(string $server, string $path): string
 {
     if (stripos($server, 'mariadb') !== false) {
         return '';
+    }
+    if (version_compare($server, '8.0', '<')) {
+        return "The database server is MySQL $server. RivetMSP needs MariaDB, or MySQL 8.0 or newer. Restore this backup on one of those.";
     }
     $version = rivetDumpDatabaseVersion($path);
     if ($version !== '' && version_compare($version, RIVET_MYSQL_OLDEST_DATABASE, '>=')) {
@@ -301,7 +305,7 @@ function rivetDumpPacketRefusal(mysqli $db, string $path): ?string
         $filter = rivetDumpFilter($db);
         $filter->setStatementLengthSink(static function (): void {
         });
-        $filter->setSinkMaxBytes($max);
+        $filter->setSinkMaxBytes(max(1, $max - 2));   // the server takes a statement of at most max_allowed_packet - 2 bytes
         $filter->run($fh);
 
         return null;
@@ -357,6 +361,9 @@ function rivetMysqlSandboxArgs(string $bin): array
 
     return array_merge($args, ['--binary-mode', '--local-infile=0', "--init-command=SET SESSION sql_mode='" . RIVET_PINNED_SQL_MODE . "'"]);
 }
+
+/** Above this many other accounts no account commands are printed. */
+const RIVET_PRINTED_ACCOUNTS_MAX = 10;
 
 /**
  * For restore.sh, before anything is dropped: why the account that imports cannot create what the dump holds, with the commands that allow it,
@@ -450,7 +457,9 @@ function rivetImportRefusal(array $grants, string $database, string $account, st
         }
         $out[] = 'It holds objects of another database account (' . implode(', ', array_map(static fn ($d) => preg_replace('/[^\x20-\x7e]/', '?', $d), array_slice($others, 0, 3)))
             . '). Creating them needs that account to exist and ' . $definerRight . '. On the database server, run:';
-        if ($account !== '' && array_filter($others, $plain) === $others) {
+        if (count($others) > RIVET_PRINTED_ACCOUNTS_MAX) {
+            $out[] = '  (' . count($others) . ' accounts, too many to print as commands: deploy/README.md, "Objects of another database account")';
+        } elseif ($account !== '' && array_filter($others, $plain) === $others) {
             foreach ($others as $d) {
                 $out[] = $sql('CREATE USER IF NOT EXISTS ' . $who($d) . ' ACCOUNT LOCK; GRANT ALL PRIVILEGES ON ' . $quote(addcslashes($database, '_%\\')) . '.* TO ' . $who($d) . ';');
             }

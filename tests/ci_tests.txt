@@ -425,6 +425,8 @@ tests/security_wazuh_http.php
 tests/security_wazuh_status_scratch.php
 tests/ticket_change_client_contacts.php
 tests/update_fpm_unit.sh
+tests/security_provider_reads_http.php
+tests/security_pages_ui_http.php
 tests/rmm_alert_text_followups.php
 tests/msp_update_owner_unprivileged.sh
 tests/msp_update_web_reload.sh
@@ -443,6 +445,9 @@ tests/msp_db_sql_mode.php
 tests/msp_key_retire.php
 tests/msp_crypto_registry_complete.php
 tests/msp_client_scope_lists.php
+tests/msp_deploy_backup_files.sh
+tests/msp_restore_small_checks.sh
+tests/msp_uploads_swap.sh
 tests/msp_remember_me_2fa.php
 tests/msp_missing_key_notice.php
 tests/msp_unreadable_values_kept.php

@@ -227,27 +227,46 @@ function rivetSecWazuhViewTabs(string $current): string
     return $o . '</ul>';
 }
 
+/**
+ * Group names to suggest for a mapping: the mapped ones and, only when asked for, those of every client's linked agents (Core lists a client only the groups its
+ * own linked agents are in, and each client is a read of the manager). This is the one place to change when Core can list them in a single stored read.
+ *
+ * @param list<string> $mapped
+ * @return array<string,true>
+ */
+function rivetSecWazuhGroupNames(array $ctx, array $clients, array $mapped, bool $live): array
+{
+    $known = array_fill_keys($mapped, true);
+    foreach ($live ? array_keys($clients) : [] as $c) {
+        $r = rivetSecApi($ctx, 'GET', ['wazuh', 'groups'], ['client_id' => (string) $c]);
+        foreach ($r['ok'] ? (array) ($r['data']['items'] ?? []) : [] as $g) {
+            $known[(string) $g['name']] = true;
+        }
+    }
+    ksort($known);
+
+    return $known;
+}
+
 /** One of the three decision views of the company-wide connection, with its hold warning and sync state. */
 function rivetSecWazuhDecisionsPage(array $ctx, array $clients, string $view): string
 {
     $return = RIVET_SEC_ADMIN_CONNECTIONS . '?client_id=0&view=' . $view;
     $name = static fn (int $id): string => trim((string) ($clients[$id] ?? '')) !== '' ? (string) $clients[$id] : 'Client #' . $id;
     $state = rivetSecWazuhState($ctx, 0);
-    $o = rmmxHead('shield-alt', 'Security connections: Wazuh', 'Decisions about the company-wide connection: which Wazuh agent is which computer. These lists show computers of every client.')
+    $o = rivetSecPageHead('shield-alt', 'Security connections: Wazuh', 'Decisions about the company-wide connection: which Wazuh agent is which computer. These lists show computers of every client.')
         . rivetSecWazuhViewTabs($view) . rivetSecHoldWarning($ctx, $state, $return, 'company-wide connection') . rivetSecWazuhSyncCard($ctx, 0, $state, true, $return);
-    $read = static function (array $segments, array $query = []) use ($ctx): array {
-        $r = rivetSecApi($ctx, 'GET', $segments, $query);
-
-        return $r['ok'] ? [(array) ($r['data']['items'] ?? []), ''] : [[], $r['error'] !== '' ? $r['error'] : 'That could not be read.'];
-    };
+    $list = static fn (array $r): array => $r['ok'] ? [(array) ($r['data']['items'] ?? []), ''] : [[], $r['error'] !== '' ? $r['error'] : 'That could not be read.'];
+    $read = static fn (array $segments, array $query = []): array => $list(rivetSecApi($ctx, 'GET', $segments, $query));
     if ($view === 'suggestions') {
         $o .= '<h3 class="h5">Agents and computers to confirm</h3><p>Nothing is linked until you choose Link. A pair you turned down stays here, so it can still be linked.</p><p class="text-muted small">' . RIVET_SEC_WAZUH_HAND_HELP . '</p>';
-        $bulk = rivetSecWazuhBulkList($ctx);
+        $pending = rivetSecApi($ctx, 'GET', ['wazuh', 'suggestions'], ['state' => 'pending']);
+        $bulk = rivetSecWazuhBulkList($ctx, $pending);
         if (is_array($bulk) && ($bulk['rows'] !== [] || isset($_SESSION['wazuh_bulk']))) {
             $o .= '<p><a class="btn btn-primary" href="' . RIVET_SEC_ADMIN_CONNECTIONS . '?client_id=0&amp;view=bulk"><i class="fas fa-link me-1" aria-hidden="true"></i>Link all matching computers (' . count($bulk['rows']) . ')</a></p>';
         }
         foreach (['pending' => 'Waiting', 'rejected' => 'Turned down'] as $st => $title) {
-            [$items, $error] = $read(['wazuh', 'suggestions'], ['state' => $st]);
+            [$items, $error] = $st === 'pending' ? $list($pending) : $read(['wazuh', 'suggestions'], ['state' => $st]);
             $o .= '<h3 class="h5 mt-3">' . $title . '</h3>';
             if ($error !== '') {
                 $o .= rivetSecError($error);
@@ -294,15 +313,8 @@ function rivetSecWazuhDecisionsPage(array $ctx, array $clients, string $view): s
         if ($error !== '') {
             return $o . rivetSecError($error) . rivetRmmAutoConfirmModal();
         }
-        // Core lists a client only the groups its linked agents are in, so the suggestions here are those of every client plus what is mapped already.
-        $known = array_fill_keys(array_map('strval', array_keys($map)), true);
-        foreach (array_keys($clients) as $c) {
-            [$groups] = $read(['wazuh', 'groups'], ['client_id' => (string) $c]);
-            foreach ($groups as $g) {
-                $known[(string) $g['name']] = true;
-            }
-        }
-        ksort($known);
+        $live = ($_GET['names'] ?? '') === '1';
+        $known = rivetSecWazuhGroupNames($ctx, $clients, array_map('strval', array_keys($map)), $live);
         $options = '';
         foreach ($clients as $c => $n) {
             $options .= '<option value="' . (int) $c . '">' . rmmH($name((int) $c)) . '</option>';
@@ -315,6 +327,7 @@ function rivetSecWazuhDecisionsPage(array $ctx, array $clients, string $view): s
         }
         $o .= $rows === [] ? '<p class="text-muted">No group is mapped.</p>' : rmmxDataTable(['stack' => true, 'toolbar' => false, 'id' => 'sec-groupmap', 'label' => 'mappings', 'rows' => $rows,
             'cols' => [['label' => 'Wazuh group'], ['label' => 'Client'], ['label' => '']]]);
+        $o .= $live ? '' : '<p><a class="btn btn-sm btn-outline-secondary" href="' . RIVET_SEC_ADMIN_CONNECTIONS . '?client_id=0&amp;view=groups&amp;names=1">Show group names from the manager</a> <span class="small text-muted">The manager is asked once per client, so this takes a while. You can also type a name.</span></p>';
         $o .= '<form method="post" action="/agent/post/security.php" class="card mb-3"><div class="card-body row g-2 align-items-end">' . rivetRmmAutoHidden($ctx['csrf'], $return) . '<input type="hidden" name="action" value="wazuh_group_map">'
             . '<div class="col-md-5"><label class="form-label" for="sec-map-group">Wazuh group</label><input class="form-control" id="sec-map-group" name="group" maxlength="128" required list="sec-map-groups"><datalist id="sec-map-groups">';
         foreach (array_keys($known) as $g) {

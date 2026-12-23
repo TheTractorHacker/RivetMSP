@@ -364,6 +364,9 @@ if (!function_exists('setupStageUploads')) {
             $parts = array_values(array_filter(explode('/', $name), static fn ($p) => $p !== '' && $p !== '.'));
             if (in_array('..', $parts, true) || $parts === []) return $fail("a file name in it is not allowed: $name");
             if (str_ends_with($name, '/')) continue;
+            foreach (array_slice($parts, 0, -1) as $folder) {
+                if (in_array(strtolower(rtrim($folder, '. ')), ['.htaccess', '.user.ini'], true)) return $fail("a folder name in it is not allowed: $name");
+            }
             $path = implode('/', $parts);
             $base = strtolower(rtrim(end($parts), ". "));
             if ($base === '.htaccess' || $base === '.user.ini') continue;
@@ -433,8 +436,20 @@ if (!function_exists('setupUploadGuard')) {
 
 if (!function_exists('setupUploadsTargetProblem')) {
     /** Why the staged files cannot be published into $uploadDir, or null. Called before anything is changed. */
-    function setupUploadsTargetProblem(string $uploadDir, int $bytes): ?string {
+    function setupUploadsTargetProblem(string $uploadDir, int $bytes, int $linkOwner = 0): ?string {
         $uploadDir = rtrim($uploadDir, '/');
+        // A linked uploads folder: only one the administrator made (owned by root), to a folder of the web server account.
+        if (is_link($uploadDir)) {
+            clearstatcache();
+            $probe = tempnam(sys_get_temp_dir(), 'own');   // made by this process: says which account it is
+            $me = fileowner($probe);
+            unlink($probe);
+            $real = realpath($uploadDir);
+            if (lstat($uploadDir)['uid'] !== $linkOwner || $real === false || !is_dir($real) || fileowner($real) !== $me
+                || str_starts_with(realpath(dirname($uploadDir)) . '/', rtrim($real, '/') . '/')) {
+                return 'uploads is a link that cannot be used: the link must belong to root and lead to a folder of the web server account that does not hold the app. Look where it points first (readlink -f on the link); only if that is the folder you meant, run chown -h root:root on the link';
+            }
+        }
         if (!is_dir($uploadDir)) return is_writable(dirname($uploadDir)) ? null : 'the uploads folder does not exist and cannot be created';
         if (!is_writable($uploadDir)) return "the web server cannot write to $uploadDir";
         $it = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($uploadDir, FilesystemIterator::SKIP_DOTS), RecursiveIteratorIterator::SELF_FIRST,
