@@ -3,7 +3,7 @@
         'name' => '__root__',
         'pretty_version' => 'dev-master',
         'version' => 'dev-master',
-        'reference' => '4274c80bfe5e4ece4d95912dc5f1e3f96fe75f28',
+        'reference' => 'c6c123e0c9604a264e7981ec4de037deda2de4ae',
         'type' => 'library',
         'install_path' => __DIR__ . '/../../',
         'aliases' => array(),
@@ -13,7 +13,7 @@
         '__root__' => array(
             'pretty_version' => 'dev-master',
             'version' => 'dev-master',
-            'reference' => '4274c80bfe5e4ece4d95912dc5f1e3f96fe75f28',
+            'reference' => 'c6c123e0c9604a264e7981ec4de037deda2de4ae',
             'type' => 'library',
             'install_path' => __DIR__ . '/../../',
             'aliases' => array(),
@@ -155,15 +155,12 @@
             'dev_requirement' => false,
         ),
         'rivet/rivet-core' => array(
-            'pretty_version' => 'dev-main',
-            'version' => 'dev-main',
+            'pretty_version' => 'v1.0.0-rc.91',
+            'version' => '1.0.0.0-RC91',
             'reference' => '69e20175e9ff80192eb131148d09d743a825f486',
             'type' => 'library',
             'install_path' => __DIR__ . '/../rivet/rivet-core',
-            'aliases' => array(
-                0 => '1.0.0-rc.91',
-                1 => '9999999-dev',
-            ),
+            'aliases' => array(),
             'dev_requirement' => false,
         ),
         'symfony/deprecation-contracts' => array(

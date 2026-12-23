@@ -57,7 +57,7 @@ if [[ -z "$srv_host" || "$srv_host" == "$(hostname 2>/dev/null)" ]]; then echo "
 run_one() {
     t="$1"; n="$(basename "$t")"
     # the command is on the "// Run: ..." line, or on the next comment line when "Run:" ends one ("// ... Run:" then "//   SCRATCH_TABLES=... php ...")
-    line="$(awk '/^\/\/ Run: /{sub(/^\/\/ Run: /,""); print; exit} /^\/\/.*Run:[[:space:]]*$/{getline; sub(/^\/\/[[:space:]]*/,""); print; exit}' "$t" | sed -E 's#[[:space:]]{2,}\(.*$##')"
+    line="$(awk '/^\/\/ Run: /{sub(/^\/\/ Run: /,""); print; exit} /^\/\/.*Run:[[:space:]]*$/{getline; sub(/^\/\/[[:space:]]*/,""); print; exit}' "$t" | sed -E 's#[[:space:]]+\(.*$##')"
     if [[ -n "$line" ]]; then out="$(timeout 1800 bash -c "$line" 2>&1)"; rc=$?
     elif [[ "$t" == *.sh ]]; then out="$(timeout 1800 bash "$t" 2>&1)"; rc=$?
     elif [[ "$t" == *.js ]]; then out="$(timeout 1800 node "$t" 2>&1)"; rc=$?

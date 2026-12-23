@@ -49,60 +49,15 @@ if (!function_exists('deleteDir')) {
 // ------------------------------
 // importSqlFile
 // ------------------------------
+require_once __DIR__ . '/../deploy/lib/restore_guard.php';
+
 if (!function_exists('importSqlFile')) {
-    /**
-     * Import a SQL file via mysqli, supporting custom DELIMITER and multi statements.
-     * Executes a trailing, non-delimited statement at EOF (if present).
-     */
+    /** Imports a backup's SQL dump: checked first, then run statement by statement (deploy/lib/restore_guard.php). */
     function importSqlFile(mysqli $mysqli, string $path): void {
         if (!is_file($path) || !is_readable($path)) {
             throw new RuntimeException("SQL file not found or unreadable: $path");
         }
-        $fh = fopen($path, 'r');
-        if (!$fh) throw new RuntimeException("Failed to open SQL file");
-
-        $delimiter = ';';
-        $statement = '';
-
-        while (($line = fgets($fh)) !== false) {
-            $trim = trim($line);
-
-            // skip comments and empty lines
-            if ($trim === '' || str_starts_with($trim, '--') || str_starts_with($trim, '#')) {
-                continue;
-            }
-
-            // handle DELIMITER changes
-            if (preg_match('/^DELIMITER\s+(.+)$/i', $trim, $m)) {
-                $delimiter = $m[1];
-                continue;
-            }
-
-            $statement .= $line;
-
-            // end of statement?
-            if (substr(rtrim($statement), -strlen($delimiter)) === $delimiter) {
-                $sql = substr($statement, 0, -strlen($delimiter));
-                if ($mysqli->multi_query($sql) === false) {
-                    fclose($fh);
-                    throw new RuntimeException("SQL error: " . $mysqli->error);
-                }
-                while ($mysqli->more_results() && $mysqli->next_result()) { /* flush */ }
-                $statement = '';
-            }
-        }
-
-        // Trailing statement at EOF (no delimiter)
-        $trimStmt = trim($statement);
-        if ($trimStmt !== '') {
-            if ($mysqli->multi_query($trimStmt) === false) {
-                fclose($fh);
-                throw new RuntimeException("SQL error (EOF): " . $mysqli->error);
-            }
-            while ($mysqli->more_results() && $mysqli->next_result()) { /* flush */ }
-        }
-
-        fclose($fh);
+        rivetDumpImport($mysqli, $path);
     }
 }
 
@@ -294,31 +249,26 @@ if (!function_exists('setConfigFlagAtomic')) {
 // ------------------------------
 if (!function_exists('hasDangerousExtension')) {
     /**
-     * Return true if a filename has a disallowed extension or looks like a double-extension trick.
+     * True for a file a restore does not put back without being told to leave it out. Two kinds only, so that everything the application accepts
+     * as an upload comes back:
+     *   - what a web server could run: any dot segment of any part of the name, in any case and with trailing dots or spaces ("a.php.txt",
+     *     "a.PHP", "a.php ", "x.sh/a.txt");
+     *   - a page a browser would run, which the application does not accept as an upload: judged by the last extension.
+     * .htaccess and .user.ini are never written at all (setupStageUploads).
      */
-    function hasDangerousExtension(string $name, array $blockedExts): bool {
-        $lower = strtolower($name);
-
-        // Block config-like dotfiles that can affect server behavior
-        if (preg_match('/(^|\/)\.(htaccess|user\.ini|env|apache2?\.conf|nginx\.conf)$/i', $lower)) return true;
-
-        $ext = strtolower(pathinfo($lower, PATHINFO_EXTENSION));
-        if ($ext === '') return false;
-
-        // Merge user blocklist with common server-parsed types
-        $blocked = array_flip($blockedExts) + array_flip([
-            'shtml','stm','shtm',   // server-parsed HTML (SSI)
-            'ctp',                  // CakePHP template
-            'pht','phtm',          // treated as PHP on misconfigs
-        ]);
-        if (isset($blocked[$ext])) return true;
-
-        // Double extension like .jpg.php or .png.sh (cap first ext to 10 chars)
-        if (preg_match('/\.[a-z0-9]{1,10}\.(php[0-9]?|phtml|phar|cgi|pl|sh|exe|dll|bat|cmd|com|ps1|vb|vbs|jar|jsp|asp|aspx|s?html)$/i', $lower)) {
-            return true;
+    function hasDangerousExtension(string $name): bool {
+        $runs = array_flip(['php', 'php3', 'php4', 'php5', 'php6', 'php7', 'php8', 'phps', 'phpt', 'pht', 'phtm', 'phtml', 'phar', 'cgi', 'pl', 'py', 'sh',
+            'shtml', 'shtm', 'stm']);
+        $pages = ['htm', 'html', 'xhtml', 'js', 'mjs'];
+        $segments = [];
+        foreach (explode('/', strtolower($name)) as $part) {
+            $segments = array_map('trim', array_slice(explode('.', rtrim($part, '. ')), 1));
+            foreach ($segments as $segment) {
+                if (isset($runs[$segment])) return true;
+            }
         }
 
-        return false;
+        return $segments !== [] && in_array(end($segments), $pages, true);
     }
 }
 
@@ -371,156 +321,302 @@ if (!function_exists('contentLooksExecutable')) {
 }
 
 // ------------------------------
-// extractUploadsZipWithValidationReport
+// uploads.zip: staged and judged before anything is changed, published after the database
 // ------------------------------
-if (!function_exists('extractUploadsZipWithValidationReport')) {
+if (!function_exists('uploadGuardIsBlank')) {
+    /** True when the entry behind $stream ends within 16 bytes and all of them are whitespace. Reads 17 bytes at most. */
+    function uploadGuardIsBlank($stream): bool {
+        $read = '';
+        while (strlen($read) <= 16) {
+            $chunk = @fread($stream, 17 - strlen($read));
+            if ($chunk === false) return false;
+            if ($chunk === '') return feof($stream) && trim($read) === '';
+            $read .= $chunk;
+        }
+        return false;
+    }
+}
+
+if (!function_exists('setupStageUploads')) {
     /**
-     * Extract uploads.zip to $destDir with validation & reporting.
-     * - Validates each entry (boundary, extension, MIME/signatures, size)
-     * - Collects all issues instead of failing fast
-     * - If any issues are found, NOTHING is extracted and an array of problems is returned
-     *
-     * @return array{ok: bool, issues?: array<int, array{path: string, reason: string}>}
+     * Reads every entry of uploads.zip into $stageDir and says what restoring it would do. Nothing outside $stageDir is written. No file is
+     * renamed: the database names its files.
+     *   error    why the archive cannot be restored at all (bad or colliding paths, unreadable, too large), or null
+     *   files    paths to publish, relative to uploads/
+     *   blocked  files the extension rules refuse: path => reason (not staged; restoring goes on only when the operator leaves them out)
+     *   flagged  files restored under their own name whose content looks like script text
+     * .htaccess and .user.ini are never staged, at any depth or spelling: only the server's own count.
      */
-    function extractUploadsZipWithValidationReport(ZipArchive $zip, string $destDir, array $options = []): array {
-        $maxFileBytes  = $options['max_file_bytes']  ?? (200 * 1024 * 1024);  // 200MB per-file
-        $maxTotalBytes = $options['max_total_bytes'] ?? (4   * 1024 * 1024 * 1024); // 4GB per-archive
-        $blockedExts   = $options['blocked_exts']    ?? [
-            'php','php3','php4','php5','php7','php8','phtml','phar',
-            'cgi','pl','sh','bash','zsh','exe','dll','bat','cmd','com',
-            'ps1','vbs','vb','jar','jsp','asp','aspx','so','dylib','bin'
-        ];
+    function setupStageUploads(ZipArchive $zip, string $stageDir, array $options = []): array {
+        $maxFileBytes  = $options['max_file_bytes']  ?? (500 * 1024 * 1024);        // what the application accepts as one upload
+        $maxTotalBytes = $options['max_total_bytes'] ?? (4 * 1024 * 1024 * 1024);
+        $out = ['error' => null, 'files' => [], 'blocked' => [], 'flagged' => [], 'bytes' => 0];
+        $fail = static function (string $why) use (&$out): array { $out['error'] = $why; return $out; };
+        if (!is_dir($stageDir) && !mkdir($stageDir, 0700, true)) return $fail('the private staging folder could not be created');
 
-        $issues   = [];
-        if (!is_dir($destDir) && !mkdir($destDir, 0700, true)) {
-            return ['ok' => false, 'issues' => [['path' => '(staging)', 'reason' => 'Failed to create staging directory']]];
-        }
-        $rootReal = realpath($destDir);
-        if ($rootReal === false) {
-            return ['ok' => false, 'issues' => [['path' => '(staging)', 'reason' => 'Failed to resolve staging directory']]];
-        }
-
-        $pending    = []; // list of ['tmp','target','name']
-        $totalBytes = 0;
-
+        // Every path first: two entries must never end up at one path, and no path may be both a file and a folder.
+        $entries = [];
+        $folders = [];
         for ($i = 0; $i < $zip->numFiles; $i++) {
-            $name = $zip->getNameIndex($i);
-
-            // Skip junk/system entries
-            if ($name === '' ||
-                str_starts_with($name, '__MACOSX/') ||
-                preg_match('#/\.DS_Store$#i', $name) ||
-                preg_match('#/Thumbs\.db$#i', $name)
-            ) {
-                continue;
-            }
-
-            // Absolute / drive-lettered paths
-            if (preg_match('#^(?:/|\\\\|[a-zA-Z]:[\\\\/])#', $name)) {
-                $issues[] = ['path' => $name, 'reason' => 'Invalid absolute or drive path'];
-                continue;
-            }
-
-            // Directories: defer creation to commit phase
+            $name = (string) $zip->getNameIndex($i);
+            if ($name === '' || str_starts_with($name, '__MACOSX/') || preg_match('#(^|/)(\.DS_Store|Thumbs\.db)$#i', $name)) continue;
+            if (preg_match('#^(?:/|\\\\|[a-zA-Z]:[\\\\/])#', $name) || preg_match('/[\x00-\x1f\x7f\\\\]/', $name)) return $fail("a file name in it is not allowed: $name");
+            $parts = array_values(array_filter(explode('/', $name), static fn ($p) => $p !== '' && $p !== '.'));
+            if (in_array('..', $parts, true) || $parts === []) return $fail("a file name in it is not allowed: $name");
             if (str_ends_with($name, '/')) continue;
+            $path = implode('/', $parts);
+            $base = strtolower(rtrim(end($parts), ". "));
+            if ($base === '.htaccess' || $base === '.user.ini') continue;
+            if (isset($entries[$path])) return $fail("two files in it would be written to the same place: $path");
+            $entries[$path] = $i;
+            for ($d = 1; $d < count($parts); $d++) $folders[implode('/', array_slice($parts, 0, $d))] = true;
+        }
+        foreach ($entries as $path => $i) {
+            if (isset($folders[$path])) return $fail("one name in it is both a file and a folder: $path");
+        }
 
-            $stream = $zip->getStream($name);
-            if ($stream === false) {
-                $issues[] = ['path' => $name, 'reason' => 'Unable to read entry from ZIP'];
-                continue;
-            }
+        foreach ($entries as $path => $i) {
+            $path = (string) $path;
+            $stream = $zip->getStreamIndex($i);
+            if ($stream === false) return $fail("a file in it cannot be read: $path");
+            $target = "$stageDir/$path";
+            if (!is_dir(dirname($target)) && !mkdir(dirname($target), 0700, true)) { fclose($stream); return $fail("a folder could not be staged for: $path"); }
 
-            // Extension/double-extension checks
-            if (hasDangerousExtension($name, $blockedExts)) {
+            // An index.php with nothing in it is the guard the installer puts in every upload folder. It is judged by the bytes read (not by
+            // the size the archive states) and an empty file is written in its place.
+            if (basename($path) === 'index.php') {
+                $blank = uploadGuardIsBlank($stream);
                 fclose($stream);
-                $issues[] = ['path' => $name, 'reason' => 'Dangerous or disallowed file extension'];
+                if (!$blank) { $out['blocked'][$path] = 'a PHP file'; continue; }
+                if (file_put_contents($target, '') === false) return $fail("a file could not be staged: $path");
+                $out['files'][] = $path;
+                continue;
+            }
+            if (hasDangerousExtension($path)) {
+                fclose($stream);
+                $out['blocked'][$path] = 'a file type that is not restored';
                 continue;
             }
 
-            // Buffer to temp with per-file & total size caps
-            $tmp = tempnam(sys_get_temp_dir(), 'uplscan_');
-            if ($tmp === false) { fclose($stream); $issues[] = ['path' => $name, 'reason' => 'Failed to create temp file']; continue; }
-
-            $out = fopen($tmp, 'wb');
-            if (!$out) { fclose($stream); @unlink($tmp); $issues[] = ['path' => $name, 'reason' => 'Failed to write temp file']; continue; }
-
-            $bytes = 0; $err = null;
+            $to = fopen($target, 'wb');
+            if (!$to) { fclose($stream); return $fail("a file could not be staged: $path"); }
+            $bytes = 0;
+            $why = null;
             while (!feof($stream)) {
                 $chunk = fread($stream, 1 << 15);
-                if ($chunk === false) { $err = 'Read error while extracting'; break; }
-                $len = strlen($chunk);
-                $bytes      += $len;
-                $totalBytes += $len;
-
-                if ($bytes > $maxFileBytes)  { $err = 'File exceeds per-file size limit'; break; }
-                if ($totalBytes > $maxTotalBytes) { $err = 'Archive exceeds total size limit'; break; }
-                if (fwrite($out, $chunk) === false) { $err = 'Write error while buffering'; break; }
+                if ($chunk === false) { $why = 'a file in it cannot be read'; break; }
+                $bytes += strlen($chunk);
+                $out['bytes'] += strlen($chunk);
+                if ($bytes > $maxFileBytes) { $why = 'a file is larger than the application accepts'; break; }
+                if ($out['bytes'] > $maxTotalBytes) { $why = 'it is larger than the restore accepts'; break; }
+                if (fwrite($to, $chunk) !== strlen($chunk)) { $why = 'the staging copy could not be written (disk full?)'; break; }
             }
             fclose($stream);
-            fclose($out);
-
-            if ($err !== null) {
-                @unlink($tmp);
-                $issues[] = ['path' => $name, 'reason' => $err];
-                continue;
-            }
-
-            // MIME/signature check
-            if (contentLooksExecutable($tmp)) {
-                @unlink($tmp);
-                $issues[] = ['path' => $name, 'reason' => 'Executable/script content detected'];
-                continue;
-            }
-
-            // Record as candidate
-            $target = $rootReal . DIRECTORY_SEPARATOR . $name;
-            $pending[] = ['tmp' => $tmp, 'target' => $target, 'name' => $name];
+            fclose($to);
+            if ($why !== null) return $fail("$why: $path");
+            if (contentLooksExecutable($target)) $out['flagged'][] = $path;
+            $out['files'][] = $path;
         }
 
-        // Any issues? clean up and report
-        if (!empty($issues)) {
-            foreach ($pending as $p) { @unlink($p['tmp']); }
-            return ['ok' => false, 'issues' => $issues];
-        }
+        return $out;
+    }
+}
 
-        // Commit: create dirs and move files
-        foreach ($pending as $p) {
-            $finalDir = dirname($p['target']);
-            if (!is_dir($finalDir) && !mkdir($finalDir, 0700, true)) {
-                foreach ($pending as $r) { @unlink($r['tmp']); }
-                return ['ok' => false, 'issues' => [['path' => $p['name'], 'reason' => 'Failed to create destination directory']]];
-            }
+if (!function_exists('setupUploadGuard')) {
+    /** A guard file of the server's own, which a restore keeps: uploads/.htaccess, and every index.php with nothing in it. */
+    function setupUploadGuard(string $path, string $uploadDir): bool {
+        if ($path === "$uploadDir/.htaccess") return true;
 
-            $realFinalDir = realpath($finalDir);
-            if ($realFinalDir === false || strpos($realFinalDir, $rootReal) !== 0) {
-                foreach ($pending as $r) { @unlink($r['tmp']); }
-                return ['ok' => false, 'issues' => [['path' => $p['name'], 'reason' => 'Path traversal detected at commit phase']]];
-            }
+        return basename($path) === 'index.php' && is_file($path) && !is_link($path) && filesize($path) <= 16 && trim((string) file_get_contents($path)) === '';
+    }
+}
 
-            if (!rename($p['tmp'], $p['target'])) {
-                if (!copy($p['tmp'], $p['target'])) {
-                    @unlink($p['tmp']);
-                    foreach ($pending as $r) { @unlink($r['tmp']); }
-                    return ['ok' => false, 'issues' => [['path' => $p['name'], 'reason' => 'Failed to place file in destination']]];
-                }
-                @unlink($p['tmp']);
-            }
-
-            @chmod($p['target'], 0640);
-            $real = realpath($p['target']);
-            if ($real === false || strpos($real, $rootReal) !== 0) {
-                @unlink($p['target']);
-                foreach ($pending as $r) { @unlink($r['tmp']); }
-                return ['ok' => false, 'issues' => [['path' => $p['name'], 'reason' => 'Boundary check failed after write']]];
-            }
-            if (is_link($real)) {
-                @unlink($real);
-                foreach ($pending as $r) { @unlink($r['tmp']); }
-                return ['ok' => false, 'issues' => [['path' => $p['name'], 'reason' => 'Symlink detected in destination']]];
+if (!function_exists('setupUploadsTargetProblem')) {
+    /** Why the staged files cannot be published into $uploadDir, or null. Called before anything is changed. */
+    function setupUploadsTargetProblem(string $uploadDir, int $bytes): ?string {
+        $uploadDir = rtrim($uploadDir, '/');
+        if (!is_dir($uploadDir)) return is_writable(dirname($uploadDir)) ? null : 'the uploads folder does not exist and cannot be created';
+        if (!is_writable($uploadDir)) return "the web server cannot write to $uploadDir";
+        $it = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($uploadDir, FilesystemIterator::SKIP_DOTS), RecursiveIteratorIterator::SELF_FIRST,
+            RecursiveIteratorIterator::CATCH_GET_CHILD);
+        foreach ($it as $node) {
+            if ($node->isDir() && !$node->isLink() && (!is_writable($node->getPathname()) || !is_readable($node->getPathname()))) {
+                return 'the web server cannot write to ' . $node->getPathname();
             }
         }
+        $free = @disk_free_space($uploadDir);
 
-        return ['ok' => true];
+        return $free !== false && $free < $bytes + 64 * 1024 * 1024 ? 'there is not enough free disk space for the uploaded files' : null;
+    }
+}
+
+if (!function_exists('setupPublishUploads')) {
+    /** Empties $uploadDir except the server's guard files, then moves the staged files in. Returns why it failed, or null. */
+    function setupPublishUploads(string $stageDir, array $files, string $uploadDir): ?string {
+        $uploadDir = rtrim($uploadDir, '/');
+        if (!is_dir($uploadDir) && !mkdir($uploadDir, 0750, true)) return 'the uploads folder could not be created';
+        foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($uploadDir, FilesystemIterator::SKIP_DOTS), RecursiveIteratorIterator::CHILD_FIRST) as $node) {
+            $path = $node->getPathname();
+            if ($node->isDir() && !$node->isLink()) @rmdir($path);                 // stays when it still holds a guard
+            elseif (!setupUploadGuard($path, $uploadDir)) @unlink($path);
+        }
+        foreach ($files as $file) {
+            $target = "$uploadDir/$file";
+            if (setupUploadGuard($target, $uploadDir) && is_file($target)) continue;   // the server's own guard stays as it is
+            if (!is_dir(dirname($target)) && !mkdir(dirname($target), 0750, true)) return "a folder could not be created for $file";
+            if (!@rename("$stageDir/$file", $target) && !@copy("$stageDir/$file", $target)) return "a file could not be written: $file";
+            @chmod($target, 0640);
+        }
+
+        return null;
+    }
+}
+
+// ------------------------------
+// The backup's manifest
+// ------------------------------
+if (!function_exists('setupReadManifest')) {
+    /**
+     * @return array{state: string, data: ?array, encrypted: bool} state: 'ok', 'none' (no manifest), 'passphrase_needed', 'decrypt_failed'.
+     * An encrypted manifest is the one that counts when both are there.
+     */
+    function setupReadManifest(string $tempDir, ?string $passphrase): array {
+        $plain = $tempDir . '/backup-manifest.json';
+        $enc   = $tempDir . '/backup-manifest.json.enc';
+        if (!is_file($enc)) {
+            if (!is_file($plain)) {
+                return ['state' => 'none', 'data' => null, 'encrypted' => false];
+            }
+            $data = json_decode((string) file_get_contents($plain), true);
+            return ['state' => 'ok', 'data' => is_array($data) ? $data : [], 'encrypted' => false];
+        }
+        if ($passphrase === null || $passphrase === '') {
+            return ['state' => 'passphrase_needed', 'data' => null, 'encrypted' => true];
+        }
+        $passFile = tempnam(sys_get_temp_dir(), 'restman_pass_');
+        $out = tempnam(sys_get_temp_dir(), 'restman_dec_');
+        @chmod($passFile, 0600);
+        @chmod($out, 0600);
+        file_put_contents($passFile, $passphrase);
+        $data = null;
+        // The app encrypts the manifest with 600000 PBKDF2 iterations; manifests from before that (and deploy/backup.sh archives
+        // of older versions) used OpenSSL's default. Try the new count first, then the old one.
+        foreach (['-iter 600000', ''] as $iterArg) {
+            $lines = [];
+            exec(sprintf('openssl enc -d -aes-256-cbc -pbkdf2 %s -salt -in %s -out %s -pass file:%s 2>&1',
+                $iterArg, escapeshellarg($enc), escapeshellarg($out), escapeshellarg($passFile)), $lines, $code);
+            clearstatcache();
+            $data = $code === 0 ? json_decode((string) file_get_contents($out), true) : null;
+            if (is_array($data)) {
+                break;
+            }
+        }
+        @unlink($passFile);
+        @unlink($out);
+
+        return is_array($data) ? ['state' => 'ok', 'data' => $data, 'encrypted' => true] : ['state' => 'decrypt_failed', 'data' => null, 'encrypted' => true];
+    }
+}
+
+if (!function_exists('setupConfigSettingsKey')) {
+    /** The settings key config.php holds now, or ''. */
+    function setupConfigSettingsKey(string $configPath): string {
+        return preg_match('/^\$config_settings_enc_key = \'(.*)\';$/m', (string) @file_get_contents($configPath), $m) ? $m[1] : '';
+    }
+}
+
+if (!function_exists('setupKeyMatches')) {
+    function setupKeyMatches(string $key, string $fingerprint): bool {
+        return $key !== '' && hash_equals($fingerprint, substr(hash('sha256', 'rivetit-settings-key-fingerprint|v1|' . $key), 0, 16));
+    }
+}
+
+if (!function_exists('setupManifestRefusal')) {
+    /**
+     * Why a restore must not start because the settings key could not be recovered from it, or null. Asked before anything is changed.
+     * A backup without an encrypted manifest (an older version) is not refused.
+     */
+    function setupManifestRefusal(string $tempDir, ?string $passphrase, string $configPath, ?string $suppliedKey = null): ?string {
+        $read = setupReadManifest($tempDir, $passphrase);
+        if ($read['state'] === 'none') {
+            return null;   // a backup from before manifests
+        }
+        if ($read['state'] === 'passphrase_needed') {
+            return "This backup's manifest is encrypted: enter the backup passphrase that was set in Admin > Backup when the backup was taken.";
+        }
+        if ($read['state'] !== 'ok') {
+            return "The backup passphrase does not open this backup's manifest. It is wrong, or the file is damaged.";
+        }
+        $key = (string) ($read['data']['settings_enc_key'] ?? '');
+        $fingerprint = (string) ($read['data']['settings_enc_key_fingerprint'] ?? '');
+        if ($key === '' && $fingerprint === '') {
+            // an older backup without an encrypted manifest may say nothing about the key
+            return $read['encrypted'] ? "This backup's manifest holds neither the settings key nor its fingerprint." : null;
+        }
+        if ($key !== '' && !preg_match('/^[0-9a-fA-F]{32,128}\z/', $key)) {
+            return "The settings key in this backup's manifest is not a usable key.";
+        }
+        $supplied = trim((string) $suppliedKey);
+        if ($key === '' && $supplied !== '' && (!preg_match('/^[0-9a-fA-F]{32,128}\z/', $supplied) || !setupKeyMatches($supplied, $fingerprint))) {
+            return 'The settings key you entered does not match this backup.';
+        }
+        // The manifest names the key only by its fingerprint: the restore can go on by itself when config.php already holds that key.
+        if ($key === '' && $supplied === '' && !setupKeyMatches(setupConfigSettingsKey($configPath), $fingerprint)) {
+            return 'This backup does not hold the settings key, and this server has another one. Enter the original $config_settings_enc_key '
+                . '(from the old server\'s config.php) under "Original settings key".';
+        }
+        if (($key !== '' || $supplied !== '') && (!is_writable($configPath)
+            || !preg_match('/^\$config_settings_enc_key = \'.*\';$/m', (string) file_get_contents($configPath)))) {
+            return 'config.php cannot be given the settings key: it must be writable by the web server and hold a $config_settings_enc_key line.';
+        }
+
+        return null;
+    }
+}
+
+if (!function_exists('setupRestoreResultHtml')) {
+    /**
+     * The page a restore always ends on.
+     *
+     * @param array{files:int,folders:int,files_problem:?string,blocked:array<string,string>,flagged:list<string>,key_status:string,key_message:string,
+     *              notes:list<string>,flag_set:bool,database:string} $r
+     */
+    function setupRestoreResultHtml(array $r): string {
+        $h = static fn (string $v): string => htmlspecialchars($v, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+        $list = static fn (array $names): string => '<ul>' . implode('', array_map(static fn ($n) => '<li>' . $h((string) $n) . '</li>', $names)) . '</ul>';
+        $applied = $r['key_status'] === 'applied';
+        $title = $r['files_problem'] === null ? 'Backup restored' : 'Database restored, some files were not';
+        $html = '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>' . $h($title) . '</title></head><body><h1>' . $h($title) . '</h1>'
+            . '<h2>Database</h2><p>Restored.</p><h2>Uploaded files</h2>';
+        if ($r['files_problem'] === null) {
+            $html .= '<p>' . $h($r['files'] . ' file(s) in ' . $r['folders'] . ' folder(s) restored.') . '</p>';
+        } else {
+            $html .= '<p><strong>Not all uploaded files were restored:</strong> ' . $h($r['files_problem']) . '</p>'
+                . '<p><strong>Fix that, then send the same backup again</strong> from the <a href="index.php?restore">restore page</a>: setup has been left open for it. <strong>Do this now: until setup is finished, anyone who can reach this site can use this page.</strong> '
+                . 'The restore page only takes a backup while the database has no users, so first empty that table (the backup brings the users back):</p><pre>'
+                . $h('sudo mariadb ' . $r['database'] . ' -e "DELETE FROM users"') . '</pre>';
+        }
+        if ($r['blocked']) {
+            $html .= '<p>Not restored (they are still in the backup zip):</p>' . $list(array_keys($r['blocked']));
+        }
+        if ($r['flagged']) {
+            $html .= '<p>Restored, and worth a look, because the content looks like script text:</p>' . $list($r['flagged']);
+        }
+        $html .= '<h2>Settings key</h2><p><strong>' . ($applied ? 'Applied.' : 'NOT applied.') . '</strong> ' . $h($r['key_message']) . '</p>';
+        if (!$applied) {
+            $html .= '<p>Until the original key is in config.php, saved mail and API passwords and the credential vault cannot be read, and accounts with '
+                . 'two-factor sign-in cannot sign in. To set the key, or to clear two-factor for an account that must get in, see "Settings key and two-factor '
+                . 'after a restore" in deploy/README.md. Clearing it for one account (it then sets two-factor up again):</p><pre>'
+                . $h('sudo mariadb ' . $r['database'] . " -e \"UPDATE users SET user_token = NULL WHERE user_email = 'you@example.com' AND user_type = 1\"") . '</pre>';
+        }
+        foreach ($r['notes'] as $note) {
+            $html .= '<p>' . $h($note) . '</p>';
+        }
+        if (!$r['flag_set'] && $r['files_problem'] === null) {
+            $html .= '<p><strong>Setup is still open:</strong> add <code>$config_enable_setup = 0;</code> to config.php now.</p>';
+        }
+
+        return $html . ($r['files_problem'] === null ? '<p><a href="../login.php">Continue to sign in</a></p>' : '') . '</body></html>';
     }
 }
 
@@ -553,52 +649,17 @@ if (!function_exists('applyManifestSettingsEncKey')) {
      *   'no_config_line'  - config.php has no $config_settings_enc_key line to replace
      */
     function applyManifestSettingsEncKey(string $tempDir, ?string $passphrase, string $configPath, ?string $suppliedKey = null): array {
-        $plain = $tempDir . '/backup-manifest.json';
-        $enc   = $tempDir . '/backup-manifest.json.enc';
-        $manifestFile = null;
-        $decryptedTmp = null;
-
-        if (is_file($plain)) {
-            $manifestFile = $plain;
-        } elseif (is_file($enc)) {
-            if ($passphrase === null || $passphrase === '') {
-                return ['status' => 'passphrase_needed', 'message' => "This backup's manifest is encrypted (the backup passphrase set in Admin > Backup when it was taken) - enter that passphrase to recover its settings-encryption key, or SMTP/IMAP passwords, RMM/webhook secrets and the credential vault will not decrypt after this restore."];
-            }
-            $passFile = tempnam(sys_get_temp_dir(), 'restman_pass_');
-            @chmod($passFile, 0600);
-            file_put_contents($passFile, $passphrase);
-            $decryptedTmp = tempnam(sys_get_temp_dir(), 'restman_dec_');
-            @chmod($decryptedTmp, 0600);
-            // The app encrypts the manifest with 600000 PBKDF2 iterations; manifests from before that (and deploy/backup.sh archives
-            // of older versions) used OpenSSL's default. Try the new count first, then the old one.
-            $exitCode = 1;
-            foreach (['-iter 600000', ''] as $iterArg) {
-                $cmd = sprintf(
-                    'openssl enc -d -aes-256-cbc -pbkdf2 %s -salt -in %s -out %s -pass file:%s 2>&1',
-                    $iterArg,
-                    escapeshellarg($enc),
-                    escapeshellarg($decryptedTmp),
-                    escapeshellarg($passFile)
-                );
-                $out = [];
-                exec($cmd, $out, $exitCode);
-                if ($exitCode === 0 && is_file($decryptedTmp) && filesize($decryptedTmp) > 0 && is_array(json_decode((string) file_get_contents($decryptedTmp), true))) {
-                    break;
-                }
-                $exitCode = 1;
-            }
-            @unlink($passFile);
-            if ($exitCode !== 0 || !is_file($decryptedTmp) || filesize($decryptedTmp) === 0) {
-                @unlink($decryptedTmp);
-                return ['status' => 'decrypt_failed', 'message' => "This backup's manifest (backup-manifest.json.enc) could not be decrypted with the passphrase entered - it's either wrong, or the file is corrupt. Settings-encryption-key recovery was skipped; SMTP/IMAP passwords, RMM/webhook secrets and the credential vault may not decrypt correctly."];
-            }
-            $manifestFile = $decryptedTmp;
-        } else {
+        $read = setupReadManifest($tempDir, $passphrase);
+        if ($read['state'] === 'passphrase_needed') {
+            return ['status' => 'passphrase_needed', 'message' => "This backup's manifest is encrypted (the backup passphrase set in Admin > Backup when it was taken) - enter that passphrase to recover its settings-encryption key, or SMTP/IMAP passwords, RMM/webhook secrets and the credential vault will not decrypt after this restore."];
+        }
+        if ($read['state'] === 'decrypt_failed') {
+            return ['status' => 'decrypt_failed', 'message' => "This backup's manifest (backup-manifest.json.enc) could not be decrypted with the passphrase entered - it's either wrong, or the file is corrupt. Settings-encryption-key recovery was skipped; SMTP/IMAP passwords, RMM/webhook secrets and the credential vault may not decrypt correctly."];
+        }
+        if ($read['state'] === 'none') {
             return ['status' => 'not_found', 'message' => "This backup has no backup-manifest.json (it predates settings-encryption-key capture). config_settings_enc_key was left as-is; if this isn't a restore onto its own original config.php, SMTP/IMAP passwords, RMM/webhook secrets and the credential vault will need to be re-entered by hand."];
         }
-
-        $data = json_decode((string) file_get_contents($manifestFile), true);
-        if ($decryptedTmp !== null) { @unlink($decryptedTmp); }
+        $data = $read['data'];
         // The key file's keys (kid => fingerprint) the backup names, for manifestKeyringNote(); the keys themselves are never in a manifest.
         $GLOBALS['setup_manifest_keyring'] = is_array($data) && isset($data['keyring']) && is_array($data['keyring']) ? $data['keyring'] : null;
 
@@ -616,6 +677,8 @@ if (!function_exists('applyManifestSettingsEncKey')) {
                     return ['status' => 'key_mismatch', 'message' => "The settings-encryption key you entered does not match this backup (its fingerprint is $fingerprint). config_settings_enc_key was left as-is."];
                 }
                 $key = $suppliedKey;
+            } elseif ($fingerprint !== '' && setupKeyMatches(setupConfigSettingsKey($configPath), $fingerprint)) {
+                return ['status' => 'applied', 'message' => "config.php already holds the key this backup was made with, so nothing had to be changed."];
             } else {
                 $need = $fingerprint !== '' ? " It needs the key with fingerprint $fingerprint." : '';
                 return ['status' => 'no_key', 'message' => "This backup's manifest does not contain the settings-encryption key.$need Enter the original \$config_settings_enc_key to keep SMTP/IMAP passwords, RMM/webhook secrets and the credential vault readable; until then config_settings_enc_key was left as-is."];

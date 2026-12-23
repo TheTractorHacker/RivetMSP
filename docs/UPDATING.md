@@ -16,13 +16,47 @@ Administration > Update runs `git fetch`/`git pull` as the web user (`www-data`)
 | Database matches the code | `LATEST_DATABASE_VERSION` vs the stored one | press Update Database; never run code older than the database |
 | PHP libraries are present | `vendor/autoload.php`, Composer (informational) | `composer install --no-dev` |
 
+## Who owns the application folder
+
+`deploy/update.sh` and Update App run `update_cli.php` and composer as the owner of the application files. That owner must be an ordinary account, normally the web user (`www-data`), as `deploy/install.sh` sets it up. They stop, before anything is run or changed, when the owner is root or has sudo rights (a `sudo`, `admin`, `wheel`, `docker` or `lxd` group member, or a sudo rule other than the Update App one). `deploy/install-web-update.sh` refuses such a layout too.
+
+If the folder belongs to an administrator account, choose one of these:
+
+1. **Move to a folder owned by the web user** (or by another account without sudo rights). Make a fresh clone of the official repository as that account, then copy `config.php` and `uploads/` into it, also as that account, and point the web server at the new folder. `deploy/update.sh` and Update App then work. Do not change the owner of the old folder in place: the web user can write parts of it, so a recursive change there can hand over files that were planted in it.
+2. **Keep the administrator as owner and update from the web page only.** Set up the [shared group arrangement](#shared-group-arrangement) and use Administration > Update > Update App, which then runs as the web user. This works only without the Update App helper: if it was installed, remove `/etc/sudoers.d/rivetmsp-web-update` and `/etc/rivetmsp/web-update.conf`. Do not run git, `update_cli.php` or composer in that folder with the administrator account.
+
+**After an update, refresh the installed tools.** Update App, and backups run from `/usr/local/lib/rivetmsp-deploy`, use a root-owned copy of `deploy/` that an app update does not change. Bring it up to date from a fresh download in a root-only folder, never from the app folder (the web user can write there). From a root shell, with the tag of the release you are running:
+
+```
+umask 022
+d=$(mktemp -d /root/rivetmsp.XXXXXX) && git clone --depth 1 --branch <release tag> https://github.com/TheTractorHacker/RivetMSP.git "$d" && git -C "$d" rev-parse HEAD
+# go on only if this is the release commit id shown on the release page
+bash "$d"/deploy/install-web-update.sh --app-dir=<app folder> --web-user=www-data --passphrase-file=<file>
+stat -c '%a %n' /usr/local/lib/rivetmsp-deploy /usr/local/lib/rivetmsp-deploy/lib    # both lines must start with 755
+```
+
+`--no-backup-confirmed` instead of `--passphrase-file` also means no automatic backup before updates. If you only use the backup tools and not Update App, run `bash "$d"/deploy/install-trusted-tooling.sh --web-user=www-data` instead.
+
+## Scheduled backups after an update
+
+Installs up to v26.10.53 run the nightly backup and restore drill from the app folder. The newer scripts refuse to run there, so **no backup is made until the installed tools are refreshed**. Admin > Backup and Admin > Update say so, and a notification and e-mail are sent.
+
+Refresh the tools as described under [Who owns the application folder](#who-owns-the-application-folder) ("After an update, refresh the installed tools"). Both installers then:
+
+- point the `rivetmsp-backup-*`, `rivetmsp-restore-drill-*`, `itflow-backup*` and `itflow-restore-drill*` units that RivetMSP installed at `/usr/local/lib/rivetmsp-deploy` and reload systemd, printing each line before and after. Only the script path changes; options and drop-ins are kept. `install-trusted-tooling.sh --no-repoint-units` leaves them alone.
+- name any other unit that still runs a script from the app folder, for you to change. A cron job that runs `backup.sh` is yours to change too.
+
+Then start the backup unit once (`systemctl start <unit>.service`) and check that Admin > Backup shows the run.
+
+Also from 26.10.53 or earlier: the Update page's "Back up first" switch is new and on by default. Without a backup passphrase (Admin > Backup) Update Database stops and says so; set one first, or switch "Back up first" off for that update.
+
 ## PHP version
 
 This release needs PHP 8.5 or newer (`composer.json`). `deploy/update.sh`, `scripts/update_cli.php --update` / `--force_update` and Update App read the requirement from the incoming release and stop, before any app file or database change, when the command-line PHP or the PHP-FPM serving the site is older.
 
 **Install PHP 8.5 first.** A server's first update to this release runs its OLD update script, and nothing in the new release can stop it. On PHP 8.4 that update ends by saying everything was updated, but the site is down: every page answers "Composer detected issues in your platform". The database has not been touched and `update_cli.php --update_db` changes nothing. So before updating, run `php -v` and look at the site's `fastcgi_pass` socket; if either is below 8.5, do the steps below first. If it has already happened, either do the steps and run the update again, or put the previous code back as the app's owner: `git -C <app> checkout -- vendor/composer && git -C <app> reset --keep 'HEAD@{1}'` (check `git -C <app> reflog` shows the old release there), then reload PHP-FPM.
 
-The root-owned copy of the tooling in `/usr/local/lib/rivetmsp-deploy` is not refreshed by an update: re-run `deploy/install-web-update.sh` (or `deploy/install-trusted-tooling.sh`) after updating.
+The root-owned copy of the tooling in `/usr/local/lib/rivetmsp-deploy` is not refreshed by an update: refresh it afterwards as described under [Who owns the application folder](#who-owns-the-application-folder).
 
 As root, with `<app>` the install folder:
 
@@ -39,6 +73,10 @@ nginx -t && systemctl reload nginx
 ```
 
 The nginx snippet is shared by every RivetMSP instance on the box, and `/usr/bin/php` by every cron job: move them together. Copy any settings you changed in the old version's `php.ini` or pool file, and check other nginx files (`grep -r fpm.sock /etc/nginx`), for example a hand-added `/mcp` block.
+
+## MariaDB and MySQL
+
+RivetMSP is supported on MariaDB. The database update also runs on MySQL 8.0 and 8.4, from database version 2.6.137 (26.10.53) on. On an older MySQL, or with an older database on any MySQL, the Update page, `deploy/update.sh` and `update_cli.php` refuse before anything is applied.
 
 ## Database privileges
 

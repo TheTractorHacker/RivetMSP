@@ -7,12 +7,17 @@
 # Re-run after every update of deploy/.
 #
 #   sudo deploy/install-trusted-tooling.sh [--dest=/usr/local/lib/rivetmsp-deploy] [--web-user=www-data]
+# The backup and restore-drill units this product installed are pointed at the copy (--no-repoint-units: leave them).
+#
+#   sudo deploy/install-trusted-tooling.sh [--no-repoint-units]
 # --web-user records the account application code is dropped to (root-owned /etc/rivetmsp/web-user.conf); without it an existing file is kept.
 set -euo pipefail
-DEST="/usr/local/lib/rivetmsp-deploy"; WEB_USER=""
-for a in "$@"; do case "$a" in --dest=*) DEST="${a#*=}" ;; --web-user=*) WEB_USER="${a#*=}" ;; -h|--help) sed -n 2,10p "$0"; exit 0 ;; *) echo "unknown option: $a" >&2; exit 2 ;; esac; done
+DEST="/usr/local/lib/rivetmsp-deploy"; WEB_USER=""; REPOINT=1
+for a in "$@"; do case "$a" in --dest=*) DEST="${a#*=}" ;; --web-user=*) WEB_USER="${a#*=}" ;; --no-repoint-units) REPOINT=0 ;; -h|--help) sed -n 2,13p "$0"; exit 0 ;; *) echo "unknown option: $a" >&2; exit 2 ;; esac; done
 [[ "${EUID}" -eq 0 || "${RIVETMSP_TRUST_TEST_NONROOT:-}" == "1" ]] || { echo "Run as root." >&2; exit 1; }
 SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=./lib/common.sh
+source "${SRC}/lib/common.sh"
 [[ ! -L "${SRC}" ]] || { echo "refusing: source is a symlink" >&2; exit 1; }
 PARENT="$(dirname "${DEST}")"
 install -d -m 0755 "${PARENT}"
@@ -35,3 +40,8 @@ if [[ -n "${WEB_USER}" ]]; then
     mv -fT "${ETC}/web-user.conf.new" "${ETC}/web-user.conf"
 fi
 echo "Installed root-owned tooling in ${DEST}. Run e.g. sudo ${DEST}/backup.sh --app-dir=<app> ..."
+if (( REPOINT )); then
+    have_user=0
+    ( rivetmsp_web_user "" ) >/dev/null 2>&1 && have_user=1
+    repoint_backup_units "${DEST}" "${have_user}" || exit 1
+fi
