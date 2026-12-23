@@ -42,6 +42,15 @@ foreach (["a/.htaccess/b.txt" => true, "a/.user.ini/b.txt" => true, "a/.htaccess
 }
 ' "${root}/setup/setup_functions.php" "${tmp}" && ok "a reserved folder name in uploads.zip is refused" || bad "reserved folder name"
 
+# the setup page's restore and a linked uploads/: only one the administrator made (the owner is passed in, a test cannot make a root-owned link)
+mkdir "${tmp}/real"; ln -s "${tmp}/real" "${tmp}/up"
+php -r '
+require $argv[1];
+$mine = setupUploadsTargetProblem($argv[2], 1, getmyuid());
+$other = setupUploadsTargetProblem($argv[2], 1, getmyuid() + 1);
+exit($mine === null && is_string($other) && str_contains($other, "is a link") ? 0 : 1);
+' "${root}/setup/setup_functions.php" "${tmp}/up" && ok "a linked uploads is taken by the setup page only from the expected owner" || bad "setup link rule"
+
 # backup exit 7 (no uploads/): update.sh goes on with a warning, any other failure stops it
 upd="$(sed -n '/^run_pre_update_backup() {/,/^}/p' "${root}/deploy/update.sh")"
 got=""
