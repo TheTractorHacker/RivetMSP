@@ -23,7 +23,8 @@ function updateCheckGit(string $dir, array $args): array
 {
     $out = [];
     $code = 1;
-    @exec('LC_ALL=C timeout 10 ' . releaseGitCommand($dir, $args) . ' 2>&1', $out, $code);
+    // GIT_OPTIONAL_LOCKS=0: looking at the checkout on page load must never take index.lock from a running update.
+    @exec('GIT_OPTIONAL_LOCKS=0 LC_ALL=C timeout 10 ' . releaseGitCommand($dir, $args) . ' 2>&1', $out, $code);
 
     return [$code, $out];
 }
@@ -99,6 +100,14 @@ function updateChecks(string $dir, ?string $currentDbVersion = null, ?string $la
             'Give a shared group write access, as root: chgrp -R ' . $group . ' ' . $dir . '/.git && chmod -R g+rwX ' . $dir . '/.git && find ' . $dir . '/.git -type d -exec chmod g+s {} + && git -C ' . $dir . ' config core.sharedRepository group   (and add ' . $user . ' to that group).');
     } else {
         $add('gitwrite', 'The web user can write to .git', 'ok', $user . ' can write to the repository.');
+    }
+
+    // A lock file left behind by a git command that was cut off stops every later update.
+    $lock = releaseGitLockProblem($dir);
+    if ($lock === null) {
+        $add('gitlock', 'Git is not locked', 'ok', 'No lock file is in the way.');
+    } else {
+        $add('gitlock', 'Git is not locked', $lock['stale'] ? 'fail' : 'warn', $lock['message']);
     }
 
     // 4. The app folder is writable (git pull replaces files; the database-version files are rewritten by every release)
