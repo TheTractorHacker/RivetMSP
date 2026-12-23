@@ -19,6 +19,7 @@ tests/msp_backup_offsite_status.php
 tests/msp_cron_no_notice.php
 tests/msp_cron_unifi_auto.php
 tests/msp_drill_definer.php
+tests/msp_restore_release_guards.php
 tests/msp_install_guard_files.sh
 tests/msp_ds2_114.php
 tests/msp_ds2_115.php

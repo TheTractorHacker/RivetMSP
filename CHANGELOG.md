@@ -3,6 +3,7 @@
 This file documents all notable changes made to ITFlow.
 
 ## [Unreleased]
+- **Restore in the setup wizard:** a backup made after the app had written its own `index.php` into an upload folder was refused as holding PHP files. The release's guard files and the app's folder guard are now restored, each only where it belongs and only with exactly that content.
 - **Fresh installs keep the release's guard files.** `deploy/install.sh` run from a downloaded copy left out `uploads/.htaccess` and `backups/.htaccess` and emptied the `index.php` files in the upload folders; they are now installed as released. On MySQL, `deploy/backup.sh` no longer prints an error about tablespaces.
 - **A backup that cannot be written now fails.** With a full disk the database dump could be cut off and the backup was still recorded as made; it could not be restored. The free space is checked first, the finished zip is read back before it counts, and older backups are only removed after a good one. Partial files that an interrupted backup left behind are removed after a day.
 - **A backup that cannot be written now fails.** With a full disk the database dump could be cut off and the backup was still recorded as made; it could not be restored. The free space is checked first, the finished zip is read back before it counts, and older backups are only removed after a good one.
