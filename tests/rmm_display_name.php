@@ -59,7 +59,7 @@ $ok($n['ok'] && $n['value'] === '<script>alert(1)</script> "x" \'y\'', 'normaliz
 
 // ---- static: migration, db.sql, handler, every write to asset_rmm_links
 $mig = file_get_contents("$root/admin/database_updates.php");
-$ok(preg_match("/== '2\.6\.146'\) \{.*?ALTER TABLE `asset_rmm_links` ADD COLUMN IF NOT EXISTS `display_name` varchar\(100\) DEFAULT NULL.*?'2\.6\.147'/s", $mig) === 1, 'migration 2.6.147 adds display_name idempotently');
+$ok(preg_match("/== '2\.6\.146'\) \{.*?dbAddMissing\(\\\$mysqli, 'asset_rmm_links', \['display_name' => 'varchar\(100\) DEFAULT NULL AFTER `hostname`'\]\);.*?'2\.6\.147'/s", $mig) === 1, 'migration 2.6.147 adds display_name idempotently');
 $ok(version_compare((preg_match("/\"(\\d+\\.\\d+\\.\\d+)\"/", file_get_contents("$root/includes/database_version.php"), $vm) ? $vm[1] : "0"), "2.6.147", ">="), "LATEST_DATABASE_VERSION is at least 2.6.147");
 $dbsql = file_get_contents("$root/db.sql");
 $ok(preg_match('/CREATE TABLE `asset_rmm_links` \(.*?`hostname` varchar\(200\) DEFAULT NULL,\s*`display_name` varchar\(100\) DEFAULT NULL,/s', $dbsql) === 1, 'db.sql carries display_name on asset_rmm_links');
@@ -96,8 +96,11 @@ if (getenv('RIVETIT_TEST_DB') === '1') {
     preg_match('/CREATE TABLE `asset_rmm_links` \(.*?\n\) ENGINE=[^;]+;/s', $dbsql, $ct);
     $ddl = preg_replace('/\s*`display_name` varchar\(100\) DEFAULT NULL,/', '', $ct[0]);
     $ok($db->query($ddl) === true, 'scratch: asset_rmm_links created from db.sql (without the new column)');
-    preg_match('/mysqli_query\(\$mysqli, "(ALTER TABLE `asset_rmm_links` ADD COLUMN IF NOT EXISTS[^"]+)"\)/', $mig, $alter);
-    $ok($db->query($alter[1]) === true && $db->query($alter[1]) === true, 'scratch: the migration ALTER runs twice without error');
+    require_once "$root/includes/db_schema_helpers.php";
+    preg_match("/dbAddMissing\(\\\$mysqli, 'asset_rmm_links'[^;]+;/", $mig, $alter);
+    $mysqli = $db;
+    eval($alter[0] . $alter[0]);
+    $ok($one("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'asset_rmm_links' AND COLUMN_NAME = 'display_name'") == 1, 'scratch: the migration step runs twice and adds the column once');
     $ok($one("SELECT CHARACTER_MAXIMUM_LENGTH FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'asset_rmm_links' AND COLUMN_NAME = 'display_name'") == 100, 'scratch: display_name is varchar(100)');
     $ok($one("SELECT COLLATION_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'asset_rmm_links' AND COLUMN_NAME = 'display_name'") === $one("SELECT COLLATION_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'asset_rmm_links' AND COLUMN_NAME = 'hostname'"), 'scratch: display_name has the same collation as hostname');
 

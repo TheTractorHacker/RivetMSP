@@ -37,6 +37,19 @@ stat -c '%a %n' /usr/local/lib/rivetmsp-deploy /usr/local/lib/rivetmsp-deploy/li
 
 `--no-backup-confirmed` instead of `--passphrase-file` also means no automatic backup before updates. If you only use the backup tools and not Update App, run `bash "$d"/deploy/install-trusted-tooling.sh --web-user=www-data` instead.
 
+## Scheduled backups after an update
+
+Installs up to v26.10.53 run the nightly backup and restore drill from the app folder. The newer scripts refuse to run there, so **no backup is made until the installed tools are refreshed**. Admin > Backup and Admin > Update say so, and a notification and e-mail are sent.
+
+Refresh the tools as described under [Who owns the application folder](#who-owns-the-application-folder) ("After an update, refresh the installed tools"). Both installers then:
+
+- point the `rivetmsp-backup-*`, `rivetmsp-restore-drill-*`, `itflow-backup*` and `itflow-restore-drill*` units that RivetMSP installed at `/usr/local/lib/rivetmsp-deploy` and reload systemd, printing each line before and after. Only the script path changes; options and drop-ins are kept. `install-trusted-tooling.sh --no-repoint-units` leaves them alone.
+- name any other unit that still runs a script from the app folder, for you to change. A cron job that runs `backup.sh` is yours to change too.
+
+Then start the backup unit once (`systemctl start <unit>.service`) and check that Admin > Backup shows the run.
+
+Also from 26.10.53 or earlier: the Update page's "Back up first" switch is new and on by default. Without a backup passphrase (Admin > Backup) Update Database stops and says so; set one first, or switch "Back up first" off for that update.
+
 ## PHP version
 
 This release needs PHP 8.5 or newer (`composer.json`). `deploy/update.sh`, `scripts/update_cli.php --update` / `--force_update` and Update App read the requirement from the incoming release and stop, before any app file or database change, when the command-line PHP or the PHP-FPM serving the site is older.
@@ -60,6 +73,10 @@ nginx -t && systemctl reload nginx
 ```
 
 The nginx snippet is shared by every RivetMSP instance on the box, and `/usr/bin/php` by every cron job: move them together. Copy any settings you changed in the old version's `php.ini` or pool file, and check other nginx files (`grep -r fpm.sock /etc/nginx`), for example a hand-added `/mcp` block.
+
+## MariaDB and MySQL
+
+RivetMSP is supported on MariaDB. The database update also runs on MySQL 8.0 and 8.4, from database version 2.6.137 (26.10.53) on. On an older MySQL, or with an older database on any MySQL, the Update page, `deploy/update.sh` and `update_cli.php` refuse before anything is applied.
 
 ## Database privileges
 

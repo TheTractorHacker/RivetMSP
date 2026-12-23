@@ -19,7 +19,9 @@ case "\$1" in
     passwd) echo "$ME:x:$(id -u):$(id -g)::/home/x:/bin/sh"; cat "$T/other" ;;
 esac
 S
-chmod +x "$T/bin/getent"; export PATH="$T/bin:$PATH"
+chmod +x "$T/bin/getent"
+printf '#!/usr/bin/env bash\n"%s" "$@" || exit\n[[ -e "%s/plus" ]] && echo "-rw-rw-r--+ 1 x x 0 f"\nexit 0\n' "$(command -v ls)" "$T" > "$T/bin/ls"; chmod +x "$T/bin/ls"
+export PATH="$T/bin:$PATH"
 eval "$(sed -n '/^RIVETMSP_GIT_SAFE_ENV=(/p' "$ROOT/deploy/lib/common.sh")"
 chk() { bash -c 'source "$1/deploy/lib/common.sh"; require_git_tree_trusted "$2" "$3"; echo "RC=$?"' _ "$ROOT" "$@" 2>&1; }
 mk() { # mk NAME : upstream + clone with 2 commits, ssh "fork" remote, exploit scripts ready; tree is clean (0755/0644, owned by me)
@@ -77,11 +79,17 @@ echo www-data > "$T/members"
 
 # POSIX ACLs: the group bits then show the mask, so a folder opened to another account looks like the private group
 : > "$T/members"; mk z; chmod g+w "$T/z/.git/config"
+: > "$T/plus"
 for entry in 'user:www-data:rw-' 'group:www-data:rwx' 'default:user:www-data:rwx' 'user:www-data:rwx   #effective:r--'; do
     printf '# file: x\nuser::rw-\n%s\nmask::rwx\n' "$entry" > "$T/acl"; refused z "an ACL entry $entry"
 done
 printf '# file: x\nuser::rw-\nuser:www-data:r-x\ngroup::rw-\ndefault:group::rwx\n' > "$T/acl"; r="$(chk "$T/z" "$ME")"; [[ "$r" == "RC=0" ]] && ok "ACLs that give no named account write access keep the private-group rule" || bad "read-only ACL: $r"
 : > "$T/acl"; touch "$T/acl.fails"; refused z "getfacl failing"; rm "$T/acl.fails"
+refused z "an ACL that getfacl does not show (NFSv4)"
+# without getfacl: the "+" of ls decides
+nogf() { bash -c 'command() { [[ "$1 $2" == "-v getfacl" ]] && return 1; builtin command "$@"; }; source "$1/deploy/lib/common.sh"; require_git_tree_trusted "$2" "$3"; echo "RC=$?"' _ "$ROOT" "$@" 2>&1; }
+r="$(nogf "$T/z" "$ME")"; [[ "$r" == *"Refusing to run git/composer"* && "$r" == *"apt install acl"* ]] && ok "no getfacl and an ACL mark: refused, says what to install" || bad "nogf with +: $r"
+rm "$T/plus"; r="$(nogf "$T/z" "$ME")"; [[ "$r" == "RC=0" ]] && ok "no getfacl and no ACL mark: the private-group rule applies" || bad "nogf without +: $r"
 echo "dup:x:$(id -g):" > "$T/dupgroup"; refused z "a second group with the same id"; : > "$T/dupgroup"
 echo www-data > "$T/members"
 
@@ -90,6 +98,9 @@ if command -v setfacl >/dev/null 2>&1 && setfacl -m u:nobody:rwx "$T" 2>/dev/nul
     setfacl -b "$T"; : > "$T/members"; mv "$T/bin/getfacl" "$T/getfacl.shim"
     mk acl1; chmod g+w "$T/acl1/.git/config"; setfacl -m u:nobody:rw "$T/acl1/.git/config"; refused acl1 "a real ACL entry for another account"
     mk acl2; chmod g+w "$T/acl2/.git/config"; setfacl -d -m u:nobody:rwx "$T/acl2/.git/refs"; refused acl2 "a real default ACL"
+    mk acl4; chmod g+w "$T/acl4/.git/config"; setfacl -m u:nobody:rwx "$T/acl4/.git"; refused acl4 "a real ACL on the .git folder itself"
+    mk acl5; chmod g+w "$T/acl5/.git/config"; setfacl -d -m u:nobody:rwx "$T/acl5/.git"; refused acl5 "a real default ACL on the .git folder itself"
+    mk acl6; chmod g+w "$T/acl6/.git/config"; setfacl -m u:nobody:rwx "$T/acl6"; refused acl6 "a real ACL on the app folder itself"
     mk acl3; chmod g+w "$T/acl3/.git/config"; r="$(chk "$T/acl3" "$ME")"; [[ "$r" == "RC=0" ]] && ok "without any ACL the real getfacl lets the private group pass" || bad "no ACL: $r"
     mv "$T/getfacl.shim" "$T/bin/getfacl"; echo www-data > "$T/members"
 else echo "skip real ACL cases (no setfacl or no ACL support here)"; fi

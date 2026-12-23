@@ -426,3 +426,9 @@ tests/msp_update_lock_handle.sh
 tests/restore_upload_guard.php
 tests/restore_wizard_refuses.sh
 tests/restore_wizard_passphrase.sh
+tests/msp_backup_units.php
+tests/msp_backup_units_repoint.sh
+tests/msp_update_backup_passphrase.php
+tests/msp_update_refuse_mysql.php
+tests/msp_db_schema_helpers.php
+tests/msp_db_sql_mode.php

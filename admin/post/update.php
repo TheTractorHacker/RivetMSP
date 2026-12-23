@@ -38,6 +38,10 @@ function update_pre_backup(bool $reuseRecent = false): ?string {
         $result = build_backup($mysqli, 'manual', $BACKUP_DIR);
         logAction('System', 'Backup Save', "$session_name saved backup {$result['name']} to server before an update");
         backup_upload_to_s3($result['path'], $result['name']);
+    } catch (\BackupPassphraseRequired $e) {
+        logApp('Backup', 'error', 'Pre-update backup failed: ' . $e->getMessage());
+        require_once __DIR__ . '/../../includes/backup_warning.php';
+        return backupPassphraseNeededHtml();
     } catch (\Throwable $e) {
         logApp('Backup', 'error', 'Pre-update backup failed: ' . $e->getMessage());
         return 'The backup failed (' . htmlspecialchars(strtok($e->getMessage(), "\n"), ENT_QUOTES) . '), so the update was not run. Fix the problem, or turn off "Back up first" to update without a backup.';
@@ -93,6 +97,12 @@ if (isset($_GET['update'])) {
     // failing halfway and leaving a mixed-ownership tree.
     // One update at a time. With the helper only look: it and its update_cli.php steps take the locks themselves.
     require_once __DIR__ . '/../../includes/update_lock.php';
+    require_once __DIR__ . '/../../includes/db_privileges.php';
+    if (($engine_problem = dbEngineProblem($mysqli)) !== '') {
+        flash_alert(htmlspecialchars($engine_problem, ENT_QUOTES), 'error');
+        redirect();
+    }
+
     require_once __DIR__ . '/../../includes/update_helper.php';
     $update_mode = updateHelperMode(dirname(__DIR__, 2));
     $busy = $update_mode === 'helper'

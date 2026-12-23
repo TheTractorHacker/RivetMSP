@@ -364,6 +364,7 @@ main() {
     reload_php_fpm
 
     success "=== Update complete for ${APP_DIR} ==="
+    warn_units_from_app "${APP_DIR}"
 }
 
 main "$@"

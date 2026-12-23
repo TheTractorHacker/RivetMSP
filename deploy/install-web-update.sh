@@ -55,4 +55,5 @@ TMP="$(mktemp)"
 web_update_rule_text "${WEB_USER}" "${DEST}" > "${TMP}"
 visudo -cf "${TMP}" >/dev/null || { rm -f "${TMP}"; die "The generated sudoers rule did not validate; nothing installed."; }
 install -m 0440 -o root -g root "${TMP}" "${RULE}"; rm -f "${TMP}"
+repoint_backup_units "${DEST}" 1   # scheduled backups must run this copy too
 success "Installed ${DEST}, /etc/rivetmsp/web-update.conf and ${RULE}. Administration > Update > Update App now runs through it."
