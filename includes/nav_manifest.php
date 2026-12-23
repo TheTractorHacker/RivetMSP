@@ -71,7 +71,8 @@ function rivetNavManifestContext(?int $userId, array $extraReserved = [], array 
             // Security module abilities: the role-level question (client 0) through the edition's own policy, the same one Core asks.
             return rivetNavSecurityPolicy()->can($userId, $a, 'client', 0);
         }
-        $map = ['alert.manage' => \RivetCore\Rmm\Authz\RmmAbility::ALERT_MANAGE, 'audit.read' => \RivetCore\Rmm\Authz\RmmAbility::AUDIT_READ];
+        $map = ['alert.manage' => \RivetCore\Rmm\Authz\RmmAbility::ALERT_MANAGE, 'audit.read' => \RivetCore\Rmm\Authz\RmmAbility::AUDIT_READ,
+            'patch.view' => \RivetCore\Rmm\Authz\RmmAbility::PATCH_VIEW, 'software.view' => \RivetCore\Rmm\Authz\RmmAbility::SOFTWARE_VIEW, 'job.run_saved' => \RivetCore\Rmm\Authz\RmmAbility::JOB_RUN_SAVED];
         if (!isset($map[$a])) {
             return false;
         }

@@ -62,7 +62,7 @@ $ok('the page shows it, says the password is set, never prints it', str_contains
 [, , $b] = scratchHttp($app, 'GET', $page . '?client_id=5', null, 'ada');
 $ok('client page: no own connection, the company-wide one is named and linked', str_contains($b, 'uses the company-wide Wazuh connection') && str_contains($b, 'client_id=0') && str_contains($b, 'This client has no connection of its own'));
 [, , $b] = scratchHttp($app, 'GET', '/agent/security_wazuh.php?client_id=5', null, 'tess');
-$ok('technician: the Wazuh tab shows the company-wide connection (no secrets, no form)', str_contains($b, 'Company-wide connection') && str_contains($b, $ip) && !str_contains($b, 'name="manager_url"') && !str_contains($b, 'Gl0bal-PW'));
+$ok('technician: the Wazuh tab shows the company-wide connection (no address, user, secrets or form)', str_contains($b, 'Company-wide connection') && !str_contains($b, $ip) && !str_contains($b, 'wazuh-two') && !str_contains($b, 'name="manager_url"') && !str_contains($b, 'Gl0bal-PW'));
 [, , $b] = scratchHttp($app, 'GET', '/agent/security_agents.php?client_id=5', null, 'ada');
 $ok('the stub manager answered through the company-wide connection (Core\'s own words, not "not allowed")', !str_contains($b, 'address is not allowed'));
 // Core lists only agents linked to the client's own computers under a company-wide connection; none is linked yet, so the list is empty (never the other clients' agents) but the connection counts.
