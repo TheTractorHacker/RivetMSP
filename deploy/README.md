@@ -411,6 +411,14 @@ regardless of anything else:
    turned on by default for the account `scripts/setup_cli.php` creates; do it as one of the first
    things after logging in for the first time.
 
+## Restore on MySQL, and a restore during an update
+
+On MySQL the database update only runs from database version 2.6.137 (26.10.53) on. `restore.sh` and the setup wizard therefore refuse an
+older backup, or one whose database version cannot be read, before the database is replaced. Restore it on MariaDB.
+
+`restore.sh` takes the same lock as `update.sh` and Update App and does not start while an update is running; while it runs, an update does
+not start. `--ignore-lock` passes a lock on the database server that another program left behind, never the root lock.
+
 ## Which database a restore may overwrite
 
 `restore.sh` and the setup wizard's restore drop the database `config.php` names, so they first check it: empty, or marked as this
