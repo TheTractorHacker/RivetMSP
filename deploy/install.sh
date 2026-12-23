@@ -943,7 +943,7 @@ run_restore_setup() {
     if ! "${SCRIPT_DIR}/restore.sh" --app-dir="${APP_DIR}" --backup="${RESTORE_FROM}" \
         --passphrase-file="${RESTORE_PASSPHRASE_FILE}" --confirm-restore \
         --no-pre-restore-backup-confirmed "${restore_key_args[@]}"; then
-        die "deploy/restore.sh failed (see its output above). ${APP_DIR}/config.php exists but points at a placeholder instance, not the restored one — fix the restore failure and re-run deploy/restore.sh directly against ${APP_DIR} (it no longer needs install.sh once config.php exists)."
+        die "deploy/restore.sh failed (see its output above). ${APP_DIR}/config.php exists but points at a placeholder instance, not the restored one — fix the restore failure and re-run deploy/restore.sh directly against ${APP_DIR} (it no longer needs install.sh once config.php exists). If it says the database is not marked as this installation's own (on MySQL it always does), add --confirm-database=${DB_NAME}."
     fi
     success "Restore onto the new instance complete."
 }

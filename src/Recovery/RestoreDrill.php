@@ -641,7 +641,23 @@ final class RestoreDrill
         // fail the whole import. Strip the DEFINER clause into a working copy (the backup itself is never changed); they then belong to the drill account.
         $cleanFile = $this->work . '/db.nodefiner.sql';
         self::stripDefiners($sqlFile, $cleanFile);
-        $cmd = [$bin, '--defaults-extra-file=' . $cnf, '--default-character-set=utf8mb4', '--database=' . $this->scratch];
+        // The same checks as a real restore: the dump may only hold what a backup holds, and the client runs with its commands off, as
+        // "nobody" when this process is root.
+        require_once __DIR__ . '/../../deploy/lib/restore_guard.php';
+        if (($refusal = rivetDumpRefusal($this->live, $sqlFile)) !== null) {
+            throw new \RuntimeException('the dump did not pass the restore input checks: ' . substr($refusal, 0, 300));
+        }
+        $cmd = [$bin, '--defaults-extra-file=' . $cnf, ...rivetMysqlSandboxArgs($bin), '--database=' . $this->scratch];
+        $private = null;
+        if (function_exists('posix_geteuid') && posix_geteuid() === 0 && posix_getpwnam('nobody') !== false) {
+            $private = sys_get_temp_dir() . '/drill-cnf-' . bin2hex(random_bytes(8));
+            if (!mkdir($private, 0700) || !copy($cnf, "$private/client.cnf") || !chmod("$private/client.cnf", 0400)
+                || !chown("$private/client.cnf", 'nobody') || !chmod($private, 0711)) {
+                throw new \RuntimeException('cannot prepare the unprivileged import');
+            }
+            $cmd[1] = "--defaults-extra-file=$private/client.cnf";
+            $cmd = array_merge(['runuser', '-u', 'nobody', '--'], $cmd);
+        }
         $proc = proc_open($cmd, [0 => ['file', $cleanFile, 'r'], 1 => ['file', '/dev/null', 'w'], 2 => ['file', $errFile, 'w']], $pipes);
         if (!is_resource($proc)) {
             throw new \RuntimeException('cannot start the mysql client');
@@ -653,7 +669,7 @@ final class RestoreDrill
                 break;
             }
             if (microtime(true) > $deadline) {
-                proc_terminate($proc, 9);
+                proc_terminate($proc, $private === null ? 9 : 15);   // runuser passes TERM on to the client
                 proc_close($proc);
                 throw new \RuntimeException('the import did not finish within the time limit');
             }
@@ -663,6 +679,10 @@ final class RestoreDrill
         proc_close($proc);
         @unlink($cnf);
         @unlink($cleanFile);
+        if ($private !== null) {
+            @unlink("$private/client.cnf");
+            @rmdir($private);
+        }
         if ($exit !== 0) {
             $err = trim((string) @file_get_contents($errFile));
             throw new \RuntimeException('importing db.sql failed: ' . substr(preg_replace('/\s+/', ' ', $err), 0, 300));
