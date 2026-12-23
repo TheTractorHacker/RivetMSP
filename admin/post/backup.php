@@ -292,6 +292,76 @@ function build_backup_manifest(mysqli $mysqli, string $baseName, ?string $passph
  * Build a complete backup zip. Returns path to the zip (caller must delete temp files).
  * $type: 'manual' or 'auto'
  */
+/**
+ * '' when there is room for a backup, else why not. The dump and the uploads zip are made in the temp folder, the final zip (and ZipArchive's
+ * own working copy) in the backups folder. A server that will not say how much is free is not refused: the writes are checked anyway.
+ */
+function backup_space_problem(int $dbBytes, int $uploadBytes, string $tmpDir, string $backupDir, ?callable $free = null): string {
+    $free ??= static fn (string $dir) => function_exists('disk_free_space') ? @disk_free_space($dir) : false;
+    $one = $dbBytes + $uploadBytes + 20 * 1048576;
+    $sameDisk = (@stat($tmpDir)['dev'] ?? 0) === (@stat($backupDir)['dev'] ?? -1);
+    foreach ($sameDisk ? [$backupDir => 2 * $one] : [$tmpDir => $one, $backupDir => $one] as $dir => $need) {
+        $has = $free($dir);
+        if ($has !== false && $has < $need) {
+            return 'Not enough free disk space for a backup in ' . $dir . ': about ' . (int) ceil($need / 1048576) . ' MB are needed, '
+                . (int) floor($has / 1048576) . ' MB are free. No backup was made.';
+        }
+    }
+
+    return '';
+}
+
+/** Database and uploaded files, in bytes, as the space check counts them. @return array{0:int,1:int} */
+function backup_source_bytes(mysqli $mysqli, string $uploadsPath): array {
+    $r = $mysqli->query('SELECT COALESCE(SUM(data_length), 0) FROM information_schema.tables WHERE table_schema = DATABASE()');
+    $db = $r ? (int) ($r->fetch_row()[0] ?? 0) : 0;
+    $files = 0;
+    $real = realpath($uploadsPath);
+    if ($real !== false && is_dir($real)) {
+        foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($real, FilesystemIterator::SKIP_DOTS)) as $f) {
+            if ($f->isFile() && !$f->isLink()) { $files += (int) $f->getSize(); }
+        }
+    }
+
+    return [$db, $files];
+}
+
+/** '' when the finished zip opens, every entry reads back whole and the database dump ends with its last line; else what is wrong. */
+function backup_zip_problem(string $path, string $passphrase): string {
+    $zip = new ZipArchive();
+    if ($zip->open($path) !== true) {
+        return 'the zip does not open';
+    }
+    $zip->setPassword($passphrase);
+    $why = $zip->locateName('db.sql') === false ? 'it holds no database dump' : '';
+    for ($i = 0; $why === '' && $i < $zip->numFiles; $i++) {
+        $stat = $zip->statIndex($i);
+        $name = (string) ($stat['name'] ?? '');
+        $in = @$zip->getStream($name);
+        if ($in === false) {
+            $why = "$name cannot be read";
+            break;
+        }
+        $read = 0;
+        $tail = '';
+        while (!feof($in)) {
+            $chunk = @fread($in, 1 << 20);
+            if ($chunk === false || $chunk === '') { break; }
+            $read += strlen($chunk);
+            $tail = substr($tail . substr($chunk, -64), -64);
+        }
+        fclose($in);
+        if ($read !== (int) ($stat['size'] ?? -1)) {
+            $why = "$name is cut short";
+        } elseif ($name === 'db.sql' && !str_ends_with(rtrim($tail), 'COMMIT;')) {
+            $why = 'the database dump has no end line';
+        }
+    }
+    $zip->close();
+
+    return $why;
+}
+
 function build_backup(mysqli $mysqli, string $type, string $backupDir): array {
     // Refuse before any temp file or dump is created. Throws BackupPassphraseRequired or BackupUnencryptedNotAllowed.
     $passphrase   = backup_require_passphrase();
@@ -303,15 +373,22 @@ function build_backup(mysqli $mysqli, string $type, string $backupDir): array {
     $uploadsZip   = tempnam(sys_get_temp_dir(), $baseName . '_upl_');
     $versionFile  = tempnam(sys_get_temp_dir(), $baseName . '_ver_');
     $finalZip     = $backupDir . "/{$baseName}.zip";
+    // written under a name the list and the retention do not see, and renamed only once it has been read back
+    $partZip      = $backupDir . "/.{$baseName}.partial";
 
     foreach ([$sqlFile, $uploadsZip, $versionFile] as $f) @chmod($f, 0600);
 
     try {
+        [$dbBytes, $uploadBytes] = backup_source_bytes($mysqli, dirname(__DIR__, 2) . '/uploads');
+        $noRoom = backup_space_problem($dbBytes, $uploadBytes, sys_get_temp_dir(), $backupDir, $GLOBALS['backup_free_space'] ?? null);
+        if ($noRoom !== '') {
+            throw new RuntimeException($noRoom);
+        }
         dump_database_streaming($mysqli, $sqlFile);
         zip_uploads(dirname(__DIR__, 2) . '/uploads', $uploadsZip);
     } catch (\Throwable $e) {
         foreach ([$sqlFile, $uploadsZip, $versionFile] as $f) { @unlink($f); }
-        \RivetMSP\Recovery\BackupStatus::finishFromZip($mysqli, $statusId, $finalZip, false);
+        \RivetMSP\Recovery\BackupStatus::finish($mysqli, $statusId, ['ok' => false, 'error' => $e->getMessage()]);
         throw $e;
     }
 
@@ -378,7 +455,7 @@ function build_backup(mysqli $mysqli, string $type, string $backupDir): array {
     file_put_contents($versionFile, $meta);
 
     $final = new ZipArchive();
-    if ($final->open($finalZip, ZipArchive::CREATE | ZipArchive::OVERWRITE) !== true) {
+    if ($final->open($partZip, ZipArchive::CREATE | ZipArchive::OVERWRITE) !== true) {
         http_response_code(500); exit("Cannot create backup zip");
     }
     $final->addFile($sqlFile,     'db.sql');
@@ -392,18 +469,30 @@ function build_backup(mysqli $mysqli, string $type, string $backupDir): array {
     for ($i = 0; $i < $final->numFiles; $i++) {
         if (!$final->setEncryptionIndex($i, ZipArchive::EM_AES_256, $passphrase)) {
             @$final->close();
-            @unlink($finalZip);
+            @unlink($partZip);
             foreach ([$sqlFile, $uploadsZip, $versionFile, $manifest['path'], $rmmPgDump, $snapshotFile] as $tmp) { if ($tmp) { @unlink($tmp); } }
             throw new RuntimeException('Could not encrypt the backup zip (AES-256); no backup was written.');
         }
     }
-    $zipClosed = $final->close();
-    @chmod($finalZip, 0640);
+    $zipClosed = @$final->close();
+    $problem = $zipClosed ? backup_zip_problem($partZip, $passphrase) : 'it could not be written out (is the disk full?)';
+    if ($problem === '') {
+        @chmod($partZip, 0640);
+        if (!@rename($partZip, $finalZip)) {
+            $problem = 'it could not be given its name in the backups folder';
+        }
+    }
 
     @unlink($sqlFile); @unlink($uploadsZip); @unlink($versionFile); @unlink($manifest['path']);
     if ($rmmPgDump !== null) { @unlink($rmmPgDump); }
     if ($snapshotFile !== null) { @unlink($snapshotFile); }
-    \RivetMSP\Recovery\BackupStatus::finishFromZip($mysqli, $statusId, $finalZip, $zipClosed);
+    if ($problem !== '') {
+        @unlink($partZip);
+        $error = "The backup zip is not usable: $problem. No backup was made.";
+        \RivetMSP\Recovery\BackupStatus::finish($mysqli, $statusId, ['ok' => false, 'error' => $error]);
+        throw new RuntimeException($error);
+    }
+    \RivetMSP\Recovery\BackupStatus::finishFromZip($mysqli, $statusId, $finalZip, true);
 
     return ['path' => $finalZip, 'name' => basename($finalZip)];
 }
