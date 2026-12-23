@@ -452,4 +452,5 @@ tests/msp_remember_me_2fa.php
 tests/msp_missing_key_notice.php
 tests/msp_unreadable_values_kept.php
 tests/deploy_no_root_from_app.sh
+tests/msp_config_temp_copies.sh
 tests/msp_rmm_scripts_other_rmm.php

@@ -598,9 +598,17 @@ apply_settings_enc_key() {
         if (!$found) {
             $lines[] = $line;
         }
-        $tmp = tempnam(dirname($path), ".config.php.");
-        if ($tmp === false || file_put_contents($tmp, implode("\n", $lines) . "\n") === false || !chmod($tmp, 0640) || !rename($tmp, $path)) {
-            if ($tmp !== false) { @unlink($tmp); }
+        // the copy holds the same secrets: private (0600) until just before the rename, removed on every exit (update.sh clears one left by a kill)
+        $tmp = dirname($path) . "/.config.php." . bin2hex(random_bytes(4));   // not tempnam(): the length of its names differs between PHP versions
+        register_shutdown_function(function () use ($tmp) { if (is_file($tmp)) { @unlink($tmp); } });
+        if (function_exists("pcntl_signal")) {
+            pcntl_async_signals(true);
+            pcntl_signal(SIGINT, function () { exit(130); });
+            pcntl_signal(SIGTERM, function () { exit(143); });
+        }
+        umask(0077);
+        $h = fopen($tmp, "x");
+        if ($h === false || !fclose($h) || file_put_contents($tmp, implode("\n", $lines) . "\n") === false || !chmod($tmp, 0640) || !rename($tmp, $path)) {
             exit(1);
         }
     ' -- "${APP_DIR}/config.php"; then
