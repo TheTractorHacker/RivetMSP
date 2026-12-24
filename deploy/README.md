@@ -37,8 +37,8 @@ sudo deploy/install.sh --help
 
 ### What it does, in order
 
-1. **Packages** — installs nginx, MariaDB, PHP 8.5 (Ubuntu 26.04 from its own repos; Ubuntu 24.04 via the
-   `ondrej/php` PPA; updating an older server: [docs/UPDATING.md](../docs/UPDATING.md#php-version)), certbot, ufw, fail2ban, git, composer, and friends. Anything already installed
+1. **Packages** — installs nginx, MariaDB, PHP 8.5 (Ubuntu 26.04 from its own repos; Ubuntu 24.04 from
+   [packages.sury.org](../docs/UPDATING.md#php-package-source); updating an older server: [docs/UPDATING.md](../docs/UPDATING.md#php-version)), certbot, ufw, fail2ban, git, composer, and friends. Anything already installed
    (e.g. because another instance is already running on this box) is left alone.
    Before anything is added, the server is checked: the installer stops if MySQL is on it, or if a package step
    would remove a package. An installed MariaDB keeps its version.

@@ -41,6 +41,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "${SCRIPT_DIR}/lib/common.sh"
 # shellcheck source=./lib/pkg_guard.sh
 source "${SCRIPT_DIR}/lib/pkg_guard.sh"
+# shellcheck source=./lib/php_repo.sh
+source "${SCRIPT_DIR}/lib/php_repo.sh"
 
 # ---------------------------------------------------------------------------
 # Constants
@@ -61,7 +63,7 @@ PHP_SOCK="/run/php/php${PHP_VERSION}-fpm.sock"
 # are listed explicitly so a minimal/container base image still works.
 REQUIRED_BASE_PACKAGES=(nginx mariadb-server redis-server certbot python3-certbot-nginx ufw fail2ban git composer openssl unattended-upgrades gettext-base rsync curl iproute2 acl)
 
-# php8.5-mysqli is not a real ondrej/php package name — mysqli/pdo_mysql
+# php8.5-mysqli is not a real package name — mysqli/pdo_mysql
 # ship together in php8.5-mysql. php8.5-sodium does not exist either:
 # libsodium has been a PHP core (bundled) extension since PHP 7.2, so it
 # comes for free with php8.5-common (a dependency of every package below).
@@ -430,19 +432,18 @@ install_packages() {
     if apt-cache show "php${PHP_VERSION}-fpm" >/dev/null 2>&1; then first+=("${REQUIRED_PHP_PACKAGES[@]}"); fi
     check_packages "${first[@]}"
 
-    if ! apt-cache show php${PHP_VERSION}-fpm >/dev/null 2>&1; then
-        info "php${PHP_VERSION}-fpm not available from this box's configured repos — adding the ondrej/php PPA."
-        [[ "${OS_ID}" != "debian" ]] || die "PHP ${PHP_VERSION} is not in this Debian release's repositories and the ondrej/php PPA is Ubuntu only. Supported: Ubuntu 26.04 and 24.04."
-        if ! package_installed software-properties-common; then
-            pkg_guard_apt install -y software-properties-common
-            apt-get install -y --no-remove software-properties-common
-        fi
-        add-apt-repository -y ppa:ondrej/php
+    if ! apt-cache show "php${PHP_VERSION}-fpm" >/dev/null 2>&1; then
+        # Ubuntu 24.04 only; 26.04 and anything else stops here, with no third-party repository added (lib/php_repo.sh).
+        php_repo_require_sury "${OS_ID}" "${OS_CODENAME}"
+        announce "Adding ${SURY_PHP_URI} to provide PHP ${PHP_VERSION} (Ubuntu 24.04's own PHP is 8.3). It also carries newer builds of some system libraries; installing PHP upgrades the ones it needs."
+        apt_install_if_missing ca-certificates curl gpg
+        php_repo_add_sury "${OS_CODENAME}"
         apt-get update -qq
-        if ! ( check_packages "${base[@]}" "${REQUIRED_PHP_PACKAGES[@]}" ); then
-            add-apt-repository -y --remove ppa:ondrej/php || warn "Could not remove ppa:ondrej/php again: run 'add-apt-repository --remove ppa:ondrej/php'."
+        if ! ( apt-cache show "php${PHP_VERSION}-fpm" >/dev/null 2>&1 || die "apt still does not offer php${PHP_VERSION}-fpm (is packages.sury.org reachable?)."
+               check_packages "${base[@]}" "${REQUIRED_PHP_PACKAGES[@]}" ); then
+            php_repo_remove_added
             apt-get update -qq || true
-            die "Stopped. The ppa:ondrej/php repository added a moment ago was removed again."
+            die "Stopped before installing PHP. A repository added by this run was removed again."
         fi
     fi
 
@@ -1061,6 +1062,7 @@ main() {
     setup_logging
 
     info "=== RivetMSP install starting: domain=${DOMAIN} app-dir=${APP_DIR} db-name=${DB_NAME} ==="
+    php_repo_frozen_notice "${OS_CODENAME}"
     confirm_shared_snippet_move
 
     install_packages
@@ -1104,6 +1106,7 @@ main() {
 
     set +x
     success "=== Install complete for ${DOMAIN} ==="
+    php_repo_frozen_notice "${OS_CODENAME}"
     cat <<EOF
 
   Instance:   https://${DOMAIN}/
