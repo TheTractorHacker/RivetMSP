@@ -1048,6 +1048,25 @@ ignore_git_filemode() {
     "${g[@]}" config core.fileMode false || warn "Could not set core.fileMode=false in ${app}; a later update may be blocked by file-mode differences."
 }
 
+# restore_vendor_files APP_DIR OWNER: every tracked file under vendor/ and plugins/vendor/ that differs from the commit is named and put
+# back (they come from the release; nothing outside those two folders is touched). git runs as OWNER, on a tree it may be trusted with.
+# A folder git tracks nothing in is skipped. The same job as releaseResetGeneratedFiles() in includes/release_channel.php.
+restore_vendor_files() {
+    local app="${1:?app dir}" owner="${2:?owner}" folder changed
+    [[ -d "${app}/.git" ]] || return 0
+    require_git_tree_trusted "${app}" "${owner}"
+    for folder in vendor plugins/vendor; do
+        [[ -n "$(as_code_owner "${owner}" git -C "${app}" ls-files -- "${folder}" 2>/dev/null)" ]] || continue
+        changed="$(as_code_owner "${owner}" git -C "${app}" -c core.quotePath=false diff --name-only HEAD -- "${folder}")" \
+            || die "Could not compare ${app}/${folder} with the released copy (see above)."
+        [[ -n "${changed}" ]] || continue
+        info "Putting these files under ${folder}/ back to the released copy:"
+        printf '  %s\n' "${changed//$'\n'/$'\n'  }"
+        as_code_owner "${owner}" git -C "${app}" checkout -q HEAD -- "${folder}" \
+            || die "Could not restore ${app}/${folder} to the released copy (see above)."
+    done
+}
+
 trap _cleanup_tmpfiles EXIT
 
 # verify_signin_page DOMAIN PORT [OTHER_PORT...]: open https://DOMAIN/login.php once, from this server, on the local PORT nginx should serve

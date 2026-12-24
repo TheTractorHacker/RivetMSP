@@ -24,9 +24,18 @@ function updateCheckGit(string $dir, array $args): array
     $out = [];
     $code = 1;
     // GIT_OPTIONAL_LOCKS=0: looking at the checkout on page load must never take index.lock from a running update.
-    @exec('GIT_OPTIONAL_LOCKS=0 LC_ALL=C timeout 10 ' . releaseGitCommand($dir, $args) . ' 2>&1', $out, $code);
+    @exec('GIT_OPTIONAL_LOCKS=0 LC_ALL=C timeout ' . UPDATE_CHECK_GIT_SECONDS . ' ' . releaseGitCommand($dir, $args) . ' 2>&1', $out, $code);
+
+    if ($code === 124) {
+        throw new UpdateGitTooSlow(releaseTooSlow('answer', UPDATE_CHECK_GIT_SECONDS));
+    }
 
     return [$code, $out];
+}
+
+/** A git check hit its time limit: nothing it would have told can be concluded. */
+final class UpdateGitTooSlow extends \RuntimeException
+{
 }
 
 function updateCheckWebUser(): string
@@ -40,9 +49,20 @@ function updateCheckWebUser(): string
 /** @return list<array{id:string,title:string,status:string,detail:string,fix:string}> */
 function updateChecks(string $dir, ?string $currentDbVersion = null, ?string $latestDbVersion = null, ?mysqli $db = null): array
 {
+    $checks = [];
+    try {
+        updateChecksRun($dir, $currentDbVersion, $latestDbVersion, $db, $checks);
+    } catch (UpdateGitTooSlow $e) {
+        $checks[] = ['id' => 'slow', 'title' => 'Git answers in time', 'status' => 'fail', 'detail' => $e->getMessage(), 'fix' => 'Wait until the server is less busy, then reload this page.'];
+    }
+
+    return $checks;
+}
+
+function updateChecksRun(string $dir, ?string $currentDbVersion = null, ?string $latestDbVersion = null, ?mysqli $db = null, array &$checks = []): void
+{
     $dir = rtrim($dir, '/');
     $user = updateCheckWebUser();
-    $checks = [];
     $add = static function (string $id, string $title, string $status, string $detail, string $fix = '') use (&$checks): void {
         $checks[] = ['id' => $id, 'title' => $title, 'status' => $status, 'detail' => $detail, 'fix' => $fix];
     };
@@ -53,13 +73,13 @@ function updateChecks(string $dir, ?string $currentDbVersion = null, ?string $la
     if ($execOff) {
         $add('exec', 'PHP can run git', 'fail', 'The PHP function exec() is switched off, so the updater cannot run git at all.', 'Remove "exec" from disable_functions in the PHP configuration (php.ini or the php-hardening.ini file), then restart PHP-FPM.');
 
-        return $checks;
+        return;
     }
     [$code, $out] = updateCheckGit($dir, ['--version']);
     if ($code !== 0) {
         $add('git', 'Git is installed', 'fail', 'Git did not run as ' . $user . '.', 'Install git (for example: apt install git) and make sure it is in the web server\'s PATH.');
 
-        return $checks;
+        return;
     }
     $add('git', 'Git is installed', 'ok', trim((string) ($out[0] ?? 'git')) . ', run as ' . $user . '.');
 
@@ -67,7 +87,7 @@ function updateChecks(string $dir, ?string $currentDbVersion = null, ?string $la
     if (!is_dir($dir . '/.git') && !is_file($dir . '/.git')) {
         $add('repo', 'This folder is a git checkout', 'fail', 'There is no .git folder here, so there is nothing to update from.', 'RivetMSP updates itself from git. Install it with git clone, or update with the deploy script instead.');
 
-        return $checks;
+        return;
     }
     [$code, $out] = updateCheckGit($dir, ['rev-parse', '--is-inside-work-tree']);
     $text = trim(implode(' ', $out));
@@ -172,7 +192,7 @@ function updateChecks(string $dir, ?string $currentDbVersion = null, ?string $la
         }
     }
 
-    // 7. Local changes that block a pull. Generated files (vendor/composer) are reset by Update App itself.
+    // 7. Local changes that block a pull. Generated files (vendor/, plugins/vendor/) are reset by Update App itself.
     [$code, $out] = updateCheckGit($dir, ['status', '--porcelain', '--untracked-files=no']);
     if ($code === 0) {
         $generated = [];
@@ -183,17 +203,17 @@ function updateChecks(string $dir, ?string $currentDbVersion = null, ?string $la
                 continue;
             }
             $path = trim(substr($line, 2));
-            if (str_starts_with($path, 'vendor/composer')) {
+            if (str_starts_with($path, 'vendor/') || str_starts_with($path, 'plugins/vendor/')) {
                 $generated[] = $path;
             } else {
                 $other[] = $path;
             }
         }
         if ($generated) {
-            $add('composer', 'Composer files are clean', 'warn', count($generated) . ' generated file(s) under vendor/composer differ from the release (for example ' . $generated[0] . '). Composer rewrites them whenever it runs.',
-                'Nothing to do: Update App puts them back automatically before it pulls. To do it yourself: git -C ' . $dir . ' checkout -- vendor/composer');
+            $add('composer', 'Composer files are clean', 'warn', count($generated) . ' generated file(s) under vendor/ differ from the release (for example ' . $generated[0] . '). Composer rewrites them whenever it runs.',
+                'Nothing to do: Update App puts them back automatically before it pulls. To do it yourself: git -C ' . $dir . ' checkout HEAD -- vendor');
         } else {
-            $add('composer', 'Composer files are clean', 'ok', 'vendor/composer matches the release.');
+            $add('composer', 'Composer files are clean', 'ok', 'vendor/ matches the release.');
         }
         if ($other) {
             $add('dirty', 'No hand-edited files', 'warn', count($other) . ' tracked file(s) were changed on this server (for example ' . $other[0] . '). A normal update may refuse to overwrite them.',
@@ -233,5 +253,5 @@ function updateChecks(string $dir, ?string $currentDbVersion = null, ?string $la
         $add('vendor', 'PHP libraries are present', 'ok', 'The libraries are in place and Composer is available (' . $composer . ').');
     }
 
-    return $checks;
+    return;
 }

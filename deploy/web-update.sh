@@ -78,13 +78,21 @@ if [[ -n "${BRANCH}" ]]; then
     current="$(g rev-parse --abbrev-ref HEAD)"
     if [[ "${current}" != "${BRANCH}" ]]; then
         announce "Release channel change: ${current} -> ${BRANCH}"
-        as_code_owner "${OWNER}" timeout 60 git -C "${APP_DIR}" fetch "${REMOTE}" || die "git fetch ${REMOTE} failed."
+        as_code_owner "${OWNER}" timeout 270 git -C "${APP_DIR}" fetch "${REMOTE}" || die "git fetch ${REMOTE} failed or did not finish within 270 seconds. Nothing was changed. Try again."
         g rev-parse --verify --quiet "refs/remotes/${REMOTE}/${BRANCH}" >/dev/null || die "${REMOTE}/${BRANCH} does not exist."
         # forward only: never install older code
         g merge-base --is-ancestor HEAD "refs/remotes/${REMOTE}/${BRANCH}" || die "${REMOTE}/${BRANCH} does not contain the code this server runs; refusing to move to older code."
         # Before the checkout: the branch must run on this server's PHP.
         if grep -q "preflight" "${APP_DIR}/scripts/update_cli.php"; then
             as_code_owner "${OWNER}" php "${APP_DIR}/scripts/update_cli.php" --preflight="${REMOTE}/${BRANCH}" || die "Update stopped by the pre-update check (see above). Nothing was changed."
+        fi
+        # Files an install rewrote under vendor/ would stop the checkout: put the released copies back, and say which.
+        changed="$(g -c core.quotePath=false diff --name-only HEAD -- vendor plugins/vendor)" || die "Could not read the state of the files. Nothing was changed."
+        if [[ -n "${changed}" ]]; then
+            announce "Restoring rewritten files: ${changed//$'\n'/, }"
+            for folder in vendor plugins/vendor; do
+                if grep -q "^${folder}/" <<<"${changed}"; then g checkout -q HEAD -- "${folder}" || die "Could not restore ${folder}/."; fi
+            done
         fi
         g checkout -B "${BRANCH}" --track "${REMOTE}/${BRANCH}" || die "Could not switch to ${BRANCH}."
     fi

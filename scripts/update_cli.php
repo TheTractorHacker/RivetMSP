@@ -132,7 +132,9 @@ if (isset($options['preflight']) || isset($options['update']) || isset($options[
     require_once __DIR__ . '/../includes/php_requirement.php';
     $target = is_string($options['preflight'] ?? null) ? $options['preflight'] : '';
     if ($target === '') {
-        exec("timeout 60 git fetch " . escapeshellarg(RELEASE_REMOTE) . " 2>&1");
+        if (($fetch_problem = releaseFetch(dirname(__DIR__))) !== null) {
+            fwrite(STDERR, "Warning: could not fetch, checking the last fetched release. $fetch_problem\n");
+        }
         $target = RELEASE_REMOTE . '/' . releaseChannelBranch(releaseChannelConfigured($mysqli ?? null, dirname(__DIR__)));
     }
     if (!preg_match('#^[A-Za-z0-9][A-Za-z0-9._/-]{0,100}$#', $target)) {
@@ -153,20 +155,36 @@ require_once "../functions.php";
 
 // If "update" or "force_update" is requested
 if (isset($options['update']) || isset($options['force_update'])) {
+    require_once __DIR__ . '/../includes/release_channel.php';
+    // Composer rewrites tracked files under vendor/; git refuses to pull or switch over them. Put them back and say which.
+    $restore_vendor = static function (): void {
+        $restored = releaseResetGeneratedFiles(dirname(__DIR__));
+        if ($restored !== []) {
+            echo "Restored to the released copy before updating:\n  " . implode("\n  ", $restored) . "\n";
+        }
+    };
     if (isset($options['force_update'])) {
         // Perform a hard reset
         require_once __DIR__ . '/../includes/release_channel.php';
         $release_channel = releaseChannelConfigured($mysqli ?? null, dirname(__DIR__));
         $release_branch  = releaseChannelBranch($release_channel);
-        exec("git fetch --all 2>&1", $output, $return_var);
+        if (($fetch_problem = releaseFetch(dirname(__DIR__))) !== null) {
+            fwrite(STDERR, "Update stopped: $fetch_problem\n");
+            exit(1);   // resetting to the old refs would report success and change nothing
+        }
+        $restore_vendor();
         exec("git reset --hard " . escapeshellarg(RELEASE_REMOTE . '/' . $release_branch) . " 2>&1", $output2, $return_var2);
-        echo implode("\n", $output) . "\n" . implode("\n", $output2) . "\n";
+        echo implode("\n", $output2) . "\n";
     } else {
         // Follow the release channel (Administration > Update): move onto its branch first (forward only), then pull from it.
         require_once __DIR__ . '/../includes/release_channel.php';
         $release_channel = releaseChannelConfigured($mysqli ?? null, dirname(__DIR__));
         $release_branch  = releaseChannelBranch($release_channel);
-        exec("timeout 60 git fetch " . escapeshellarg(RELEASE_REMOTE) . " 2>&1");
+        if (($fetch_problem = releaseFetch(dirname(__DIR__))) !== null) {
+            fwrite(STDERR, "Update stopped: $fetch_problem\n");
+            exit(1);
+        }
+        $restore_vendor();   // before the branch switch too, which would otherwise restore them without naming them
         $ensure = releaseChannelEnsureBranch(dirname(__DIR__), $release_channel);
         if (!$ensure['ok']) {
             fwrite(STDERR, "Update stopped: " . $ensure['message'] . "\n");

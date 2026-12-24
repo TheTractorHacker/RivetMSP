@@ -65,7 +65,10 @@ if (isset($_POST['save_release_channel'])) {
     }
     $old_channel = releaseChannelConfigured($mysqli, dirname(__DIR__, 2));
     if ($new_channel !== $old_channel) {
-        exec("timeout 30 git fetch " . escapeshellarg(RELEASE_REMOTE) . " 2>&1");
+        if (($fetch_problem = releaseFetch(dirname(__DIR__, 2))) !== null) {
+            flash_alert(htmlspecialchars($fetch_problem, ENT_QUOTES | ENT_SUBSTITUTE), 'error');
+            redirect();
+        }
         $status = releaseChannelStatus(dirname(__DIR__, 2), $new_channel);
         if (!$status['ref_exists'] || !$status['can_switch']) {
             flash_alert(htmlspecialchars($status['reason'], ENT_QUOTES), 'error');
@@ -88,6 +91,10 @@ if (isset($_POST['save_release_channel'])) {
 if (isset($_GET['update'])) {
 
     validateCSRFToken($_GET['csrf_token'] ?? '');
+
+    // A slow server can outlast the web server's wait (300 seconds): finish the work anyway, never stop half way.
+    ignore_user_abort(true);
+    set_time_limit(0);
 
     validateAdminRole(); // Old function
 
@@ -136,7 +143,7 @@ if (isset($_GET['update'])) {
     // Stop with a plain explanation (not a half-run git command) when the server cannot update itself; the Checks panel has the details.
     require_once __DIR__ . '/../../includes/update_checks.php';
     foreach (updateChecks(dirname(__DIR__, 2)) as $update_check) {
-        if ($update_check['status'] === 'fail' && in_array($update_check['id'], ['exec', 'git', 'repo', 'gitwrite', 'treewrite'], true)) {
+        if ($update_check['status'] === 'fail' && in_array($update_check['id'], ['exec', 'git', 'repo', 'gitwrite', 'treewrite', 'slow'], true)) {
             flash_alert('The update did not run: ' . htmlspecialchars($update_check['detail'] . ' ' . $update_check['fix'], ENT_QUOTES), 'error');
             redirect();
         }
@@ -180,7 +187,7 @@ if (isset($_GET['update'])) {
             flash_alert('The update did not run. ' . htmlspecialchars($update['message'], ENT_QUOTES), 'error');
             redirect();
         }
-        flash_alert('The update did not run: ' . htmlspecialchars(substr($update['message'], 0, 400), ENT_QUOTES)
+        flash_alert('The update did not run: ' . htmlspecialchars(substr($update['message'], 0, 400), ENT_QUOTES | ENT_SUBSTITUTE)
             . ' If local files were changed by hand, use Advanced: force update. If it says permission denied, the web server user cannot write to the install folder.', 'error');
         redirect();
     }
@@ -190,6 +197,15 @@ if (isset($_GET['update'])) {
     // RivetMSP sends nothing anywhere.
 
     logAction("App", "Update", "$session_name ran updates");
+
+    $restored = $update['restored'] ?? [];
+    if ($restored !== []) {
+        logApp('Update', 'info', 'Restored to the released copy before updating: ' . substr(implode(', ', $restored), 0, 900));
+        flash_alert('Update successful. ' . count($restored) . ' changed file(s) under vendor/ were put back to the released copy first: '
+            . htmlspecialchars(implode(', ', array_slice($restored, 0, 5)), ENT_QUOTES | ENT_SUBSTITUTE) . (count($restored) > 5 ? ' and more (see the application log).' : '.'));
+        sleep(1);
+        redirect();
+    }
 
     flash_alert("Update successful");
 
@@ -202,6 +218,10 @@ if (isset($_GET['update'])) {
 if (isset($_GET['update_db'])) {
 
     validateCSRFToken($_GET['csrf_token'] ?? '');
+
+    // A slow server can outlast the web server's wait (300 seconds): finish the work anyway, never stop half way.
+    ignore_user_abort(true);
+    set_time_limit(0);
 
     //validateAdminRole(); // Old function
 
@@ -242,6 +262,13 @@ if (isset($_GET['update_db'])) {
         logAction("Database", "Update", "$session_name: the database update stopped");
         error_log('Database update stopped: ' . $e->getMessage());
         flash_alert('The database update stopped: ' . htmlspecialchars($e->getMessage(), ENT_QUOTES) . ' Fix the cause and run it again.', 'error');
+        redirect();
+    }
+
+    // Nothing to apply usually means the app itself was not updated: do not call that a successful update.
+    if (version_compare((string) CURRENT_DATABASE_VERSION, (string) LATEST_DATABASE_VERSION, '>=')) {
+        require_once __DIR__ . '/../../includes/app_version.php';
+        flash_alert('The database already matches the installed version ' . htmlspecialchars(APP_VERSION, ENT_QUOTES) . '. No database step was needed.', 'info');
         redirect();
     }
 

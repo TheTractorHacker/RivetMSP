@@ -240,10 +240,8 @@ run_git_pull() {
     local before_hash after_hash
     before_hash="$(as_code_owner "${OWNER}" git -C "${APP_DIR}" rev-parse --short HEAD 2>/dev/null || echo unknown)"
 
-    # vendor/composer/* is build output that this script regenerates below (composer install --optimize-autoloader),
-    # and Composer writes the project's current git commit into installed.php, so it differs after every run.
-    # Restore the tracked copies first so a dirty tree can never block the pull.
-    as_code_owner "${OWNER}" git -C "${APP_DIR}" checkout -- vendor/composer 2>/dev/null || true
+    # Composer rewrites tracked files under vendor/ (which ones depends on its version); git would refuse to pull over them.
+    restore_vendor_files "${APP_DIR}" "${OWNER}"
 
     announce "Running scripts/update_cli.php --update (git pull) as ${OWNER}."
     if ! as_code_owner "${OWNER}" RIVETMSP_UPDATE_RUN=1 php "${APP_DIR}/scripts/update_cli.php" --update "${CLI_LOCK_ARGS[@]}"; then
