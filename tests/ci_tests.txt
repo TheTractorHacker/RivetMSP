@@ -462,3 +462,4 @@ tests/msp_backup_dump_write_check.php
 tests/msp_config_temp_copies.sh
 tests/msp_rmm_scripts_other_rmm.php
 tests/msp_install_server_checks.sh
+tests/msp_guard_files_pinned.sh
