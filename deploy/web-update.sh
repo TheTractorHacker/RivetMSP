@@ -94,6 +94,7 @@ if [[ -n "${BRANCH}" ]]; then
                 if grep -q "^${folder}/" <<<"${changed}"; then g checkout -q HEAD -- "${folder}" || die "Could not restore ${folder}/."; fi
             done
         fi
+        restore_guard_files "${APP_DIR}" "${OWNER}"
         g checkout -B "${BRANCH}" --track "${REMOTE}/${BRANCH}" || die "Could not switch to ${BRANCH}."
     fi
 fi

@@ -3,6 +3,7 @@
 This file documents all notable changes made to ITFlow.
 
 ## [Unreleased]
+- **Updating puts the guard files under `uploads/` and `backups/` back.** An install could leave some of the release's `index.php` and `.htaccess` files there empty or missing, and a later update that changed one was stopped. Update App, `scripts/update_cli.php` and `deploy/update.sh` now restore those that are empty or missing and name them. A file with any other content, and any link, is left as it is.
 
 ## [26.10.55] - 2026-12-23
 

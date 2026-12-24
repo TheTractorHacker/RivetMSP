@@ -1067,6 +1067,47 @@ restore_vendor_files() {
     done
 }
 
+# guard_file_lost APP_DIR PATH SIZE: PATH is missing, or empty although the release's copy (SIZE bytes) is not. A link (PATH itself or a
+# folder on the way to it), or anything that is not a folder where one belongs, is never "lost": it is left as it is.
+guard_file_lost() {
+    local at="$1" rest="$2" size="$3"
+    while [[ "${rest}" == */* ]]; do
+        at="${at}/${rest%%/*}"
+        rest="${rest#*/}"
+        [[ ! -L "${at}" ]] || return 1
+        [[ ! -e "${at}" || -d "${at}" ]] || return 1
+    done
+    at="${at}/${rest}"
+    [[ ! -L "${at}" ]] || return 1
+    [[ -e "${at}" ]] || return 0
+    [[ -f "${at}" && ! -s "${at}" && "${size}" -gt 0 ]]
+}
+
+# restore_guard_files APP_DIR OWNER: every tracked index.php and .htaccess under uploads/ and backups/ that is empty or missing is put back
+# from the commit and named; other content and links are left alone. git writes the files, as OWNER. A file that cannot be restored is
+# only a warning: the pull stops by itself if it needs that file. The same job as releaseRestoreGuardFiles() in includes/release_channel.php.
+restore_guard_files() {
+    local app="${1:?app dir}" owner="${2:?owner}" tree meta path mode size
+    [[ -d "${app}/.git" ]] || return 0
+    require_git_tree_trusted "${app}" "${owner}"
+    tree="$(as_code_owner "${owner}" git -C "${app}" -c core.quotePath=false ls-tree -r -l HEAD -- uploads backups)" \
+        || { warn "Could not list the guard files under ${app}/uploads and ${app}/backups."; return 0; }
+    local -a done_list=()
+    while IFS=$'\t' read -r meta path; do
+        read -r mode _ _ size <<<"${meta}"
+        [[ "${mode}" == 100* && ( "${path##*/}" == index.php || "${path##*/}" == .htaccess ) ]] || continue
+        guard_file_lost "${app}" "${path}" "${size}" || continue
+        if as_code_owner "${owner}" git -C "${app}" --literal-pathspecs checkout -q HEAD -- "${path}" </dev/null; then
+            done_list+=("${path}")
+        else
+            warn "Could not restore ${app}/${path} to the released copy (see above)."
+        fi
+    done <<<"${tree}"
+    [[ "${#done_list[@]}" -gt 0 ]] || return 0
+    info "Put these empty or missing files back to the released copy:"
+    printf '  %s\n' "${done_list[@]}"
+}
+
 trap _cleanup_tmpfiles EXIT
 
 # verify_signin_page DOMAIN PORT [OTHER_PORT...]: open https://DOMAIN/login.php once, from this server, on the local PORT nginx should serve

@@ -201,7 +201,7 @@ if (isset($_GET['update'])) {
     $restored = $update['restored'] ?? [];
     if ($restored !== []) {
         logApp('Update', 'info', 'Restored to the released copy before updating: ' . substr(implode(', ', $restored), 0, 900));
-        flash_alert('Update successful. ' . count($restored) . ' changed file(s) under vendor/ were put back to the released copy first: '
+        flash_alert('Update successful. ' . count($restored) . ' file(s) were put back to the released copy first: '
             . htmlspecialchars(implode(', ', array_slice($restored, 0, 5)), ENT_QUOTES | ENT_SUBSTITUTE) . (count($restored) > 5 ? ' and more (see the application log).' : '.'));
         sleep(1);
         redirect();

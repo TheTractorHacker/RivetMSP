@@ -242,6 +242,8 @@ run_git_pull() {
 
     # Composer rewrites tracked files under vendor/ (which ones depends on its version); git would refuse to pull over them.
     restore_vendor_files "${APP_DIR}" "${OWNER}"
+    # An install could leave the guard files under uploads/ and backups/ empty or missing; put those back first, too.
+    restore_guard_files "${APP_DIR}" "${OWNER}"
 
     announce "Running scripts/update_cli.php --update (git pull) as ${OWNER}."
     if ! as_code_owner "${OWNER}" RIVETMSP_UPDATE_RUN=1 php "${APP_DIR}/scripts/update_cli.php" --update "${CLI_LOCK_ARGS[@]}"; then

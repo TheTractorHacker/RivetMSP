@@ -156,7 +156,7 @@ require_once "../functions.php";
 // If "update" or "force_update" is requested
 if (isset($options['update']) || isset($options['force_update'])) {
     require_once __DIR__ . '/../includes/release_channel.php';
-    // Composer rewrites tracked files under vendor/; git refuses to pull or switch over them. Put them back and say which.
+    // Files an install rewrote (vendor/) or emptied (guard files under uploads/ and backups/) stop a pull or switch. Put them back and say which.
     $restore_vendor = static function (): void {
         $restored = releaseResetGeneratedFiles(dirname(__DIR__));
         if ($restored !== []) {
