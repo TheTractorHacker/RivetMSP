@@ -180,7 +180,8 @@ function releaseGitLockProblem(string $dir, ?callable $gitRunning = null): ?arra
  * Composer rewrites tracked files under vendor/ during an install or a maintenance run (vendor/composer/*, on some versions
  * vendor/autoload.php too), and git then refuses to switch branches or pull. They are generated from the release, so every
  * tracked file under vendor/ and plugins/vendor/ that differs from the commit is put back before the code changes.
- * Nothing outside those two folders is touched.
+ * The guard files under uploads/ and backups/ come back too, but only when empty or missing (releaseRestoreGuardFiles()).
+ * Nothing else is touched.
  *
  * @return list<string> the files that were restored
  */
@@ -199,7 +200,52 @@ function releaseResetGeneratedFiles(string $dir): array
         }
     }
 
+    return array_merge($restored, releaseRestoreGuardFiles($dir));
+}
+
+/**
+ * The release ships an index.php or .htaccess in uploads/ and backups/ to close those folders. An install could leave some empty or
+ * missing, and git then refuses a release that changes them. Each tracked one that is empty or missing is put back from the commit;
+ * one with any other content stays as it is. The web server writes to these folders, so a link (the file itself, or a folder on the
+ * way to it) is never followed or replaced, and git does the writing. The same job as restore_guard_files() in deploy/lib/common.sh.
+ *
+ * @return list<string> the files that were restored
+ */
+function releaseRestoreGuardFiles(string $dir): array
+{
+    [$code, $out] = releaseGit($dir, ['-c', 'core.quotePath=false', 'ls-tree', '-r', '-l', 'HEAD', '--', 'uploads', 'backups']);
+    $restored = [];
+    foreach ($code === 0 ? $out : [] as $line) {
+        // mode 100xxx: a plain file in the release (never a link or a submodule)
+        if (preg_match('#^100\d{3} blob [0-9a-f]+ +(\d+)\t((?:uploads|backups)/(?:.*/)?(?:index\.php|\.htaccess))$#', $line, $m)
+            && releaseGuardFileLost($dir, $m[2], (int) $m[1])
+            && releaseGit($dir, ['--literal-pathspecs', 'checkout', 'HEAD', '--', $m[2]])[0] === 0) {
+            $restored[] = $m[2];
+        }
+    }
+
     return $restored;
+}
+
+/** Whether the guard file at $path (inside $dir) is missing, or empty although the release's copy ($size bytes) is not. */
+function releaseGuardFileLost(string $dir, string $path, int $size): bool
+{
+    clearstatcache();
+    $folders = explode('/', $path);
+    array_pop($folders);
+    $at = $dir;
+    foreach ($folders as $folder) {
+        $at .= '/' . $folder;
+        if (is_link($at) || (file_exists($at) && !is_dir($at))) {
+            return false;
+        }
+    }
+    $file = $dir . '/' . $path;
+    if (is_link($file)) {
+        return false;
+    }
+
+    return !file_exists($file) || ($size > 0 && is_file($file) && filesize($file) === 0);
 }
 
 function releaseCurrentBranch(string $dir): string
@@ -267,7 +313,7 @@ function releaseChannelStatus(string $dir, string $channel): array
  * Put the checkout on the channel's branch (it never discards work: a checkout that would overwrite local changes is refused by git).
  * The caller then updates the code (git pull) as usual.
  *
- * @return array{ok:bool, switched:bool, message:string}
+ * @return array{ok:bool, switched:bool, message:string, restored?:list<string>}
  */
 function releaseChannelEnsureBranch(string $dir, string $channel): array
 {
@@ -278,7 +324,7 @@ function releaseChannelEnsureBranch(string $dir, string $channel): array
     if (!$st['ref_exists'] || !$st['can_switch']) {
         return ['ok' => false, 'switched' => false, 'message' => $st['reason']];
     }
-    releaseResetGeneratedFiles($dir);
+    $restored = releaseResetGeneratedFiles($dir);
     [$exists] = releaseGit($dir, ['rev-parse', '--verify', '--quiet', 'refs/heads/' . $st['branch']]);
     [$code, $out] = $exists === 0
         ? releaseGit($dir, ['checkout', $st['branch']])
@@ -296,7 +342,7 @@ function releaseChannelEnsureBranch(string $dir, string $channel): array
         }
     }
 
-    return ['ok' => true, 'switched' => true, 'message' => 'Switched to the ' . $st['branch'] . ' branch.'];
+    return ['ok' => true, 'switched' => true, 'message' => 'Switched to the ' . $st['branch'] . ' branch.', 'restored' => $restored];
 }
 
 /**
@@ -357,7 +403,7 @@ function releaseApplyUpdate(string $dir, string $channel, bool $force): array
         return $res;
     }
 
-    $res['restored'] = releaseResetGeneratedFiles($dir);
+    $res['restored'] = array_values(array_unique(array_merge($ensure['restored'] ?? [], releaseResetGeneratedFiles($dir))));
     if ($force) {
         [$code, $out] = releaseGit($dir, ['reset', '--hard', $ref]);
     } else {

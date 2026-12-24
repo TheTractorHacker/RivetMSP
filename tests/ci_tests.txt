@@ -138,6 +138,7 @@ tests/msp_ds_2_cron_overdue_once.php
 tests/msp_ds_30_modal_client_and_service_links.php
 tests/msp_ds_33_inbound_routing.php
 tests/msp_update_vendor_restore.sh
+tests/msp_update_guard_restore.sh
 tests/msp_ds_34_deploy_root_exec.sh
 tests/msp_ds_34_trusted_tooling.sh
 tests/msp_ds_35_ach_processing_reported.php

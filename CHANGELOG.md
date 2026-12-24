@@ -3,6 +3,7 @@
 This file documents all notable changes made to ITFlow.
 
 ## [Unreleased]
+- **Updating puts the guard files under `uploads/` and `backups/` back.** An install could leave some of the release's `index.php` and `.htaccess` files there empty or missing, and a later update that changed one was stopped. Update App, `scripts/update_cli.php` and `deploy/update.sh` now restore those that are empty or missing and name them. A file with any other content, and any link, is left as it is.
 - **A fresh install leaves the shipped files under `vendor/` as released**, so a later update is not stopped by what Composer rewrote. `deploy/update.sh` and `scripts/update_cli.php` now name the files they put back before updating.
 - **Update App is not stopped by files an install rewrote.** Changed tracked files under `vendor/` and `plugins/vendor/` are put back to the released copy before the update, and the page names them.
 - **A slow server no longer looks like a failed or finished update.** A git command that hits its time limit is reported as such, with nothing changed (checks 30 seconds, download 270 seconds; the step that changes files has no limit). A failed download stops a force update instead of reporting success, and Update Database says when there was nothing to apply.
