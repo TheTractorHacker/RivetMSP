@@ -64,7 +64,12 @@ Refresh the tools as described under [Who owns the application folder](#who-owns
 
 Then start the backup unit once (`systemctl start <unit>.service`) and check that Admin > Backup shows the run.
 
-Also from 26.10.53 or earlier: the Update page's "Back up first" switch is new and on by default. Without a backup passphrase (Admin > Backup) Update Database stops and says so; set one first, or switch "Back up first" off for that update.
+Also from 26.10.54 or earlier: the Update page's "Back up first" switch is new and on by default. Without a backup passphrase (Admin > Backup) Update Database stops and says so; set one first, or switch "Back up first" off for that update.
+
+## Updating from 26.10.54 or earlier
+
+- **Command line:** `scripts/update_cli.php --update` on 26.10.54 is refused with "local changes would be overwritten", because Composer rewrote files under `vendor/composer`. Nothing changes and the site stays up. As the app's owner run `git -C <app> checkout -- vendor plugins/vendor`, then `update_cli.php --update` and `update_cli.php --update_db` from `<app>/scripts`; or run `deploy/update.sh` from a fresh download. Update App is not affected.
+- **502 with the old update helper:** the page can answer "502" although the update arrived. Wait a minute, reload and check the version before doing anything else.
 
 ## PHP version
 
