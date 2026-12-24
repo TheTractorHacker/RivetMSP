@@ -3,6 +3,11 @@
 This file documents all notable changes made to ITFlow.
 
 ## [Unreleased]
+
+## [26.10.55] - 2026-12-23
+
+Database 2.6.137 to 2.6.155: run Update Database. Coming from 26.10.53 or 26.10.54, set a backup passphrase first (Admin > Backup). Read [docs/UPDATING.md](docs/UPDATING.md) before updating.
+
 - **A fresh install leaves the shipped files under `vendor/` as released**, so a later update is not stopped by what Composer rewrote. `deploy/update.sh` and `scripts/update_cli.php` now name the files they put back before updating.
 - **Update App is not stopped by files an install rewrote.** Changed tracked files under `vendor/` and `plugins/vendor/` are put back to the released copy before the update, and the page names them.
 - **A slow server no longer looks like a failed or finished update.** A git command that hits its time limit is reported as such, with nothing changed (checks 30 seconds, download 270 seconds; the step that changes files has no limit). A failed download stops a force update instead of reporting success, and Update Database says when there was nothing to apply.
@@ -12,7 +17,6 @@ This file documents all notable changes made to ITFlow.
 - **Temporary copies of `config.php`** are now also removed when the update or a restore is stopped as root, where the writing process is signalled twice.
 - **Update App says why it did not update.** It showed only the first two lines of git's output, which hid the reason. A lock file left in `.git` by a git command that was cut off is now named under Checks and by the button, with the command that removes it, and the Update page's own check no longer takes that lock.
 - **A backup that cannot be written now fails.** With a full disk the database dump could be cut off and the backup was still recorded as made; it could not be restored. The free space is checked first, the finished zip is read back before it counts, and older backups are only removed after a good one. Partial files that an interrupted backup left behind are removed after a day.
-- **A backup that cannot be written now fails.** With a full disk the database dump could be cut off and the backup was still recorded as made; it could not be restored. The free space is checked first, the finished zip is read back before it counts, and older backups are only removed after a good one.
 - **Temporary copies of `config.php`** made while it is rewritten are private, are removed when the script is stopped, and `deploy/update.sh` deletes ones older than an hour that a killed run left.
 - **API:** `include_other_rmm` left out of a run or a new schedule means true, so existing API clients running on a tag, a client or all computers now also reach computers marked as managed by another RMM. Send `false` to keep them out. An update of a schedule without it keeps the stored value.
 - **Scripts on computers another RMM manages** (RivetCore 1.0.0-rc.92, database 2.6.155, run Update Database): scripts you start or schedule now run on them. Each schedule has "Include computers managed by another RMM", on for new schedules; existing schedules keep it off and say how many computers they skip, with an "Include them" button. Patching and software installs stay off for those computers.
@@ -29,8 +33,8 @@ This file documents all notable changes made to ITFlow.
 - **ClamAV:** findings are marked confirmed, unverified or not listed; a result that could not be saved is shown so the computer can be scanned again.
 - **Configuration:** the editor shows the saved draft against the newest revision before publishing, and nobody approves what they wrote. When a revision builds on somebody's revision that is not approved yet, approve that one first.
 - **After updating, on servers that use Update App or the installed deploy tools:** they keep their old root-owned copy until you refresh it: `install-web-update.sh` again with the same options as before (recorded in `/etc/rivetmsp/web-update.conf`), or `install-trusted-tooling.sh` if you only use the backup tools. As root, run it from a fresh clone of the official repository, not from the app folder ([docs/UPDATING.md](docs/UPDATING.md#who-owns-the-application-folder)):
-  1. `d=$(mktemp -d /root/rivetmsp.XXXXXX) && git clone --depth 1 --branch vRELEASE_VERSION https://github.com/TheTractorHacker/RivetMSP.git "$d" && git -C "$d" rev-parse HEAD`
-  2. Compare the printed commit id with the one on the RELEASE_VERSION release page on GitHub. Go on only if they are the same.
+  1. `d=$(mktemp -d /root/rivetmsp.XXXXXX) && git clone --depth 1 --branch v26.10.55 https://github.com/TheTractorHacker/RivetMSP.git "$d" && git -C "$d" rev-parse HEAD`
+  2. Compare the printed commit id with the one on the 26.10.55 release page on GitHub. Go on only if they are the same.
   3. `bash "$d"/deploy/install-web-update.sh --app-dir=<app folder> --web-user=www-data --passphrase-file=<file>` (or `--no-backup-confirmed` instead of the passphrase file)
 - **MySQL:** list pages such as Clients, Assets, Credentials and Network open on MySQL 8.0 and 8.4; they stopped with a database error there. The application now sets the SQL mode of its own connection to match MariaDB's.
 - **MySQL:** the database update now runs on MySQL 8.0 and 8.4 from database version 2.6.137 (26.10.53) on (it stopped part way before). On an older MySQL, or with an older database on MySQL, it refuses before anything is applied. MariaDB remains the supported database.
