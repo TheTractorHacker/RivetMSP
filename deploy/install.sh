@@ -39,6 +39,8 @@ trap 'echo "[FAIL] install.sh stopped at line ${LINENO}: ${BASH_COMMAND}" >&2' E
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=./lib/common.sh
 source "${SCRIPT_DIR}/lib/common.sh"
+# shellcheck source=./lib/pkg_guard.sh
+source "${SCRIPT_DIR}/lib/pkg_guard.sh"
 
 # ---------------------------------------------------------------------------
 # Constants
@@ -365,6 +367,16 @@ setup_logging() {
 # ---------------------------------------------------------------------------
 # 1. Packages
 # ---------------------------------------------------------------------------
+# check_packages PACKAGE...: what installing the missing ones would do, worked out before anything is installed (lib/pkg_guard.sh).
+check_packages() {
+    local pkg
+    local -a wanted=()
+    for pkg in "$@"; do
+        package_installed "${pkg}" || wanted+=("${pkg}")
+    done
+    [[ "${#wanted[@]}" -eq 0 ]] || pkg_guard_apt install -y "${wanted[@]}"
+}
+
 apt_install_if_missing() {
     local -a missing=()
     local pkg
@@ -372,13 +384,14 @@ apt_install_if_missing() {
         package_installed "${pkg}" || missing+=("${pkg}")
     done
     if [[ "${#missing[@]}" -gt 0 ]]; then
+        pkg_guard_apt install -y "${missing[@]}"
         info "Installing packages: ${missing[*]}"
         # One retry after refreshing the package lists: a mirror that rotated a package out (404) between the
         # earlier `apt-get update` and now makes the first attempt fail on an otherwise healthy box.
-        if ! DEBIAN_FRONTEND=noninteractive apt-get install -y "${missing[@]}"; then
+        if ! DEBIAN_FRONTEND=noninteractive apt-get install -y --no-remove "${missing[@]}"; then
             warn "apt-get install failed; refreshing package lists and retrying once."
             apt-get update -qq
-            DEBIAN_FRONTEND=noninteractive apt-get install -y "${missing[@]}"
+            DEBIAN_FRONTEND=noninteractive apt-get install -y --no-remove "${missing[@]}"
         fi
     else
         info "Requested packages already installed, skipping apt-get install for: $*"
@@ -407,15 +420,32 @@ install_packages() {
     info "Refreshing apt package index..."
     apt-get update -qq
 
+    # An installed MariaDB server is left out of the list, so it keeps its version.
+    local -a base=() first=()
+    mapfile -t base < <(pkg_guard_without_installed_mariadb "${REQUIRED_BASE_PACKAGES[@]}")
+    [[ "${#base[@]}" -eq "${#REQUIRED_BASE_PACKAGES[@]}" ]] || info "MariaDB is already installed: keeping it."
+    # Checked before any package or repository is added. PHP is part of it when the configured repositories have it.
+    first=("${base[@]}")
+    if apt-cache show "php${PHP_VERSION}-fpm" >/dev/null 2>&1; then first+=("${REQUIRED_PHP_PACKAGES[@]}"); fi
+    check_packages "${first[@]}"
+
     if ! apt-cache show php${PHP_VERSION}-fpm >/dev/null 2>&1; then
         info "php${PHP_VERSION}-fpm not available from this box's configured repos — adding the ondrej/php PPA."
         [[ "${OS_ID}" != "debian" ]] || die "PHP ${PHP_VERSION} is not in this Debian release's repositories and the ondrej/php PPA is Ubuntu only. Supported: Ubuntu 26.04 and 24.04."
-        package_installed software-properties-common || apt-get install -y software-properties-common
+        if ! package_installed software-properties-common; then
+            pkg_guard_apt install -y software-properties-common
+            apt-get install -y --no-remove software-properties-common
+        fi
         add-apt-repository -y ppa:ondrej/php
         apt-get update -qq
+        if ! ( check_packages "${base[@]}" "${REQUIRED_PHP_PACKAGES[@]}" ); then
+            add-apt-repository -y --remove ppa:ondrej/php || warn "Could not remove ppa:ondrej/php again: run 'add-apt-repository --remove ppa:ondrej/php'."
+            apt-get update -qq || true
+            die "Stopped. The ppa:ondrej/php repository added a moment ago was removed again."
+        fi
     fi
 
-    apt_install_if_missing "${REQUIRED_BASE_PACKAGES[@]}" "${REQUIRED_PHP_PACKAGES[@]}"
+    apt_install_if_missing "${base[@]}" "${REQUIRED_PHP_PACKAGES[@]}"
 
     # A package that was already installed may be stopped or disabled, so do not rely on apt having started it.
     ensure_service "php${PHP_VERSION}-fpm"
@@ -440,12 +470,18 @@ provision_app_code() {
 
     if [[ -f "${REPO_ROOT}/scripts/setup_cli.php" ]]; then
         info "Running from inside an existing checkout (${REPO_ROOT}) — copying it into ${APP_DIR} instead of cloning fresh."
+        # uploads/ and backups/: only the guard files the release ships are copied, never the checkout's own data (first matching rule wins)
         rsync -a \
             --exclude='/config.php' \
             --exclude='/node_modules/' \
             --exclude='/.claude/' \
-            --exclude='/uploads/' \
-            --exclude='/backups/' \
+            --include='/uploads/.htaccess' \
+            --include='/uploads/index.php' \
+            --include='/uploads/*/' \
+            --include='/uploads/*/index.php' \
+            --exclude='/uploads/**' \
+            --include='/backups/.htaccess' \
+            --exclude='/backups/**' \
             "${REPO_ROOT}/" "${APP_DIR}/"
     else
         info "Cloning ${REPO_URL} (branch: ${REPO_BRANCH}) into ${APP_DIR}..."
@@ -1009,6 +1045,8 @@ main() {
     parse_args "$@"
     require_root "$@"
     detect_os
+    # Before anything is written, installed or added: a server with MySQL is left as it is.
+    pkg_guard_no_mysql "Use another server or a container without MySQL (Docker Compose, in README.md, runs MariaDB in its own container), or set RivetMSP up by hand without this installer (README.md, \"Getting Started\"; docs/UPDATING.md, \"MariaDB and MySQL\", says which MySQL versions the database update runs on)."
     validate_args
     setup_logging
 

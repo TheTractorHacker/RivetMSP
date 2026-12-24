@@ -70,6 +70,11 @@ BH_CONF="${BH_CONF_DIR}/build-host.conf"
 UNIT_DIR="/etc/systemd/system"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=lib/pkg_guard.sh
+if [[ -f "${SCRIPT_DIR}/lib/pkg_guard.sh" ]]; then
+    # shellcheck disable=SC1091
+    source "${SCRIPT_DIR}/lib/pkg_guard.sh"
+fi
 APP_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 CHECK=0 YES=0 UNINSTALL=0 PURGE_DOCKER=0 KEEP_HOST=0 KEEP_WORKDIR=0 NO_REGISTER=0
 HOST_NAME="" SITE_URL="" CORE_REPO="https://github.com/TheTractorHacker/rivet-core.git" ALLOWED_REFS="main v* agent-v*"
@@ -173,8 +178,9 @@ do_uninstall() {
     if [[ "${PURGE_DOCKER}" -eq 1 ]]; then
         warn "--purge-docker removes docker.io and EVERY image, container and volume on this machine."
         confirm "Really purge Docker?" || die "cancelled"
+        [[ "${CHECK}" -eq 1 ]] || PKG_GUARD_MAY_REMOVE=docker.io pkg_guard_apt purge -y docker.io
         act apt-get purge -y docker.io
-        act apt-get autoremove -y
+        say "  Packages Docker brought with it were left installed ('apt-get autoremove' lists them before removing)."
     else
         say "  Docker itself was left installed (add --purge-docker to remove it)."
     fi
@@ -240,7 +246,8 @@ EOF
     command -v flock >/dev/null 2>&1 || need+=(util-linux)
     if [[ "${#need[@]}" -gt 0 ]]; then
         command -v apt-get >/dev/null 2>&1 || die "apt-get not found; install these yourself and run again: ${need[*]}"
-        act env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "${need[@]}"
+        [[ "${CHECK}" -eq 1 ]] || pkg_guard_apt install -y --no-install-recommends "${need[@]}"
+        act env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends --no-remove "${need[@]}"
     else
         say "  docker, git and python3 are already installed"
     fi

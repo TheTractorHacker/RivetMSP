@@ -329,17 +329,56 @@ if (!function_exists('contentLooksExecutable')) {
 // ------------------------------
 // uploads.zip: staged and judged before anything is changed, published after the database
 // ------------------------------
-if (!function_exists('uploadGuardIsBlank')) {
-    /** True when the entry behind $stream ends within 16 bytes and all of them are whitespace. Reads 17 bytes at most. */
-    function uploadGuardIsBlank($stream): bool {
+if (!function_exists('uploadReleaseGuards')) {
+    /**
+     * Every index.php the release ships under uploads/: path below uploads/ => exact content. A new or changed one belongs here, or the
+     * restore refuses it as a PHP file (tests/msp_restore_release_guards.php compares this list with the tracked files).
+     */
+    function uploadReleaseGuards(): array {
+        $newline = ['index.php', 'document_templates/index.php', 'documents/index.php', 'expenses/index.php', 'recurring_tickets/index.php',
+            'settings/index.php', 'ticket_templates/index.php', 'users/index.php'];
+        $empty = ['clients/index.php', 'custom/index.php', 'tickets/index.php', 'tmp/index.php'];
+
+        return array_fill_keys($newline, "\n") + array_fill_keys($empty, '')
+            + ['mail_requests/index.php' => "<?php\nhttp_response_code(403);\n"];
+    }
+}
+
+if (!function_exists('uploadFolderStub')) {
+    /**
+     * The guard the running app writes into an upload folder that has no index.php (mkdirMissing() in functions.php, contract documents)
+     * when it belongs at $path, else null: uploads/index.php, one of the app's upload folders, or a record's numbered folder inside one.
+     */
+    function uploadFolderStub(string $path): ?string {
+        $folders = 'clients|contracts|custom|document_templates|documents|expenses|kb|mail_requests|recurring_tickets|settings|ticket_templates|tickets|tmp|users';
+
+        return preg_match("#^(?:(?:$folders)(?:/[0-9]+)?/)?index\.php\z#", $path) ? "<?php\nhttp_response_code(403);\n" : null;
+    }
+}
+
+if (!function_exists('uploadGuardContent')) {
+    /**
+     * The content to write for an index.php of uploads.zip when it is a guard, or null when it is not: one with nothing in it (at any path),
+     * or, byte for byte, the release's own file at its path (uploadReleaseGuards) or the app's folder stub where the app writes it
+     * (uploadFolderStub).
+     */
+    function uploadGuardContent(string $path, $stream): ?string {
+        $known = array_values(array_filter([uploadReleaseGuards()[$path] ?? '', uploadFolderStub($path) ?? '']));
+        $limit = max(16, ...array_map('strlen', array_merge($known, [''])));
         $read = '';
-        while (strlen($read) <= 16) {
-            $chunk = @fread($stream, 17 - strlen($read));
-            if ($chunk === false) return false;
-            if ($chunk === '') return feof($stream) && trim($read) === '';
+        while (strlen($read) <= $limit) {
+            $chunk = @fread($stream, $limit + 1 - strlen($read));
+            if ($chunk === false) return null;
+            if ($chunk === '') {
+                if (!feof($stream)) return null;
+                if (in_array($read, $known, true)) return $read;
+
+                return strlen($read) <= 16 && trim($read) === '' ? '' : null;
+            }
             $read .= $chunk;
         }
-        return false;
+
+        return null;
     }
 }
 
@@ -391,13 +430,13 @@ if (!function_exists('setupStageUploads')) {
             $target = "$stageDir/$path";
             if (!is_dir(dirname($target)) && !mkdir(dirname($target), 0700, true)) { fclose($stream); return $fail("a folder could not be staged for: $path"); }
 
-            // An index.php with nothing in it is the guard the installer puts in every upload folder. It is judged by the bytes read (not by
-            // the size the archive states) and an empty file is written in its place.
+            // An index.php is restored only as a guard (uploadGuardContent): one with nothing in it, or the release's own file. It is judged by
+            // the bytes read (not by the size the archive states) and the guard's own content is written.
             if (basename($path) === 'index.php') {
-                $blank = uploadGuardIsBlank($stream);
+                $guard = uploadGuardContent($path, $stream);
                 fclose($stream);
-                if (!$blank) { $out['blocked'][$path] = 'a PHP file'; continue; }
-                if (file_put_contents($target, '') === false) return $fail("a file could not be staged: $path");
+                if ($guard === null) { $out['blocked'][$path] = 'a PHP file'; continue; }
+                if (file_put_contents($target, $guard) !== strlen($guard)) return $fail("a file could not be staged: $path");
                 $out['files'][] = $path;
                 continue;
             }
@@ -432,11 +471,15 @@ if (!function_exists('setupStageUploads')) {
 }
 
 if (!function_exists('setupUploadGuard')) {
-    /** A guard file of the server's own, which a restore keeps: uploads/.htaccess, and every index.php with nothing in it. */
+    /** A guard file of the server's own, which a restore keeps: uploads/.htaccess, and every index.php uploadGuardContent() accepts. */
     function setupUploadGuard(string $path, string $uploadDir): bool {
         if ($path === "$uploadDir/.htaccess") return true;
 
-        return basename($path) === 'index.php' && is_file($path) && !is_link($path) && filesize($path) <= 16 && trim((string) file_get_contents($path)) === '';
+        if (basename($path) !== 'index.php' || !is_file($path) || is_link($path) || !($stream = fopen($path, 'rb'))) return false;
+        $guard = uploadGuardContent(str_starts_with($path, "$uploadDir/") ? substr($path, strlen($uploadDir) + 1) : '', $stream);
+        fclose($stream);
+
+        return $guard !== null;
     }
 }
 
