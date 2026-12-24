@@ -3,6 +3,7 @@ require_once "includes/inc_all_admin.php";
 
 require_once "../includes/database_version.php";
 require_once "../includes/update_checks.php";
+require_once "../includes/php_repo.php";
 require_once "../includes/core_migrations.php";
 require_once "../includes/backup_warning.php";
 
@@ -302,6 +303,16 @@ $render_check = static function (array $chk) use ($h, $pill, $check_kind, $check
             </div>
         </div>
     </section>
+
+    <?php $ppa_files = phpRepoFrozenPpaFiles();
+    if ($ppa_files) { ?>
+        <div class="alert alert-warning mb-3" id="update-php-repo" role="alert">
+            <strong>PHP comes from a frozen package source.</strong> This server still uses ppa:ondrej/php
+            (<?= $h(implode(', ', $ppa_files)) ?>), which gets no more PHP security updates. Nothing is switched automatically.
+            In a terminal on the server:
+            <pre class="small mt-1 mb-0"><?= $h(phpRepoFrozenPpaCommands(phpRepoOsCodename())) ?></pre>
+        </div>
+    <?php } ?>
 
     <?php if ($fetch_failed) { ?>
         <div class="alert alert-danger mb-3" role="alert">

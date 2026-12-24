@@ -82,8 +82,7 @@ The root-owned copy of the tooling in `/usr/local/lib/rivetmsp-deploy` is not re
 As root, with `<app>` the install folder:
 
 ```bash
-# Ubuntu 24.04 only (26.04 ships PHP 8.5 itself)
-add-apt-repository -y ppa:ondrej/php
+# Ubuntu 24.04: add or move the PHP source first, see "PHP package source" below (26.04 ships PHP 8.5 itself)
 apt-get update
 apt-get install php8.5-fpm php8.5-cli php8.5-mysql php8.5-curl php8.5-gd php8.5-mbstring php8.5-intl php8.5-xml php8.5-zip php8.5-bcmath
 cp <app>/deploy/templates/php-hardening.ini /etc/php/8.5/fpm/conf.d/99-itflow-hardening.ini
@@ -94,6 +93,58 @@ nginx -t && systemctl reload nginx
 ```
 
 The nginx snippet is shared by every RivetMSP instance on the box, and `/usr/bin/php` by every cron job: move them together. Copy any settings you changed in the old version's `php.ini` or pool file, and check other nginx files (`grep -r fpm.sock /etc/nginx`), for example a hand-added `/mcp` block.
+
+### PHP package source
+
+Ubuntu 26.04 ships PHP 8.5 and Ubuntu fixes it: add no third-party source there. Ubuntu 24.04 ships PHP 8.3, which is too old, so PHP 8.5
+comes from [packages.sury.org/php](https://packages.sury.org/php/); `deploy/install.sh` adds it there through the publisher's
+keyring package, after checking that the package's key files hold only the signing key `15058500A0235D97F5D10063B188E2B695BD4743`.
+That check is about the keys only: installing the package runs its scripts as root, so what you trust is HTTPS to packages.sury.org.
+Its keyring package also adds its key system-wide (`/etc/apt/trusted.gpg.d/`), and the repository upgrades some system libraries (for
+example libpcre2), so `apt upgrade` lists more than PHP.
+
+Other systems (22.04, Debian and so on) are not tested. The installer goes on there only when PHP 8.5 and its extensions are already
+installed or offered by the sources you configured; it adds no repository, and keeping PHP updated is your job.
+
+**`ppa:ondrej/php` is frozen and gets no more PHP security updates.** Its packages moved to packages.sury.org. The installer, the Update page and `update_cli.php` say so on a server
+that still has it; nothing is switched for you. On 24.04:
+
+```bash
+sudo apt update
+sudo apt install debsuryorg-repository-php
+sudo add-apt-repository --remove ppa:ondrej/php
+sudo apt update
+sudo apt upgrade      # read the list before you answer yes
+sudo systemctl restart php8.5-fpm
+```
+
+On 26.04, if the PPA was added: `sudo add-apt-repository --remove ppa:ondrej/php && sudo apt update`. Packages already installed from the
+PPA stay until Ubuntu's version is newer (`apt policy php8.5-fpm` shows which one is installed).
+
+To add the source to a 24.04 server by hand (not needed after `deploy/install.sh`, or after the commands above). Paste it into a root
+shell; it adds no source when the download or the key check fails, or when `php.sources` already exists:
+
+```bash
+apt-get update && apt-get install ca-certificates curl gpg
+d=$(mktemp -d)
+want=15058500A0235D97F5D10063B188E2B695BD4743
+if [ -e /etc/apt/sources.list.d/php.sources ]; then
+    echo "STOPPED: /etc/apt/sources.list.d/php.sources already exists; it was not changed. Look at it first."
+elif curl -fsSL --proto '=https' --proto-redir '=https' -o "$d/keyring.deb" https://packages.sury.org/debsuryorg-archive-keyring.deb &&
+     dpkg-deb -x "$d/keyring.deb" "$d/x" && [ -f "$d/x/usr/share/keyrings/debsuryorg-archive-keyring.gpg" ] &&
+     ( find "$d/x/usr/share/keyrings" "$d/x/etc/apt/trusted.gpg.d" ! -type d 2>/dev/null | while read -r f; do
+           [ ! -L "$f" ] && [ "$(gpg --homedir "$d" --show-keys --with-colons "$f" |
+               awk -F: '$1 == "pub" { p = 1; next } p && $1 == "fpr" { print $10; p = 0 }')" = "$want" ] || exit 1
+       done ) &&
+     dpkg -i "$d/keyring.deb"; then
+    printf 'Types: deb\nURIs: https://packages.sury.org/php/\nSuites: noble\nComponents: main\nSigned-By: /usr/share/keyrings/debsuryorg-archive-keyring.gpg\n' \
+        > /etc/apt/sources.list.d/php.sources && echo "Source added."
+else
+    echo "STOPPED: the download, the key check or the package install failed; no source was added."
+fi
+rm -rf "$d"
+apt-get update
+```
 
 ## MariaDB and MySQL
 

@@ -94,6 +94,10 @@ if (count($options) === 0) {
     $options['update'] = true;
 }
 
+// A server still on the frozen ppa:ondrej/php is told so (on stderr). Nothing is switched.
+require_once __DIR__ . '/../includes/php_repo.php';
+fwrite(STDERR, phpRepoFrozenPpaNotice());
+
 // One update at a time (includes/update_lock.php). The lock is held until this script ends.
 if (isset($options['update']) || isset($options['force_update']) || isset($options['update_db']) || isset($options['lock_check'])) {
     require_once __DIR__ . '/../includes/update_lock.php';
