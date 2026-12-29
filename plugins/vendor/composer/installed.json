@@ -513,17 +513,17 @@
         },
         {
             "name": "nesbot/carbon",
-            "version": "3.16.1",
-            "version_normalized": "3.16.1.0",
+            "version": "3.17.0",
+            "version_normalized": "3.17.0.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/CarbonPHP/carbon.git",
-                "reference": "c4507bf22f272f3d632e77322a5e17a86f1de766"
+                "reference": "05dde16e4a413e72ac500454b4890fb5e4c27057"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/CarbonPHP/carbon/zipball/c4507bf22f272f3d632e77322a5e17a86f1de766",
-                "reference": "c4507bf22f272f3d632e77322a5e17a86f1de766",
+                "url": "https://api.github.com/repos/CarbonPHP/carbon/zipball/05dde16e4a413e72ac500454b4890fb5e4c27057",
+                "reference": "05dde16e4a413e72ac500454b4890fb5e4c27057",
                 "shasum": ""
             },
             "require": {
@@ -550,8 +550,7 @@
                 "phpunit/phpunit": "^10.5.67",
                 "squizlabs/php_codesniffer": "^4.0.4"
             },
-            "time": "2026-12-21T21:25:25+00:00",
-            "published-time": "2026-12-21T21:38:54+00:00",
+            "time": "2026-12-26T11:48:04+00:00",
             "bin": [
                 "bin/carbon"
             ],
@@ -874,7 +873,6 @@
                 "php": ">=8.1"
             },
             "time": "2026-09-16T14:15:10+00:00",
-            "published-time": "2026-11-04T11:25:34+00:00",
             "type": "library",
             "extra": {
                 "thanks": {
@@ -967,7 +965,6 @@
                 "symfony/rate-limiter": "^6.4|^7.0|^8.0"
             },
             "time": "2026-12-16T07:05:10+00:00",
-            "published-time": "2026-12-16T08:29:37+00:00",
             "type": "library",
             "installation-source": "dist",
             "autoload": {
@@ -1043,7 +1040,6 @@
                 "ext-mbstring": "For best performance"
             },
             "time": "2026-12-05T12:29:41+00:00",
-            "published-time": "2026-12-05T15:40:28+00:00",
             "type": "library",
             "extra": {
                 "thanks": {
@@ -1374,7 +1370,6 @@
                 "php": ">=8.1"
             },
             "time": "2026-08-07T13:08:13+00:00",
-            "published-time": "2026-08-24T11:45:15+00:00",
             "type": "library",
             "extra": {
                 "thanks": {
