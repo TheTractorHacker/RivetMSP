@@ -16,7 +16,7 @@ if ($client_id) {
 }
 
 // OS typeahead suggestions
-$os_sql = mysqli_query($mysqli, "SELECT DISTINCT asset_os AS label FROM assets WHERE asset_archived_at IS NULL");
+$os_sql = mysqli_query($mysqli, "SELECT DISTINCT asset_os AS label FROM assets WHERE asset_archived_at IS NULL " . clientScopeSql('asset_client_id', true));
 if ($os_sql && mysqli_num_rows($os_sql) > 0) {
     $os_arr = [];
     while ($row = mysqli_fetch_assoc($os_sql)) {

@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/net_guards.php';
 /*
  * LevelRmmClient — server-side service for Level.io RMM API calls.
  *
@@ -64,6 +65,7 @@ class LevelRmmClient {
             curl_setopt($ch, CURLOPT_POST, true);
             curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode($body));
         }
+        rivetGuardOutboundCurl($ch);
         $raw           = curl_exec($ch);
         $status        = curl_getinfo($ch, CURLINFO_HTTP_CODE);
         $effective_url = curl_getinfo($ch, CURLINFO_EFFECTIVE_URL);

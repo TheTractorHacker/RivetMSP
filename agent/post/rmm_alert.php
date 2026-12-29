@@ -30,7 +30,8 @@ if (!$alert) {
 }
 
 $client_id = intval($alert['client_id']);
-if ($client_id) { enforceClientAccess($client_id); }
+// an alert with no client (unmapped device, company asset) is closed to a client-limited user, as the alert list hides it
+enforceClientAccess($client_id);
 
 require_once $_SERVER['DOCUMENT_ROOT'] . '/includes/rmm_client_factory.php';
 

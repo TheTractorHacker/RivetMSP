@@ -60,6 +60,14 @@ if (isset($_GET['delete_calendar'])) {
     $row = mysqli_fetch_assoc($sql);
     $calendar_name = sanitizeInput($row['calendar_name']);
 
+    // calendars are shared: a client-limited user may not delete one that holds events of clients outside their access
+    $foreign_scope = clientScopeSql('event_client_id', true);
+    if ($foreign_scope !== '' && mysqli_num_rows(mysqli_query($mysqli, "SELECT 1 FROM calendar_events
+        WHERE event_calendar_id = $calendar_id AND NOT (1 = 1 $foreign_scope) LIMIT 1")) > 0) {
+        flash_alert("This calendar holds events of clients you have no access to and cannot be deleted by you", 'error');
+        redirect();
+    }
+
     // Delete Calendar
     mysqli_query($mysqli,"DELETE FROM calendars WHERE calendar_id = $calendar_id");
 

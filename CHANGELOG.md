@@ -4,6 +4,17 @@ This file documents all notable changes made to ITFlow.
 
 ## [Unreleased]
 
+### Security
+- Filter lists and suggestions (industry, referral, payment method, operating system) show a client-limited user only values from their own clients.
+- A shared calendar that holds other clients' events cannot be deleted by a client-limited user.
+- An account with a balance cannot be archived.
+- A required login key that cannot be read no longer accepts an empty key. Staff sign-in is then closed until the key is set
+  again or turned off on the server: `sudo -u www-data php scripts/login_key_off.php`.
+- New `scripts/rename_legacy_uploads.php` gives files uploaded by older releases random names. It only previews unless told to
+  apply, and can undo. Links already sent out to an old name stop working.
+- RMM alerts and script runs of computers with no client are closed to client-limited users.
+- RMM, UniFi, Comet and AI connections check the destination address again at the time of each request.
+
 ## [26.10.55] - 2026-12-23
 
 Database 2.6.137 to 2.6.155: run Update Database. Coming from 26.10.53 or 26.10.54, set a backup passphrase first (Admin > Backup). Read [docs/UPDATING.md](docs/UPDATING.md) before updating.

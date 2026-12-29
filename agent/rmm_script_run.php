@@ -22,7 +22,7 @@ $run = mysqli_fetch_assoc(mysqli_query($mysqli,
 ));
 if (!$run) { flash_alert('Script run not found', 'danger'); redirect('/agent/rmm_scripts.php?tab=synced'); }
 
-if ($run['asset_client_id']) { enforceClientAccess(intval($run['asset_client_id'])); }
+enforceClientAccess(intval($run['asset_client_id']));   // client 0 (company asset) too, as rmm_run_status does
 
 $badge = ['completed'=>'success','failed'=>'danger','running'=>'warning','pending'=>'secondary'][$run['status']] ?? 'secondary';
 ?>

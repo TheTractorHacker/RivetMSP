@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/net_guards.php';
 /*
  * TacticalRmmClient — server-side service for Tactical RMM API calls.
  * API key is decrypted once in the constructor and never exposed to the browser.
@@ -61,6 +62,7 @@ class TacticalRmmClient {
                 curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode($body));
             }
         }
+        rivetGuardOutboundCurl($ch);
         $raw    = curl_exec($ch);
         $status = curl_getinfo($ch, CURLINFO_HTTP_CODE);
         $err    = curl_error($ch);
@@ -302,6 +304,7 @@ class TacticalRmmClient {
             CURLOPT_CUSTOMREQUEST  => 'DELETE',
             CURLOPT_HTTPHEADER     => ['X-API-KEY: ' . $this->api_key, 'Content-Type: application/json'],
         ]);
+        rivetGuardOutboundCurl($ch);
         curl_exec($ch);
         $status = curl_getinfo($ch, CURLINFO_HTTP_CODE);
         curl_close($ch);

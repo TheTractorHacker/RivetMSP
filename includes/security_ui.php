@@ -427,7 +427,7 @@ function rivetSecDevices(\mysqli $mysqli, array $ids): array
         return [];
     }
     $out = [];
-    $r = mysqli_query($mysqli, 'SELECT device_id, hostname, asset_id FROM endpoint_agent_devices WHERE device_id IN (' . implode(',', array_slice($ids, 0, 500)) . ')');
+    $r = mysqli_query($mysqli, 'SELECT device_id, hostname, asset_id FROM endpoint_agent_devices WHERE device_id IN (' . implode(',', array_slice($ids, 0, 500)) . ')' . clientScopeSql('client_id', true));   // a computer since moved to another client is not named
     while ($r && ($row = mysqli_fetch_assoc($r))) {
         $out[(int) $row['device_id']] = ['hostname' => (string) $row['hostname'], 'asset_id' => (int) $row['asset_id']];
     }
