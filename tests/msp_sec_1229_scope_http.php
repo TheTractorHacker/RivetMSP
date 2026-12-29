@@ -24,6 +24,7 @@ foreach (['module_support', 'module_financial', 'module_sales', 'module_client',
 $limited = scratchMkUser($app, 'Limited', 'limited@scratch.test', $pw);
 $admin = scratchMkUser($app, 'Admin', 'admin@scratch.test', $pw);
 $q("UPDATE users SET user_role_id = 3 WHERE user_id = $admin");
+$open = scratchMkUser($app, 'Open', 'open@scratch.test', $pw);   // a technician with no client limit
 $q("INSERT INTO user_client_permissions SET user_id = $limited, client_id = 1");
 
 foreach ([1 => 'Alpha', 2 => 'Bravo'] as $c => $n) {
@@ -41,7 +42,7 @@ $q("INSERT INTO calendar_events SET event_title = 'Alpha visit', event_start = N
 
 $get = function (string $who, string $path) use (&$app): string { [, , $b] = scratchHttp($app, 'GET', "/agent/$path", null, $who); return $b; };
 $csrf = [];
-foreach (['limited', 'admin'] as $who) {
+foreach (['limited', 'admin', 'open'] as $who) {
     scratchHttp($app, 'POST', '/login.php', ['login' => 1, 'email' => "$who@scratch.test", 'password' => $pw], $who);
     preg_match('/csrf_token=([A-Za-z0-9_\-]+)/', $get($who, 'accounts.php'), $mm);
     $csrf[$who] = $mm[1] ?? '';
@@ -84,6 +85,10 @@ $ack('admin');
 $ok('an administrator can acknowledge it', $one('SELECT status FROM rmm_alerts WHERE id = 1') !== 'new');
 $ok('limited user cannot read the run output of a company computer', !str_contains($get('limited', 'rmm_script_run.php?run_id=1'), 'company-secret-output'));
 $ok('an administrator can read it', str_contains($get('admin', 'rmm_script_run.php?run_id=1'), 'company-secret-output'));
+$q("UPDATE rmm_alerts SET status = 'new' WHERE id = 1");
+$ack('open');
+$ok('a technician with no client limit can acknowledge it', $one('SELECT status FROM rmm_alerts WHERE id = 1') !== 'new');
+$ok('a technician with no client limit can read the output', str_contains($get('open', 'rmm_script_run.php?run_id=1'), 'company-secret-output'));
 
 echo $fail ? "$fail FAILED\n" : "ALL PASS\n";
 exit($fail ? 1 : 0);
