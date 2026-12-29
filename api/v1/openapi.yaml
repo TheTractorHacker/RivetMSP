@@ -2338,7 +2338,7 @@ components:
       type: object
       properties:
         id: {type: integer}
-        sign_token: {type: string, nullable: true}
+        sign_token: {type: string, nullable: true, description: "null for read-only roles and read-only API keys"}
         notes: {type: string, nullable: true}
         created_by: {type: string, nullable: true}
         created_at: {type: string}
