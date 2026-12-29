@@ -22,7 +22,7 @@ function Login({ onLogin }) {
           <p style={{ margin: '0 0 18px', fontSize: 13, color: 'var(--color-text-muted)' }}>Welcome back. Please enter your details.</p>
           <form onSubmit={(e) => { e.preventDefault(); onLogin(); }}>
             <div style={{ marginBottom: 14 }}>
-              <Input label="Email" type="email" icon="envelope" defaultValue="jane@foleyit.com" placeholder="you@company.com" />
+              <Input label="Email" type="email" icon="envelope" defaultValue="jane@example.com" placeholder="you@company.com" />
             </div>
             <div style={{ marginBottom: 18 }}>
               <Input label="Password" type="password" icon="lock" defaultValue="password" placeholder="••••••••" />

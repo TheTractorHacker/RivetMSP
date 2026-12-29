@@ -3262,8 +3262,8 @@ function changeClientApprovalSatisfied($change_id): bool {
  * and write with an EMPTY escape character (fputcsv($f, $row, ',', '"', '')): with PHP's default backslash escape a value such as
  * x\",=2+5,y is split by RFC 4180 readers into a formula cell that this first-character check never saw (review R21).
  * $rawColumns lists 0-based columns that are written untouched. Only the credential export uses it, for the username / password /
- * TOTP columns: that export is a vault-gated secret dump whose format is also the import format (and what people copy from),
- * so an apostrophe there silently corrupts every secret that starts with - + = @ (review R7).
+ * TOTP columns: that export is also the import format, so those three are guarded with csvSecretCell() instead, which the import
+ * reverses (review R7).
  */
 function csvSafeRow($row, array $rawColumns = []): array {
     $out = [];
@@ -3279,6 +3279,24 @@ function csvSafeRow($row, array $rawColumns = []): array {
         $out[$i] = $v;
     }
     return $out;
+}
+
+/**
+ * Formula guard for the secret columns (username, password, TOTP) of the credential CSV, which is also the import format. A value that
+ * starts with a formula trigger gets an apostrophe; csvSecretUncell() takes exactly that one off again, so export -> import is lossless.
+ * A value that already looks like a guarded one ('=...) gets one more, so it survives the round trip too.
+ */
+function csvSecretCell($v): string {
+    $v = (string) ($v ?? '');
+    if (preg_match('/^\'+[=+\-@|\t\r]/', $v) || (!is_numeric($v) && preg_match('/^[=+\-@|\t\r]/', $v))) {
+        return "'" . $v;
+    }
+    return $v;
+}
+
+function csvSecretUncell($v): string {
+    $v = (string) ($v ?? '');
+    return preg_match('/^\'+[=+\-@|\t\r]/', $v) ? substr($v, 1) : $v;
 }
 
 function generateReadablePassword($security_level)

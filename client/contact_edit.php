@@ -45,6 +45,9 @@ if ($row) {
     exit();
 }
 
+// Only the primary contact may change another contact's login email or portal access (enforced in post.php)
+$can_edit_login = ($session_contact_primary == 1 || $contact_id == $session_contact_id);
+
 ?>
 
     <ol class="breadcrumb d-print-none">
@@ -78,7 +81,7 @@ if ($row) {
                     <div class="input-group-prepend">
                         <span class="input-group-text"><i class="fa fa-fw fa-envelope"></i></span>
                     </div>
-                    <input type="email" class="form-control" name="contact_email" value="<?php echo nullable_htmlentities($contact_email) ?>" required maxlength="200">
+                    <input type="email" class="form-control" name="contact_email" value="<?php echo nullable_htmlentities($contact_email) ?>" required maxlength="200" <?php if (!$can_edit_login) { echo "readonly"; } ?>>
                 </div>
             </div>
 
@@ -108,7 +111,7 @@ if ($row) {
                     <div class="input-group-prepend">
                         <span class="input-group-text"><i class="fa fa-fw fa-user-circle"></i></span>
                     </div>
-                    <select class="form-control select2 authMethod" name="contact_auth_method">
+                    <select class="form-control select2 authMethod" name="contact_auth_method" <?php if (!$can_edit_login) { echo "disabled"; } ?>>
                         <option value="">- No portal access -</option>
                         <option value="local" <?php if ($contact_auth_method == "local") { echo "selected"; } ?>>Local (Email and password)</option>
                         <?php if (!empty($config_azure_client_id)) { ?>

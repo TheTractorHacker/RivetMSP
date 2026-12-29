@@ -57,7 +57,7 @@ new_server() {
     "${C[@]}" -o "$T/pg" --data-urlencode setup_csrf="$(token)" -d add_database=1 -d host=localhost -d database="$dst" -d username="$u" -d password=pw "$U/setup/index.php"
     echo '$config_https_only = FALSE;' >> "$D/config.php"; echo keep > "$D/uploads/clients/keep.txt"; before="$(sha256sum < "$D/config.php")"
 }
-token() { "${C[@]}" "$U/setup/index.php?database" | grep -o 'name="setup_csrf" value="[^"]*"' | head -1 | sed 's/.*value="//; s/"$//'; }
+token() { "${C[@]}" "$U/setup/index.php?database" "$U/setup/index.php?restore" | grep -o 'name="setup_csrf" value="[^"]*"' | head -1 | sed 's/.*value="//; s/"$//'; }
 send() { local z="$1" pass="$2"; shift 2; "${C[@]}" -o "$T/pg" -F setup_csrf="$(token)" -F restore=1 -F backup_passphrase="$pass" -F "backup_zip=@$z;type=application/zip" "$@" "$U/setup/index.php?restore"; }
 said() { sed 's/<[^>]*>/ /g' "$T/pg" | tr -s ' \n' ' '; }
 untouched() { [[ "$(q -e "SELECT COUNT(*) FROM $dst.users")" == 0 && -f "$D/uploads/clients/keep.txt" && ! -e "$D/uploads/clients/note.txt" && "$(sha256sum < "$D/config.php")" == "$before" ]]; }

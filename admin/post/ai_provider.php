@@ -53,7 +53,7 @@ if (isset($_POST['edit_ai_provider'])) {
     }
 
     // MSP-DATA-2: as above; an unchanged stored address is not re-judged
-    $ai_prev = mysqli_fetch_assoc(mysqli_query($mysqli, "SELECT ai_provider_api_url FROM ai_providers WHERE ai_provider_id = $provider_id LIMIT 1"));
+    $ai_prev = mysqli_fetch_assoc(mysqli_query($mysqli, "SELECT ai_provider_api_url, ai_provider_api_key FROM ai_providers WHERE ai_provider_id = $provider_id LIMIT 1"));
     $ai_problem = rivetOutboundUrlProblem($mysqli, 'ai', $url, $ai_prev['ai_provider_api_url'] ?? null, false, rivetOutboundPostedToggle($mysqli, 'ai'));
     if ($ai_problem !== null) {
         flash_alert(nullable_htmlentities($ai_problem), 'error');
@@ -65,16 +65,24 @@ if (isset($_POST['edit_ai_provider'])) {
     // so a blank field (the normal case, since the key is never redisplayed) doesn't wipe it.
     $api_key_raw = trim($_POST['api_key'] ?? '');
     $api_key_sql = '';
+    $api_key_dropped = false;
     if ($api_key_raw !== '') {
         $api_key_esc = mysqli_real_escape_string($mysqli, encryptSetting(sanitizeInput($api_key_raw)));
         $api_key_sql = "ai_provider_api_key = '$api_key_esc', ";
+    } else {
+        // The stored key was entered for the old URL; a new address never receives it, so it is removed and must be typed again
+        require_once __DIR__ . '/../../includes/integration_retarget.php';
+        if ($ai_prev && (string) $ai_prev['ai_provider_api_key'] !== '' && integrationRetargeted((string) $ai_prev['ai_provider_api_url'], stripslashes($url))) {
+            $api_key_sql = "ai_provider_api_key = '', ";
+            $api_key_dropped = true;
+        }
     }
 
     mysqli_query($mysqli,"UPDATE ai_providers SET ai_provider_name = '$provider', {$api_key_sql}ai_provider_api_url = '$url' WHERE ai_provider_id = $provider_id");
 
     logAction("AI Provider", "Edit", "$session_name edited AI Provider $provider");
 
-    flash_alert("AI Provider <strong>$provider</strong> edited");
+    flash_alert("AI Provider <strong>$provider</strong> edited" . ($api_key_dropped ? '. The URL changed, so the stored API key was removed: enter the key again.' : ''), $api_key_dropped ? 'warning' : 'success');
 
     redirect();
 

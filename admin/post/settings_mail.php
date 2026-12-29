@@ -125,7 +125,16 @@ if (isset($_POST['edit_mail_smtp_settings'])) {
     if ($config_smtp_password_raw !== '') {
         $config_smtp_password = mysqli_real_escape_string($mysqli, encryptSetting($config_smtp_password_raw));
         $smtp_password_sql = ", config_smtp_password = '$config_smtp_password'";
+    } else {
+        // The stored password was entered for the old server; it is never sent to a different host or port. Type it again.
+        require_once __DIR__ . '/../../includes/integration_retarget.php';
+        $old_smtp = mysqli_fetch_assoc(mysqli_query($mysqli, "SELECT config_smtp_host, config_smtp_port, config_smtp_password FROM settings WHERE company_id = 1"));
+        if ($old_smtp && (string) $old_smtp['config_smtp_password'] !== '' && $config_smtp_host !== ''
+            && integrationRetargeted((string) $old_smtp['config_smtp_host'], $config_smtp_host, (int) $old_smtp['config_smtp_port'], $config_smtp_port)) {
+            $smtp_password_sql = ", config_smtp_password = ''";
+        }
     }
+    $smtp_password_dropped = $smtp_password_sql === ", config_smtp_password = ''";
 
     // NOTE: the shared OAuth fields (Client ID/Secret/Tenant/Refresh/Access token) are
     // intentionally NOT read/written here - their only input fields live in the IMAP
@@ -147,7 +156,7 @@ if (isset($_POST['edit_mail_smtp_settings'])) {
 
     logAction("Settings", "Edit", "$session_name edited SMTP settings");
     
-    flash_alert("SMTP Mail Settings updated");
+    flash_alert($smtp_password_dropped ? "SMTP Mail Settings updated. The server changed, so the stored password was removed; enter it again." : "SMTP Mail Settings updated", $smtp_password_dropped ? 'warning' : 'success');
     
     redirect();
 
@@ -175,7 +184,16 @@ if (isset($_POST['edit_mail_imap_settings'])) {
     if ($config_imap_password_raw !== '') {
         $config_imap_password = mysqli_real_escape_string($mysqli, encryptSetting($config_imap_password_raw));
         $imap_password_sql = ", config_imap_password = '$config_imap_password'";
+    } else {
+        // Same rule as SMTP: a new IMAP host or port never receives the stored password
+        require_once __DIR__ . '/../../includes/integration_retarget.php';
+        $old_imap = mysqli_fetch_assoc(mysqli_query($mysqli, "SELECT config_imap_host, config_imap_port, config_imap_password FROM settings WHERE company_id = 1"));
+        if ($old_imap && (string) $old_imap['config_imap_password'] !== '' && $config_imap_host !== ''
+            && integrationRetargeted((string) $old_imap['config_imap_host'], $config_imap_host, (int) $old_imap['config_imap_port'], $config_imap_port)) {
+            $imap_password_sql = ", config_imap_password = ''";
+        }
     }
+    $imap_password_dropped = $imap_password_sql === ", config_imap_password = ''";
 
     $oauth_client_secret_raw = trim($_POST['config_mail_oauth_client_secret'] ?? '');
     $oauth_client_secret_sql = '';
@@ -216,7 +234,7 @@ if (isset($_POST['edit_mail_imap_settings'])) {
 
     logAction("Settings", "Edit", "$session_name edited IMAP settings");
     
-    flash_alert("IMAP Mail Settings updated");
+    flash_alert($imap_password_dropped ? "IMAP Mail Settings updated. The server changed, so the stored password was removed; enter it again." : "IMAP Mail Settings updated", $imap_password_dropped ? 'warning' : 'success');
     
     redirect();
 

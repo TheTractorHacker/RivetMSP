@@ -591,7 +591,8 @@ if (isset($_POST['export_credentials_csv'])) {
 
     validateCSRFToken($_POST['csrf_token']);
 
-    enforceUserPermission('module_credential');
+    // The export writes every decrypted password and TOTP secret into one file, so it needs Full access, not Read
+    enforceUserPermission('module_credential', 3);
 
     if ($_POST['client_id']) {
         $client_id = intval($_POST['client_id']);
@@ -629,8 +630,8 @@ if (isset($_POST['export_credentials_csv'])) {
         while($row = mysqli_fetch_assoc($sql)){
             $credential_username = decryptCredentialEntry($row['credential_username'], $row['credential_id'] ?? null, 'username');
             $credential_password = decryptCredentialEntry($row['credential_password'], $row['credential_id'] ?? null, 'password');
-            $lineData = array($row['credential_name'], $row['credential_description'], $credential_username, $credential_password, decryptOtpSecret($row['credential_otp_secret'] ?? '', $row['credential_id'] ?? null), $row['credential_uri']);
-            // Username (2), password (3) and TOTP (4) stay raw so export -> import is lossless; name, description and URI are formula-guarded (review R7)
+            $lineData = array($row['credential_name'], $row['credential_description'], csvSecretCell($credential_username), csvSecretCell($credential_password), csvSecretCell(decryptOtpSecret($row['credential_otp_secret'] ?? '', $row['credential_id'] ?? null)), $row['credential_uri']);
+            // Username (2), password (3) and TOTP (4) use the reversible guard above (the import takes it off); the others the usual one (review R7)
             fputcsv($f, csvSafeRow($lineData, [2, 3, 4]), $delimiter, $enclosure, $escape);
         }
 
@@ -713,15 +714,15 @@ if (isset($_POST["import_credentials_csv"])) {
             }
             // User
             if (isset($column[2])) {
-                $username = sanitizeInput(encryptCredentialEntry($column[2]));
+                $username = sanitizeInput(encryptCredentialEntry(csvSecretUncell($column[2])));
             }
             // Pass
             if (isset($column[3])) {
-                $password = sanitizeInput(encryptCredentialEntry($column[3]));
+                $password = sanitizeInput(encryptCredentialEntry(csvSecretUncell($column[3])));
             }
             // OTP
             if (isset($column[4])) {
-                $totp = sanitizeInput($column[4]);
+                $totp = sanitizeInput(csvSecretUncell($column[4]));
             }
             // URL
             if (isset($column[4])) {

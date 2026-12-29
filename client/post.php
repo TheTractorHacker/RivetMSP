@@ -559,7 +559,7 @@ if (isset($_POST['add_contact'])) {
     $contact_email_raw = trim(strip_tags((string) ($_POST['contact_email'] ?? '')));   // unescaped, for helpers that escape for themselves (review R33)
     $contact_technical = intval($_POST['contact_technical'] ?? 0);
     $contact_billing = intval($_POST['contact_billing'] ?? 0);
-    $contact_auth_method = sanitizeInput($_POST['contact_auth_method']);
+    $contact_auth_method = sanitizeInput($_POST['contact_auth_method'] ?? '');
 
     // Auth method is a fixed set; only the primary contact may grant technical/billing roles
     if (!in_array($contact_auth_method, ['', 'local', 'azure'], true)) {
@@ -569,6 +569,7 @@ if (isset($_POST['add_contact'])) {
     if ($session_contact_primary != 1) {
         $contact_technical = 0;
         $contact_billing = 0;
+        $contact_auth_method = '';   // only the primary contact may create a portal login
     }
 
     // MSP-DS-91: every refusal below is logged, and a portal client that collects 5 refusals in an hour is refused outright (with the same
@@ -638,12 +639,12 @@ if (isset($_POST['edit_contact'])) {
     $contact_email_raw = trim(strip_tags((string) ($_POST['contact_email'] ?? '')));   // unescaped, for helpers that escape for themselves (review R33)
     $contact_technical = intval($_POST['contact_technical'] ?? 0);
     $contact_billing = intval($_POST['contact_billing'] ?? 0);
-    $contact_auth_method = sanitizeInput($_POST['contact_auth_method']);
+    $contact_auth_method = sanitizeInput($_POST['contact_auth_method'] ?? '');
 
     // Get the existing contact_user_id - we look it up ourselves so the user can't just overwrite random users.
     // The primary contact (and archived contacts) can never be edited from here: the users row
     // carries the login email/auth method, so changing it would be an account takeover.
-    $sql = mysqli_query($mysqli,"SELECT contact_user_id, contact_technical, contact_billing FROM contacts WHERE contact_id = $contact_id AND contact_client_id = $session_client_id AND contact_primary = 0 AND contact_archived_at IS NULL");
+    $sql = mysqli_query($mysqli,"SELECT contact_user_id, contact_technical, contact_billing, contact_email, user_auth_method FROM contacts LEFT JOIN users ON user_id = contact_user_id WHERE contact_id = $contact_id AND contact_client_id = $session_client_id AND contact_primary = 0 AND contact_archived_at IS NULL");
     $row = mysqli_fetch_assoc($sql);
     if (!$row) {
         flash_alert("Contact cannot be edited", 'danger');
@@ -676,34 +677,48 @@ if (isset($_POST['edit_contact'])) {
         $contact_billing = intval($row['contact_billing']);
     }
 
-    // MSP-DS-91: refusals are logged and rate-limited (see add_contact)
-    require_once dirname(__DIR__) . '/includes/inbound_routing.php';
-    if (portalContactProbeLimited($mysqli, intval($session_client_id))) {
-        flash_alert("This email address cannot be used for a portal contact. Please contact support if you need help.", 'danger');
-        redirect('contact_edit.php?id=' . $contact_id);
+    // Login identity (email, auth method, the login row itself) is account-takeover material: a new login email can pull a password reset.
+    // Only the primary contact may change another contact's, or create a login; a contact editing its own record still may. For anyone else
+    // both stay exactly as stored, whatever was posted, and the users row is not written.
+    $can_edit_login = ($session_contact_primary == 1 || $contact_id === $session_contact_id);
+    if (!$can_edit_login) {
+        $contact_email = mysqli_real_escape_string($mysqli, (string) $row['contact_email']);
+        $contact_auth_method = mysqli_real_escape_string($mysqli, (string) $row['user_auth_method']);
     }
 
-    // Check the email isn't already in use
-    $sql = mysqli_query($mysqli, "SELECT user_id FROM users WHERE user_email = '$contact_email' AND user_id != $contact_user_id");
-    if ($sql && mysqli_num_rows($sql) > 0) {
-        logAction('Client Portal', 'Contact Address Refused', 'A portal contact tried to set an address that is already a login', $session_client_id, 0);
-        flash_alert("This email address cannot be used for a portal contact. Please contact support if you need help.", 'danger');   // MSP-DS-16/91 (review R32): one answer for every refusal reason
-        redirect('contact_edit.php?id=' . $contact_id);
-    }
+    if ($can_edit_login) {
+        // MSP-DS-91: refusals are logged and rate-limited (see add_contact)
+        require_once dirname(__DIR__) . '/includes/inbound_routing.php';
+        if (portalContactProbeLimited($mysqli, intval($session_client_id))) {
+            flash_alert("This email address cannot be used for a portal contact. Please contact support if you need help.", 'danger');
+            redirect('contact_edit.php?id=' . $contact_id);
+        }
 
-    // Same claim check as add_contact (MSP-DS-16)
-    require_once dirname(__DIR__) . '/includes/inbound_routing.php';
-    if ($contact_email !== '' && portalContactEmailConflict($mysqli, $contact_email_raw, $session_client_id, $contact_id) !== '') {
-        logAction('Client Portal', 'Contact Address Refused', 'A portal contact tried to set an address that belongs to another client', $session_client_id, 0);
-        flash_alert("This email address cannot be used for a portal contact. Please contact support if you need help.", 'danger');   // MSP-DS-16/91 (review R32): one answer for every refusal reason
-        redirect('contact_edit.php?id=' . $contact_id);
+        // Check the email isn't already in use
+        $sql = mysqli_query($mysqli, "SELECT user_id FROM users WHERE user_email = '$contact_email' AND user_id != $contact_user_id");
+        if ($sql && mysqli_num_rows($sql) > 0) {
+            logAction('Client Portal', 'Contact Address Refused', 'A portal contact tried to set an address that is already a login', $session_client_id, 0);
+            flash_alert("This email address cannot be used for a portal contact. Please contact support if you need help.", 'danger');   // MSP-DS-16/91 (review R32): one answer for every refusal reason
+            redirect('contact_edit.php?id=' . $contact_id);
+        }
+
+        // Same claim check as add_contact (MSP-DS-16)
+        require_once dirname(__DIR__) . '/includes/inbound_routing.php';
+        if ($contact_email !== '' && portalContactEmailConflict($mysqli, $contact_email_raw, $session_client_id, $contact_id) !== '') {
+            logAction('Client Portal', 'Contact Address Refused', 'A portal contact tried to set an address that belongs to another client', $session_client_id, 0);
+            flash_alert("This email address cannot be used for a portal contact. Please contact support if you need help.", 'danger');   // MSP-DS-16/91 (review R32): one answer for every refusal reason
+            redirect('contact_edit.php?id=' . $contact_id);
+        }
     }
 
     // Update Existing User
-    if ($contact_user_id > 0) {
+    if (!$can_edit_login) {
+        // No write to the users table (see above).
+    } elseif ($contact_user_id > 0) {
         // MSP-DS-145 (re-review MRR-11): decided in SQL, with the same escaped values the UPDATE writes, before the row changes
         $contact_login_changed = mysqli_fetch_assoc(mysqli_query($mysqli, "SELECT (user_email <> '$contact_email' OR user_auth_method <> '$contact_auth_method') AS changed, (user_email <> '$contact_email') AS email_changed FROM users WHERE user_id = $contact_user_id AND user_type = 2 LIMIT 1"));
-        mysqli_query($mysqli, "UPDATE users SET user_name = '$contact_name', user_email = '$contact_email', user_auth_method = '$contact_auth_method' WHERE user_id = $contact_user_id AND user_type = 2");
+        // The reset token is cleared first (SET is evaluated left to right) when the login identity changes, so a link issued for the old one dies
+        mysqli_query($mysqli, "UPDATE users SET user_password_reset_token = IF(user_email <> '$contact_email' OR user_auth_method <> '$contact_auth_method', NULL, user_password_reset_token), user_name = '$contact_name', user_email = '$contact_email', user_auth_method = '$contact_auth_method' WHERE user_id = $contact_user_id AND user_type = 2");
         // A changed sign-in email or login method ends that contact's open portal sessions (same rule as agent/post/contact.php)
         if ($contact_login_changed && !empty($contact_login_changed['changed'])) {
             require_once dirname(__DIR__) . '/includes/security_sessions.php';

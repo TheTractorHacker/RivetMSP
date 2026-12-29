@@ -30,7 +30,9 @@ make_zip() {
         $z->addFromString("db.sql", "DROP TABLE IF EXISTS `restored`;\nCREATE TABLE `restored` (`a` int);\n" . $v . $argv[3]);
         $z->addFile("$argv[1].u", "uploads.zip"); $z->close();' -- "$1" "$2" "$3" "${4-$version}"
 }
-send() { curl -s -m 60 -F restore=1 -F "confirm_database=$db" -F "backup_zip=@$1;type=application/zip" "http://127.0.0.1:$port/setup/index.php?restore"; }
+# every setup POST needs the wizard's CSRF token and its session cookie
+token() { curl -s -b "$T/jar" -c "$T/jar" "http://127.0.0.1:$port/setup/index.php?restore" | grep -o 'name="setup_csrf" value="[^"]*"' | head -1 | sed 's/.*value="//; s/"$//'; }
+send() { local t; t="$(token)"; curl -s -m 60 -b "$T/jar" -c "$T/jar" -F "setup_csrf=$t" -F restore=1 -F "confirm_database=$db" -F "backup_zip=@$1;type=application/zip" "http://127.0.0.1:$port/setup/index.php?restore"; }
 untouched() { [[ "$(q -e "SELECT v FROM $db.keep_me" 2>/dev/null)" == 7 && "$(q -e "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='$db'")" == 1 && -f "$T/app/uploads/tickets/kept.txt" ]]; }
 
 grant "$base"

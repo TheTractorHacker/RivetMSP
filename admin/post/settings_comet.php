@@ -17,6 +17,7 @@ if (isset($_POST['save_comet_settings'])) {
     // The connection fields sit in a fieldset that is disabled while the integration is off, and a disabled control is not submitted.
     // Saving then must not blank the saved URL, user, webhook secret and TLS setting, so only fields that were actually posted are written.
     $set_parts = [];
+    $comet_secrets_dropped = false;
     if (isset($_POST['config_comet_server_url'])) {
         $url = sanitizeInput($_POST['config_comet_server_url']);
         // RT1121-R2 (MSP-DATA-2): a NEW server address must be a public host unless this integration is switched to allow a private (LAN) one;
@@ -33,6 +34,22 @@ if (isset($_POST['save_comet_settings'])) {
         rivetOutboundSavePostedToggle($mysqli, 'comet');
 
         $set_parts[] = "config_comet_server_url='" . $url . "'";
+
+        // The stored admin password / 2FA secret were entered for the old server; a new address never receives them. Type them again.
+        require_once __DIR__ . '/../../includes/integration_retarget.php';
+        $old_comet = mysqli_fetch_assoc(mysqli_query($mysqli, "SELECT config_comet_server_url, config_comet_admin_pass, config_comet_totp_secret FROM settings WHERE company_id = 1")) ?: [];
+        $old_url = trim((string) ($old_comet['config_comet_server_url'] ?? ''));
+        if ($old_url !== '' && !preg_match('#^https?://#i', $old_url)) {
+            $old_url = 'http://' . $old_url;
+        }
+        if (integrationRetargeted($old_url, $comet_url)) {
+            foreach (['config_comet_admin_pass', 'config_comet_totp_secret'] as $secret_field) {
+                if (trim((string) ($_POST[$secret_field] ?? '')) === '' && (string) ($old_comet[$secret_field] ?? '') !== '') {
+                    $set_parts[] = "$secret_field=''";
+                    $comet_secrets_dropped = true;
+                }
+            }
+        }
     }
     if (isset($_POST['config_comet_admin_user'])) {
         $set_parts[] = "config_comet_admin_user='" . sanitizeInput($_POST['config_comet_admin_user']) . "'";
@@ -68,7 +85,7 @@ if (isset($_POST['save_comet_settings'])) {
     // Clear cached session key so it's re-fetched with new credentials
     mysqli_query($mysqli, "DELETE FROM comet_session_cache WHERE id=1");
     logAction('Settings', 'Edit', "$session_name updated Comet Backup settings");
-    flash_alert('Comet settings saved');
+    flash_alert($comet_secrets_dropped ? 'Comet settings saved. The server address changed, so the stored admin password and 2FA secret were removed. Enter them again.' : 'Comet settings saved', $comet_secrets_dropped ? 'warning' : 'success');
     redirect();
 }
 

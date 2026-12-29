@@ -70,6 +70,7 @@ if ($session_contact_primary == 0 && !$session_contact_is_technical_contact) {
                 </div>
             </div>
 
+            <?php if ($session_contact_primary == 1) { // only the primary contact may create a portal login ?>
             <div class="form-group">
                 <label>Portal authentication</label>
                 <div class="input-group">
@@ -85,6 +86,7 @@ if ($session_contact_primary == 0 && !$session_contact_is_technical_contact) {
                     </select>
                 </div>
             </div>
+            <?php } ?>
 
             <button class="btn btn-primary" name="add_contact">Add</button>
         </form>

@@ -1261,13 +1261,13 @@ function AdminSettings({
     icon: "envelope"
   }, /*#__PURE__*/React.createElement(FieldInput, {
     type: "email",
-    defaultValue: "hello@foleyit.com",
+    defaultValue: "hello@example.com",
     placeholder: "Email address"
   })), /*#__PURE__*/React.createElement(FormGroup, {
     label: "Website",
     icon: "globe"
   }, /*#__PURE__*/React.createElement(FieldInput, {
-    defaultValue: "https://foleyit.com",
+    defaultValue: "https://example.com",
     placeholder: "Website address"
   })), /*#__PURE__*/React.createElement(FormGroup, {
     label: "Tax ID",
@@ -1884,7 +1884,7 @@ function Login({
     label: "Email",
     type: "email",
     icon: "envelope",
-    defaultValue: "jane@foleyit.com",
+    defaultValue: "jane@example.com",
     placeholder: "you@company.com"
   })), /*#__PURE__*/React.createElement("div", {
     style: {

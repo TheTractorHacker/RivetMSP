@@ -29,7 +29,9 @@ $ok('the refusal text is fixed and reflects nothing', !str_contains((string) $P(
 // ---- the per-integration switch
 $ok('the switch defaults to off', rivetOutboundAllowPrivate($m, 's3') === false);
 rivetSetOutboundAllowPrivate($m, 's3', true);
-$ok('switch on: a LAN address is accepted', $P('s3', 'http://10.0.0.5:9000') === null && $P('s3', 'http://192.168.1.10') === null && $P('s3', 'http://127.0.0.1:9000') === null);
+$ok('switch on: a LAN address is accepted', $P('s3', 'http://10.0.0.5:9000') === null && $P('s3', 'http://192.168.1.10') === null);
+$ok('switch on: loopback is STILL refused', $P('s3', 'http://127.0.0.1:9000') !== null && $P('s3', 'http://localhost:9000') !== null && $P('s3', 'http://[::1]/') !== null && $P('s3', 'http://[::ffff:127.0.0.1]/') !== null);
+$ok('a stored loopback value, unchanged, keeps working', $P('s3', 'http://127.0.0.1:9000', 'http://127.0.0.1:9000') === null);
 $ok('switch on: link-local / cloud metadata, this-network, multicast and reserved are STILL refused', $P('s3', 'http://169.254.169.254/') !== null && $P('s3', 'http://0.0.0.0/') !== null && $P('s3', 'http://224.0.0.1/') !== null && $P('s3', 'http://[fe80::1]/') !== null && $P('s3', 'http://[::ffff:169.254.169.254]/') !== null && $P('s3', 'http://240.0.0.1/') !== null);
 $ok('the switch is per integration: ai is still off', rivetOutboundAllowPrivate($m, 'ai') === false && $P('ai', 'http://10.0.0.5/v1') !== null);
 $ok('an explicit override beats the stored value (form submitted with the box ticked)', $P('ai', 'http://10.0.0.5/v1', null, false, true) === null && $P('s3', 'http://10.0.0.5/', null, false, false) !== null);

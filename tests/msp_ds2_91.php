@@ -22,7 +22,7 @@ $ok('other log actions do not count', portalContactProbeLimited($mysqli, 10) ===
 
 $p = file_get_contents($root . '/client/post.php');
 $add = substr($p, strpos($p, "isset(\$_POST['add_contact'])"), 4000);
-$edit = substr($p, strpos($p, "isset(\$_POST['edit_contact'])"), 5000);
+$edit = substr($p, strpos($p, "isset(\$_POST['edit_contact'])"), 6000);
 foreach (['add' => $add, 'edit' => $edit] as $k => $blk) {
     $a = strpos($blk, 'portalContactProbeLimited('); $b = strpos($blk, 'FROM users WHERE user_email');
     $ok("$k: the limit is checked before the users-table lookup", $a !== false && $b !== false && $a < $b);

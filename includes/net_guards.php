@@ -59,8 +59,9 @@ function hostResolvesOnlyToPublicIps($host)
  *
  * Each integration has its own "allow a private (LAN) address" switch, OFF by default, kept in platform_settings under
  * outbound_allow_private_<integration>. With it off the host must resolve only to public addresses (RivetCore UrlPolicy, the same vetting
- * webhooks use). With it on, LAN and loopback addresses are accepted (MinIO, UniFi and on-prem Tactical legitimately live there) but never
- * link-local / cloud-metadata, this-network, multicast or reserved ranges.
+ * webhooks use). With it on, LAN addresses are accepted (MinIO, UniFi and on-prem Tactical legitimately live there) but never loopback,
+ * link-local / cloud-metadata, this-network, multicast or reserved ranges. (A loopback value stored before this rule, and left unchanged,
+ * keeps working: it is not re-judged.)
  *
  * The check runs when a value is SAVED or TESTED. A value that is already stored and unchanged is not re-judged, so integrations that
  * point at a LAN address today keep working after the upgrade without the switch being touched.
@@ -274,6 +275,9 @@ function rivetOutboundUrlProblem($db, string $integration, string $url, ?string 
     foreach ($target['ips'] as $ip) {
         if ($integration === 'oidc' && rivetOutboundIsLoopback($ip)) {
             return 'That address is not allowed: an identity provider cannot be on this server itself (loopback).';
+        }
+        if (rivetOutboundIsLoopback($ip)) {
+            return 'That address is not allowed: it points at this server itself (loopback). Use the server\'s network address instead.';
         }
         if (rivetOutboundIpNeverAllowed($ip)) {
             return 'That address is not allowed (link-local, multicast, reserved and cloud metadata addresses can never be used).';

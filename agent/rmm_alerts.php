@@ -7,8 +7,9 @@ enforceUserPermission('module_rmm_alerts');
 require_once dirname(__DIR__) . '/includes/rmm_nav_tabs.php';
 echo rivetRmmNavTabs((int) $session_user_id);
 
-$filter_status   = sanitizeInput($_GET['status'] ?? 'new');
-$filter_severity = sanitizeInput($_GET['severity'] ?? '');
+// Fixed sets: both values are printed back into links and fields, so anything else falls back to the default
+$filter_status   = in_array($_GET['status'] ?? 'new', ['all', 'new', 'acknowledged', 'resolved'], true) ? (string) ($_GET['status'] ?? 'new') : 'new';
+$filter_severity = in_array($_GET['severity'] ?? '', ['critical', 'error', 'warning', 'info'], true) ? (string) $_GET['severity'] : '';
 $filter_asset_id = intval($_GET['asset_id'] ?? 0);
 $filter_client   = intval($_GET['client_id'] ?? 0);
 $filter_search   = sanitizeInput($_GET['q'] ?? '');
@@ -115,15 +116,15 @@ $has_active_filter = $filter_severity || $filter_client || $filter_search || $fi
         <form method="get" class="d-flex flex-wrap align-items-center" style="gap:6px">
             <!-- Status filter -->
             <div class="btn-group btn-group-sm me-2">
-                <a href="?status=all<?= $filter_severity ? '&severity='.$filter_severity : '' ?>" class="btn <?= $filter_status === 'all' ? 'btn-secondary' : 'btn-outline-secondary' ?>">All</a>
-                <a href="?status=new<?= $filter_severity ? '&severity='.$filter_severity : '' ?>" class="btn <?= $filter_status === 'new' ? 'btn-danger' : 'btn-outline-secondary' ?>">New</a>
-                <a href="?status=acknowledged<?= $filter_severity ? '&severity='.$filter_severity : '' ?>" class="btn <?= $filter_status === 'acknowledged' ? 'btn-warning' : 'btn-outline-secondary' ?>">Acked</a>
-                <a href="?status=resolved<?= $filter_severity ? '&severity='.$filter_severity : '' ?>" class="btn <?= $filter_status === 'resolved' ? 'btn-success' : 'btn-outline-secondary' ?>">Resolved</a>
+                <a href="?status=all<?= $filter_severity ? '&amp;severity='.htmlspecialchars($filter_severity, ENT_QUOTES) : '' ?>" class="btn <?= $filter_status === 'all' ? 'btn-secondary' : 'btn-outline-secondary' ?>">All</a>
+                <a href="?status=new<?= $filter_severity ? '&amp;severity='.htmlspecialchars($filter_severity, ENT_QUOTES) : '' ?>" class="btn <?= $filter_status === 'new' ? 'btn-danger' : 'btn-outline-secondary' ?>">New</a>
+                <a href="?status=acknowledged<?= $filter_severity ? '&amp;severity='.htmlspecialchars($filter_severity, ENT_QUOTES) : '' ?>" class="btn <?= $filter_status === 'acknowledged' ? 'btn-warning' : 'btn-outline-secondary' ?>">Acked</a>
+                <a href="?status=resolved<?= $filter_severity ? '&amp;severity='.htmlspecialchars($filter_severity, ENT_QUOTES) : '' ?>" class="btn <?= $filter_status === 'resolved' ? 'btn-success' : 'btn-outline-secondary' ?>">Resolved</a>
             </div>
             <!-- Severity filter -->
             <div class="btn-group btn-group-sm me-2">
                 <?php foreach (['critical'=>'danger','error'=>'danger','warning'=>'warning','info'=>'info'] as $sev => $col): ?>
-                <a href="?status=<?= $filter_status ?>&severity=<?= $filter_severity === $sev ? '' : $sev ?>"
+                <a href="?status=<?= htmlspecialchars($filter_status, ENT_QUOTES) ?>&amp;severity=<?= $filter_severity === $sev ? '' : $sev ?>"
                    class="btn <?= $filter_severity === $sev ? "btn-$col" : "btn-outline-$col" ?>">
                     <?= ucfirst($sev) ?>
                 </a>
@@ -238,7 +239,7 @@ $has_active_filter = $filter_severity || $filter_client || $filter_search || $fi
                     <?php else: ?>—<?php endif; ?>
                 </td>
                 <td>
-                    <span class="badge badge-<?= $status_color ?>"><?= $alert['status'] ?></span>
+                    <span class="badge badge-<?= $status_color ?>"><?= nullable_htmlentities($alert['status']) ?></span>
                     <?php if ($alert['status'] === 'acknowledged' && $alert['user_name']): ?>
                     <br><small class="text-muted"><?= nullable_htmlentities($alert['user_name']) ?></small>
                     <?php endif; ?>

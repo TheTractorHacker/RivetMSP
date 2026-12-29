@@ -9,15 +9,16 @@ eval(substr($fn, $a, $b - $a));
 
 // --- R7: export exactly as agent/post/credential.php does it, import exactly as it reads it
 $cred = file_get_contents("$root/agent/post/credential.php");
-$ok(str_contains($cred, 'csvSafeRow($lineData, [2, 3, 4])'), 'credential export keeps username/password/TOTP columns raw');
+$ok(str_contains($cred, 'csvSafeRow($lineData, [2, 3, 4])'), 'credential export leaves username/password/TOTP to their own reversible guard');
 $secrets = ['-Kx9#aP!', '+plus', '=eq', '@at', '|pipe', "'quoted", 'plain', 'a\\"b,=2+5', "\tTab", '123', '-5', '1e3', 'x"y', "multi\nline"];
 $rows = [['Name', 'Description', 'Username', 'Password', 'TOTP', 'URI']];
 foreach ($secrets as $i => $s) { $rows[] = ["cred$i", 'd', $s, $s, 'JBSWY3DP', 'https://x']; }
 $h = fopen('php://memory', 'w+');
-foreach ($rows as $k => $r) { fputcsv($h, $k === 0 ? $r : csvSafeRow($r, [2, 3, 4]), ',', '"', ''); }
+foreach ($rows as $k => $r) { if ($k) { foreach ([2, 3, 4] as $c) { $r[$c] = csvSecretCell($r[$c]); } } fputcsv($h, $k === 0 ? $r : csvSafeRow($r, [2, 3, 4]), ',', '"', ''); }
 rewind($h); fgetcsv($h, 1000, ',', '"', '');
 $i = 0; $allOk = true;
 while (($c = fgetcsv($h, 1000, ',', '"', '')) !== false) {
+    $c[2] = csvSecretUncell($c[2]); $c[3] = csvSecretUncell($c[3]);   // as the import reads them
     $good = $c[2] === $secrets[$i] && $c[3] === $secrets[$i];
     $ok($good, 'round trip keeps ' . json_encode($secrets[$i]) . ($good ? '' : ' got ' . json_encode($c[3])));
     $i++;

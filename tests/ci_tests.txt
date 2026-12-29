@@ -461,3 +461,10 @@ tests/msp_backup_dump_write_check.php
 tests/msp_config_temp_copies.sh
 tests/msp_rmm_scripts_other_rmm.php
 tests/msp_install_server_checks.sh
+tests/msp_sec_portal_login_identity.php
+tests/msp_sec_setup_wizard_gate.php
+tests/msp_sec_integration_retarget.php
+tests/msp_sec_credential_export.php
+tests/msp_sec_rmm_alert_filters.php
+tests/msp_sec_docker_entrypoint.sh
+tests/msp_sec_repo_hygiene.php

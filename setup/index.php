@@ -7,6 +7,14 @@ if (file_exists("../config.php")) {
 
 include "../functions.php"; // Global Functions
 include "../includes/database_version.php";
+require_once __DIR__ . "/../includes/setup_guard.php";
+// The wizard needs a real session for its CSRF token and the first-user marker. A fresh install has no database yet, so session_init.php runs with $mysqli unset.
+// The database step writes $config_https_only = TRUE. A browser on plain HTTP drops a Secure cookie, which would lose the first-user marker and
+// lock the wizard after its first step, so here the Secure flag follows the request (login.php still enforces HTTPS afterwards).
+if ((empty($_SERVER['HTTPS']) || strtolower((string) $_SERVER['HTTPS']) === 'off') && strtolower((string) ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '')) !== 'https') {
+    $config_https_only = false;
+}
+require_once __DIR__ . "/../includes/session_init.php";
 
 $setup_company_name = APP_NAME;
 $setup_company_logo = null;
@@ -22,13 +30,35 @@ if (isset($mysqli) && $mysqli instanceof mysqli) {
 }
 
 
-if (!isset($config_enable_setup)) {
+$setup_flag_was_unset = !isset($config_enable_setup);
+if ($setup_flag_was_unset) {
     $config_enable_setup = 1;
 }
 
 if ($config_enable_setup == 0) {
     header("Location: /login.php");
     exit;
+}
+
+// An install with no explicit flag (left mid-wizard, or one whose config.php never got the final-step line) that already has staff users:
+// only the session that just created the first user may continue the wizard (company / localisation / final step).
+if ($setup_flag_was_unset && isset($mysqli) && $mysqli instanceof mysqli && empty($_SESSION['setup_user_created']) && setupInstallHasUsers($mysqli)) {
+    // (not a redirect to /login.php: login.php sends an install without the flag to /setup, which would loop)
+    http_response_code(403);
+    $setup_has_company = false;
+    if ($r_co = @mysqli_query($mysqli, 'SELECT 1 FROM companies LIMIT 1')) { $setup_has_company = mysqli_num_rows($r_co) > 0; }
+    if (!$setup_has_company) {
+        exit('Setup was started on this installation (a user exists) but not finished: the company step is missing, and only the browser session that created the first user can continue it. '
+            . 'To start over, delete the user from the database and reload this page. Do not add  $config_enable_setup = 0;  to config.php until the company exists.');
+    }
+    exit('Setup is finished for this installation. If you have just completed it, wait a few seconds and open the login page (a cached copy of config.php can lag behind for a moment). '
+        . 'To close this page for good, add  $config_enable_setup = 0;  to config.php.');
+}
+
+// Every setup POST needs the wizard's own CSRF token (there is no login to hang one on yet)
+if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && !setupCsrfValid($_POST['setup_csrf'] ?? null)) {
+    http_response_code(403);
+    exit('Invalid or missing setup token. Reload the setup page and try again.');
 }
 
 $mysqli_available = isset($mysqli) && $mysqli instanceof mysqli;
@@ -466,6 +496,9 @@ if (isset($_POST['add_user'])) {
     // request and cannot recover it.
     setCanonicalVaultKey($mysqli, $site_encryption_master_key);
 
+    session_regenerate_id(true);   // the marker below must not ride on a session id the visitor chose earlier
+    $_SESSION['setup_user_created'] = true;   // company / localisation / final steps are only for the session that created the first user
+
     mkdirMissing("../uploads/users/1");
 
     //Check to see if a file is attached
@@ -522,6 +555,11 @@ if (isset($_POST['add_user'])) {
 }
 
 if (isset($_POST['add_company_settings'])) {
+
+    if (empty($_SESSION['setup_user_created'])) {
+        http_response_code(403);
+        exit('Company setup is only available to the session that just created the first user.');
+    }
 
     $name = sanitizeInput($_POST['name']);
     $country = sanitizeInput($_POST['country']);
@@ -722,6 +760,11 @@ if (isset($_POST['add_company_settings'])) {
 
 if (isset($_POST['add_localization_settings'])) {
 
+    if (empty($_SESSION['setup_user_created'])) {
+        http_response_code(403);
+        exit('Localization setup is only available to the session that just created the first user.');
+    }
+
     $locale = sanitizeInput($_POST['locale']);
     $currency_code = sanitizeInput($_POST['currency_code']);
     $timezone = sanitizeInput($_POST['timezone']);
@@ -742,6 +785,11 @@ if (isset($_POST['add_localization_settings'])) {
 
 if (isset($_POST['add_telemetry'])) {
 
+    if (empty($_SESSION['setup_user_created'])) {
+        http_response_code(403);
+        exit('Finishing setup is only available to the session that just created the first user.');
+    }
+
     // Telemetry was removed: this step used to POST installation/company details to the upstream
     // ITFlow project's telemetry.itflow.org, opt-in, if 'share_data' was checked. RivetMSP sends
     // nothing anywhere. config_telemetry keeps its schema default (0); no migration needed.
@@ -754,6 +802,13 @@ if (isset($_POST['add_telemetry'])) {
     fwrite($myfile, $txt);
 
     fclose($myfile);
+    // PHP may still hold the previous config.php: without this the next request can show the wizard's refusal instead of the login page
+    clearstatcache(true);
+    if (function_exists('opcache_invalidate')) {
+        @opcache_invalidate(__DIR__ . '/../config.php', true);
+    }
+
+    unset($_SESSION['setup_user_created']);   // the marker is single use
 
     header("Location: ../login.php");
     exit;
@@ -1225,6 +1280,7 @@ if (isset($_POST['add_telemetry'])) {
                             } else {
                             ?>
                                 <form method="post" autocomplete="off">
+                                    <input type="hidden" name="setup_csrf" value="<?= htmlspecialchars(setupCsrfToken(), ENT_QUOTES) ?>">
 
                                     <h5>Database Connection Details</h5>
 
@@ -1304,6 +1360,7 @@ if (isset($_POST['add_telemetry'])) {
                             </div>
                             <div class="card-body">
                                 <form method="post" enctype="multipart/form-data" autocomplete="off">
+                                    <input type="hidden" name="setup_csrf" value="<?= htmlspecialchars(setupCsrfToken(), ENT_QUOTES) ?>">
                                     <label>Restore RivetMSP Backup (.zip)</label>
                                     <input type="file" name="backup_zip" accept=".zip" required>
                                     <div class="form-group mt-3">
@@ -1361,6 +1418,7 @@ if (isset($_POST['add_telemetry'])) {
                         <div class="card-body">
 
                             <form method="post" enctype="multipart/form-data" autocomplete="off">
+                                <input type="hidden" name="setup_csrf" value="<?= htmlspecialchars(setupCsrfToken(), ENT_QUOTES) ?>">
                                 <div class="form-group">
                                     <label>Name <strong class="text-danger">*</strong></label>
                                     <div class="input-group">
@@ -1414,6 +1472,7 @@ if (isset($_POST['add_telemetry'])) {
                         </div>
                         <div class="card-body">
                             <form method="post" enctype="multipart/form-data" autocomplete="off">
+                                <input type="hidden" name="setup_csrf" value="<?= htmlspecialchars(setupCsrfToken(), ENT_QUOTES) ?>">
 
                                 <div class="form-group">
                                     <label>Company Name <strong class="text-danger">*</strong></label>
@@ -1543,6 +1602,7 @@ if (isset($_POST['add_telemetry'])) {
                         </div>
                         <div class="card-body">
                             <form method="post" autocomplete="off">
+                                <input type="hidden" name="setup_csrf" value="<?= htmlspecialchars(setupCsrfToken(), ENT_QUOTES) ?>">
 
                                 <div class="form-group">
                                     <label>Language <strong class="text-danger">*</strong></label>
@@ -1608,6 +1668,7 @@ if (isset($_POST['add_telemetry'])) {
                         </div>
                         <div class="card-body">
                             <form method="post" autocomplete="off">
+                                <input type="hidden" name="setup_csrf" value="<?= htmlspecialchars(setupCsrfToken(), ENT_QUOTES) ?>">
                                 <p class="text-muted mb-0"><small>RivetMSP does not collect or send telemetry. Nothing about this installation is ever sent anywhere.</small></p>
 
                                 <hr>

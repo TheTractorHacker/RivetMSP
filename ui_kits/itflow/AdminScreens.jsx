@@ -98,10 +98,10 @@ function AdminSettings({ onNavigate }) {
                 </div>
               </FormGroup>
               <FormGroup label="Email" icon="envelope">
-                <FieldInput type="email" defaultValue="hello@foleyit.com" placeholder="Email address" />
+                <FieldInput type="email" defaultValue="hello@example.com" placeholder="Email address" />
               </FormGroup>
               <FormGroup label="Website" icon="globe">
-                <FieldInput defaultValue="https://foleyit.com" placeholder="Website address" />
+                <FieldInput defaultValue="https://example.com" placeholder="Website address" />
               </FormGroup>
               <FormGroup label="Tax ID" icon="balance-scale">
                 <FieldInput defaultValue="47-0382918" placeholder="Tax ID" />

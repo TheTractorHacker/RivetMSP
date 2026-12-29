@@ -17,9 +17,10 @@ foreach (['http://[fd00:ec2::254]/', 'http://100.100.100.200/', 'http://169.254.
           'http://[2002:a9fe:a9fe::1]/', 'http://[::ffff:169.254.169.254]/', 'http://192.0.0.192/', 'http://168.63.129.16/', 'http://0.0.0.0/', 'http://[fe80::1]/'] as $u) {
     $ok("switch on: $u is never allowed", $P($u, true) !== null);
 }
-foreach (['http://10.0.0.5:9000/', 'http://192.168.1.10/', 'http://127.0.0.1:9000/', 'http://[::1]:9000/'] as $u) {
-    $ok("switch on: LAN/loopback $u still works", $P($u, true) === null);
+foreach (['http://10.0.0.5:9000/', 'http://192.168.1.10/'] as $u) {
+    $ok("switch on: LAN $u still works", $P($u, true) === null);
 }
+foreach (['http://127.0.0.1:9000/', 'http://[::1]:9000/'] as $u) { $ok("switch on: loopback $u is refused", $P($u, true) !== null); }
 $ok('rivetOutboundIpNeverAllowed: a plain public IPv6 and a LAN address are not never-listed', !rivetOutboundIpNeverAllowed('2606:4700::1111') && !rivetOutboundIpNeverAllowed('10.0.0.5') && !rivetOutboundIpNeverAllowed('::1'));
 
 // ---- S3 virtual-hosted bucket host

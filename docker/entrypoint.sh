@@ -60,11 +60,25 @@ ensure_upload_dirs() {
 }
 
 install_composer_deps() {
-    if [[ -f "${APP_DIR}/composer.json" && ! -d "${APP_DIR}/vendor" ]]; then
-        echo "entrypoint: vendor/ missing, running composer install (first boot against this checkout only — persists to the bind mount)..."
-        ( cd "${APP_DIR}" && composer install --no-dev --optimize-autoloader --no-interaction )
-        chown -R www-data:www-data "${APP_DIR}/vendor"
+    [[ -f "${APP_DIR}/composer.json" ]] || return 0
+    # The checkout is writable by the web user (a bind mount), so nothing from it runs as root here: composer runs as www-data.
+    if [[ -L "${APP_DIR}/vendor" ]]; then
+        echo "entrypoint: ${APP_DIR}/vendor is a link; not installing packages into it." >&2
+        return 0
     fi
+    [[ ! -d "${APP_DIR}/vendor" ]] || return 0
+    echo "entrypoint: vendor/ missing, running composer install (first boot against this checkout only — persists to the bind mount)..."
+    mkdir -p "${APP_DIR}/vendor"
+    chown -R -h www-data:www-data "${APP_DIR}/vendor"
+    local home
+    home="$(mktemp -d)"
+    chown www-data:www-data "${home}"
+    # Not fatal: a failed install must not stop the container from starting.
+    if ! ( cd "${APP_DIR}" && runuser -u www-data -- env COMPOSER_HOME="${home}" composer install --no-dev --no-plugins --no-scripts --optimize-autoloader --no-interaction ); then
+        echo "entrypoint: composer install failed; run it again as www-data once the problem is fixed." >&2
+        rmdir "${APP_DIR}/vendor" 2>/dev/null || true   # empty: the next start tries again
+    fi
+    rm -rf "${home:?}"
 }
 
 # restore_from_backup(): the container-first-boot counterpart to
