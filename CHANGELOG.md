@@ -2,6 +2,11 @@
 
 This file documents all notable changes made to ITFlow.
 
+## [Unreleased]
+
+### Security
+- The Docker and bare-metal nginx rules now block dotfiles (such as `.env`), `restore/`, `deploy/`, `docker/` and `docs/`; `.env` and a restore backup with its passphrase could be downloaded from a Docker Compose install. **If your install was reachable by others, change the database passwords, and any restore passphrase that was in `restore/`.** Docker: restart the web container. Bare metal: redeploy `itflow-locations.conf` and reload nginx.
+
 ## [26.10.54] - 2026-12-23
 
 No database change.
