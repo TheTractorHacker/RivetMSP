@@ -55,7 +55,7 @@ $sql_vendor_expenses = mysqli_query($mysqli, "
                 <option value="all" <?php if ($year == 'all') { ?> selected <?php } ?> >All Years</option>
                 <?php
 
-                while ($row = mysqli_fetch_assoc($sql_payment_years)) {
+                foreach (reportYearRows($sql_payment_years, 'payment_year', $year) as $row) {
                     $payment_year = intval($row['payment_year']);
                     ?>
                     <option <?php if ($year == $payment_year) { ?> selected <?php } ?> > <?php echo $payment_year; ?></option>
