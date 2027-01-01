@@ -379,12 +379,21 @@ $portal_accent_hex = itflow_theme_accent_hex($config_theme ?? '', !empty($config
     <div class="page-body" role="main">
         <div class="container">
 
+    <?php if (basename((string) $_SERVER['SCRIPT_NAME']) === 'index.php') { // only the home page greets; other pages start with their own title ?>
+    <style nonce="<?= htmlspecialchars((string) $csp_nonce, ENT_QUOTES) ?>">
+        @media (max-width: 575.98px) {
+            .welcome-body { padding: .75rem 1rem; }
+            .welcome-body .welcome-avatar { font-size: 1.25rem; }
+            .welcome-body img.welcome-avatar { height: 40px; width: 40px; }
+            .welcome-body h2 { font-size: 1.05rem; }
+        }
+    </style>
     <div class="card welcome-banner border-0 shadow-sm mb-4">
-        <div class="card-body d-flex align-items-center">
+        <div class="card-body d-flex align-items-center welcome-body">
             <?php if (!empty($session_contact_photo)) { ?>
-                <img src="/uploads/clients/<?= $session_client_id ?>/<?= $session_contact_photo ?>" alt="" height="56" width="56" class="rounded-circle me-3">
+                <img src="/uploads/clients/<?= $session_client_id ?>/<?= $session_contact_photo ?>" alt="" height="56" width="56" class="rounded-circle me-3 welcome-avatar">
             <?php } else { ?>
-                <span class="fa-stack fa-3x me-3">
+                <span class="fa-stack fa-3x me-3 welcome-avatar">
                     <i class="fa fa-circle fa-stack-2x text-primary"></i>
                     <span class="fa-stack-1x text-white fw-bold"><?php echo $session_contact_initials; ?></span>
                 </span>
@@ -395,6 +404,7 @@ $portal_accent_hex = itflow_theme_accent_hex($config_theme ?? '', !empty($config
             </div>
         </div>
     </div>
+    <?php } ?>
 
     <?php
     //Alert Feedback

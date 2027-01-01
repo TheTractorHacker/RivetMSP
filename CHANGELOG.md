@@ -30,6 +30,7 @@ This file documents all notable changes made to ITFlow.
 - **Reports in a new year:** the year box now always holds the year being shown. With no data yet for the new year it showed last year over this year's figures.
 - **Reports on a phone:** the money figures get the full width, so a large amount no longer runs under its icon.
 - **Empty lists:** a calm message that says whether filters are hiding things, with "Clear filters"; on Tickets, "Show all open tickets" and "Include closed".
+- **Client portal:** the "Welcome back" card is on the home page only, and smaller on a phone.
 
 ## [26.10.56] - 2027-01-01
 
