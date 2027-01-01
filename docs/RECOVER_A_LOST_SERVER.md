@@ -56,7 +56,7 @@ use `beta` and install again. Newer code with an older backup is fine.
 git clone --branch master https://github.com/TheTractorHacker/RivetMSP.git     # or: --branch beta
 cd RivetMSP
 sudo deploy/install.sh --domain=helpdesk.example.com --email=you@example.com
-sudo deploy/install-trusted-tooling.sh --web-user=www-data
+sudo bash "$PWD"/deploy/install-trusted-tooling.sh --web-user=www-data    # the copy you just cloned
 ```
 
 `sudo deploy/install.sh --help` lists every option, including `--proxy-mode` (behind your own reverse proxy) and
