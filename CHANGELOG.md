@@ -33,6 +33,7 @@ This file documents all notable changes made to ITFlow.
 - **Client portal:** the "Welcome back" card is on the home page only, and smaller on a phone.
 - Amounts, dates and invoice or quote numbers no longer break in the middle on invoice, quote and recurring invoice pages, in the client portal lists and on the pages customers open from e-mail. Client names in those lists wrap between words.
 - On a phone, the Clients list and the client portal's Invoices, Quotes and Assets lists stack each row instead of running off the side of the screen.
+- Client portal ticket page: the reply box is folded behind "Write a reply", so the conversation is no longer pushed down the page.
 
 ## [26.10.56] - 2027-01-01
 
