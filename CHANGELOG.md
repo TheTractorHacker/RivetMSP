@@ -5,6 +5,7 @@ This file documents all notable changes made to ITFlow.
 ## [Unreleased]
 
 ### Security
+- New Ticket on a phone: the fields below the text box each get a full line, so the category, assignee and due date are readable.
 - Scheduled backups record the database version in the zip's `version.txt`; it read "N/A".
 
 ### Changed

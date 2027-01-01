@@ -124,7 +124,7 @@ ob_start();
 
                 <div class="row">
 
-                    <div class="col">
+                    <div class="col-12 col-sm">
                         <div class="form-group">
                             <label>Priority <strong class="text-danger">*</strong></label>
                             <div class="input-group">
@@ -140,7 +140,7 @@ ob_start();
                         </div>
                     </div>
 
-                    <div class="col">
+                    <div class="col-12 col-sm">
                         <div class="form-group">
                             <label>Category</label>
                             <div class="input-group">
