@@ -15,7 +15,10 @@ require __DIR__ . '/../vendor/autoload.php';
 require __DIR__ . '/../admin/post/backup.php';
 $fail = 0; $ok = function (string $n, bool $c) use (&$fail) { echo ($c ? 'ok   ' : 'FAIL ') . $n . "\n"; $fail += $c ? 0 : 1; };
 $dir = sys_get_temp_dir() . '/aesbk_' . bin2hex(random_bytes(4)); mkdir($dir, 0700);
-try { $r = build_backup($mysqli, 'manual', $dir); } catch (Throwable $e) { $ok('build runs with the override OFF: ' . $e->getMessage(), false); exit(1); }
+// the cron jobs build without CURRENT_DATABASE_VERSION: version.txt takes the version from the settings table
+$mysqli->query("SET SESSION sql_mode = ''");
+$ok('a settings row for the version check', (bool) $mysqli->query("REPLACE INTO settings SET company_id = 1, config_current_database_version = '9.8.7'"));
+try { $r = build_backup($mysqli, 'auto', $dir); } catch (Throwable $e) { $ok('build runs with the override OFF: ' . $e->getMessage(), false); exit(1); }
 $ok('build runs with the override OFF', is_file($r['path']));
 $names = ['db.sql', 'uploads.zip', 'version.txt', 'backup-manifest.json.enc'];
 $z = new ZipArchive(); $z->open($r['path']);
@@ -31,6 +34,7 @@ $z = new ZipArchive(); $z->open($r['path']); $z->setPassword($GLOBALS['config_ba
 $sql = $z->getFromName('db.sql');
 $ok('db.sql reads back with the right passphrase', is_string($sql) && str_contains($sql, 'CREATE TABLE'));
 $ok('version.txt reads back', str_contains((string) $z->getFromName('version.txt'), 'Backup Metadata'));
+$ok('version.txt names the database version without the constant', !defined('CURRENT_DATABASE_VERSION') && str_contains((string) $z->getFromName('version.txt'), "DB Version: 9.8.7\n"));
 $raw = file_get_contents($r['path']);
 $ok('no plain "CREATE TABLE" bytes anywhere in the file', !str_contains($raw, 'CREATE TABLE'));
 $z->close();

@@ -4,7 +4,15 @@ This file documents all notable changes made to ITFlow.
 
 ## [Unreleased]
 
+### Security
+- Scheduled backups record the database version in the zip's `version.txt`; it read "N/A".
+
+### Changed
+- Admin > Backup: a failed off-site copy is shown as a warning beside the last backup run, with a short reason; the raw error is under "Technical details".
+- New page: what to do when the server is gone (docs/RECOVER_A_LOST_SERVER.md), linked from Admin > Backup.
+
 ### Fixed
+
 - Bulk actions check their target before writing: a blank choice or field, a missing or inaccessible target, or an empty e-mail or reply now changes and sends nothing. Clearing a field takes the new "Clear this field on the selected items" tick.
 - A bulk action is applied to every selected record or to none; if some cannot take the chosen value, nothing changes and the message names them.
 
