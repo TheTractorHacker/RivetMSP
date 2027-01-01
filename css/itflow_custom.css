@@ -1540,6 +1540,8 @@ main, main :where(div, span, a, p, li, strong, small, h1, h2, h3, h4, h5, h6, td
 
 /* 15. Ticket list: with ~10 columns at 1366px the Subject collapsed to one word per line (and the last columns were cut with no cue). Give it a floor; the table scrolls inside its card. */
 .tk-col-subject { min-width: 220px; }
+/* Client names in money lists: wrap between words, not one letter per line, the amount and date columns no longer give up their width. A width floor on the link, so a very long unbroken name still breaks. */
+.col-words a, .col-words-box { display: inline-block; min-width: 9rem; }
 
 /* 16. Asset name in the narrow detail sidebar: wrap between words, never inside "LT-EXEC-01" (the hyphens are non-breaking in the markup). */
 .asset-name { overflow-wrap: break-word !important; word-break: normal !important; }

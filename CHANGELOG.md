@@ -31,6 +31,7 @@ This file documents all notable changes made to ITFlow.
 - **Reports on a phone:** the money figures get the full width, so a large amount no longer runs under its icon.
 - **Empty lists:** a calm message that says whether filters are hiding things, with "Clear filters"; on Tickets, "Show all open tickets" and "Include closed".
 - **Client portal:** the "Welcome back" card is on the home page only, and smaller on a phone.
+- Amounts, dates and invoice or quote numbers no longer break in the middle on invoice, quote and recurring invoice pages, in the client portal lists and on the pages customers open from e-mail. Client names in those lists wrap between words.
 
 ## [26.10.56] - 2027-01-01
 

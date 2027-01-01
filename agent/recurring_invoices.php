@@ -191,19 +191,19 @@ $num_rows = mysqli_fetch_row(mysqli_query($mysqli, "SELECT FOUND_ROWS()"));
                     ?>
 
                     <tr>
-                        <td class="text-bold">
+                        <td class="text-nowrap text-bold">
                             <a href="recurring_invoice.php?client_id=<?= $client_id ?>&recurring_invoice_id=<?= $recurring_invoice_id ?>">
                                 <?php echo "$recurring_invoice_prefix$recurring_invoice_number"; ?>
                             </a>
                         </td>
-                        <td class="text-bold"><?php echo $recurring_invoice_next_date; ?></td>
-                        <td><?php echo $recurring_invoice_scope; ?></td>
+                        <td class="text-nowrap text-bold"><?php echo $recurring_invoice_next_date; ?></td>
+                        <td><span class="col-words-box"><?php echo $recurring_invoice_scope; ?></span></td>
                         <?php if (!$client_url) { ?>
-                        <td class="text-bold"><a href="recurring_invoices.php?client_id=<?php echo $client_id; ?>"><?php echo $client_name; ?></a></td>
+                        <td class="col-words text-bold"><a href="recurring_invoices.php?client_id=<?php echo $client_id; ?>"><?php echo $client_name; ?></a></td>
                         <?php } ?>
-                        <td class="text-bold text-end"><?php echo numfmt_format_currency($currency_format, $recurring_invoice_amount, $recurring_invoice_currency_code); ?></td>
+                        <td class="text-nowrap text-bold text-end"><?php echo numfmt_format_currency($currency_format, $recurring_invoice_amount, $recurring_invoice_currency_code); ?></td>
                         <td><?php echo ucwords($recurring_invoice_frequency); ?>ly</td>
-                        <td><?php echo $recurring_invoice_last_sent; ?></td>
+                        <td class="text-nowrap"><?php echo $recurring_invoice_last_sent; ?></td>
                         <td><?php echo $category_name; ?></td>
                         <td>
                             <?php $sql_saved_payments = mysqli_query($mysqli, "SELECT * FROM client_saved_payment_methods WHERE saved_payment_client_id = $client_id");
