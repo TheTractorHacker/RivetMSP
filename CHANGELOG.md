@@ -25,6 +25,7 @@ This file documents all notable changes made to ITFlow.
 - **Calendar:** rounded toolbar, today marked with a blue dot, tinted event chips, and check boxes to show or hide each calendar (remembered in this browser).
 - **Ticket timer:** the button says "Start" or "Pause" instead of showing an icon only.
 - **File upload:** file fields are a drop zone that lists the accepted types and the server size limit.
+- **Asset page:** the name and the Edit, New, Link and Manage buttons are in one title card, and the facts are a labelled "Details" list.
 
 ## [26.10.56] - 2027-01-01
 
