@@ -24,6 +24,8 @@ pushes and deletions; ideally require a pull request).
 
 3. Tag that commit and push the tag (annotated): `git tag -a vYY.MM.N -m "Release YY.MM.N" && git push origin vYY.MM.N`.
 
+**Guard files:** do not change, add or remove an `index.php` or `.htaccess` under `uploads/` or `backups/` before the release after next, because installs from 26.10.54 may have emptied or deleted some and the update that brings the repair is still run by the old updater; `tests/msp_guard_files_pinned.sh` checks this (remove it and this paragraph once that release is out).
+
 ## Tags
 
 - Format `vYY.MM.N` (for example `v26.10.16`); a beta pre-release, if needed, is `vYY.MM.N-beta.K`.

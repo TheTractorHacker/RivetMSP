@@ -126,5 +126,5 @@ r="$(RIVETMSP_ALLOW_UNTRUSTED_GIT=1 chk "$T/a" "$ME")"; [[ "$r" == *RC=0* && "$r
 grep -q 'require_git_tree_trusted "${APP_DIR}" "${OWNER}"' "$ROOT/deploy/update.sh" && ok "update.sh checks after determine_owner" || bad "update.sh not wired"
 l1="$(grep -n 'require_git_tree_trusted' "$ROOT/deploy/web-update.sh" | head -1 | cut -d: -f1)"; l2="$(grep -nE '^[^#]*as_code_owner "\$\{OWNER\}"' "$ROOT/deploy/web-update.sh" | head -1 | cut -d: -f1)"
 [[ -n "$l1" && "$l1" -lt "$l2" ]] && ok "web-update.sh checks before its first git as OWNER" || bad "web-update.sh ordering"
-grep -c 'require_git_tree_trusted "${app}" "${owner}"' "$ROOT/deploy/lib/common.sh" | grep -q '^3$' && ok "ensure_updater_remote, ignore_git_filemode and restore_vendor_files check too" || bad "common.sh helpers not wired"
+grep -c 'require_git_tree_trusted "${app}" "${owner}"' "$ROOT/deploy/lib/common.sh" | grep -q '^4$' && ok "ensure_updater_remote, ignore_git_filemode and the two restore helpers check too" || bad "common.sh helpers not wired"
 exit $fail
