@@ -641,7 +641,7 @@ if (isset($_GET['invoice_id'])) {
 
                             ?>
                             <tr>
-                                <td><?php echo $history_created_at; ?></td>
+                                <td class="text-nowrap"><?php echo $history_created_at; ?></td>
                                 <td><?php echo $history_status; ?></td>
                                 <td><?php echo $history_description; ?></td>
                             </tr>
@@ -754,7 +754,7 @@ if (isset($_GET['invoice_id'])) {
 
                                 ?>
                                 <tr>
-                                    <td><?php echo $ticket_created_at; ?></td>
+                                    <td class="text-nowrap"><?php echo $ticket_created_at; ?></td>
                                     <td><?php echo $ticket_subject; ?></td>
                                     <td class="text-end"><?php echo $ticket_total_time_worked; ?></td>
                                 </tr>

@@ -404,7 +404,7 @@ if ($current_invoices_count > 0) { ?>
                 <tr <?php if ($_GET['invoice_id'] == $invoice_id) { echo "class='table-primary'"; } ?>>
                     <th class="text-nowrap text-center"><a href="guest_view_invoice.php?invoice_id=<?php echo $invoice_id; ?>&url_key=<?php echo $invoice_url_key; ?>"><?php echo "$invoice_prefix$invoice_number"; ?></a></th>
                     <td class="text-nowrap"><?php echo $invoice_date; ?></td>
-                    <td><?php echo $invoice_due; ?> (Due in <?php echo $days; ?> Days)</td>
+                    <td><span class="text-nowrap"><?php echo $invoice_due; ?></span> (Due in <?php echo $days; ?> Days)</td>
                     <td class="text-nowrap text-end text-bold"><?php echo numfmt_format_currency($currency_format, $invoice_amount, $invoice_currency_code); ?></td>
                 </tr>
 
@@ -466,7 +466,7 @@ if ($outstanding_invoices_count > 0) { ?>
                 <tr <?php if ($_GET['invoice_id'] == $invoice_id) { echo "class='table-primary'"; } ?>>
                     <th class="text-nowrap text-center"><a href="guest_view_invoice.php?invoice_id=<?php echo $invoice_id; ?>&url_key=<?php echo $invoice_url_key; ?>"><?php echo "$invoice_prefix$invoice_number"; ?></a></th>
                     <td class="text-nowrap"><?php echo $invoice_date; ?></td>
-                    <td class="text-danger"><?php echo $invoice_due; ?> (Over Due by <?php echo $days; ?> Days)</td>
+                    <td class="text-danger"><span class="text-nowrap"><?php echo $invoice_due; ?></span> (Over Due by <?php echo $days; ?> Days)</td>
                     <td class="text-nowrap text-end text-bold"><?php echo numfmt_format_currency($currency_format, $invoice_amount, $invoice_currency_code); ?></td>
                 </tr>
 

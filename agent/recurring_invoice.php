@@ -467,7 +467,7 @@ if (isset($_GET['recurring_invoice_id'])) {
 
                             ?>
                             <tr>
-                                <td><?php echo $history_created_at; ?></td>
+                                <td class="text-nowrap"><?php echo $history_created_at; ?></td>
                                 <td><?php echo $history_description; ?></td>
                             </tr>
                             <?php

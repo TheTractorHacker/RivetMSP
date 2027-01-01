@@ -513,7 +513,7 @@ if (isset($_GET['quote_id'])) {
                             ?>
                             <tr>
                                 <td><a target="_blank" href="../uploads/clients/<?php echo $client_id ?>/<?php echo $ref_name ?>"><?php echo $name; ?></a></td>
-                                <td><?php echo $created; ?></td>
+                                <td class="text-nowrap"><?php echo $created; ?></td>
                             </tr>
                             <?php
                         }
@@ -560,7 +560,7 @@ if (isset($_GET['quote_id'])) {
 
                             ?>
                                 <tr>
-                                    <td><?php echo $history_created_at; ?></td>
+                                    <td class="text-nowrap"><?php echo $history_created_at; ?></td>
                                     <td><?php echo $history_status; ?></td>
                                     <td><?php echo $history_description; ?></td>
                                 </tr>
