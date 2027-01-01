@@ -362,6 +362,17 @@ function backup_zip_problem(string $path, string $passphrase): string {
     return $why;
 }
 
+/** The database version for version.txt. The cron jobs do not load CURRENT_DATABASE_VERSION, so it is read from the settings table there. */
+function backup_database_version(mysqli $mysqli): string {
+    if (defined('CURRENT_DATABASE_VERSION')) {
+        return (string) CURRENT_DATABASE_VERSION;
+    }
+    $r = $mysqli->query('SELECT config_current_database_version FROM settings WHERE company_id = 1 LIMIT 1');
+    $version = $r ? (string) ($r->fetch_row()[0] ?? '') : '';
+
+    return $version === '' ? 'N/A' : $version;
+}
+
 /**
  * Removes what a killed or timed-out backup run left in the backups folder: its hidden partial zip (and ZipArchive's working copy of it), which
  * holds backup data and fills the disk. Only names this file writes, and only after a day, so a run that is still going is never touched.
@@ -460,7 +471,7 @@ function build_backup(mysqli $mysqli, string $type, string $backupDir): array {
     $meta .= "Type: $type\n";
     $meta .= "Git Commit: $commitHash\n";
     $meta .= "RivetMSP Version: " . (defined('APP_VERSION') ? APP_VERSION : 'N/A') . "\n";
-    $meta .= "DB Version: " . (defined('CURRENT_DATABASE_VERSION') ? CURRENT_DATABASE_VERSION : 'N/A') . "\n";
+    $meta .= "DB Version: " . backup_database_version($mysqli) . "\n";
     $meta .= "SHA256 db.sql: $dbSha\n";
     $meta .= "SHA256 uploads.zip: $upSha\n";
 

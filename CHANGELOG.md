@@ -4,6 +4,9 @@ This file documents all notable changes made to ITFlow.
 
 ## [Unreleased]
 
+### Security
+- Scheduled backups record the database version in the zip's `version.txt`; it read "N/A".
+
 ### Changed
 - Admin > Backup: a failed off-site copy is shown as a warning beside the last backup run, with a short reason; the raw error is under "Technical details".
 - New page: what to do when the server is gone (docs/RECOVER_A_LOST_SERVER.md), linked from Admin > Backup.
