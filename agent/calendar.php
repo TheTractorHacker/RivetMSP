@@ -288,7 +288,7 @@ while ($row = mysqli_fetch_assoc($sql)) {
                 $event_start = json_encode($row['invoice_date']);
 
 
-                echo "{ id: $event_id, title: $event_title, start: $event_start, extendedProps: { src: 'invoices' }, display: 'list-item', color: 'blue', url: 'invoice.php?invoice_id=$event_id$client_url' },";
+                echo "{ id: $event_id, title: $event_title, start: $event_start, extendedProps: { src: 'invoices', baseDisplay: 'list-item' }, display: 'list-item', color: 'blue', url: 'invoice.php?invoice_id=$event_id$client_url' },";
             }
 
             // Quotes Created (MSP-DS-124: only for roles with the sales module)
@@ -298,7 +298,7 @@ while ($row = mysqli_fetch_assoc($sql)) {
                 $event_title = json_encode($row['quote_prefix'] . $row['quote_number'] . " " . $row['quote_scope']);
                 $event_start = json_encode($row['quote_date']);
 
-                echo "{ id: $event_id, title: $event_title, start: $event_start, extendedProps: { src: 'quotes' }, display: 'list-item', color: 'purple', url: 'quote.php?quote_id=$event_id$client_url' },";
+                echo "{ id: $event_id, title: $event_title, start: $event_start, extendedProps: { src: 'quotes', baseDisplay: 'list-item' }, display: 'list-item', color: 'purple', url: 'quote.php?quote_id=$event_id$client_url' },";
             }
 
             // Tickets Created
