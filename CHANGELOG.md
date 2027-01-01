@@ -4,6 +4,10 @@ This file documents all notable changes made to ITFlow.
 
 ## [Unreleased]
 
+### Fixed
+- Bulk actions check their target before writing: a blank choice or field, a missing or inaccessible target, or an empty e-mail or reply now changes and sends nothing. Clearing a field takes the new "Clear this field on the selected items" tick.
+- A bulk action is applied to every selected record or to none; if some cannot take the chosen value, nothing changes and the message names them.
+
 ## [26.10.56] - 2027-01-01
 
 Security release. No database change (2.6.155). Docker installs and servers set up by the installer need a step after updating: see [docs/UPDATING.md](docs/UPDATING.md#updating-from-261055-or-earlier).
@@ -12,8 +16,6 @@ Security release. No database change (2.6.155). Docker installs and servers set 
 - **PHP package source:** `ppa:ondrej/php` is frozen and gets no more PHP security updates. On Ubuntu 24.04 `deploy/install.sh` now adds https://packages.sury.org/php/ instead, through its keyring package (the key it ships is checked; the package itself is trusted over HTTPS); on 26.04 no third-party source is added. Other systems, which are not tested, go on only when PHP 8.5 is already there, with a notice that its updates are yours to look after. A server that still has the PPA is told so by the installer, the Update page and `update_cli.php`, with the commands; nothing is switched automatically. See docs/UPDATING.md, "PHP package source".
 
 ### Fixed
-- Bulk actions check their target before writing: a blank choice or field, a missing or inaccessible target, or an empty e-mail or reply now changes and sends nothing. Clearing a field takes the new "Clear this field on the selected items" tick.
-- A bulk action is applied to every selected record or to none; if some cannot take the chosen value, nothing changes and the message names them.
 - List page links no longer skip a page number: a single hidden page is shown, and a longer gap is marked "…".
 
 ### Security
