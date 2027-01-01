@@ -4,6 +4,7 @@ This file documents all notable changes made to ITFlow.
 
 ## [Unreleased]
 
+- **Ticket filters:** search comes first and "Assigned to" is in the filter row; the date field and tags moved under "More filters"; the grey box around the filters is gone.
 - **Phones:** the ticket list starts on the first screen (one card per ticket; saved views, counts and filters sit behind "Filters"), and the contacts list is one card per person instead of a table cut off at the side.
 
 ### Security
