@@ -71,6 +71,27 @@ Also from 26.10.54 or earlier: the Update page's "Back up first" switch is new a
 - **Command line:** `scripts/update_cli.php --update` on 26.10.54 is refused with "local changes would be overwritten", because Composer rewrote files under `vendor/composer`. Nothing changes and the site stays up. As the app's owner run `git -C <app> checkout -- vendor plugins/vendor`, then `update_cli.php --update` and `update_cli.php --update_db` from `<app>/scripts`; or run `deploy/update.sh` from a fresh download. Update App is not affected.
 - **502 with the old update helper:** the page can answer "502" although the update arrived. Wait a minute, reload and check the version before doing anything else.
 
+## Updating from 26.10.55 or earlier
+
+The web server rules of earlier releases serve the `restore/` folder, where the Docker restore flow keeps a backup and its passphrase file. Updating the app files alone does not change nginx.
+
+**Docker**
+
+1. Move the backup and the passphrase file out of `restore/`. You can do this before updating.
+2. In the app folder: `git pull`, then `docker compose up -d --build`. The rebuild is needed because the nginx rules are part of the image.
+
+**Servers set up by `deploy/install.sh` (or hardened with `deploy/harden.sh`)**
+
+1. Update the app (Update App, or `deploy/update.sh`).
+2. Refresh the installed server tools from a fresh download of this release, as under [Running the server tools as root](#running-the-server-tools-as-root). Do not skip this: `harden.sh` copies the rules that lie next to it, so the old copy writes the old rules.
+3. `sudo /usr/local/lib/rivetmsp-deploy/harden.sh --dry-run`, then the same without `--dry-run`. It copies the nginx rules, tests them and reloads nginx; a replaced file is kept as `<file>.bak-<time>`. It also re-applies the other hardening steps, so read the dry run first.
+
+**Your own nginx configuration:** add `restore` to the rule that hides `deploy/` and `backups/`. Apache installs get the rule from the repository's `.htaccess` with the update.
+
+**Check:** `curl -s -o /dev/null -w '%{http_code}\n' https://<your server>/restore/check` must print `404`.
+
+If `restore/` held a backup on a server that others could reach, set a new backup passphrase, make a new backup, treat the old one as disclosed, and consider changing the passwords and keys stored in the application.
+
 ## PHP version
 
 This release needs PHP 8.5 or newer (`composer.json`). `deploy/update.sh`, `scripts/update_cli.php --update` / `--force_update` and Update App read the requirement from the incoming release and stop, before any app file or database change, when the command-line PHP or the PHP-FPM serving the site is older.
