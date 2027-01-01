@@ -24,6 +24,7 @@ This file documents all notable changes made to ITFlow.
 - **Ticket filters:** search comes first and "Assigned to" is in the filter row; the date field and tags moved under "More filters"; the grey box around the filters is gone.
 - **Calendar:** rounded toolbar, today marked with a blue dot, tinted event chips, and check boxes to show or hide each calendar (remembered in this browser).
 - **Ticket timer:** the button says "Start" or "Pause" instead of showing an icon only.
+- **File upload:** file fields are a drop zone that lists the accepted types and the server size limit.
 
 ## [26.10.56] - 2027-01-01
 

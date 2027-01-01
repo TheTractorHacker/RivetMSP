@@ -69,6 +69,7 @@ document.title = <?php echo json_encode("$tab_title - $page_title"); ?>;
 // __webpack_nonce__); does not weaken CSP, since a script already needs the
 // nonce ATTRIBUTE on its own tag to run at all, independent of this value.
 window.CSP_NONCE = <?php echo json_encode($csp_nonce ?? ''); ?>;
+window.RIVETIT_UPLOAD_LIMITS = <?php echo json_encode(['file' => ini_get('upload_max_filesize'), 'request' => ini_get('post_max_size')], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;
 </script>
 
 <!-- REQUIRED SCRIPTS -->
@@ -122,7 +123,7 @@ window.CSP_NONCE = <?php echo json_encode($csp_nonce ?? ''); ?>;
 // used to come from adminlte.min.js, and nothing else in the list depends on it, so
 // wiring the chrome before the page-level scripts run is the sane order. All entries are
 // deferred, so list order IS execution order.
-foreach (['shell.js', 'chart_theme.js', 'app.js', 'ajax_modal.js', 'confirm_modal.js', 'icon_picker.js', 'date_range_picker.js', 'event_picker.js', 'webhook_form.js', 'a11y_auto.js', 'rmmx_table.js'] as $__asset) {
+foreach (['shell.js', 'chart_theme.js', 'app.js', 'file_upload.js', 'ajax_modal.js', 'confirm_modal.js', 'icon_picker.js', 'date_range_picker.js', 'event_picker.js', 'webhook_form.js', 'a11y_auto.js', 'rmmx_table.js'] as $__asset) {
     $__asset_path = __DIR__ . '/../js/' . $__asset;
     $__asset_version = file_exists($__asset_path) ? filemtime($__asset_path) : time();
     echo '<script src="/js/' . $__asset . '?v=' . $__asset_version . '" defer></script>' . "\n";
