@@ -479,20 +479,16 @@ if (isset($_POST['bulk_move_files'])) {
 
     enforceUserPermission('module_support', 2);
 
-    $folder_id = intval($_POST['bulk_folder_id']);
-
-    // Default values (for root or missing folder)
-    $folder_name    = "/";
-    $log_client_id  = 0;
-
-    // If moving into a real folder, get folder name + client for logging
-    if ($folder_id > 0) {
-        $sql = mysqli_query($mysqli,"SELECT folder_name, folder_client_id FROM folders WHERE folder_id = $folder_id");
-        if ($row = mysqli_fetch_assoc($sql)) {
-            $folder_name   = sanitizeInput($row['folder_name']);
-            $log_client_id = intval($row['folder_client_id']);
-        }
+    // Every selected file and document is checked, then the folder against all of their clients, before anything moves
+    $files     = bulkIds('file_ids') ? bulkRecords('file_ids', 'files', 'file_id', 'file_client_id') : [];
+    $documents = bulkIds('document_ids') ? bulkRecords('document_ids', 'documents', 'document_id', 'document_client_id') : [];
+    if (!$files && !$documents) {
+        bulkRefuse('Choose at least one record. Nothing was changed.');
     }
+    $client_ids = array_merge(array_column($files, 'file_client_id'), array_column($documents, 'document_client_id'));
+    [$folder_id, $folder_name] = bulkFolder(false, array_merge(array_values($files), array_values($documents)), 'file_client_id', 'file_name');
+    $log_client_id = $folder_id ? intval($client_ids[0]) : 0;
+    bulkBegin();
 
     $file_count     = 0;
     $document_count = 0;
@@ -517,22 +513,22 @@ if (isset($_POST['bulk_move_files'])) {
             mysqli_query($mysqli,"UPDATE files SET file_folder_id = $folder_id WHERE file_id = $file_id");
 
             // Per-file log
-            logAction(
+            bulkAfter(fn() => logAction(
                 "File",
                 "Move",
                 "$session_name moved file $file_name to folder $folder_name",
                 $log_client_id,
                 $file_id
-            );
+            ));
         }
 
         // Bulk summary log for files
-        logAction(
+        bulkAfter(fn() => logAction(
             "File",
             "Bulk Move",
             "$session_name moved $file_count file(s) to folder $folder_name",
             $log_client_id
-        );
+        ));
     }
 
     // -------------------------
@@ -555,23 +551,25 @@ if (isset($_POST['bulk_move_files'])) {
             mysqli_query($mysqli,"UPDATE documents SET document_folder_id = $folder_id, document_updated_at = document_updated_at WHERE document_id = $document_id");
 
             // Per-document log
-            logAction(
+            bulkAfter(fn() => logAction(
                 "Document",
                 "Move",
                 "$session_name moved document $document_name to folder $folder_name",
                 $log_client_id,
                 $document_id
-            );
+            ));
         }
 
         // Bulk summary log for documents
-        logAction(
+        bulkAfter(fn() => logAction(
             "Document",
             "Bulk Move",
             "$session_name moved $document_count document(s) to folder $folder_name",
             $log_client_id
-        );
+        ));
     }
+
+    bulkCommit();
 
     // -------------------------
     // Flash message

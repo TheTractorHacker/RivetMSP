@@ -481,11 +481,14 @@ if (isset($_POST['bulk_assign_recurring_ticket'])) {
     enforceUserPermission('module_support', 2);
 
     // POST variables
-    $assign_to = intval($_POST['assign_to']);
+    // "0" is the explicit "Not Assigned" choice; blank is refused
+    $assign_to = bulkNumber('assign_to', 'Choose an agent. Nothing was changed.');
+    if ($assign_to && !staffUserIdOrZero($mysqli, $assign_to)) {
+        bulkRefuse('Choose an agent. Nothing was changed.');
+    }
 
-    // R7: counts only the rows actually assigned; a row of a client the technician is restricted from is skipped (no mid-loop abort after earlier rows changed)
+    // R7: counts the rows actually assigned
     $recurring_ticket_count = 0;
-    $skipped_count = 0;
     $agent_name = $assign_to == 0 ? 'No One' : '';
     $agent_email = '';
     $tickets_assigned_body = '';
@@ -493,6 +496,12 @@ if (isset($_POST['bulk_assign_recurring_ticket'])) {
 
     // Assign Tech to Selected Recurring Tickets
     if (!empty($_POST['recurring_ticket_ids'])) {
+
+        $records = bulkRecords('recurring_ticket_ids', 'recurring_tickets', 'recurring_ticket_id', 'recurring_ticket_client_id', true);
+        // a technician restricted to other clients is not assigned this client's tickets
+        bulkRequireAll($records, static fn (array $r): bool => !$assign_to || staffMayWorkClient($mysqli, $assign_to, (int) $r['recurring_ticket_client_id']),
+            static fn (array $r): string => (string) $r['recurring_ticket_subject'], 'The chosen agent has no access to the client of these');
+        bulkBegin();
         foreach ($_POST['recurring_ticket_ids'] as $recurring_ticket_id) {
             $recurring_ticket_id = intval($recurring_ticket_id);
 
@@ -519,21 +528,12 @@ if (isset($_POST['bulk_assign_recurring_ticket'])) {
 
                 $agent_name = sanitizeInput($agent_details['user_name']);
                 $agent_email = sanitizeInput($agent_details['user_email']);
-
-                if (!$agent_name) {
-                    flash_alert("Invalid agent!", 'error');
-                    redirect();
-                }
-                if (!staffMayWorkClient($mysqli, $assign_to, $client_id)) {   // RT1121-R6 / R7: skip and count, like bulk_assign_ticket
-                    $skipped_count++;
-                    continue;
-                }
             }
 
             // Update recurring ticket
             mysqli_query($mysqli, "UPDATE recurring_tickets SET recurring_ticket_assigned_to = $assign_to WHERE recurring_ticket_id = $recurring_ticket_id");
 
-            logAction("Recurring_Ticket", "Edit", "$session_name reassigned recurring ticket $recurring_ticket_subject to $agent_name", $client_id, $recurring_ticket_id);
+            bulkAfter(fn() => logAction("Recurring_Ticket", "Edit", "$session_name reassigned recurring ticket $recurring_ticket_subject to $agent_name", $client_id, $recurring_ticket_id));
 
             $tickets_assigned_body .= "$recurring_ticket_subject<br>";
             $recurring_ticket_count++;
@@ -544,7 +544,7 @@ if (isset($_POST['bulk_assign_recurring_ticket'])) {
         if ($recurring_ticket_count > 0 && $session_user_id != $assign_to && $assign_to != 0) {
 
             // App Notification
-            notifyUser($assign_to, 'Recurring Ticket', "$recurring_ticket_count Recurring Tickets have been assigned to you by $session_name", "recurring_tickets.php?assigned=$assign_to", intval($notify_client_id));
+            bulkAfter(fn() => notifyUser($assign_to, 'Recurring Ticket', "$recurring_ticket_count Recurring Tickets have been assigned to you by $session_name", "recurring_tickets.php?assigned=$assign_to", intval($notify_client_id)));
 
             // Agent Email Notification
             if ((!empty($config_smtp_host) || !empty($config_smtp_provider))) {
@@ -572,12 +572,10 @@ if (isset($_POST['bulk_assign_recurring_ticket'])) {
                 addToMailQueue($data);
             }
         }
-    }
 
-    if ($recurring_ticket_count === 0) {
-        flash_alert($skipped_count > 0 ? 'That technician is restricted to other clients; nothing was changed.' : 'No recurring tickets were assigned.', 'error');
-    } else {
-        flash_alert("Assigned <strong>$recurring_ticket_count</strong> Recurring Tickets to <strong>$agent_name</strong>" . ($skipped_count > 0 ? " ($skipped_count skipped: technician restricted to other clients)" : ''), $skipped_count > 0 ? 'warning' : 'success');
+        bulkCommit();
+
+        flash_alert("Assigned <strong>$recurring_ticket_count</strong> Recurring Tickets to <strong>$agent_name</strong>");
     }
 
     redirect();
@@ -590,10 +588,16 @@ if (isset($_POST['bulk_edit_recurring_ticket_priority'])) {
 
     enforceUserPermission('module_support', 2);
 
-    $priority = sanitizeInput($_POST['bulk_priority']);
+    $priority = sanitizeInput($_POST['bulk_priority'] ?? '');
+    if (!in_array($priority, ['Low', 'Medium', 'High'], true)) {
+        bulkRefuse('No priority entered. Nothing was changed.');
+    }
 
     // Assign Tech to Selected Recurring Tickets
     if (isset($_POST['recurring_ticket_ids'])) {
+
+        bulkRecords('recurring_ticket_ids', 'recurring_tickets', 'recurring_ticket_id', 'recurring_ticket_client_id', true);
+        bulkBegin();
 
         // Get a Ticket Count
         $recurring_ticket_count = count($_POST['recurring_ticket_ids']);
@@ -606,19 +610,23 @@ if (isset($_POST['bulk_edit_recurring_ticket_priority'])) {
 
             $recurring_ticket_subject = sanitizeInput($row['recurring_ticket_subject']);
             $original_recurring_ticket_priority = sanitizeInput($row['recurring_ticket_priority']);
-            $client_id = intval($row['ticket_client_id']);
+            $client_id = intval($row['recurring_ticket_client_id']);
 
-            enforceClientAccess();
+            if ($client_id) {
+                enforceClientAccess();
+            }
 
             // Update recurring ticket
             mysqli_query($mysqli, "UPDATE recurring_tickets SET recurring_ticket_priority = '$priority' WHERE recurring_ticket_id = $recurring_ticket_id");
 
-            logAction("Ticket", "Edit", "$session_name updated the priority on recurring ticket $ticket_subject from $original_recurring_ticket_priority to $priority", $client_id, $recurring_ticket_id);
+            bulkAfter(fn() => logAction("Ticket", "Edit", "$session_name updated the priority on recurring ticket $recurring_ticket_subject from $original_recurring_ticket_priority to $priority", $client_id, $recurring_ticket_id));
 
-            customAction('recurring_ticket_update', $recurring_ticket_id);
+            bulkAfter(fn() => customAction('recurring_ticket_update', $recurring_ticket_id));
         } // End For Each Recurring Ticket ID Loop
 
-        logAction("Recurring Ticket", " Bulk Edit", "$session_name updated the priority to $priority on $recurring_ticket_count Recurring Tickets");
+        bulkAfter(fn() => logAction("Recurring Ticket", " Bulk Edit", "$session_name updated the priority to $priority on $recurring_ticket_count Recurring Tickets"));
+
+        bulkCommit();
 
         flash_alert("Priority updated to <strong>$priority</strong> for <strong>$recurring_ticket_count</strong> Recurring Tickets");
     }
@@ -633,9 +641,16 @@ if (isset($_POST['bulk_edit_recurring_ticket_category'])) {
 
     enforceUserPermission('module_support', 2);
 
-    $category_id = intval($_POST['bulk_category']);
+    // "0" is the explicit "Uncategorized" choice; blank is refused
+    $category_id = bulkNumber('bulk_category', 'No category entered. Nothing was changed.');
+    if ($category_id) {
+        bulkCategory($category_id, 'Ticket');
+    }
 
     if (isset($_POST['recurring_ticket_ids'])) {
+
+        bulkRecords('recurring_ticket_ids', 'recurring_tickets', 'recurring_ticket_id', 'recurring_ticket_client_id', true);
+        bulkBegin();
 
         $recurring_ticket_count = count($_POST['recurring_ticket_ids']);
 
@@ -649,18 +664,22 @@ if (isset($_POST['bulk_edit_recurring_ticket_category'])) {
             $previous_recurring_ticket_category_name = sanitizeInput($row['category_name']);
             $client_id = intval($row['recurring_ticket_client_id']);
 
-            enforceClientAccess();
+            if ($client_id) {
+                enforceClientAccess();
+            }
 
             $category_name = sanitizeInput(getFieldById('categories', $category_id, 'category_name'));
 
             mysqli_query($mysqli, "UPDATE recurring_tickets SET recurring_ticket_category = '$category_id' WHERE recurring_ticket_id = $recurring_ticket_id");
 
-            logAction("Recurring Ticket", "Edit", "$session_name updated the category on recurring ticket $recurring_ticket_subject from $previous_recurring_ticket_category_name to $category_name", $client_id, $recurring_ticket_id);
+            bulkAfter(fn() => logAction("Recurring Ticket", "Edit", "$session_name updated the category on recurring ticket $recurring_ticket_subject from $previous_recurring_ticket_category_name to $category_name", $client_id, $recurring_ticket_id));
 
-            customAction('recurring_ticket_update', $recurring_ticket_id);
+            bulkAfter(fn() => customAction('recurring_ticket_update', $recurring_ticket_id));
         }
 
-        logAction("Recurring Ticket", " Bulk Edit", "$session_name updated the category to $category_name for $recurring_ticket_count Recurring Tickets");
+        bulkAfter(fn() => logAction("Recurring Ticket", " Bulk Edit", "$session_name updated the category to $category_name for $recurring_ticket_count Recurring Tickets"));
+
+        bulkCommit();
 
         flash_alert("Category set to $category_name for <strong>$recurring_ticket_count</strong> Recurring Tickets");
     }
@@ -676,7 +695,7 @@ if (isset($_POST['bulk_edit_recurring_ticket_billable'])) {
     enforceUserPermission('module_support', 2);
     enforceUserPermission('module_sales', 2);
 
-    $billable = intval($_POST['billable']);
+    $billable = bulkNumber('billable', 'No billable setting entered. Nothing was changed.') ? 1 : 0;
     if ($billable) {
         $billable_status = "Billable";
     } else {
@@ -685,12 +704,15 @@ if (isset($_POST['bulk_edit_recurring_ticket_billable'])) {
 
     if (isset($_POST['recurring_ticket_ids'])) {
 
+        bulkRecords('recurring_ticket_ids', 'recurring_tickets', 'recurring_ticket_id', 'recurring_ticket_client_id', true);
+        bulkBegin();
+
         $recurring_ticket_count = count($_POST['recurring_ticket_ids']);
 
         foreach ($_POST['recurring_ticket_ids'] as $recurring_ticket_id) {
             $recurring_ticket_id = intval($recurring_ticket_id);
 
-            $sql = mysqli_query($mysqli, "SELECT recurring_ticket_subject, recurring_ticket_client_id FROM recurring_tickets WHERE recurring_ticket_id = $recurring_ticket_id");
+            $sql = mysqli_query($mysqli, "SELECT recurring_ticket_subject, recurring_ticket_client_id, recurring_ticket_billable FROM recurring_tickets WHERE recurring_ticket_id = $recurring_ticket_id");
             $row = mysqli_fetch_assoc($sql);
 
             $recurring_ticket_subject = sanitizeInput($row['recurring_ticket_subject']);
@@ -702,16 +724,20 @@ if (isset($_POST['bulk_edit_recurring_ticket_billable'])) {
             }
             $client_id = intval($row['recurring_ticket_client_id']);
 
-            enforceClientAccess();
+            if ($client_id) {
+                enforceClientAccess();
+            }
 
             mysqli_query($mysqli, "UPDATE recurring_tickets SET recurring_ticket_billable = $billable WHERE recurring_ticket_id = $recurring_ticket_id");
 
-            logAction("Recurring Ticket", "Edit", "$session_name updated the billable status on recurring ticket $recurring_ticket_subject from $previous_billable_status to $billable_status", $client_id, $recurring_ticket_id);
+            bulkAfter(fn() => logAction("Recurring Ticket", "Edit", "$session_name updated the billable status on recurring ticket $recurring_ticket_subject from $previous_billable_status to $billable_status", $client_id, $recurring_ticket_id));
 
-            customAction('recurring_ticket_update', $recurring_ticket_id);
+            bulkAfter(fn() => customAction('recurring_ticket_update', $recurring_ticket_id));
         }
 
-        logAction("Recurring Ticket", " Bulk Edit", "$session_name updated the billable status to $billable_status for $recurring_ticket_count Recurring Tickets");
+        bulkAfter(fn() => logAction("Recurring Ticket", " Bulk Edit", "$session_name updated the billable status to $billable_status for $recurring_ticket_count Recurring Tickets"));
+
+        bulkCommit();
 
         flash_alert("Billable status set to $billable_status for <strong>$recurring_ticket_count</strong> Recurring Tickets");
     }
@@ -726,32 +752,43 @@ if (isset($_POST['bulk_edit_recurring_ticket_next_run_date'])) {
 
     enforceUserPermission('module_support', 2);
 
-    $next_run_date = sanitizeInput($_POST['next_run_date']);
+    $next_run_date = sanitizeInput($_POST['next_run_date'] ?? '');
+    $parsed = DateTime::createFromFormat('Y-m-d', $next_run_date);
+    if (!$parsed || $parsed->format('Y-m-d') !== $next_run_date) {
+        bulkRefuse('No next run date entered. Nothing was changed.');
+    }
 
     if (isset($_POST['recurring_ticket_ids'])) {
+
+        bulkRecords('recurring_ticket_ids', 'recurring_tickets', 'recurring_ticket_id', 'recurring_ticket_client_id', true);
+        bulkBegin();
 
         $recurring_ticket_count = count($_POST['recurring_ticket_ids']);
 
         foreach ($_POST['recurring_ticket_ids'] as $recurring_ticket_id) {
             $recurring_ticket_id = intval($recurring_ticket_id);
 
-            $sql = mysqli_query($mysqli, "SELECT recurring_ticket_subject, recurring_ticket_client_id FROM recurring_tickets WHERE recurring_ticket_id = $recurring_ticket_id");
+            $sql = mysqli_query($mysqli, "SELECT recurring_ticket_subject, recurring_ticket_client_id, recurring_ticket_next_run FROM recurring_tickets WHERE recurring_ticket_id = $recurring_ticket_id");
             $row = mysqli_fetch_assoc($sql);
 
             $recurring_ticket_subject = sanitizeInput($row['recurring_ticket_subject']);
             $previous_recurring_ticket_next_run_date = sanitizeInput($row['recurring_ticket_next_run']);
             $client_id = intval($row['recurring_ticket_client_id']);
 
-            enforceClientAccess();
+            if ($client_id) {
+                enforceClientAccess();
+            }
 
             mysqli_query($mysqli, "UPDATE recurring_tickets SET recurring_ticket_next_run = '$next_run_date' WHERE recurring_ticket_id = $recurring_ticket_id");
 
-            logAction("Recurring Ticket", "Edit", "$session_name updated the Next run date on recurring ticket $recurring_ticket_subject from $previous_recurring_ticket_next_run_date to $next_run_date", $client_id, $recurring_ticket_id);
+            bulkAfter(fn() => logAction("Recurring Ticket", "Edit", "$session_name updated the Next run date on recurring ticket $recurring_ticket_subject from $previous_recurring_ticket_next_run_date to $next_run_date", $client_id, $recurring_ticket_id));
 
-            customAction('recurring_ticket_update', $recurring_ticket_id);
+            bulkAfter(fn() => customAction('recurring_ticket_update', $recurring_ticket_id));
         }
 
-        logAction("Recurring Ticket", " Bulk Edit", "$session_name updated the Next run date to $next_run_date for $recurring_ticket_count Recurring Tickets");
+        bulkAfter(fn() => logAction("Recurring Ticket", " Bulk Edit", "$session_name updated the Next run date to $next_run_date for $recurring_ticket_count Recurring Tickets"));
+
+        bulkCommit();
 
         flash_alert("Next run date set to <strong>$next_run_date</strong> for <strong>$recurring_ticket_count</strong> Recurring Tickets");
     }

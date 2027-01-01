@@ -76,28 +76,27 @@ if (isset($_POST['bulk_set_ticket_send_email'])) {
     $on = ticketFlagPostBool($_POST['bulk_send_email'] ?? null);
     $ids = is_array($_POST['ticket_ids'] ?? null) ? array_slice(array_values(array_unique(array_map('intval', $_POST['ticket_ids']))), 0, 500) : [];
     if ($on === null || $ids === [] || !ticketFlagsReady($mysqli)) {
-        flash_alert('Nothing was changed.', 'error');
-        redirect();
+        bulkRefuse('Choose whether email notifications are on or off. Nothing was changed.');
     }
 
     $count = ['changed' => 0, 'unchanged' => 0, 'refused' => 0, 'missing' => 0];
+    // every selected ticket is checked before any of them is changed
+    bulkRecords('ticket_ids', 'tickets', 'ticket_id', 'ticket_client_id', true);
+    bulkBegin();
     foreach ($ids as $ticket_id) {
-        $client_id = intval(getFieldById('tickets', $ticket_id, 'ticket_client_id'));
-        if ($client_id) {
-            enforceClientAccess($client_id);
-        }
         $r = ticketSetSendEmail($mysqli, $ticket_id, $on, $session_name);
         $count[$r] = ($count[$r] ?? 0) + 1;
         if ($r === 'changed') {
-            customAction('ticket_update', $ticket_id);
+            bulkAfter(fn() => customAction('ticket_update', $ticket_id));
         }
     }
 
-    logAction('Ticket', 'Bulk Edit', "$session_name turned email notifications " . ($on ? 'on' : 'off') . " for {$count['changed']} ticket(s)" . ($count['refused'] ? ", skipped {$count['refused']} created from email" : ''));
+    bulkAfter(fn() => logAction('Ticket', 'Bulk Edit', "$session_name turned email notifications " . ($on ? 'on' : 'off') . " for {$count['changed']} ticket(s)" . ($count['refused'] ? ", skipped {$count['refused']} created from email" : '')));
     $msg = "Email notifications turned <strong>" . ($on ? 'on' : 'off') . "</strong> for <strong>{$count['changed']}</strong> ticket(s).";
     if ($count['refused']) {
         $msg .= " {$count['refused']} ticket(s) created from an email were skipped: their email always stays on.";
     }
+    bulkCommit();
     flash_alert($msg);
     redirect();
 }

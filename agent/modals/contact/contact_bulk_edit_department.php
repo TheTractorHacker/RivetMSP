@@ -31,6 +31,10 @@ ob_start();
             </div>
         </div>
 
+        <div class="form-check mb-3">
+            <input type="checkbox" class="form-check-input" name="clear_value" value="1" id="bulkClearValue">
+            <label class="form-check-label" for="bulkClearValue">Clear this field on the selected items</label>
+        </div>
     </div>
 
     <div class="modal-footer">

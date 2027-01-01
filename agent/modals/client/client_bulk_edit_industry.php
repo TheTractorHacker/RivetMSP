@@ -29,10 +29,14 @@ ob_start();
                 <div class="input-group-prepend">
                     <span class="input-group-text"><i class="fa fa-fw fa-briefcase"></i></span>
                 </div>
-                <input type="text" class="form-control" name="bulk_industry" placeholder="Enter an Industry" maxlength="200" required>
+                <input type="text" class="form-control" name="bulk_industry" placeholder="Enter an Industry" maxlength="200">
             </div>
         </div>
 
+        <div class="form-check mb-3">
+            <input type="checkbox" class="form-check-input" name="clear_value" value="1" id="bulkClearValue">
+            <label class="form-check-label" for="bulkClearValue">Clear this field on the selected items</label>
+        </div>
     </div>
 
     <div class="modal-footer">

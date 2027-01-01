@@ -883,6 +883,8 @@ if (isset($_POST['bulk_add_client_ticket'])) {
     $delivery_method = getTicketDeliveryMethodForCategory($mysqli, $category_id);
     $delivery_method_sql = $delivery_method !== null ? "'" . mysqli_real_escape_string($mysqli, $delivery_method) . "'" : 'NULL';
 
+    bulkTicketInput();
+
     // Check to see if adding a ticket by template
     if($ticket_template_id) {
         $sql = mysqli_query($mysqli, "SELECT * FROM ticket_templates WHERE ticket_template_id = $ticket_template_id");
@@ -899,19 +901,24 @@ if (isset($_POST['bulk_add_client_ticket'])) {
 
     }
 
+    if (trim($subject) === '') {
+        bulkRefuse('Enter a subject. Nothing was created.');
+    }
+
     // Create ticket for each selected asset
     if (isset($_POST['client_ids'])) {
 
+        $records = bulkRecords('client_ids', 'clients', 'client_id', 'client_id');
+        // every selected client is checked against the picked project before anything is created
+        foreach ($records as $pre_client_id => $unused) {
+            if (!childBelongsToClient($mysqli, 'project', $project_id, $pre_client_id)) {
+                bulkRefuse('Choose a project. Nothing was created.');
+            }
+        }
+        bulkBegin();
+
         // Get a Asset Count
         $client_count = count($_POST['client_ids']);
-
-        // Round 8: check EVERY selected client (access and the picked project) before creating anything, so a refusal part-way through can never leave
-        // some clients' tickets created while the message says nothing was changed
-        foreach ($_POST['client_ids'] as $pre_client_id) {
-            $pre_client_id = intval($pre_client_id);
-            enforceClientAccess($pre_client_id);
-            assertSameClient('project', $project_id, $pre_client_id);
-        }
 
         foreach ($_POST['client_ids'] as $client_id) {
             $client_id = intval($client_id);
@@ -977,10 +984,12 @@ if (isset($_POST['bulk_add_client_ticket'])) {
             }
 
             // Custom action/notif handler
-            customAction('ticket_create', $ticket_id);
+            bulkAfter(fn() => customAction('ticket_create', $ticket_id));
         }
 
-        logAction("Ticket", "Bulk Create", "$session_name created $client_count tickets for $client_name");
+        bulkAfter(fn() => logAction("Ticket", "Bulk Create", "$session_name created $client_count tickets for $client_name"));
+
+        bulkCommit();
 
         flash_alert("<strong>$client_count</strong> tickets created for selected clients");
 
@@ -997,8 +1006,14 @@ if (isset($_POST['bulk_edit_client_industry'])) {
     enforceUserPermission('module_client', 2);
 
     $industry = sanitizeInput($_POST['bulk_industry']);
+    if ($industry === '' && !bulkClearRequested()) {
+        bulkRefuse('No industry entered. Nothing was changed.');
+    }
 
     if (isset($_POST['client_ids'])) {
+
+        bulkRecords('client_ids', 'clients', 'client_id', 'client_id');
+        bulkBegin();
 
         $count = count($_POST['client_ids']);
 
@@ -1013,11 +1028,13 @@ if (isset($_POST['bulk_edit_client_industry'])) {
 
             mysqli_query($mysqli,"UPDATE clients SET client_type = '$industry' WHERE client_id = $client_id");
 
-            logAction("Client", "Edit", "$session_name set Industry to $industry for $client_name", $client_id);
+            bulkAfter(fn() => logAction("Client", "Edit", "$session_name set Industry to $industry for $client_name", $client_id));
 
         }
 
-        logAction("Client", "Bulk Edit", "$session_name set the department $industry for $count client(s)", $client_id);
+        bulkAfter(fn() => logAction("Client", "Bulk Edit", "$session_name set the department $industry for $count client(s)", $client_id));
+
+        bulkCommit();
 
         flash_alert("Set the Industry to <strong>$industry</strong> for <strong>$count</strong> clients");
     }
@@ -1032,9 +1049,18 @@ if (isset($_POST['bulk_edit_client_referral'])) {
 
     enforceUserPermission('module_client', 2);
 
-    $referral = sanitizeInput($_POST['bulk_referral']);
+    $referral = sanitizeInput($_POST['bulk_referral'] ?? '');
+    if ($referral === '' && !bulkClearRequested()) {
+        bulkRefuse('No referral entered. Nothing was changed.');
+    }
+    if ($referral !== '') {
+        bulkCategoryName($referral, 'Referral', 'a referral');
+    }
 
     if (isset($_POST['client_ids'])) {
+
+        bulkRecords('client_ids', 'clients', 'client_id', 'client_id');
+        bulkBegin();
 
         $count = count($_POST['client_ids']);
 
@@ -1049,11 +1075,13 @@ if (isset($_POST['bulk_edit_client_referral'])) {
 
             mysqli_query($mysqli,"UPDATE clients SET client_referral = '$referral' WHERE client_id = $client_id");
 
-            logAction("Client", "Edit", "$session_name set Referral to $referral for $client_name", $client_id);
+            bulkAfter(fn() => logAction("Client", "Edit", "$session_name set Referral to $referral for $client_name", $client_id));
 
         }
 
-        logAction("Client", "Bulk Edit", "$session_name set the referral $referral for $count client(s)", $client_id);
+        bulkAfter(fn() => logAction("Client", "Bulk Edit", "$session_name set the referral $referral for $count client(s)", $client_id));
+
+        bulkCommit();
 
         flash_alert("Set the Referral to <strong>$referral</strong> for <strong>$count</strong> clients");
     }
@@ -1068,9 +1096,16 @@ if (isset($_POST['bulk_edit_client_hourly_rate'])) {
 
     enforceUserPermission('module_client', 2);
 
-    $rate = floatval($_POST['bulk_rate']);
+    $rate_entered = trim((string) ($_POST['bulk_rate'] ?? ''));
+    if (!is_numeric($rate_entered) || $rate_entered < 0) {
+        bulkRefuse('No hourly rate entered. Nothing was changed.');
+    }
+    $rate = floatval($rate_entered);
 
     if (isset($_POST['client_ids'])) {
+
+        bulkRecords('client_ids', 'clients', 'client_id', 'client_id');
+        bulkBegin();
 
         $count = count($_POST['client_ids']);
 
@@ -1085,11 +1120,13 @@ if (isset($_POST['bulk_edit_client_hourly_rate'])) {
 
             mysqli_query($mysqli,"UPDATE clients SET client_rate = '$rate' WHERE client_id = $client_id");
 
-            logAction("Client", "Edit", "$session_name set Hourly Rate to" . numfmt_format_currency($currency_format, $rate, $session_company_currency) . "for $client_name", $client_id);
+            bulkAfter(fn() => logAction("Client", "Edit", "$session_name set Hourly Rate to" . numfmt_format_currency($currency_format, $rate, $session_company_currency) . "for $client_name", $client_id));
 
         }
 
-        logAction("Client", "Bulk Edit", "$session_name set the hourly rate" . numfmt_format_currency($currency_format, $rate, $session_company_currency) . "for $count client(s)", $client_id);
+        bulkAfter(fn() => logAction("Client", "Bulk Edit", "$session_name set the hourly rate" . numfmt_format_currency($currency_format, $rate, $session_company_currency) . "for $count client(s)", $client_id));
+
+        bulkCommit();
 
         flash_alert("Set the Hourly Rate to <strong>" . numfmt_format_currency($currency_format, $rate, $session_company_currency) . "</strong> for <strong>$count</strong> client(s)");
     }
@@ -1104,9 +1141,12 @@ if (isset($_POST['bulk_edit_client_net_terms'])) {
 
     enforceUserPermission('module_client', 2);
 
-    $net_terms = intval($_POST['net_terms']);
+    $net_terms = bulkNumber('net_terms', 'No net terms entered. Nothing was changed.');
 
     if (isset($_POST['client_ids'])) {
+
+        bulkRecords('client_ids', 'clients', 'client_id', 'client_id');
+        bulkBegin();
 
         $count = count($_POST['client_ids']);
 
@@ -1121,11 +1161,13 @@ if (isset($_POST['bulk_edit_client_net_terms'])) {
 
             mysqli_query($mysqli,"UPDATE clients SET client_net_terms = $net_terms WHERE client_id = $client_id");
 
-            logAction("Client", "Edit", "$session_name set net terms to $net_terms days for $client_name", $client_id);
+            bulkAfter(fn() => logAction("Client", "Edit", "$session_name set net terms to $net_terms days for $client_name", $client_id));
 
         }
 
-        logAction("Client", "Bulk Edit", "$session_name set the net terms to $net_terms days for $count client(s)", $client_id);
+        bulkAfter(fn() => logAction("Client", "Bulk Edit", "$session_name set the net terms to $net_terms days for $count client(s)", $client_id));
+
+        bulkCommit();
 
         flash_alert("Set Net Term to <strong>$net_terms days</strong> for <strong>$count</strong> client(s)");
     }
@@ -1142,6 +1184,10 @@ if (isset($_POST['bulk_assign_client_tags'])) {
 
     if (isset($_POST['client_ids'])) {
 
+        bulkRecords('client_ids', 'clients', 'client_id', 'client_id');
+        [$remove_tags, $tags] = bulkTags('bulk_tags', 'bulk_remove_tags', 1);
+        bulkBegin();
+
         $count = count($_POST['client_ids']);
 
         foreach($_POST['client_ids'] as $client_id) {
@@ -1153,13 +1199,12 @@ if (isset($_POST['bulk_assign_client_tags'])) {
             $row = mysqli_fetch_assoc($sql);
             $client_name = sanitizeInput($row['client_name']);
 
-            if ($_POST['bulk_remove_tags']) {
+            if ($remove_tags) {
                 mysqli_query($mysqli, "DELETE FROM client_tags WHERE client_id = $client_id");
             }
 
-            if (isset($_POST['bulk_tags'])) {
-                foreach($_POST['bulk_tags'] as $tag) {
-                    $tag = intval($tag);
+            if ($tags) {
+                foreach ($tags as $tag) {
 
                     $sql = mysqli_query($mysqli,"SELECT * FROM client_tags WHERE client_id = $client_id AND tag_id = $tag");
                     if (mysqli_num_rows($sql) == 0) {
@@ -1168,11 +1213,13 @@ if (isset($_POST['bulk_assign_client_tags'])) {
                 }
             }
 
-            logAction("Client", "Edit", "$session_name added tags to $client_name", $client_id, $client_id);
+            bulkAfter(fn() => logAction("Client", "Edit", "$session_name added tags to $client_name", $client_id, $client_id));
 
         }
 
-        logAction("Client", "Bulk Edit", "$session_name added tags for $count clients", $client_id);
+        bulkAfter(fn() => logAction("Client", "Bulk Edit", "$session_name added tags for $count clients", $client_id));
+
+        bulkCommit();
 
         flash_alert("Assigned tags for <strong>$count</strong> clients");
     }
@@ -1191,15 +1238,16 @@ if (isset($_POST['bulk_send_client_email']) && isset($_POST['client_ids'])) {
     $client_ids = array_map('intval', (array) $_POST['client_ids']);
     $count = count($client_ids);
 
-    foreach ($client_ids as $bulk_email_client_id) {
-        enforceClientAccess($bulk_email_client_id);
-    }
+    bulkRecords('client_ids', 'clients', 'client_id', 'client_id');
 
     // Email metadata
     require_once dirname(__DIR__, 2) . '/includes/bulk_mail_scope.php';
     if (!bulkMailFromAllowed((string) ($_POST['mail_from'] ?? ''), [$config_mail_from_email, $config_invoice_from_email, $config_quote_from_email, $config_ticket_from_email])) {
         flash_alert("Choose one of the configured From addresses", 'error');
         redirect();
+    }
+    if (bulkTextIsBlank($_POST['subject'] ?? '') || bulkTextIsBlank($_POST['body'] ?? '')) {
+        bulkRefuse('Enter a subject and a message. Nothing was sent.');
     }
     $mail_from = sanitizeInput($_POST['mail_from']);
     $mail_from_name = sanitizeInput($_POST['mail_from_name']);
@@ -1269,8 +1317,10 @@ if (isset($_POST['bulk_send_client_email']) && isset($_POST['client_ids'])) {
     }
 
     if (!empty($data)) {
+        bulkBegin();
         addToMailQueue($data);
-        logAction("Bulk Mail", "Send", "$session_name sent " . count($data) . " messages via bulk mail");
+        bulkAfter(fn() => logAction("Bulk Mail", "Send", "$session_name sent " . count($data) . " messages via bulk mail"));
+        bulkCommit();
         flash_alert("<strong>" . count($data) . "</strong> messages queued");
     } else {
         flash_alert("No valid contacts found to queue emails.", 'error');

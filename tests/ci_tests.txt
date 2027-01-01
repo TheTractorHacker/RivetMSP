@@ -17,6 +17,7 @@ tests/msp_backup_aes_drill.php
 tests/msp_backup_aes_zip.php
 tests/msp_backup_offsite_status.php
 tests/msp_cron_no_notice.php
+tests/msp_bulk_guards.php
 tests/msp_pagination_gaps.php
 tests/msp_cron_unifi_auto.php
 tests/msp_drill_definer.php

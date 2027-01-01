@@ -127,7 +127,7 @@ $cl = $f('agent/post/client.php');
 $ok('bulk_add_client_ticket re-checks the assignee per client', str_contains($cl, 'staffMayWorkClient($mysqli, $assigned_to_requested, $client_id)') || str_contains($cl, 'resolveTicketAssignee($bulk_assigned_to, $client_id)'));   // integration: the tenant lane's per-client resolver (which itself calls staffMayWorkClient) is the one kept
 // Round 8: every selected client and the picked project are checked BEFORE the first ticket is created (a refusal mid-loop left a partial run)
 $bk = substr($cl, (int) strpos($cl, "isset(\$_POST['bulk_add_client_ticket'])"));
-$pre = strpos($bk, "assertSameClient('project', \$project_id, \$pre_client_id)"); $mk = strpos($bk, 'INSERT INTO tickets');
+$pre = strpos($bk, "childBelongsToClient(\$mysqli, 'project', \$project_id, \$pre_client_id)"); $mk = strpos($bk, 'INSERT INTO tickets');
 $ok('bulk_add_client_ticket validates all clients and the project before creating any ticket', $pre !== false && $mk !== false && $pre < $mk);
 $tk = $f('agent/post/ticket.php');
 $ok('change_client_ticket unassigns / detaches technicians who may not work the new client', str_contains($tk, 'RT1121-R7: a technician who may not work the NEW client') && str_contains($tk, 'DELETE FROM ticket_techs WHERE tech_id'));

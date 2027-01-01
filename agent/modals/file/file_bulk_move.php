@@ -52,6 +52,7 @@ ob_start();
                     <span class="input-group-text"><i class="fa fa-fw fa-folder"></i></span>
                 </div>
                 <select class="form-control select2" name="bulk_folder_id">
+                    <option value="">- Choose a folder -</option>
                     <option value="0">/</option>
                     <?php
                     // NOTE: folder_location is gone now, so just use folder_client_id
@@ -90,9 +91,6 @@ ob_start();
                         }
                     }
 
-                    // Optional: if you want to default-select current folder, pass it in GET
-                    $current_folder_id = intval($_GET['current_folder_id'] ?? 0);
-
                     $stack = [];
                     foreach (array_reverse($root_folders) as $folder) {
                         $stack[] = ['folder' => $folder, 'level' => 0];
@@ -105,9 +103,7 @@ ob_start();
 
                         $indentation = str_repeat('&nbsp;', $level * 4);
 
-                        $selected = ($folder['folder_id'] === $current_folder_id) ? 'selected' : '';
-
-                        echo "<option value=\"{$folder['folder_id']}\" $selected>$indentation" . nullable_htmlentities($folder['folder_name']) . "</option>";
+                        echo "<option value=\"{$folder['folder_id']}\">$indentation" . nullable_htmlentities($folder['folder_name']) . "</option>";
 
                         if (!empty($folder['children'])) {
                             foreach (array_reverse($folder['children']) as $child) {

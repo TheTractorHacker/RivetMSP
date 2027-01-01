@@ -44,7 +44,9 @@ $ok('edit_contact to an own location works', intval($one('SELECT contact_locatio
 // ---- 2. bulk_assign_contact_location never touches another client's contact
 $m->query('UPDATE contacts SET contact_location_id = 0 WHERE contact_id IN (1,2)');
 [$out, $alert] = runPostHandler('contact.php', 2, ['bulk_assign_contact_location' => 1, 'bulk_location_id' => 1, 'contact_ids' => [1, 2]]);
-$ok('bulk_assign_contact_location: own contact assigned, the other tenant\'s contact untouched', intval($one('SELECT contact_location_id FROM contacts WHERE contact_id=1')) === 1 && intval($one('SELECT contact_location_id FROM contacts WHERE contact_id=2')) === 0);
+$ok('bulk_assign_contact_location: a selection holding another tenant\'s contact is refused whole', str_starts_with($alert, 'error:') && intval($one('SELECT contact_location_id FROM contacts WHERE contact_id=1')) === 0 && intval($one('SELECT contact_location_id FROM contacts WHERE contact_id=2')) === 0);
+[$out, $alert] = runPostHandler('contact.php', 2, ['bulk_assign_contact_location' => 1, 'bulk_location_id' => 1, 'contact_ids' => [1]]);
+$ok('bulk_assign_contact_location: own contact assigned', intval($one('SELECT contact_location_id FROM contacts WHERE contact_id=1')) === 1);
 [$out, $alert] = runPostHandler('contact.php', 1, ['bulk_assign_contact_location' => 1, 'bulk_location_id' => 1, 'contact_ids' => [2]]);
 $ok('even an admin cannot give a client-1 location to a client-2 contact', intval($one('SELECT contact_location_id FROM contacts WHERE contact_id=2')) === 0);
 [$out, $alert] = runPostHandler('contact.php', 1, ['bulk_assign_contact_location' => 1, 'bulk_location_id' => 99, 'contact_ids' => [2]]);
@@ -71,13 +73,15 @@ $ok('edit_asset_interface keeping an unchanged legacy foreign network still save
 [$out, $alert] = runPostHandler('asset.php', 2, ['bulk_edit_asset_interface_network' => 1, 'bulk_network' => 2, 'interface_ids' => [1]]);
 $ok('bulk_edit_asset_interface_network with a foreign network: not applied and the name is not echoed', !str_contains($out, 'NetBSECRET') && intval($one('SELECT interface_network_id FROM asset_interfaces WHERE interface_id=1')) !== 2);
 [$out, $alert] = runPostHandler('asset.php', 2, ['bulk_edit_asset_interface_network' => 1, 'bulk_network' => 1, 'interface_ids' => [1, 2]]);
-$ok('bulk_edit_asset_interface_network: own interface set, the other tenant\'s interface untouched', intval($one('SELECT interface_network_id FROM asset_interfaces WHERE interface_id=1')) === 1 && intval($one('SELECT interface_network_id FROM asset_interfaces WHERE interface_id=2')) === 2);
+$ok('bulk_edit_asset_interface_network: a selection holding another tenant\'s interface is refused whole', intval($one('SELECT interface_network_id FROM asset_interfaces WHERE interface_id=1')) === 0 && intval($one('SELECT interface_network_id FROM asset_interfaces WHERE interface_id=2')) === 2);
+[$out, $alert] = runPostHandler('asset.php', 2, ['bulk_edit_asset_interface_network' => 1, 'bulk_network' => 1, 'interface_ids' => [1]]);
+$ok('bulk_edit_asset_interface_network: own interface set', intval($one('SELECT interface_network_id FROM asset_interfaces WHERE interface_id=1')) === 1);
 
 // ---- 4. bulk asset location/contact: same client only (an admin has access to both)
 [$out, $alert] = runPostHandler('asset.php', 1, ['bulk_assign_asset_location' => 1, 'bulk_location_id' => 2, 'asset_ids' => [1, 2]]);
-$ok('bulk_assign_asset_location: the client-1 asset is not given a client-2 location', intval($one('SELECT asset_location_id FROM assets WHERE asset_id=1')) === 0 && intval($one('SELECT asset_location_id FROM assets WHERE asset_id=2')) === 2);
+$ok('bulk_assign_asset_location: assets of two clients are refused whole, none given a foreign location', str_starts_with($alert, 'error:') && intval($one('SELECT asset_location_id FROM assets WHERE asset_id=1')) === 0 && intval($one('SELECT asset_location_id FROM assets WHERE asset_id=2')) === 0);
 [$out, $alert] = runPostHandler('asset.php', 1, ['bulk_assign_asset_contact' => 1, 'bulk_contact_id' => 2, 'asset_ids' => [1, 2]]);
-$ok('bulk_assign_asset_contact: the client-1 asset is not given a client-2 contact', intval($one('SELECT asset_contact_id FROM assets WHERE asset_id=1')) === 0 && intval($one('SELECT asset_contact_id FROM assets WHERE asset_id=2')) === 2);
+$ok('bulk_assign_asset_contact: assets of two clients are refused whole, none given a foreign contact', str_starts_with($alert, 'error:') && intval($one('SELECT asset_contact_id FROM assets WHERE asset_id=1')) === 0 && intval($one('SELECT asset_contact_id FROM assets WHERE asset_id=2')) === 0);
 
 // ---- 5. add_software_from_template: vendor of the same client only
 [$out, $alert] = runPostHandler('software.php', 2, ['add_software_from_template' => 1, 'client_id' => 1, 'software_template_id' => 1, 'vendor' => 2]);

@@ -44,6 +44,7 @@ ob_start();
                     <span class="input-group-text"><i class="fa fa-fw fa-folder"></i></span>
                 </div>
                 <select class="form-control select2" name="bulk_folder_id">
+                    <option value="">- Choose a folder -</option>
                     <option value="0">/</option>
                     <?php
                     // Credential folders only (folder_location = 2)
@@ -94,9 +95,7 @@ ob_start();
 
                         $indentation = str_repeat('&nbsp;', $level * 4);
 
-                        $selected = ($folder['folder_id'] === $current_folder_id) ? 'selected' : '';
-
-                        echo "<option value=\"{$folder['folder_id']}\" $selected>$indentation" . nullable_htmlentities($folder['folder_name']) . "</option>";
+                        echo "<option value=\"{$folder['folder_id']}\">$indentation" . nullable_htmlentities($folder['folder_name']) . "</option>";
 
                         if (!empty($folder['children'])) {
                             foreach (array_reverse($folder['children']) as $child) {

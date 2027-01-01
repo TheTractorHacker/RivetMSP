@@ -252,7 +252,8 @@ if (isset($_POST['bulk_edit_expense_category'])) {
 
     enforceUserPermission('module_financial', 2);
 
-    $category_id = intval($_POST['bulk_category_id']);
+    $category_id = intval($_POST['bulk_category_id'] ?? 0);
+    bulkCategory($category_id, 'Expense');
 
     // Get Category name for logging and Notification
     $category_name = sanitizeInput(getFieldById('categories', $category_id, 'category_name'));
@@ -260,10 +261,12 @@ if (isset($_POST['bulk_edit_expense_category'])) {
     // Assign category to Selected Expenses
     if (isset($_POST['expense_ids'])) {
 
+        bulkRecords('expense_ids', 'expenses', 'expense_id', 'expense_client_id', true);
+        bulkBegin();
+
         // Get Selected Count
         $count = count($_POST['expense_ids']);
         $skipped_refunds = 0;
-        $busy_rows = 0;
 
         foreach($_POST['expense_ids'] as $expense_id) {
             $expense_id = intval($expense_id);
@@ -285,18 +288,19 @@ if (isset($_POST['bulk_edit_expense_category'])) {
                 continue;
             }
 
-            if (expenseUpdateAttributes($mysqli, $expense_id, ['expense_category_id' => $category_id]) !== 'ok') {
-                $busy_rows++;   // R5: busy (lock conflict) or gone: this row was not changed
+            if (expenseUpdateAttributes($mysqli, $expense_id, ['expense_category_id' => $category_id], false) !== 'ok') {
                 continue;
             }
 
-            logAction("Expense", "Edit", "$session_name assigned expense $expense_description to category $category_name", $client_id, $expense_id);
+            bulkAfter(fn() => logAction("Expense", "Edit", "$session_name assigned expense $expense_description to category $category_name", $client_id, $expense_id));
 
         } // End Assign Loop
 
-        logAction("Expense", "Bulk Edit", "$session_name assigned $count expenses to category $category_name");
+        bulkAfter(fn() => logAction("Expense", "Bulk Edit", "$session_name assigned $count expenses to category $category_name"));
 
-        flash_alert("You assigned expense category <strong>$category_name</strong> to <strong>" . ($count - $skipped_refunds - $busy_rows) . "</strong> expense(s)" . ($busy_rows ? "; <strong>$busy_rows</strong> not changed (busy or gone, try again)" : '') . ($skipped_refunds ? "; <strong>$skipped_refunds</strong> refund(s) skipped (a refund keeps the category of the expense it refunds)" : ''));
+        bulkCommit();
+
+        flash_alert("You assigned expense category <strong>$category_name</strong> to <strong>" . ($count - $skipped_refunds) . "</strong> expense(s)" . ($skipped_refunds ? "; <strong>$skipped_refunds</strong> refund(s) skipped (a refund keeps the category of the expense it refunds)" : ''));
     }
 
     redirect();
@@ -309,7 +313,10 @@ if (isset($_POST['bulk_edit_expense_account'])) {
 
     enforceUserPermission('module_financial', 2);
 
-    $account_id = intval($_POST['bulk_account_id']);
+    $account_id = intval($_POST['bulk_account_id'] ?? 0);
+    if (!bulkRow("SELECT account_id FROM accounts WHERE account_id = $account_id AND account_archived_at IS NULL")) {
+        bulkRefuse('Choose an account. Nothing was changed.');
+    }
 
     // Get Account name for logging and Notification
     $account_name = sanitizeInput(getFieldById('accounts', $account_id, 'account_name'));
@@ -317,10 +324,12 @@ if (isset($_POST['bulk_edit_expense_account'])) {
     // Assign account to Selected Expenses
     if (isset($_POST['expense_ids'])) {
 
+        bulkRecords('expense_ids', 'expenses', 'expense_id', 'expense_client_id', true);
+        bulkBegin();
+
         // Get Selected Contacts Count
         $count = count($_POST['expense_ids']);
         $skipped_refunds = 0;
-        $busy_rows = 0;
 
         foreach($_POST['expense_ids'] as $expense_id) {
             $expense_id = intval($expense_id);
@@ -342,18 +351,19 @@ if (isset($_POST['bulk_edit_expense_account'])) {
                 continue;
             }
 
-            if (expenseUpdateAttributes($mysqli, $expense_id, ['expense_account_id' => $account_id]) !== 'ok') {
-                $busy_rows++;   // R5: busy (lock conflict) or gone: this row was not changed
+            if (expenseUpdateAttributes($mysqli, $expense_id, ['expense_account_id' => $account_id], false) !== 'ok') {
                 continue;
             }
 
-            logAction("Expense", "Edit", "$session_name assigned expense $expense_description to account $account_name", $client_id, $expense_id);
+            bulkAfter(fn() => logAction("Expense", "Edit", "$session_name assigned expense $expense_description to account $account_name", $client_id, $expense_id));
 
         } // End Assign Loop
 
-        logAction("Expense", "Bulk Edit", "$session_name assigned $count expense(s) to account $account_name");
+        bulkAfter(fn() => logAction("Expense", "Bulk Edit", "$session_name assigned $count expense(s) to account $account_name"));
 
-        flash_alert("You assigned account <strong>$account_name</strong> to <strong>" . ($count - $skipped_refunds - $busy_rows) . "</strong> expense(s)" . ($busy_rows ? "; <strong>$busy_rows</strong> not changed (busy or gone, try again)" : '') . ($skipped_refunds ? "; <strong>$skipped_refunds</strong> refund(s) skipped (a refund keeps the account of the expense it refunds)" : ''));
+        bulkCommit();
+
+        flash_alert("You assigned account <strong>$account_name</strong> to <strong>" . ($count - $skipped_refunds) . "</strong> expense(s)" . ($skipped_refunds ? "; <strong>$skipped_refunds</strong> refund(s) skipped (a refund keeps the account of the expense it refunds)" : ''));
     }
 
     redirect();
@@ -366,10 +376,11 @@ if (isset($_POST['bulk_edit_expense_client'])) {
 
     enforceUserPermission('module_financial', 2);
 
-    $client_id = intval($_POST['bulk_client_id']);
-
-    // Confirm access to the destination client
-    if ($client_id) { enforceClientAccess(); } // MSP-DS-55: internal (no-client) rows have no client to check
+    // "0" is the explicit "No Client" choice; blank is refused
+    $client_id = bulkNumber('bulk_client_id', 'Choose a client. Nothing was changed.');
+    if ($client_id && (!bulkRow("SELECT client_id FROM clients WHERE client_id = $client_id AND client_archived_at IS NULL") || !userMayAccessClient($client_id))) {
+        bulkRefuse('Choose a client. Nothing was changed.');
+    }
 
     // Get Client name for logging and Notification
     $client_name = sanitizeInput(getFieldById('clients', $client_id, 'client_name'));
@@ -377,11 +388,13 @@ if (isset($_POST['bulk_edit_expense_client'])) {
     // Assign Client to Selected Expenses
     if (isset($_POST['expense_ids'])) {
 
+        bulkRecords('expense_ids', 'expenses', 'expense_id', 'expense_client_id', true);
+        bulkBegin();
+
         // Get Selected Count
         $count = count($_POST['expense_ids']);
         $expense_count = 0;
         $skipped_refunds = 0;
-        $busy_rows = 0;
 
         foreach($_POST['expense_ids'] as $expense_id) {
             $expense_id = intval($expense_id);
@@ -402,17 +415,18 @@ if (isset($_POST['bulk_edit_expense_client'])) {
                 continue;
             }
 
-            if (expenseUpdateAttributes($mysqli, $expense_id, ['expense_client_id' => $client_id]) !== 'ok') {
-                $busy_rows++;   // R5: busy (lock conflict) or gone: this row was not changed
+            if (expenseUpdateAttributes($mysqli, $expense_id, ['expense_client_id' => $client_id], false) !== 'ok') {
                 continue;
             }
             $expense_count++;
 
-            logAction("Expense", "Edit", "$session_name assigned expense $expense_description to client $client_name", $client_id, $expense_id);
+            bulkAfter(fn() => logAction("Expense", "Edit", "$session_name assigned expense $expense_description to client $client_name", $client_id, $expense_id));
 
         } // End Assign Loop
 
-       flash_alert("You assigned Client <b>$client_name</b> to <b>$expense_count</b> expenses" . ($busy_rows ? "; <b>$busy_rows</b> not changed (busy or gone, try again)" : '') . ($skipped_refunds ? "; <b>$skipped_refunds</b> refund(s) skipped (a refund keeps the client of the expense it refunds)" : ''));
+       bulkCommit();
+
+       flash_alert("You assigned Client <b>$client_name</b> to <b>$expense_count</b> expenses" . ($skipped_refunds ? "; <b>$skipped_refunds</b> refund(s) skipped (a refund keeps the client of the expense it refunds)" : ''));
     }
 
     redirect();

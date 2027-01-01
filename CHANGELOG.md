@@ -4,6 +4,10 @@ This file documents all notable changes made to ITFlow.
 
 ## [Unreleased]
 
+### Fixed
+- Bulk actions check their target before writing: a blank choice or field, a missing or inaccessible target, or an empty e-mail or reply now changes and sends nothing. Clearing a field takes the new "Clear this field on the selected items" tick.
+- A bulk action is applied to every selected record or to none; if some cannot take the chosen value, nothing changes and the message names them.
+
 ## [26.10.56] - 2027-01-01
 
 Security release. No database change (2.6.155). Docker installs and servers set up by the installer need a step after updating: see [docs/UPDATING.md](docs/UPDATING.md#updating-from-261055-or-earlier).

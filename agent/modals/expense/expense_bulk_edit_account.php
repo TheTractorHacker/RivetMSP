@@ -29,6 +29,7 @@ ob_start();
                     <span class="input-group-text"><i class="fa fa-fw fa-piggy-bank"></i></span>
                 </div>
                 <select class="form-control select2" name="bulk_account_id">
+                    <option value="">- Choose an account -</option>
                     <?php
 
                     $sql = mysqli_query($mysqli, "SELECT account_id, account_name, opening_balance FROM accounts WHERE account_archived_at IS NULL ORDER BY account_name ASC");
@@ -52,7 +53,7 @@ ob_start();
                         $balance = $opening_balance + $total_payments + $total_revenues - $total_expenses;
 
                         ?>
-                        <option <?php if ($config_default_expense_account == $account_id) { echo "selected"; } ?> value="<?php echo $account_id; ?>"><div class="float-start"><?php echo $account_name; ?></div><div class="float-end"> [$<?php echo number_format($balance, 2); ?>]</div></option>
+                        <option value="<?php echo $account_id; ?>"><div class="float-start"><?php echo $account_name; ?></div><div class="float-end"> [$<?php echo number_format($balance, 2); ?>]</div></option>
 
                         <?php
                     }
