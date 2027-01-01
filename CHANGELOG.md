@@ -13,6 +13,7 @@ This file documents all notable changes made to ITFlow.
 
 ### Fixed
 
+- New Ticket on a phone: the fields below the text box each get a full line, so the category, assignee and due date are readable.
 - **Lists on a phone:** Projects, Vendors, Locations, Contracts, Files and the other staff lists show one block per record instead of crushed or overflowing columns.
 - Bulk actions check their target before writing: a blank choice or field, a missing or inaccessible target, or an empty e-mail or reply now changes and sends nothing. Clearing a field takes the new "Clear this field on the selected items" tick.
 - A bulk action is applied to every selected record or to none; if some cannot take the chosen value, nothing changes and the message names them.
