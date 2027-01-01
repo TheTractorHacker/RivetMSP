@@ -424,63 +424,153 @@ if (isset($_GET['asset_id'])) {
 
         <style>
             #asset-details-content { font-size: 1.05rem; }
-            /* The header is a flex row from the card styles, which put the name, tag and description side by side in a 3-column card. */
-            #asset-details-content > .col-md-3 > .card:first-child > .card-header { display: block; }
+            .asset-topbar .breadcrumb { padding: 0; margin-bottom: .75rem; }
+            .asset-facts { display: grid; grid-template-columns: max-content 1fr; gap: .5rem .9rem; align-items: baseline; }
+            .asset-facts dt { font-weight: 500; font-size: .8rem; color: var(--if-muted, #6c757d); text-transform: uppercase; letter-spacing: .03em; white-space: nowrap; }
+            .asset-facts dd { margin: 0; min-width: 0; overflow-wrap: break-word; font-weight: 600; }
             #asset-details-content .small,
             #asset-details-content small { font-size: 92%; }
             #asset-details-content [style*="font-size:11px"] { font-size: 12px !important; }
             #asset-details-content [style*="font-size:13px"] { font-size: 14px !important; }
         </style>
 
-        <div class="row" id="asset-details-content">
-
-            <div class="col-md-3">
-
-                <div class="card">
-                    <div class="card-header">
-                        <button type="button" class="btn btn-light float-end ajax-modal"
-                            data-modal-url="modals/asset/asset_edit.php?id=<?= $asset_id ?>">
-                            <i class="fas fa-fw fa-edit"></i>
-                        </button>
-                        <h4 class="text-bold"><i class="fa fa-fw text-secondary fa-<?= $device_icon; ?> me-2"></i><?= $asset_name; ?>
+        <div class="asset-topbar">
+        <ol class="breadcrumb">
+                    <li class="breadcrumb-item">
+                        <a href="clients.php">Clients</a>
+                    </li>
+                    <li class="breadcrumb-item">
+                        <a href="client_overview.php?client_id=<?= $client_id; ?>"><?= $client_name; ?></a>
+                    </li>
+                    <li class="breadcrumb-item">
+                        <a href="assets.php?client_id=<?= $client_id; ?>">Assets</a>
+                    </li>
+                    <li class="breadcrumb-item active"><?= $asset_name; ?></li>
+                </ol>
+        </div>
+        <div class="card mb-3">
+            <div class="card-body d-flex flex-wrap align-items-start justify-content-between gap-2">
+                <div class="min-w-0">
+                    <h4 class="text-bold mb-1"><i class="fa fa-fw text-secondary fa-<?= $device_icon; ?> me-2"></i><?= $asset_name; ?>
                             <?php if ($asset_favorite) { ?><i class="fas fa-fw text-warning fa-star" title="Favorite"></i><?php } ?>
                         </h4>
                         <?php if ($asset_tag) { ?>
                             <div class="text-secondary small"><i class="fa fa-fw fa-barcode me-1"></i>Asset Tag: <?= $asset_tag; ?></div>
                         <?php } ?>
                         <?php if ($asset_photo) { ?>
-                            <img class="img-fluid img-circle p-3" alt="asset_photo" src="<?= "../uploads/clients/$client_id/$asset_photo"; ?>">
+                            <img class="img-fluid img-circle py-2" style="max-height:8rem" alt="asset_photo" src="<?= "../uploads/clients/$client_id/$asset_photo"; ?>">
                         <?php } ?>
                         <?php if ($asset_description) { ?>
                             <div class="text-secondary"><?= $asset_description; ?></div>
                         <?php } ?>
+                </div>
+                <div class="d-flex flex-wrap align-items-start gap-2">
+                    <button type="button" class="btn btn-outline-secondary ajax-modal"
+                            data-modal-url="modals/asset/asset_edit.php?id=<?= $asset_id ?>">
+                            <i class="fas fa-fw fa-edit me-1"></i>Edit
+                        </button>
+                    <div class="btn-group flex-wrap">
+                    <div class="dropdown dropleft me-2">
+                        <button type="button" class="btn btn-primary" data-bs-toggle="dropdown" data-boundary="window"><i class="fas fa-plus me-2"></i>New</button>
+                        <div class="dropdown-menu">
+                            <a class="dropdown-item text-dark ajax-modal" href="#" data-modal-url="modals/ticket/ticket_add.php?<?= $client_url ?>&asset_id=<?= $asset_id ?>" data-modal-size="lg">
+                                <i class="fa fa-fw fa-life-ring me-2"></i>New Ticket
+                            </a>
+                            <div class="dropdown-divider"></div>
+                            <a class="dropdown-item text-dark ajax-modal" href="#" data-modal-url="modals/recurring_ticket/recurring_ticket_add.php?<?= $client_url ?>&asset_id=<?= $asset_id ?>" data-modal-size="lg">
+                                <i class="fa fa-fw fa-recycle me-2"></i>New Recurring Ticket
+                            </a>
+                            <div class="dropdown-divider"></div>
+                            <a class="dropdown-item text-dark ajax-modal" href="#" data-modal-url="modals/credential/credential_add.php?<?= $client_url ?>asset_id=<?= $asset_id ?>">
+                                <i class="fa fa-fw fa-key me-2"></i>New Credential
+                            </a>
+                            <div class="dropdown-divider"></div>
+                            <a class="dropdown-item text-dark ajax-modal" href="#" data-modal-url="modals/document/document_add.php?<?= $client_url ?>&asset_id=<?= $asset_id ?>" data-modal-size="lg">
+                                <i class="fa fa-fw fa-file-alt me-2"></i>New Document
+                            </a>
+                            <div class="dropdown-divider"></div>
+                            <a class="dropdown-item text-dark ajax-modal" href="#" data-modal-url="modals/file/file_upload.php?<?= $client_url ?>&asset_id=<?= $asset_id ?>">
+                                <i class="fa fa-fw fa-upload me-2"></i>Upload file(s)
+                            </a>
+                        </div>
                     </div>
+
+                    <div class="dropdown dropleft">
+                        <button type="button" class="btn btn-outline-primary" data-bs-toggle="dropdown" data-boundary="window"><i class="fas fa-link me-2"></i>Link</button>
+                        <div class="dropdown-menu">
+<?php if (lookupUserPermission("module_support") >= 1) { ?>
+                            <a class="dropdown-item text-dark ajax-modal" href="#"
+                                data-modal-url="modals/asset/asset_link_software.php?id=<?= $asset_id ?>">
+                                <i class="fa fa-fw fa-cube me-2"></i>License
+                            </a>
+<?php } ?>
+<?php if (lookupUserPermission("module_credential") >= 1) { ?>
+                            <div class="dropdown-divider"></div>
+                            <a class="dropdown-item text-dark ajax-modal" href="#"
+                                data-modal-url="modals/asset/asset_link_credential.php?id=<?= $asset_id ?>">
+                                <i class="fa fa-fw fa-key me-2"></i>Credential
+                            </a>
+<?php } ?>
+<?php if (lookupUserPermission("module_support") >= 1) { ?>
+                            <div class="dropdown-divider"></div>
+                            <a class="dropdown-item text-dark ajax-modal" href="#"
+                                data-modal-url="modals/asset/asset_link_service.php?id=<?= $asset_id ?>">
+                                <i class="fa fa-fw fa-stream me-2"></i>Service
+                            </a>
+<?php } ?>
+<?php if (lookupUserPermission("module_support") >= 1) { ?>
+                            <div class="dropdown-divider"></div>
+                            <a class="dropdown-item text-dark ajax-modal" href="#"
+                                data-modal-url="modals/asset/asset_link_document.php?id=<?= $asset_id ?>">
+                                <i class="fa fa-fw fa-folder me-2"></i>Document
+                            </a>
+<?php } ?>
+<?php if (lookupUserPermission("module_support") >= 1) { ?>
+                            <div class="dropdown-divider"></div>
+                            <a class="dropdown-item text-dark ajax-modal" href="#"
+                                data-modal-url="modals/asset/asset_link_file.php?id=<?= $asset_id ?>">
+                                <i class="fa fa-fw fa-paperclip me-2"></i>File
+                            </a>
+<?php } ?>
+                        </div>
+                    </div>
+                    <?php
+                    // Archive / Unarchive, Delete, Retire device, Revoke device (includes/rmm_asset_lifecycle.php; the post handler decides again).
+                    if (lookupUserPermission('module_support') >= 2) {
+                        require_once dirname(__DIR__) . '/includes/rmm_asset_lifecycle.php';
+                        echo rivetAssetLcControl($mysqli, $asset_id, ['edit' => lookupUserPermission('module_support') >= 2, 'delete' => lookupUserPermission('module_support') >= 3],
+                            rivetRmmEnabled($mysqli) ? rivetRmmModule($mysqli) : null, (int) $session_user_id, $rmm_agent_ui === null, '', 'ms-2');
+                    }
+                    ?>
+                </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="row" id="asset-details-content">
+
+            <div class="col-md-3">
+
+                <div class="card">
+                    <div class="card-header"><h5 class="card-title">Details</h5></div>
                     <div class="card-body">
                         <div class="mb-1">
                             <?= $asset_tags_display ?>
                             <a href="#" class="btn btn-xs btn-outline-secondary ajax-modal" data-modal-url="modals/asset/asset_edit.php?id=<?= $asset_id ?>" data-modal-tab="pills-notes" title="Manage tags"><i class="fa fa-fw fa-tag me-1"></i>+ Tag</a>
                         </div>
-                        <?php if ($asset_type) { ?>
-                            <div class="mt-1"><i class="fa fa-fw fa-tag text-secondary me-2"></i><?= $asset_type; ?></div>
-                        <?php }
-                        if ($asset_make) { ?>
-                            <div class="mt-2"><i class="fa fa-fw fa-circle text-secondary me-2"></i><?= "$asset_make $asset_model"; ?></div>
-                        <?php }
-                        if ($asset_os) { ?>
-                            <div class="mt-2"><i class="fab fa-fw <?= osBrandIcon($asset_os) ?> text-secondary me-2"></i><?= "$asset_os"; ?></div>
-                        <?php }
-                        if ($asset_serial) { ?>
-                            <div class="mt-2"><i class="fa fa-fw fa-barcode text-secondary me-2"></i><?= $asset_serial; ?></div>
-                        <?php }
-                        if ($asset_purchase_date) { ?>
-                            <div class="mt-2"><i class="fa fa-fw fa-shopping-cart text-secondary me-2" aria-hidden="true"></i><span class="text-secondary">Purchased</span> <?= date('Y-m-d', strtotime($asset_purchase_date)); ?></div>
-                        <?php }
-                        if ($asset_install_date) { ?>
-                            <div class="mt-2"><i class="fa fa-fw fa-calendar-check text-secondary me-2" aria-hidden="true"></i><span class="text-secondary">Installed</span> <?= date('Y-m-d', strtotime($asset_install_date)); ?></div>
-                        <?php }
-                        if ($asset_warranty_expire) { ?>
-                            <div class="mt-2"><i class="fa fa-fw fa-exclamation-triangle text-secondary me-2" aria-hidden="true"></i><span class="text-secondary">Warranty expires</span> <?= date('Y-m-d', strtotime($asset_warranty_expire)); ?></div>
-                        <?php } ?>
+                        <dl class="asset-facts mb-0 mt-3">
+                            <?php
+                            $asset_fact = static function (string $label, $value): void { if (trim((string) $value) !== '') { echo "<dt>$label</dt><dd>$value</dd>"; } };
+                            $asset_day = static fn ($v) => $v ? date('Y-m-d', strtotime($v)) : '';
+                            $asset_fact('Type', $asset_type);
+                            $asset_fact('Model', trim("$asset_make $asset_model"));
+                            $asset_fact('OS', $asset_os);
+                            $asset_fact('Serial', $asset_serial);
+                            $asset_fact('Purchased', $asset_day($asset_purchase_date));
+                            $asset_fact('Installed', $asset_day($asset_install_date));
+                            $asset_fact('Warranty ends', $asset_day($asset_warranty_expire));
+                            ?>
+                        </dl>
                     </div>
                 </div>
 
@@ -598,95 +688,6 @@ if (isset($_GET['asset_id'])) {
 
             <div class="col-md-9">
 
-                <div class="asset-actions-bar">
-                <ol class="breadcrumb">
-                    <li class="breadcrumb-item">
-                        <a href="clients.php">Clients</a>
-                    </li>
-                    <li class="breadcrumb-item">
-                        <a href="client_overview.php?client_id=<?= $client_id; ?>"><?= $client_name; ?></a>
-                    </li>
-                    <li class="breadcrumb-item">
-                        <a href="assets.php?client_id=<?= $client_id; ?>">Assets</a>
-                    </li>
-                    <li class="breadcrumb-item active"><?= $asset_name; ?></li>
-                </ol>
-
-                <div class="btn-group mb-3">
-                    <div class="dropdown dropleft me-2">
-                        <button type="button" class="btn btn-primary" data-bs-toggle="dropdown" data-boundary="window"><i class="fas fa-plus me-2"></i>New</button>
-                        <div class="dropdown-menu">
-                            <a class="dropdown-item text-dark ajax-modal" href="#" data-modal-url="modals/ticket/ticket_add.php?<?= $client_url ?>&asset_id=<?= $asset_id ?>" data-modal-size="lg">
-                                <i class="fa fa-fw fa-life-ring me-2"></i>New Ticket
-                            </a>
-                            <div class="dropdown-divider"></div>
-                            <a class="dropdown-item text-dark ajax-modal" href="#" data-modal-url="modals/recurring_ticket/recurring_ticket_add.php?<?= $client_url ?>&asset_id=<?= $asset_id ?>" data-modal-size="lg">
-                                <i class="fa fa-fw fa-recycle me-2"></i>New Recurring Ticket
-                            </a>
-                            <div class="dropdown-divider"></div>
-                            <a class="dropdown-item text-dark ajax-modal" href="#" data-modal-url="modals/credential/credential_add.php?<?= $client_url ?>asset_id=<?= $asset_id ?>">
-                                <i class="fa fa-fw fa-key me-2"></i>New Credential
-                            </a>
-                            <div class="dropdown-divider"></div>
-                            <a class="dropdown-item text-dark ajax-modal" href="#" data-modal-url="modals/document/document_add.php?<?= $client_url ?>&asset_id=<?= $asset_id ?>" data-modal-size="lg">
-                                <i class="fa fa-fw fa-file-alt me-2"></i>New Document
-                            </a>
-                            <div class="dropdown-divider"></div>
-                            <a class="dropdown-item text-dark ajax-modal" href="#" data-modal-url="modals/file/file_upload.php?<?= $client_url ?>&asset_id=<?= $asset_id ?>">
-                                <i class="fa fa-fw fa-upload me-2"></i>Upload file(s)
-                            </a>
-                        </div>
-                    </div>
-
-                    <div class="dropdown dropleft">
-                        <button type="button" class="btn btn-outline-primary" data-bs-toggle="dropdown" data-boundary="window"><i class="fas fa-link me-2"></i>Link</button>
-                        <div class="dropdown-menu">
-<?php if (lookupUserPermission("module_support") >= 1) { ?>
-                            <a class="dropdown-item text-dark ajax-modal" href="#"
-                                data-modal-url="modals/asset/asset_link_software.php?id=<?= $asset_id ?>">
-                                <i class="fa fa-fw fa-cube me-2"></i>License
-                            </a>
-<?php } ?>
-<?php if (lookupUserPermission("module_credential") >= 1) { ?>
-                            <div class="dropdown-divider"></div>
-                            <a class="dropdown-item text-dark ajax-modal" href="#"
-                                data-modal-url="modals/asset/asset_link_credential.php?id=<?= $asset_id ?>">
-                                <i class="fa fa-fw fa-key me-2"></i>Credential
-                            </a>
-<?php } ?>
-<?php if (lookupUserPermission("module_support") >= 1) { ?>
-                            <div class="dropdown-divider"></div>
-                            <a class="dropdown-item text-dark ajax-modal" href="#"
-                                data-modal-url="modals/asset/asset_link_service.php?id=<?= $asset_id ?>">
-                                <i class="fa fa-fw fa-stream me-2"></i>Service
-                            </a>
-<?php } ?>
-<?php if (lookupUserPermission("module_support") >= 1) { ?>
-                            <div class="dropdown-divider"></div>
-                            <a class="dropdown-item text-dark ajax-modal" href="#"
-                                data-modal-url="modals/asset/asset_link_document.php?id=<?= $asset_id ?>">
-                                <i class="fa fa-fw fa-folder me-2"></i>Document
-                            </a>
-<?php } ?>
-<?php if (lookupUserPermission("module_support") >= 1) { ?>
-                            <div class="dropdown-divider"></div>
-                            <a class="dropdown-item text-dark ajax-modal" href="#"
-                                data-modal-url="modals/asset/asset_link_file.php?id=<?= $asset_id ?>">
-                                <i class="fa fa-fw fa-paperclip me-2"></i>File
-                            </a>
-<?php } ?>
-                        </div>
-                    </div>
-                    <?php
-                    // Archive / Unarchive, Delete, Retire device, Revoke device (includes/rmm_asset_lifecycle.php; the post handler decides again).
-                    if (lookupUserPermission('module_support') >= 2) {
-                        require_once dirname(__DIR__) . '/includes/rmm_asset_lifecycle.php';
-                        echo rivetAssetLcControl($mysqli, $asset_id, ['edit' => lookupUserPermission('module_support') >= 2, 'delete' => lookupUserPermission('module_support') >= 3],
-                            rivetRmmEnabled($mysqli) ? rivetRmmModule($mysqli) : null, (int) $session_user_id, $rmm_agent_ui === null, '', 'ms-2');
-                    }
-                    ?>
-                </div>
-                </div><!-- /.asset-actions-bar -->
                 <div class="asset-main">
 
                 <?php
