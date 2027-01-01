@@ -4152,7 +4152,7 @@ function enforceUserPermission($module, $check_access_level = 1) {
             "2" => "write",
             "3" => "full"
         ];
-        denyAccess("Tell your admin: $map[$check_access_level] access to $module is not permitted for your role.");
+        denyAccess("Tell your admin: $map[$check_access_level] access to " . str_replace('_', ' ', preg_replace('/^module_/', '', $module)) . " is not permitted for your role.");
     }
 }
 
