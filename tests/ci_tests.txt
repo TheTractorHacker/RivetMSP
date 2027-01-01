@@ -467,3 +467,4 @@ tests/msp_sec_1229_outbound.php
 tests/msp_sec_1229_scope_http.php
 tests/msp_sec_1229_login_key_http.php
 tests/msp_sec_1229_upload_rename_http.php
+tests/msp_php_repo.sh

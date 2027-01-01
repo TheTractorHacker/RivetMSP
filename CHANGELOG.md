@@ -3,6 +3,7 @@
 This file documents all notable changes made to ITFlow.
 
 ## [Unreleased]
+- **PHP package source:** `ppa:ondrej/php` is frozen and gets no more PHP security updates. On Ubuntu 24.04 `deploy/install.sh` now adds https://packages.sury.org/php/ instead, through its keyring package (the key it ships is checked; the package itself is trusted over HTTPS); on 26.04 no third-party source is added. Other systems, which are not tested, go on only when PHP 8.5 is already there, with a notice that its updates are yours to look after. A server that still has the PPA is told so by the installer, the Update page and `update_cli.php`, with the commands; nothing is switched automatically. See docs/UPDATING.md, "PHP package source".
 
 ### Security
 - **The `restore/` folder is no longer served.** The Docker restore flow keeps a backup and its passphrase file there, inside the web root, and the nginx and Apache rules let them be downloaded. Docker: rebuild the image (`docker compose up -d --build`). Installer-made servers: run the server hardening tool again (see docs/UPDATING.md) so the new nginx rules are copied; Update App alone does not do this. If `restore/` held files on a server others could reach, change the backup passphrase and treat that backup as disclosed.

@@ -179,7 +179,7 @@ sudo deploy/install.sh --domain=itflow.example.com
 ```
 
 Supported: Ubuntu 26.04 LTS (PHP 8.5 from Ubuntu's own packages) and Ubuntu 24.04 LTS (PHP 8.5 from the
-`ondrej/php` PPA, which the installer adds). RivetMSP needs PHP 8.5 or newer; updating a server that still runs an
+[packages.sury.org](docs/UPDATING.md#php-package-source), which the installer adds). RivetMSP needs PHP 8.5 or newer; updating a server that still runs an
 older PHP is described in [docs/UPDATING.md](docs/UPDATING.md#php-version).
 
 It provisions nginx, PHP 8.5, MariaDB, and Redis; sets up TLS; applies security hardening; and runs the
