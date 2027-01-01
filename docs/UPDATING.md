@@ -88,7 +88,7 @@ The web server rules of earlier releases serve the `restore/` folder, where the 
 
 **Your own nginx configuration:** add `restore` to the rule that hides `deploy/` and `backups/`. Apache installs get the rule from the repository's `.htaccess` with the update.
 
-**Check:** `curl -s -o /dev/null -w '%{http_code}\n' https://<your server>/restore/check` must print `404`.
+**Check:** `curl -s -o /dev/null -w '%{http_code}\n' https://<your server>/restore/check.sql`: `404` means fixed; `403` or `200` means the old rules are still in place.
 
 If `restore/` held a backup on a server that others could reach, set a new backup passphrase, make a new backup, treat the old one as disclosed, and consider changing the passwords and keys stored in the application.
 
