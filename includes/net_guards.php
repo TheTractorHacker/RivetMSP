@@ -344,6 +344,37 @@ function rivetOutboundFetchTarget($db, string $integration, string $url, ?bool $
 }
 
 /**
+ * Called right before curl_exec by every client whose address an administrator typed in (RMM, UniFi, Comet, AI). The save form judged
+ * the address once; DNS may have changed since (rebinding, a taken-over domain). Judge it again, refuse the never-allowed addresses
+ * (cloud metadata, link-local, ...) and pin the connection to what was judged. LAN and loopback stay as the save form left them.
+ * A refused handle is pointed at a name that cannot resolve, so the caller's own curl error handling reports it.
+ */
+function rivetGuardOutboundCurl($ch): bool
+{
+    if (!class_exists('RivetCore\\Webhooks\\UrlPolicy') && is_file(__DIR__ . '/../vendor/autoload.php')) {
+        require_once __DIR__ . '/../vendor/autoload.php';
+    }
+    $url = (string) curl_getinfo($ch, CURLINFO_EFFECTIVE_URL);
+    $target = rivetOutboundHostHasTrailingDot($url) ? null : (new \RivetCore\Webhooks\UrlPolicy(true))->vet($url);
+    foreach ($target['ips'] ?? [] as $ip) {
+        if (rivetOutboundIpNeverAllowed($ip)) {
+            $target = null;
+            break;
+        }
+    }
+    if ($target === null) {
+        error_log('outbound request refused: the address is not allowed');
+        curl_setopt($ch, CURLOPT_URL, 'http://blocked.invalid/');
+
+        return false;
+    }
+    $ips = array_map(static fn ($ip) => str_contains($ip, ':') ? '[' . $ip . ']' : $ip, $target['ips']);
+    curl_setopt($ch, CURLOPT_RESOLVE, [$target['host'] . ':' . $target['port'] . ':' . implode(',', $ips)]);
+
+    return true;
+}
+
+/**
  * The text an integration "test connection" may show an administrator: a fixed sentence per failure class, never the SDK/curl/remote
  * body text (that would let a crafted URL read back what it reached). The real error goes to the server log.
  */
