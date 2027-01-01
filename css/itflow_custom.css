@@ -2520,3 +2520,22 @@ main, main :where(div, span, a, p, li, strong, small, h1, h2, h3, h4, h5, h6, td
 :root[data-bs-theme="dark"] .cal-surface .fc-daygrid-more-link { color: #9dbcff; background: color-mix(in srgb, #9dbcff 12%, transparent); }
 :root[data-bs-theme="dark"] .cal-surface .fc-button.fc-button-active { color: #9dbcff; }
 /* === end calendar === */
+
+/* Lists on a phone: table.phone-stack shows one block per row (labels are added by js/phone_stack.js). */
+@media (max-width: 767.98px) {
+  table.phone-stack, table.phone-stack > tbody { display: block; width: 100%; min-width: 0; border: 0; }
+  table.phone-stack > thead { display: none; }
+  /* "select all" stays */
+  table.phone-stack > thead:not(.d-none):has(.checkbox-column) { display: block; }
+  table.phone-stack > thead:has(.checkbox-column) tr { display: flex; padding: .3rem .25rem; }
+  table.phone-stack > thead:has(.checkbox-column) tr > :not(.checkbox-column) { display: none; }
+  table.phone-stack > thead tr > .checkbox-column { border: 0; box-shadow: none; background: transparent !important; }
+  table.table.phone-stack > tbody > tr { display: flex; flex-wrap: wrap; align-items: flex-start; column-gap: .5rem; row-gap: .15rem; padding: .7rem .25rem; border-bottom: 1px solid var(--tblr-border-color, #dadfe5); }
+  table.table.phone-stack > tbody > tr > td { display: flow-root; order: 3; flex: 1 1 100%; width: auto; min-width: 0; max-width: 100%; padding: 0; border: 0; text-align: left !important; white-space: normal !important; background: transparent !important; box-shadow: none; }
+  table.table.phone-stack > tbody > tr > td.ps-check { order: 0; flex: 0 0 auto; }
+  table.table.phone-stack > tbody > tr > td.ps-title { order: 1; flex: 1 1 0; font-weight: 600; }
+  table.table.phone-stack > tbody > tr > td.ps-act { order: 2; flex: 0 0 auto; }
+  table.table.phone-stack > tbody > tr > td.ps-empty { display: none; }
+  table.table.phone-stack > tbody > tr > td[data-label]:not([data-label=""]) { padding-left: 7rem; }
+  table.phone-stack td[data-label]:not([data-label=""])::before { content: attr(data-label); float: left; width: 7rem; margin-left: -7rem; color: var(--tblr-secondary-color, #667085); font-weight: 400; }
+}

@@ -139,7 +139,7 @@ $sql_campaigns = mysqli_query($mysqli, "SELECT crm_campaigns.*, segment_name,
             </div>
             <div class="card-body">
                 <div class="table-responsive">
-                    <table class="table table-striped table-hover table-borderless">
+                    <table class="table table-striped table-hover table-borderless phone-stack">
                         <thead class="<?php if (mysqli_num_rows($sql_campaigns) == 0) { echo 'd-none'; } ?>">
                         <tr>
                             <th>Name</th>
