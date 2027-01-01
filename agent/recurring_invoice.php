@@ -234,15 +234,15 @@ if (isset($_GET['recurring_invoice_id'])) {
                         </tr>
                         <tr>
                             <th>Next Date:</th>
-                            <td class="text-end"><?php echo $recurring_invoice_next_date; ?></td>
+                            <td class="text-nowrap text-end"><?php echo $recurring_invoice_next_date; ?></td>
                         </tr>
                         <tr>
                             <th>Last Sent:</th>
-                            <td class="text-end"><?php echo $recurring_invoice_last_sent ?: '-'; ?></td>
+                            <td class="text-nowrap text-end"><?php echo $recurring_invoice_last_sent ?: '-'; ?></td>
                         </tr>
                         <tr>
                             <th>Created:</th>
-                            <td class="text-end"><?php echo $recurring_invoice_created_at; ?></td>
+                            <td class="text-nowrap text-end"><?php echo $recurring_invoice_created_at; ?></td>
                         </tr>
                     </table>
                 </div>
@@ -322,9 +322,9 @@ if (isset($_GET['recurring_invoice_id'])) {
                                         <td><?php echo $item_name; ?></td>
                                         <td><?php echo nl2br($item_description); ?></td>
                                         <td class="text-center"><?php echo $item_quantity; ?></td>
-                                        <td class="text-end"><?php echo numfmt_format_currency($currency_format, $item_price, $recurring_invoice_currency_code); ?></td>
-                                        <td class="text-end"><?php echo numfmt_format_currency($currency_format, $item_tax, $recurring_invoice_currency_code); ?></td>
-                                        <td class="text-end"><?php echo numfmt_format_currency($currency_format, $item_total, $recurring_invoice_currency_code); ?></td>
+                                        <td class="text-nowrap text-end"><?php echo numfmt_format_currency($currency_format, $item_price, $recurring_invoice_currency_code); ?></td>
+                                        <td class="text-nowrap text-end"><?php echo numfmt_format_currency($currency_format, $item_tax, $recurring_invoice_currency_code); ?></td>
+                                        <td class="text-nowrap text-end"><?php echo numfmt_format_currency($currency_format, $item_total, $recurring_invoice_currency_code); ?></td>
                                     </tr>
 
                                     <?php
@@ -410,23 +410,23 @@ if (isset($_GET['recurring_invoice_id'])) {
                         <tbody>
                             <tr>
                                 <td>Subtotal:</td>
-                                <td class="text-end"><?php echo numfmt_format_currency($currency_format, $sub_total, $recurring_invoice_currency_code); ?></td>
+                                <td class="text-nowrap text-end"><?php echo numfmt_format_currency($currency_format, $sub_total, $recurring_invoice_currency_code); ?></td>
                             </tr>
                             <?php if ($recurring_invoice_discount > 0) { ?>
                                 <tr>
                                     <td>Discount:</td>
-                                    <td class="text-end">-<?php echo numfmt_format_currency($currency_format, $recurring_invoice_discount, $recurring_invoice_currency_code); ?></td>
+                                    <td class="text-nowrap text-end">-<?php echo numfmt_format_currency($currency_format, $recurring_invoice_discount, $recurring_invoice_currency_code); ?></td>
                                 </tr>
                             <?php } ?>
                             <?php if ($total_tax > 0) { ?>
                                 <tr>
                                     <td>Tax:</td>
-                                    <td class="text-end"><?php echo numfmt_format_currency($currency_format, $total_tax, $recurring_invoice_currency_code); ?></td>
+                                    <td class="text-nowrap text-end"><?php echo numfmt_format_currency($currency_format, $total_tax, $recurring_invoice_currency_code); ?></td>
                                 </tr>
                             <?php } ?>
                             <tr class="h5 text-bold">
                                 <td>Total:</td>
-                                <td class="text-end"><?php echo numfmt_format_currency($currency_format, $recurring_invoice_amount, $recurring_invoice_currency_code); ?></td>
+                                <td class="text-nowrap text-end"><?php echo numfmt_format_currency($currency_format, $recurring_invoice_amount, $recurring_invoice_currency_code); ?></td>
                             </tr>
                         </tbody>
                     </table>

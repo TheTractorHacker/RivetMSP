@@ -7,6 +7,7 @@ This file documents all notable changes made to ITFlow.
 - **PHP package source:** `ppa:ondrej/php` is frozen and gets no more PHP security updates. On Ubuntu 24.04 `deploy/install.sh` now adds https://packages.sury.org/php/ instead, through its keyring package (the key it ships is checked; the package itself is trusted over HTTPS); on 26.04 no third-party source is added. Other systems, which are not tested, go on only when PHP 8.5 is already there, with a notice that its updates are yours to look after. A server that still has the PPA is told so by the installer, the Update page and `update_cli.php`, with the commands; nothing is switched automatically. See docs/UPDATING.md, "PHP package source".
 
 ### Fixed
+- Amounts, dates and invoice or quote numbers no longer break in the middle on invoice, quote and recurring invoice pages, in the client portal lists and on the pages customers open from e-mail. Client names in those lists wrap between words.
 - List page links no longer skip a page number: a single hidden page is shown, and a longer gap is marked "…".
 
 ### Security

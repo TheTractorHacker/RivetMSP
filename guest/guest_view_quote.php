@@ -157,15 +157,15 @@ if (!$recently_viewed && ($quote_status_hist == "Draft" || $quote_status_hist ==
                 <table class="table table-sm table-borderless align-middle">
                     <tr>
                         <th>Quote #:</th>
-                        <td class="text-end"><?php echo "$quote_prefix$quote_number"; ?></td>
+                        <td class="text-nowrap text-end"><?php echo "$quote_prefix$quote_number"; ?></td>
                     </tr>
                     <tr>
                         <th>Date:</th>
-                        <td class="text-end"><?php echo $quote_date; ?></td>
+                        <td class="text-nowrap text-end"><?php echo $quote_date; ?></td>
                     </tr>
                     <tr>
                         <th>Expires:</th>
-                        <td class="text-end"><?php echo $quote_expire; ?></td>
+                        <td class="text-nowrap text-end"><?php echo $quote_expire; ?></td>
                     </tr>
                 </table>
             </div>
@@ -222,9 +222,9 @@ if (!$recently_viewed && ($quote_status_hist == "Draft" || $quote_status_hist ==
                                     <td><?php echo $item_name; ?></td>
                                     <td><?php echo nl2br($item_description); ?></td>
                                     <td class="text-center"><?php echo $item_quantity; ?></td>
-                                    <td class="text-end"><?php echo numfmt_format_currency($currency_format, $item_price, $quote_currency_code); ?></td>
-                                    <td class="text-end"><?php echo numfmt_format_currency($currency_format, $item_tax, $quote_currency_code); ?></td>
-                                    <td class="text-end"><?php echo numfmt_format_currency($currency_format, $item_total, $quote_currency_code); ?></td>
+                                    <td class="text-nowrap text-end"><?php echo numfmt_format_currency($currency_format, $item_price, $quote_currency_code); ?></td>
+                                    <td class="text-nowrap text-end"><?php echo numfmt_format_currency($currency_format, $item_tax, $quote_currency_code); ?></td>
+                                    <td class="text-nowrap text-end"><?php echo numfmt_format_currency($currency_format, $item_total, $quote_currency_code); ?></td>
                                 </tr>
 
                                 <?php
@@ -256,23 +256,23 @@ if (!$recently_viewed && ($quote_status_hist == "Draft" || $quote_status_hist ==
                     <tbody>
                     <tr>
                         <td>Subtotal:</td>
-                        <td class="text-end"><?php echo numfmt_format_currency($currency_format, $sub_total, $quote_currency_code); ?></td>
+                        <td class="text-nowrap text-end"><?php echo numfmt_format_currency($currency_format, $sub_total, $quote_currency_code); ?></td>
                     </tr>
                     <?php if ($quote_discount > 0) { ?>
                         <tr>
                             <td>Discount:</td>
-                            <td class="text-end"><?php echo numfmt_format_currency($currency_format, -$quote_discount, $quote_currency_code); ?></td>
+                            <td class="text-nowrap text-end"><?php echo numfmt_format_currency($currency_format, -$quote_discount, $quote_currency_code); ?></td>
                         </tr>
                     <?php } ?>
                     <?php if ($total_tax > 0) { ?>
                         <tr>
                             <td>Tax:</td>
-                            <td class="text-end"><?php echo numfmt_format_currency($currency_format, $total_tax, $quote_currency_code); ?></td>
+                            <td class="text-nowrap text-end"><?php echo numfmt_format_currency($currency_format, $total_tax, $quote_currency_code); ?></td>
                         </tr>
                     <?php } ?>
                     <tr class="border-top h5 text-bold">
                         <td><strong>Total:</strong></td>
-                        <td class="text-end"><strong><?php echo numfmt_format_currency($currency_format, $quote_amount, $quote_currency_code); ?></strong></td>
+                        <td class="text-nowrap text-end"><strong><?php echo numfmt_format_currency($currency_format, $quote_amount, $quote_currency_code); ?></strong></td>
                     </tr>
                     </tbody>
                 </table>

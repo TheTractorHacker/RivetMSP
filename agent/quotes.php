@@ -187,20 +187,20 @@ $num_rows = mysqli_fetch_row(mysqli_query($mysqli, "SELECT FOUND_ROWS()"));
                     ?>
 
                     <tr>
-                        <td class="text-bold">
+                        <td class="text-nowrap text-bold">
                             <a href="quote.php?client_id=<?= $client_id ?>&quote_id=<?= $quote_id ?>">
                                 <?php echo "$quote_prefix$quote_number"; ?>
                             </a>
                         </td>
                         <td><?php echo $quote_scope_display; ?></td>
                         <?php if (!$client_url) { ?>
-                        <td class="text-bold">
+                        <td class="col-words text-bold">
                             <a href="quotes.php?client_id=<?php echo $client_id; ?>"><?php echo $client_name; ?></a>
                         </td>
                         <?php } ?>
-                        <td class="text-end text-bold"><?php echo numfmt_format_currency($currency_format, $quote_amount, $quote_currency_code); ?></td>
-                        <td><?php echo $quote_date; ?></td>
-                        <td><?php echo $quote_expire; ?></td>
+                        <td class="text-nowrap text-end text-bold"><?php echo numfmt_format_currency($currency_format, $quote_amount, $quote_currency_code); ?></td>
+                        <td class="text-nowrap"><?php echo $quote_date; ?></td>
+                        <td class="text-nowrap"><?php echo $quote_expire; ?></td>
                         <td><?php echo $category_name; ?></td>
                         <td>
                             <span class="p-2 badge badge-<?php echo $quote_badge_color; ?>">
