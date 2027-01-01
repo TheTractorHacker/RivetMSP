@@ -75,6 +75,11 @@ if [[ -f "${SCRIPT_DIR}/lib/pkg_guard.sh" ]]; then
 fi
 command -v pkg_guard_apt >/dev/null 2>&1 || pkg_guard_apt() { die "deploy/lib/pkg_guard.sh is missing; no package was installed."; }
 
+# shellcheck source=lib/harden_checks.sh
+[[ -f "${SCRIPT_DIR}/lib/harden_checks.sh" ]] || { echo "deploy/lib/harden_checks.sh is missing; nothing was changed." >&2; exit 1; }
+# shellcheck disable=SC1091
+source "${SCRIPT_DIR}/lib/harden_checks.sh"
+
 command -v log      >/dev/null 2>&1 || log()      { printf '[*] %s\n' "$*"; }
 command -v success  >/dev/null 2>&1 || success()  { printf '[+] %s\n' "$*"; }
 command -v warn      >/dev/null 2>&1 || warn()      { printf '[!] %s\n' "$*" >&2; }
@@ -262,7 +267,7 @@ deploy_file() {
 # from scratch (that's install.sh's job).
 require_service_installed() {
     local svc="$1" hint="$2"
-    systemctl list-unit-files "${svc}.service" 2>/dev/null | grep -q "${svc}.service" \
+    unit_file_known "${svc}" \
         || die "${svc}.service not found - ${hint}"
 }
 
@@ -287,10 +292,60 @@ require_service_installed "mariadb" "install mariadb-server (or run deploy/insta
 
 log "Detected PHP-FPM: ${PHP_FPM_SVC} (conf.d: ${PHP_FPM_CONF_DIR}, socket: ${PHP_SOCK})"
 
+# ---------------------------------------------------------------------------
+# Every reason to stop is checked here, before anything is restarted or changed
+# ---------------------------------------------------------------------------
+RATE_LIMIT_DEST="/etc/nginx/conf.d/itflow-rate-limit.conf"
+LOCATIONS_DEST="/etc/nginx/snippets/itflow-locations.conf"
+LOCATIONS_SRC="${TEMPLATES_DIR}/itflow-locations.conf"
+APP_SITES=""
+
+for f in php-hardening.ini mariadb-hardening.cnf jail-itflow.local nginx-vhost.conf.template itflow-locations.conf; do
+    [[ -r "${TEMPLATES_DIR}/${f}" ]] || die "${TEMPLATES_DIR}/${f} is missing. Refresh these tools from a fresh download (docs/UPDATING.md). Nothing was changed."
+done
+
+if command -v nginx >/dev/null 2>&1; then
+    NGINX_DUMP="$(nginx -T 2>/dev/null || true)"
+    [[ -n "${NGINX_DUMP}" ]] || warn "'nginx -T' failed: the sites could not be listed."
+    APP_SITES="$(nginx_app_sites <<<"${NGINX_DUMP}" || true)"
+fi
+
+if ! $SKIP_NGINX; then
+    [[ "$(rate_limit_state "$RATE_LIMIT_DEST")" != different ]] \
+        || die "Existing ${RATE_LIMIT_DEST} defines a different zone than expected - refusing to overwrite a hand-edited file blindly. Compare and merge manually, or remove it and re-run. Nothing was changed."
+    # Older tools must not put older web server rules back. The installed snippet and the application's own template are only read.
+    OWN_REV="$(routes_revision < "$LOCATIONS_SRC")"
+    older="These tools are older than %s, so they would put older web server rules back. Refresh them from a fresh download of the current release (docs/UPDATING.md, \"Running the server tools as root\"). Nothing was changed."
+    if [[ -f "$LOCATIONS_DEST" && "$(routes_revision < "$LOCATIONS_DEST")" -gt "$OWN_REV" ]]; then
+        die "$(printf "$older" "the installed ${LOCATIONS_DEST}")"
+    fi
+    while IFS='|' read -r site_root _; do
+        [[ -n "$site_root" ]] || continue
+        site_tpl="${site_root}/deploy/templates/itflow-locations.conf"
+        [[ -f "$site_tpl" ]] || continue
+        site_rev="$({ _as_owner "$(stat -c '%U' -- "$site_root")" timeout 10 head -c 65536 -- "$site_tpl" 2>/dev/null || true; } | routes_revision)"
+        [[ "$site_rev" -le "$OWN_REV" ]] || die "$(printf "$older" "the application in ${site_root}")"
+    done <<<"$APP_SITES"
+    if [[ -n "$DOMAIN" ]]; then
+        grep -q '__PROXY_MODE_BLOCK__' "${TEMPLATES_DIR}/nginx-vhost.conf.template" \
+            || die "nginx-vhost.conf.template lacks the __PROXY_MODE_BLOCK__ sentinel. Nothing was changed."
+        command -v envsubst >/dev/null 2>&1 || die "envsubst is missing (package gettext-base). Nothing was changed."
+    fi
+fi
+
 # One apt index refresh up front - ensure_pkg below (fail2ban, ufw,
 # unattended-upgrades) needs a non-stale index, and this is harmless to run
 # even when every package it would install is already present.
 run_or_log "Refreshing apt package index" apt-get update -qq
+
+# and that installing the missing tools would not remove anything (lib/pkg_guard.sh), also before the first change
+if ! $DRY_RUN; then
+    MISSING_PKGS=()
+    $SKIP_FAIL2BAN || package_installed fail2ban || MISSING_PKGS+=(fail2ban)
+    $SKIP_UFW || package_installed ufw || MISSING_PKGS+=(ufw)
+    $SKIP_UNATTENDED_UPGRADES || package_installed unattended-upgrades || MISSING_PKGS+=(unattended-upgrades)
+    [[ ${#MISSING_PKGS[@]} -eq 0 ]] || pkg_guard_apt install -y "${MISSING_PKGS[@]}"
+fi
 
 # ===========================================================================
 # 1. PHP-FPM hardening (deploy/templates/php-hardening.ini)
@@ -517,7 +572,8 @@ if ! $SKIP_UFW; then
     if $DRY_RUN; then
         log "[dry-run] would check ufw status and run 'ufw --force enable' if currently inactive (rules above are added either way)"
     else
-        if ufw status | grep -q "Status: active"; then
+        UFW_STATUS="$(ufw status || true)"
+        if grep -q "Status: active" <<<"$UFW_STATUS"; then
             log "ufw is already active - rules above were merged in, not re-enabling."
         else
             announce "About to enable ufw (SSH/HTTP/HTTPS rules above are already in place)."
@@ -585,30 +641,21 @@ if ! $SKIP_NGINX; then
     # http{}-context rate limit zone shared by every ITFlow vhost on this
     # box - lives once per box regardless of how many instances/domains it
     # hosts, since nginx errors on defining the same zone name twice.
-    RATE_LIMIT_DEST="/etc/nginx/conf.d/itflow-rate-limit.conf"
     RATE_LIMIT_TMP="$(mktemp)"
     register_tmpfile "$RATE_LIMIT_TMP"
-    cat > "$RATE_LIMIT_TMP" <<'EOF'
-# RivetMSP: shared brute-force rate limit zone for /login.php and
-# /setup.php across every ITFlow vhost on this box. See
-# deploy/templates/itflow-locations.conf's "Rate limiting" note.
-limit_req_zone $binary_remote_addr zone=itflow_login:10m rate=5r/m;
-EOF
+    rate_limit_text > "$RATE_LIMIT_TMP"
     NGINX_CHANGED=false
-    if [[ -f "$RATE_LIMIT_DEST" ]] && ! cmp -s "$RATE_LIMIT_TMP" "$RATE_LIMIT_DEST"; then
-        die "Existing ${RATE_LIMIT_DEST} defines a different zone than expected - refusing to overwrite a hand-edited file blindly. Compare and merge manually, or remove it and re-run."
-    fi
-    if [[ ! -f "$RATE_LIMIT_DEST" ]]; then
-        deploy_file "$RATE_LIMIT_TMP" "$RATE_LIMIT_DEST" 0644
-        NGINX_CHANGED=true
-    else
-        log "Already up to date: $RATE_LIMIT_DEST"
-    fi
+    case "$(rate_limit_state "$RATE_LIMIT_DEST")" in
+        absent | replace)
+            deploy_file "$RATE_LIMIT_TMP" "$RATE_LIMIT_DEST" 0644
+            NGINX_CHANGED=true ;;
+        *)
+            log "Already up to date: $RATE_LIMIT_DEST" ;;
+    esac
     rm -f "$RATE_LIMIT_TMP"
 
     # Shared location/security rules snippet - one copy per box, `include`d
     # from every vhost this template renders (see nginx-vhost.conf.template).
-    LOCATIONS_DEST="/etc/nginx/snippets/itflow-locations.conf"
     deploy_file "${TEMPLATES_DIR}/itflow-locations.conf" "$LOCATIONS_DEST" 0644 \
         && NGINX_CHANGED=true
 
@@ -630,9 +677,6 @@ EOF
             SSL_CERT_PATH="$SSL_CERT_PATH" SSL_CERT_KEY_PATH="$SSL_CERT_KEY_PATH" \
             envsubst '${DOMAIN} ${APP_ROOT} ${PHP_SOCK} ${SSL_CERT_PATH} ${SSL_CERT_KEY_PATH} ${DEFAULT_SERVER}' \
             < "${TEMPLATES_DIR}/nginx-vhost.conf.template" > "$VHOST_TMP"
-
-        grep -q '__PROXY_MODE_BLOCK__' "$VHOST_TMP" \
-            || die "Rendered vhost is missing the __PROXY_MODE_BLOCK__ sentinel - deploy/templates/nginx-vhost.conf.template may have been edited incompatibly with this script."
 
         # Strip the template's own leading documentation header (every line
         # up to the first blank/non-'#' line) before doing marker-based
@@ -684,6 +728,7 @@ EOF
                 success "nginx hardening applied and active."
             else
                 warn "nginx config test failed - NOT reloading. Output:"
+                NGINX_FAILED=true
                 cat "$NGINX_TEST_LOG" >&2
                 if [[ -n "$VHOST_DEST" && -n "${VHOST_BEFORE:-}" ]]; then
                     printf '%s' "$VHOST_BEFORE" > "$VHOST_DEST"
@@ -700,5 +745,40 @@ else
     log "Skipping nginx (--skip-nginx)"
 fi
 
+# ===========================================================================
+# 8. Is restore/ really refused? Asked of the running web server, whatever was skipped above.
+# ===========================================================================
+if $DRY_RUN; then
+    log "[dry-run] would put a test file in each site's restore/ folder, request it from this server and remove it"
+    success "Hardening pass complete."
+    log "This was a dry run - nothing was actually changed. Re-run without --dry-run to apply."
+    exit 0
+fi
+
+log "--- restore/ check ---"
+# the sites again: this run may have added one (--domain)
+NGINX_DUMP="$(nginx -T 2>/dev/null || true)"
+APP_SITES="$(nginx_app_sites <<<"${NGINX_DUMP}" || true)"
+CHECKED=0
+NOT_CHECKED=0
+SERVED=0
+while IFS='|' read -r site_root scheme site_name port addr; do
+    [[ -n "$site_root" ]] || continue
+    result="$(restore_probe "$site_root" "$scheme" "$site_name" "$port" "$addr" < /dev/null || true)"
+    case "$result" in
+        refused) CHECKED=$((CHECKED + 1)); success "Verified: ${scheme}://${site_name}:${port} refuses files in ${site_root}/restore/" ;;
+        served) SERVED=$((SERVED + 1)); warn "SERVED: ${scheme}://${site_name}:${port} hands out files from ${site_root}/restore/" ;;
+        *) NOT_CHECKED=$((NOT_CHECKED + 1)); warn "NOT CHECKED: ${site_root}: ${result#unchecked }" ;;
+    esac
+done <<<"$APP_SITES"
+
+if [[ "$SERVED" -gt 0 ]]; then
+    die "restore/ IS STILL SERVED. Do not keep a backup or passphrase file there. Check that the site's nginx configuration refuses /restore/ (docs/UPDATING.md, \"Updating from 26.10.55 or earlier\")."
+fi
+${NGINX_FAILED:-false} && die "nginx rejected the new configuration, so it was not loaded (see above)."
+if [[ "$CHECKED" -eq 0 || "$NOT_CHECKED" -gt 0 ]]; then
+    [[ "$CHECKED" -gt 0 || "$NOT_CHECKED" -gt 0 ]] || warn "NOT CHECKED: no nginx site with a RivetMSP folder as its root was found."
+    warn "The hardening steps ran, but it is NOT confirmed that restore/ is refused. Check by hand (docs/UPDATING.md, \"Updating from 26.10.55 or earlier\"). Exit status 2."
+    exit 2
+fi
 success "Hardening pass complete."
-$DRY_RUN && log "This was a dry run - nothing was actually changed. Re-run without --dry-run to apply."
