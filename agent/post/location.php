@@ -261,6 +261,10 @@ if (isset($_POST['bulk_assign_location_tags'])) {
     // Assign Tags to Selected
     if (isset($_POST['location_ids'])) {
 
+        bulkRecords('location_ids', 'locations', 'location_id', 'location_client_id');
+        [$remove_tags, $tags] = bulkTags('bulk_tags', 'bulk_remove_tags', 2);
+        bulkBegin();
+
         // Get Selected Count
         $count = count($_POST['location_ids']);
 
@@ -275,15 +279,14 @@ if (isset($_POST['bulk_assign_location_tags'])) {
 
             enforceClientAccess();
 
-            if($_POST['bulk_remove_tags']) {
+            if ($remove_tags) {
                 // Delete tags if chosed to do so
                 mysqli_query($mysqli, "DELETE FROM location_tags WHERE location_id = $location_id");
             }
 
             // Add new tags
-            if (isset($_POST['bulk_tags'])) {
-                foreach($_POST['bulk_tags'] as $tag) {
-                    $tag = intval($tag);
+            if ($tags) {
+                foreach ($tags as $tag) {
 
                     $sql = mysqli_query($mysqli,"SELECT * FROM location_tags WHERE location_id = $location_id AND tag_id = $tag");
                     if (mysqli_num_rows($sql) == 0) {
@@ -292,11 +295,13 @@ if (isset($_POST['bulk_assign_location_tags'])) {
                 }
             }
 
-            logAction("Location", "Edit", "$session_name assigned tags to location $location_name", $client_id, $location_id);
+            bulkAfter(fn() => logAction("Location", "Edit", "$session_name assigned tags to location $location_name", $client_id, $location_id));
 
         } // End Assign Location Loop
 
-        logAction("Location", "Bulk Edit", "$session_name assigned tags to $count location(s)", $client_id);
+        bulkAfter(fn() => logAction("Location", "Bulk Edit", "$session_name assigned tags to $count location(s)", $client_id));
+
+        bulkCommit();
 
         flash_alert("Assigned tags for <strong>$count</strong> locations");
 

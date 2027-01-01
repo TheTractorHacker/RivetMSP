@@ -12,6 +12,7 @@ require_once __DIR__ . '/includes/redis_functions.php';
 require_once __DIR__ . '/includes/firebase.php';
 require_once __DIR__ . '/includes/notification_categories.php';
 require_once __DIR__ . '/includes/billing_guards.php';
+require_once __DIR__ . '/includes/bulk_guards.php';   // bulk actions: refuse blank/invalid targets, one transaction per action
 require_once __DIR__ . '/includes/net_guards.php';
 require_once __DIR__ . '/includes/inbound_routing.php';
 require_once __DIR__ . '/includes/rivet_time.php';   // company-time output for stored timestamps (26.10.36; same file as RivetIT)

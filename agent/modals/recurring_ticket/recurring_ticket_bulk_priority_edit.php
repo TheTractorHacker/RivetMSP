@@ -30,6 +30,7 @@ ob_start();
                     <span class="input-group-text"><i class="fa fa-fw fa-thermometer-half"></i></span>
                 </div>
                 <select class="form-control select2" name="bulk_priority">
+                    <option value="">- Choose a priority -</option>
                     <option>Low</option>
                     <option>Medium</option>
                     <option>High</option>

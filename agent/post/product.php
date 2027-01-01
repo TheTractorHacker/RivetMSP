@@ -116,13 +116,17 @@ if (isset($_POST['bulk_edit_product_category'])) {
 
     enforceUserPermission('module_sales', 2);
 
-    $category_id = intval($_POST['bulk_category_id']);
+    $category_id = intval($_POST['bulk_category_id'] ?? 0);
+    bulkCategory($category_id, 'Income');
 
     // Get Category name for logging and Notification
     $category_name = sanitizeInput(getFieldById('categories', $category_id, 'category_name'));
 
     // Assign category to Selected Products
     if (isset($_POST['product_ids'])) {
+
+        bulkRecords('product_ids', 'products', 'product_id');
+        bulkBegin();
 
         // Get Count
         $count = count($_POST['product_ids']);
@@ -135,11 +139,13 @@ if (isset($_POST['bulk_edit_product_category'])) {
 
             mysqli_query($mysqli,"UPDATE products SET product_category_id = $category_id WHERE product_id = $product_id");
 
-            logAction("Product", "Edit", "$session_name assigned product $product_name to category $category_name", 0, $product_id);
+            bulkAfter(fn() => logAction("Product", "Edit", "$session_name assigned product $product_name to category $category_name", 0, $product_id));
 
         } // End Assign Product Loop
 
-        logAction("Product", "Edit", "$session_name assigned category $category_name to $count product(s)");
+        bulkAfter(fn() => logAction("Product", "Edit", "$session_name assigned category $category_name to $count product(s)"));
+
+        bulkCommit();
 
         flash_alert("Assigned category <strong>$category_name</strong> to <strong>$count</strong> product(s)");
     }

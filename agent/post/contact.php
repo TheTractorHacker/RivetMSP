@@ -394,35 +394,38 @@ if (isset($_POST['bulk_assign_contact_location'])) {
 
     enforceUserPermission('module_client', 2);
 
-    $location_id = intval($_POST['bulk_location_id']);
+    $location_id = intval($_POST['bulk_location_id'] ?? 0);
 
-    // R7: the modal's blank choice (0) is an explicit CLEAR of the location; each contact's own client is access-checked below
-    $bulk_clear = ($location_id === 0);
+    // A blank choice changes nothing; clearing takes the explicit tick. Each record's own client is access-checked below
+    $bulk_clear = ($location_id === 0 && bulkClearRequested());
+    if ($location_id === 0 && !$bulk_clear) {
+        bulkRefuse('No location entered. Nothing was changed.');
+    }
 
     // Get Location name for logging and Notification
     if ($bulk_clear) {
         $row = ['location_name' => '(none)', 'location_client_id' => 0];
     } else {
-        $sql = mysqli_query($mysqli,"SELECT location_name, location_client_id FROM locations WHERE location_id = $location_id");
+        $sql = mysqli_query($mysqli,"SELECT location_name, location_client_id FROM locations WHERE location_id = $location_id AND location_archived_at IS NULL");
         $row = mysqli_fetch_assoc($sql);
     }
-    if (!$row) {
-        flash_alert('Location not found; nothing was changed.', 'error');
-        redirect();
+    if (!$row || (!$bulk_clear && !userMayAccessClient((int) $row['location_client_id']))) {
+        bulkRefuse('Choose a location. Nothing was changed.');
     }
     $location_name = sanitizeInput($row['location_name']);
     $client_id = intval($row['location_client_id']);
     $location_client_id = $client_id;
 
-    if (!$bulk_clear) {
-        enforceClientAccess();
-    }
-
     // Assign Location to Selected Contacts
     if (isset($_POST['contact_ids']) && is_array($_POST['contact_ids'])) {
 
+        $records = bulkRecords('contact_ids', 'contacts', 'contact_id', 'contact_client_id');
+        if (!$bulk_clear && array_diff(array_map('intval', array_column($records, 'contact_client_id')), [$location_client_id])) {
+            bulkRefuse('Choose a location. Nothing was changed.');   // a record links only to a location of its own client
+        }
+        bulkBegin();
+
         $contact_count = 0;
-        $skipped = 0;
 
         foreach($_POST['contact_ids'] as $contact_id) {
             $contact_id = intval($contact_id);
@@ -430,10 +433,6 @@ if (isset($_POST['bulk_assign_contact_location'])) {
             // RT1121-R6 (MSP-TENANT-2): each contact must belong to the location's client (and the user must have access to it); anything else is skipped untouched
             $sql = mysqli_query($mysqli,"SELECT contact_name, contact_client_id FROM contacts WHERE contact_id = $contact_id");
             $row = mysqli_fetch_assoc($sql);
-            if (!$row || (!$bulk_clear && intval($row['contact_client_id']) !== $location_client_id)) {
-                $skipped++;
-                continue;
-            }
             $contact_name = sanitizeInput($row['contact_name']);
             $contact_client_id = intval($row['contact_client_id']);
             if ($bulk_clear) {
@@ -443,13 +442,15 @@ if (isset($_POST['bulk_assign_contact_location'])) {
             mysqli_query($mysqli,"UPDATE contacts SET contact_location_id = $location_id WHERE contact_id = $contact_id AND contact_client_id = $contact_client_id");
             $contact_count++;
 
-            logAction("Contact", "Edit", "$session_name assigned $contact_name to location $location_name", $contact_client_id, $contact_id);
+            bulkAfter(fn() => logAction("Contact", "Edit", "$session_name assigned $contact_name to location $location_name", $contact_client_id, $contact_id));
 
         } // End Assign Location Loop
 
-        logAction("Contact", "Bulk Edit", "$session_name assigned $contact_count contacts to location $location_name", $bulk_clear ? 0 : $client_id);
+        bulkAfter(fn() => logAction("Contact", "Bulk Edit", "$session_name assigned $contact_count contacts to location $location_name", $bulk_clear ? 0 : $client_id));
 
-        flash_alert("<b>$contact_count</b> contacts assigned to location <b>$location_name</b>" . ($skipped ? " ($skipped skipped: not in this location's client)" : ''), $skipped ? 'warning' : 'success');
+        bulkCommit();
+
+        flash_alert("<b>$contact_count</b> contacts assigned to location <b>$location_name</b>");
     }
 
     redirect();
@@ -463,9 +464,15 @@ if (isset($_POST['bulk_edit_contact_phone'])) {
     enforceUserPermission('module_client', 2);
 
     $phone = preg_replace("/[^0-9]/", '', $_POST['bulk_phone']);
+    if ($phone === '' && !bulkClearRequested()) {
+        bulkRefuse('No phone number entered. Nothing was changed.');
+    }
 
     // Assign Location to Selected Contacts
     if (isset($_POST['contact_ids'])) {
+
+        bulkRecords('contact_ids', 'contacts', 'contact_id', 'contact_client_id');
+        bulkBegin();
 
         // Get Selected Contacts Count
         $contact_count = count($_POST['contact_ids']);
@@ -483,11 +490,13 @@ if (isset($_POST['bulk_edit_contact_phone'])) {
 
             mysqli_query($mysqli,"UPDATE contacts SET contact_phone = '$phone' WHERE contact_id = $contact_id");
 
-            logAction("Contact", "Edit", "$session_name set Phone Number to $phone for $contact_name", $client_id, $contact_id);
+            bulkAfter(fn() => logAction("Contact", "Edit", "$session_name set Phone Number to $phone for $contact_name", $client_id, $contact_id));
 
         } // End Assign Location Loop
 
-        logAction("Contact", "Bulk Edit", "$session_name set the Phone Number $phone for $contact_count contacts", $client_id);
+        bulkAfter(fn() => logAction("Contact", "Bulk Edit", "$session_name set the Phone Number $phone for $contact_count contacts", $client_id));
+
+        bulkCommit();
 
         flash_alert("Phone Number set to <b>" . formatPhoneNumber($phone) . "</b> on $contact_count</b> contacts");
     }
@@ -503,9 +512,15 @@ if (isset($_POST['bulk_edit_contact_department'])) {
     enforceUserPermission('module_client', 2);
 
     $department = sanitizeInput($_POST['bulk_department']);
+    if ($department === '' && !bulkClearRequested()) {
+        bulkRefuse('No department entered. Nothing was changed.');
+    }
 
     // Assign Location to Selected Contacts
     if (isset($_POST['contact_ids'])) {
+
+        bulkRecords('contact_ids', 'contacts', 'contact_id', 'contact_client_id');
+        bulkBegin();
 
         // Get Selected Contacts Count
         $contact_count = count($_POST['contact_ids']);
@@ -523,11 +538,13 @@ if (isset($_POST['bulk_edit_contact_department'])) {
 
             mysqli_query($mysqli,"UPDATE contacts SET contact_department = '$department' WHERE contact_id = $contact_id");
 
-            logAction("Contact", "Edit", "$session_name set Department to $department for $contact_name", $client_id, $contact_id);
+            bulkAfter(fn() => logAction("Contact", "Edit", "$session_name set Department to $department for $contact_name", $client_id, $contact_id));
 
         } // End Assign Location Loop
 
-        logAction("Contact", "Bulk Edit", "$session_name set the department $department for $contact_count contacts", $client_id);
+        bulkAfter(fn() => logAction("Contact", "Bulk Edit", "$session_name set the department $department for $contact_count contacts", $client_id));
+
+        bulkCommit();
 
         flash_alert("You set the Department to <strong>$department</strong> for <strong>$contact_count</strong> contacts");
     }
@@ -545,9 +562,16 @@ if (isset($_POST['bulk_edit_contact_role'])) {
     $contact_important = intval($_POST['bulk_contact_important']);
     $contact_billing = intval($_POST['bulk_contact_billing']);
     $contact_technical = intval($_POST['bulk_contact_technical']);
+    // Every box unticked would remove all three roles, so that takes the explicit tick
+    if (!$contact_important && !$contact_billing && !$contact_technical && !bulkClearRequested()) {
+        bulkRefuse('No role entered. Nothing was changed.');
+    }
 
     // Assign Location to Selected Contacts
     if (isset($_POST['contact_ids'])) {
+
+        bulkRecords('contact_ids', 'contacts', 'contact_id', 'contact_client_id');
+        bulkBegin();
 
         // Get Selected Contacts Count
         $contact_count = count($_POST['contact_ids']);
@@ -565,13 +589,15 @@ if (isset($_POST['bulk_edit_contact_role'])) {
 
             mysqli_query($mysqli,"UPDATE contacts SET contact_important = $contact_important, contact_billing = $contact_billing, contact_technical = $contact_technical WHERE contact_id = $contact_id");
 
-            logAction("Contact", "Edit", "$session_name updated the contact role for $contact_name", $client_id, $contact_id);
+            bulkAfter(fn() => logAction("Contact", "Edit", "$session_name updated the contact role for $contact_name", $client_id, $contact_id));
 
-            customAction('contact_update', $contact_id);
+            bulkAfter(fn() => customAction('contact_update', $contact_id));
 
         } // End Assign Location Loop
 
-        logAction("Contact", "Bulk Edit", "$session_name edited the contact role for $contact_count contacts", $client_id);
+        bulkAfter(fn() => logAction("Contact", "Bulk Edit", "$session_name edited the contact role for $contact_count contacts", $client_id));
+
+        bulkCommit();
 
         flash_alert("You updated contact roles for <b>$contact_count</b> contacts");
     }
@@ -589,6 +615,10 @@ if (isset($_POST['bulk_assign_contact_tags'])) {
     // Assign Location to Selected Contacts
     if (isset($_POST['contact_ids'])) {
 
+        bulkRecords('contact_ids', 'contacts', 'contact_id', 'contact_client_id');
+        [$remove_tags, $tags] = bulkTags('bulk_tags', 'bulk_remove_tags', 3);
+        bulkBegin();
+
         // Get Selected Contacts Count
         $count = count($_POST['contact_ids']);
 
@@ -603,15 +633,14 @@ if (isset($_POST['bulk_assign_contact_tags'])) {
 
             enforceClientAccess();
 
-            if($_POST['bulk_remove_tags']) {
+            if ($remove_tags) {
                 // Delete tags if chosed to do so
                 mysqli_query($mysqli, "DELETE FROM contact_tags WHERE contact_id = $contact_id");
             }
 
             // Add new tags
-            if (isset($_POST['bulk_tags'])) {
-                foreach($_POST['bulk_tags'] as $tag) {
-                    $tag = intval($tag);
+            if ($tags) {
+                foreach ($tags as $tag) {
 
                     $sql = mysqli_query($mysqli,"SELECT * FROM contact_tags WHERE contact_id = $contact_id AND tag_id = $tag");
                     if (mysqli_num_rows($sql) == 0) {
@@ -620,11 +649,13 @@ if (isset($_POST['bulk_assign_contact_tags'])) {
                 }
             }
 
-            logAction("Contact", "Edit", "$session_name added tags to $contact_name", $client_id, $contact_id);
+            bulkAfter(fn() => logAction("Contact", "Edit", "$session_name added tags to $contact_name", $client_id, $contact_id));
 
         } // End Assign Location Loop
 
-        logAction("Contact", "Bulk Edit", "$session_name added tags for $contact_count contacts", $client_id);
+        bulkAfter(fn() => logAction("Contact", "Bulk Edit", "$session_name added tags for $count contacts", $client_id));
+
+        bulkCommit();
 
         flash_alert("You assigned tags for <strong>$count</strong> contacts");
     }
@@ -649,6 +680,11 @@ if (isset($_POST['send_bulk_mail_now'])) {
             flash_alert("Choose one of the configured From addresses", 'error');
             redirect();
         }
+
+        if (bulkTextIsBlank($_POST['subject'] ?? '') || bulkTextIsBlank($_POST['body'] ?? '')) {
+            bulkRefuse('Enter a subject and a message. Nothing was sent.');
+        }
+        bulkRecords('contact_ids', 'contacts', 'contact_id', 'contact_client_id');
 
         $mail_from = sanitizeInput($_POST['mail_from']);
         $mail_from_name = sanitizeInput($_POST['mail_from_name']);
@@ -682,9 +718,10 @@ if (isset($_POST['send_bulk_mail_now'])) {
                 'queued_at' => $queued_at
             ];
         }
+        bulkBegin();
         addToMailQueue($data);
-
-        logAction("Bulk Mail", "Send", "$session_name sent $count messages via bulk mail");
+        bulkAfter(fn() => logAction("Bulk Mail", "Send", "$session_name sent $count messages via bulk mail"));
+        bulkCommit();
 
         flash_alert("<strong>$count</strong> messages queued");
 

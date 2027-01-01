@@ -32,6 +32,7 @@ ob_start();
                     <span class="input-group-text"><i class="fa fa-fw fa-layer-group"></i></span>
                 </div>
                 <select class="form-control select2" name="bulk_category">
+                    <option value="">- Choose a category -</option>
                     <option value="0">- Uncategorized -</option>
                     <?php
                     $sql_groups = mysqli_query($mysqli, "SELECT category_id, category_name FROM categories WHERE category_type = 'Ticket' AND category_parent = 0 AND category_archived_at IS NULL ORDER BY category_name ASC");

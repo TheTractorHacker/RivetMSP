@@ -31,6 +31,7 @@ ob_start();
                     <span class="input-group-text"><i class="fa fa-fw fa-folder"></i></span>
                 </div>
                 <select class="form-control select2" name="bulk_folder_id">
+                    <option value="">- Choose a folder -</option>
                     <option value="0">/</option>
                         <?php
                         // Fetch all folders for the client
@@ -77,13 +78,7 @@ ob_start();
                             // Indentation for subfolders
                             $indentation = str_repeat('&nbsp;', $level * 4);
 
-                            // Check if this folder is selected
-                            $selected = '';
-                            if ($folder['folder_id'] == $get_folder_id) {
-                                $selected = 'selected';
-                            }
-
-                            echo "<option value=\"{$folder['folder_id']}\" $selected>$indentation" . nullable_htmlentities($folder['folder_name']) . "</option>";
+                            echo "<option value=\"{$folder['folder_id']}\">$indentation" . nullable_htmlentities($folder['folder_name']) . "</option>";
 
                             // Add children to the stack
                             if (!empty($folder['children'])) {

@@ -24,10 +24,12 @@ ob_start();
     <div class="modal-body">
 
         <div class="form-group">
-            <div class="form-check form-check form-switch">
-                <input type="checkbox" class="form-check-input" name="billable" value="1" id="billable">
-                <label class="form-check-label" for="billable">Mark Billable</label>
-            </div>
+            <label for="billable">Billable</label>
+            <select class="form-control" name="billable" id="billable" required>
+                <option value="">- Choose -</option>
+                <option value="1">Billable</option>
+                <option value="0">Not billable</option>
+            </select>
         </div>
 
     </div>
