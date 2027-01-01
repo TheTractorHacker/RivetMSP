@@ -334,5 +334,18 @@ $before = (int) $one('SELECT COUNT(*) FROM assets');
 $run('asset.php', ['bulk_transfer_client_asset' => 1, 'asset_ids' => [1, 1], 'bulk_client_id' => 2]);
 $ok('a repeated asset id transfers once', (int) $one('SELECT COUNT(*) FROM assets') === $before + 1);
 
+// A cleared field says so, in the message and in the activity log
+$q('DROP TRIGGER IF EXISTS bulk_boom');
+foreach ([
+    ['client.php', ['bulk_edit_client_industry' => 1, 'client_ids' => [1, 2]], 'Cleared the industry for 2 clients', 'cleared the industry for 2 client'],
+    ['contact.php', ['bulk_edit_contact_phone' => 1, 'contact_ids' => [1, 2], 'bulk_phone' => ''], 'Cleared the phone number for 2 contacts', 'cleared the Phone Number for 2 contacts'],
+    ['asset.php', ['bulk_assign_asset_physical_location' => 1, 'asset_ids' => [1, 2], 'physical_location' => ''], 'Cleared the physical location of 2 assets', 'cleared the physical location of 2 assets'],
+] as [$h, $p, $msg, $log]) {
+    [$out, $alert] = $run($h, $p + ['clear_value' => 1]);
+    if ($alert === 'none') { echo substr($out, 0, 600), "\n"; }
+    $ok("clear says so: $msg [$alert]", str_contains((string) $alert, $msg));
+    $ok("and logs it: $log", (int) $one("SELECT COUNT(*) FROM logs WHERE log_description LIKE '%$log%'") > 0);
+}
+
 echo $fail === 0 ? "ALL OK\n" : "$fail FAILED\n";
 exit($fail ? 1 : 0);

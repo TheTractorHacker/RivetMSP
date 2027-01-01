@@ -258,11 +258,11 @@ if (isset($_POST['bulk_assign_asset_tags'])) {
 
         }
 
-        bulkAfter(fn() => logAction("Asset", "Bulk Edit", "$session_name added tags for $count assets", $client_id));
+        bulkAfter(fn() => logAction("Asset", "Bulk Edit", !$tags ? "$session_name cleared the tags for $count assets" : "$session_name added tags for $count assets", $client_id));
 
         bulkCommit();
 
-        flash_alert("Assigned tags for <strong>$count</strong> assets");
+        flash_alert(!$tags ? "Cleared the tags for <strong>$count</strong> assets" : "Assigned tags for <strong>$count</strong> assets");
     }
 
     redirect();
@@ -323,15 +323,15 @@ if (isset($_POST['bulk_assign_asset_location'])) {
             mysqli_query($mysqli,"UPDATE assets SET asset_location_id = $location_id WHERE asset_id = $asset_id AND asset_client_id = $client_id");
             $asset_count++;
 
-            bulkAfter(fn() => logAction("Asset", "Edit", "$session_name assigned asset $asset_name to location $location_name", $client_id, $asset_id));
+            bulkAfter(fn() => logAction("Asset", "Edit", $bulk_clear ? "$session_name cleared the location of asset $asset_name" : "$session_name assigned asset $asset_name to location $location_name", $client_id, $asset_id));
 
         } // End Assign Location Loop
 
-        bulkAfter(fn() => logAction("Asset", "Bulk Edit", "$session_name assigned $asset_count assets to location $location_name", $bulk_clear ? 0 : $location_client_id));
+        bulkAfter(fn() => logAction("Asset", "Bulk Edit", $bulk_clear ? "$session_name cleared the location of $asset_count assets" : "$session_name assigned $asset_count assets to location $location_name", $bulk_clear ? 0 : $location_client_id));
 
         bulkCommit();
 
-        flash_alert("You assigned <strong>$asset_count</strong> assets to location <strong>$location_name</strong>");
+        flash_alert($bulk_clear ? "Cleared the location of <strong>$asset_count</strong> assets" : "You assigned <strong>$asset_count</strong> assets to location <strong>$location_name</strong>");
     }
 
     redirect();
@@ -371,15 +371,15 @@ if (isset($_POST['bulk_assign_asset_physical_location'])) {
 
             mysqli_query($mysqli,"UPDATE assets SET asset_physical_location = '$physical_location' WHERE asset_id = $asset_id");
 
-            bulkAfter(fn() => logAction("Asset", "Edit", "$session_name set asset $asset_name to physical location $physical_location", $client_id, $asset_id));
+            bulkAfter(fn() => logAction("Asset", "Edit", $physical_location === '' ? "$session_name cleared the physical location of asset $asset_name" : "$session_name set asset $asset_name to physical location $physical_location", $client_id, $asset_id));
 
         } // End Assign Location Loop
 
-        bulkAfter(fn() => logAction("Asset", "Bulk Edit", "$session_name set $asset_count assets to physical location $physical_location", $client_id));
+        bulkAfter(fn() => logAction("Asset", "Bulk Edit", $physical_location === '' ? "$session_name cleared the physical location of $asset_count assets" : "$session_name set $asset_count assets to physical location $physical_location", $client_id));
 
         bulkCommit();
 
-        flash_alert("You moved <strong>$asset_count</strong> assets to location <strong>$physical_location</strong>");
+        flash_alert($physical_location === '' ? "Cleared the physical location of <strong>$asset_count</strong> assets" : "You moved <strong>$asset_count</strong> assets to location <strong>$physical_location</strong>");
     }
 
     redirect();
@@ -538,15 +538,15 @@ if (isset($_POST['bulk_assign_asset_contact'])) {
             mysqli_query($mysqli,"UPDATE assets SET asset_contact_id = $contact_id WHERE asset_id = $asset_id AND asset_client_id = $asset_client_id");
             $asset_count++;
 
-            bulkAfter(fn() => logAction("Asset", "Edit", "$session_name assigned asset $asset_name to contact $contact_name", $asset_client_id, $asset_id));
+            bulkAfter(fn() => logAction("Asset", "Edit", $bulk_clear ? "$session_name cleared the contact of asset $asset_name" : "$session_name assigned asset $asset_name to contact $contact_name", $asset_client_id, $asset_id));
 
         } // End Assign Contact Loop
 
-        bulkAfter(fn() => logAction("Asset", "Bulk Edit", "$session_name assigned $asset_count assets to contact $contact_name", $client_id));
+        bulkAfter(fn() => logAction("Asset", "Bulk Edit", $bulk_clear ? "$session_name cleared the contact of $asset_count assets" : "$session_name assigned $asset_count assets to contact $contact_name", $client_id));
 
         bulkCommit();
 
-        flash_alert("You assigned <strong>$asset_count</strong> assets to contact <strong>$contact_name</strong>");
+        flash_alert($bulk_clear ? "Cleared the contact of <strong>$asset_count</strong> assets" : "You assigned <strong>$asset_count</strong> assets to contact <strong>$contact_name</strong>");
     }
 
     redirect();
@@ -1735,13 +1735,13 @@ if (isset($_POST['bulk_edit_asset_interface_network'])) {
             $log_client_id = $client_id;
             $log_asset_name = $asset_name;
 
-            bulkAfter(fn() => logAction("Asset Interface", "Edit", "$session_name set network to $network_name for asset $asset_name", $client_id, $asset_id));
+            bulkAfter(fn() => logAction("Asset Interface", "Edit", $network_id === 0 ? "$session_name cleared the network for asset $asset_name" : "$session_name set network to $network_name for asset $asset_name", $client_id, $asset_id));
         }
 
-        bulkAfter(fn() => logAction("Asset Interface", "Bulk Edit", "$session_name set network to $network_name on $interface_count interfaces for asset $log_asset_name", $log_client_id));
+        bulkAfter(fn() => logAction("Asset Interface", "Bulk Edit", $network_id === 0 ? "$session_name cleared the network on $interface_count interfaces for asset $log_asset_name" : "$session_name set network to $network_name on $interface_count interfaces for asset $log_asset_name", $log_client_id));
         bulkCommit();
 
-        flash_alert("Network set to <strong>$network_name</strong> on <strong>$interface_count</strong> interfaces.");
+        flash_alert($network_id === 0 ? "Cleared the network on <strong>$interface_count</strong> interfaces." : "Network set to <strong>$network_name</strong> on <strong>$interface_count</strong> interfaces.");
     }
 
         redirect();
