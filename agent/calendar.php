@@ -478,6 +478,9 @@ while ($row = mysqli_fetch_assoc($sql)) {
                 if (!box.checked && i === -1) { hidden.push(box.dataset.src); }
                 try { localStorage.setItem(hiddenKey, JSON.stringify(hidden)); } catch (e) { /* remembering is a convenience */ }
                 applyHidden();
+            });
+        });
+        applyHidden();
         // prev/next chevrons are decorative <span role=img> inside labelled buttons
         calendarEl.querySelectorAll('.fc-icon[role="img"]').forEach(function (i) { i.setAttribute('aria-hidden', 'true'); i.removeAttribute('role'); });
     });
