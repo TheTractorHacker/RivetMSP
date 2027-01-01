@@ -414,18 +414,18 @@ $num_rows = mysqli_fetch_row(mysqli_query($mysqli, "SELECT FOUND_ROWS()"));
                                     <input class="form-check-input bulk-select" type="checkbox" name="invoice_ids[]" value="<?php echo $invoice_id ?>">
                                 </div>
                             </td>
-                            <td class="text-bold">
+                            <td class="text-nowrap text-bold">
                                 <a href="invoice.php?client_id=<?= $client_id ?>&invoice_id=<?= $invoice_id ?>">
                                 <?php echo "$invoice_prefix$invoice_number"; ?>
                                 </a>
                             </td>
-                            <td><?php echo $invoice_scope_display; ?></td>
+                            <td><span class="col-words-box"><?php echo $invoice_scope_display; ?></span></td>
                             <?php if (!$client_url) { ?>
-                            <td class="text-bold"><a href="invoices.php?client_id=<?php echo $client_id; ?>"><?php echo $client_name; ?></a></td>
+                            <td class="col-words text-bold"><a href="invoices.php?client_id=<?php echo $client_id; ?>"><?php echo $client_name; ?></a></td>
                             <?php } ?>
-                            <td class="text-bold text-end"><?php echo numfmt_format_currency($currency_format, $invoice_amount, $invoice_currency_code); ?></td>
-                            <td><?php echo $invoice_date; ?></td>
-                            <td class="<?php echo $overdue_color; ?>"><?php echo $invoice_due; ?></td>
+                            <td class="text-nowrap text-bold text-end"><?php echo numfmt_format_currency($currency_format, $invoice_amount, $invoice_currency_code); ?></td>
+                            <td class="text-nowrap"><?php echo $invoice_date; ?></td>
+                            <td class="text-nowrap <?php echo $overdue_color; ?>"><?php echo $invoice_due; ?></td>
                             <td><?php echo $category_name; ?></td>
                             <td>
                               <span class="p-2 badge badge-<?php echo $invoice_badge_color; ?>">

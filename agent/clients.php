@@ -294,8 +294,9 @@ $num_rows = mysqli_fetch_row(mysqli_query($mysqli, "SELECT FOUND_ROWS()"));
 
     <form id="bulkActions" action="post.php" method="post">
         <input type="hidden" name="csrf_token" value="<?php echo $_SESSION['csrf_token'] ?>">
+        <link rel="stylesheet" href="/css/itflow_clients.css">
         <div class="table-responsive">
-            <table class="table table-hover mb-0">
+            <table class="table table-hover mb-0 clients-table">
                 <thead class="<?php if ($num_rows[0] == 0) { echo "d-none"; } ?> bg-light">
                 <tr>
                     <td class="checkbox-column">
@@ -510,7 +511,7 @@ $num_rows = mysqli_fetch_row(mysqli_query($mysqli, "SELECT FOUND_ROWS()"));
                                 <input class="form-check-input bulk-select" type="checkbox" name="client_ids[]" value="<?php echo $client_id ?>">
                             </div>
                         </td>
-                        <td>
+                        <td class="cl-name">
                             <a href="client_overview.php?client_id=<?= $client_id ?>"
                                 class="text-dark text-decoration-none"
                                 data-bs-toggle="popover"
@@ -541,7 +542,7 @@ $num_rows = mysqli_fetch_row(mysqli_query($mysqli, "SELECT FOUND_ROWS()"));
                             <div class="ms-2 mt-1"><?php echo $client_tags_display; ?></div>
                             <?php } ?>
                         </td>
-                        <td>
+                        <td class="cl-contact">
                             <?php
                             if (empty($contact_name) && empty($contact_phone) && empty($contact_mobile) && empty($client_email)) {
                                 echo "-";
@@ -576,8 +577,8 @@ $num_rows = mysqli_fetch_row(mysqli_query($mysqli, "SELECT FOUND_ROWS()"));
                                 </div>
                             <?php } ?>
                         </td>
-                        <td><?php echo $location_address_display; ?></td>
-                        <td>
+                        <td class="cl-loc"><?php echo $location_address_display; ?></td>
+                        <td class="cl-sum">
                             <a href="#"
                                 data-bs-toggle="popover"
                                 data-bs-trigger="hover"
@@ -597,7 +598,7 @@ $num_rows = mysqli_fetch_row(mysqli_query($mysqli, "SELECT FOUND_ROWS()"));
                             </a>
                         </td>
                         <?php if ($leads_filter == 1) { ?>
-                        <td>
+                        <td class="cl-lead">
                             <?php if ($client_lead_status) { ?>
                                 <div><span class="badge text-bg-info"><?php echo $client_lead_status; ?></span></div>
                             <?php } ?>
@@ -615,7 +616,7 @@ $num_rows = mysqli_fetch_row(mysqli_query($mysqli, "SELECT FOUND_ROWS()"));
                         <?php } ?>
                         <!-- Show Billing if perms & if accounting module is enabled -->
                         <?php if ((lookupUserPermission("module_financial") >= 1) && $config_module_enable_accounting == 1) { ?>
-                            <td class="text-end">
+                            <td class="cl-bill text-end">
                                 <div class="d-flex justify-content-between">
                                     <span class="text-secondary">Balance</span>
                                     <span class="<?php echo $balance_text_color; ?>"><?php echo numfmt_format_currency($currency_format, $balance, $session_company_currency); ?></span>
@@ -643,7 +644,7 @@ $num_rows = mysqli_fetch_row(mysqli_query($mysqli, "SELECT FOUND_ROWS()"));
 
                         <!-- Actions -->
                         <?php if (lookupUserPermission("module_client") >= 2) { ?>
-                            <td>
+                            <td class="cl-act">
                                 <div class="dropdown dropstart text-center">
                                     <button class="btn btn-secondary btn-sm" type="button" data-bs-toggle="dropdown">
                                         <i class="fas fa-ellipsis-h"></i>

@@ -226,6 +226,7 @@ $sql_ticket_tags_filter = mysqli_query($mysqli, "SELECT * FROM tags WHERE tag_ty
 
 ?>
     <link rel="stylesheet" href="../css/ticket_view_filters.css">
+    <link rel="stylesheet" href="../css/itflow_tickets.css">
     <style>
         .popover {
             max-width: 600px;
@@ -596,6 +597,25 @@ $sql_ticket_tags_filter = mysqli_query($mysqli, "SELECT * FROM tags WHERE tag_ty
                     $_st = $ticket_filters['status'];
                     $_st_badge = $_st['mode'] === 'specific' ? (string) count($_st['ids']) : ['open' => 'Open', 'closed' => 'Closed', 'all' => 'All'][$_st['mode']];
                     ?>
+                    <div class="col-auto mb-2 tf-search" style="width:220px;">
+                        <div class="input-group">
+                            <input type="search" class="form-control" name="q" value="<?php if (isset($q)) { echo stripslashes(nullable_htmlentities($q)); } ?>" placeholder="Search tickets...">
+                            <div class="input-group-append">
+                                <button class="btn btn-primary"><i class="fa fa-search"></i></button>
+                            </div>
+                        </div>
+                    </div>
+                    <?php
+                    // On a phone every filter sits behind this one button (css/itflow_tickets.css); it counts what is narrowing the list.
+                    $_phone_count = count(array_filter([$ticket_filters['board'], $ticket_filters['category'], $ticket_filters['priority'], $ticket_filters['assigned'],
+                        $ticket_filters['tags'], $ticket_filters['onsite'], $ticket_filters['overdue'], $ticket_filters['due_today'],
+                        $ticket_filters['status']['mode'] !== 'open', !$date_range->isAllTime(), $ticket_project_filter_id !== '']));
+                    ?>
+                    <div class="col-auto mb-2 tf-phone">
+                        <button class="btn btn-outline-secondary" type="button" id="ticketPhoneFilters" aria-expanded="false" aria-controls="ticketMainCol">
+                            <i class="fas fa-fw fa-filter me-1" aria-hidden="true"></i>Filters<?= $_phone_count ? ' <span class="badge bg-primary text-white rounded-pill ms-1">' . $_phone_count . '</span>' : '' ?>
+                        </button>
+                    </div>
                     <div class="col-auto mb-2">
                         <?php ticketFilterDropdownOpen('tvfBoard', 'Board', $_badge($ticket_filters['board'])); ?>
                             <?php ticketFilterGroup('tvq', 'board[]', 'Board', $_fo['board'], $_sel($ticket_filters['board'])); ?>
@@ -625,33 +645,12 @@ $sql_ticket_tags_filter = mysqli_query($mysqli, "SELECT * FROM tags WHERE tag_ty
                         <?php ticketFilterDropdownClose(); ?>
                     </div>
                     <div class="col-auto mb-2">
+                        <?php ticketFilterDropdownOpen('tvfAssigned', 'Assigned to', $_badge($ticket_filters['assigned'])); ?>
+                            <?php ticketFilterGroup('tvq', 'assigned[]', 'Assigned to', $_fo['assigned'], $_sel($ticket_filters['assigned'])); ?>
+                        <?php ticketFilterDropdownClose(); ?>
+                    </div>
+                    <div class="col-auto mb-2">
                         <?php dateRangePickerField($date_range, 'canned_date', ['id' => 'ticketDateRange']); ?>
-                    </div>
-                    <div class="col-auto mb-2">
-                        <select class="form-control select2 auto-submit-select" name="datefield" data-placeholder="Date field" style="width:170px;" aria-label="Date field the range applies to">
-                            <?php foreach (ticketDateFields() as $_df_key => $_df) { ?>
-                                <option value="<?= $_df_key ?>" <?= $datefield === $_df_key ? 'selected' : '' ?>><?= nullable_htmlentities($_df['label']) ?></option>
-                            <?php } ?>
-                        </select>
-                    </div>
-                    <div class="col-auto mb-2" style="width:220px;">
-                        <div class="input-group">
-                            <input type="search" class="form-control" name="q" value="<?php if (isset($q)) { echo stripslashes(nullable_htmlentities($q)); } ?>" placeholder="Search tickets...">
-                            <div class="input-group-append">
-                                <button class="btn btn-primary"><i class="fa fa-search"></i></button>
-                            </div>
-                        </div>
-                    </div>
-                    <div class="col-auto mb-2">
-                        <select class="form-control select2 auto-submit-select" name="tags[]" data-placeholder="Tags Filter" multiple style="width:160px;">
-                            <?php
-                            while ($row = mysqli_fetch_assoc($sql_ticket_tags_filter)) {
-                                $tag_id = intval($row['tag_id']);
-                                $tag_name = nullable_htmlentities($row['tag_name']);
-                            ?>
-                                <option value="<?php echo $tag_id; ?>" <?php if (in_array($tag_id, $ticket_tag_filter)) { echo "selected"; } ?>><?php echo $tag_name; ?></option>
-                            <?php } ?>
-                        </select>
                     </div>
                     <div class="col-auto mb-2">
                         <a href="?<?= $client_url ?>" class="btn btn-outline-secondary"><i class="fas fa-undo me-1"></i>Reset Filters</a>
@@ -738,12 +737,31 @@ $sql_ticket_tags_filter = mysqli_query($mysqli, "SELECT * FROM tags WHERE tag_ty
                 </div>
 
                 <div
-                    class="collapse mt-3 <?= ($ticket_filters['assigned'] || $ticket_filters['onsite'] || $ticket_filters['overdue'] || $ticket_filters['due_today'] || $ticket_project_filter_id) ? 'show' : '' ?>"
+                    class="collapse mt-3 <?= ($ticket_tag_filter || $datefield !== ticketDateFieldFromRequest([]) || $ticket_filters['onsite'] || $ticket_filters['overdue'] || $ticket_filters['due_today'] || $ticket_project_filter_id) ? 'show' : '' ?>"
                     id="advancedFilter"
                 >
                     <div class="row">
                         <div class="col-md-4">
-                            <?php ticketFilterGroup('tvq', 'assigned[]', 'Assigned to', $_fo['assigned'], $_sel($ticket_filters['assigned'])); ?>
+                            <div class="form-group">
+                                <label>Date range applies to</label>
+                        <select class="form-control select2 auto-submit-select" name="datefield" data-placeholder="Date field" aria-label="Date field the range applies to">
+                            <?php foreach (ticketDateFields() as $_df_key => $_df) { ?>
+                                <option value="<?= $_df_key ?>" <?= $datefield === $_df_key ? 'selected' : '' ?>><?= nullable_htmlentities($_df['label']) ?></option>
+                            <?php } ?>
+                        </select>
+                            </div>
+                            <div class="form-group">
+                                <label>Tags</label>
+                        <select class="form-control select2 auto-submit-select" name="tags[]" data-placeholder="Any" multiple>
+                            <?php
+                            while ($row = mysqli_fetch_assoc($sql_ticket_tags_filter)) {
+                                $tag_id = intval($row['tag_id']);
+                                $tag_name = nullable_htmlentities($row['tag_name']);
+                            ?>
+                                <option value="<?php echo $tag_id; ?>" <?php if (in_array($tag_id, $ticket_tag_filter)) { echo "selected"; } ?>><?php echo $tag_name; ?></option>
+                            <?php } ?>
+                        </select>
+                            </div>
                         </div>
                         <div class="col-md-2">
                             <?php ticketFilterGroup('tvq', 'onsite[]', 'On-site / remote', $_fo['onsite'], $ticket_filters['onsite']); ?>
@@ -808,6 +826,14 @@ if (isset($_GET["view"])) {
 
 <script nonce="<?= htmlspecialchars($csp_nonce ?? '') ?>">
 // Saved views panel beside the list (from 992px): shown or hidden with the button, remembered per browser. Below that the panel's own Show button rules.
+// Phone: the one "Filters" button shows and hides the stat cards, the saved views and the filter buttons.
+(function () {
+    var btn = document.getElementById('ticketPhoneFilters'), main = document.getElementById('ticketMainCol');
+    if (!btn || !main) return;
+    btn.addEventListener('click', function () {
+        btn.setAttribute('aria-expanded', main.classList.toggle('tf-open') ? 'true' : 'false');
+    });
+})();
 (function () {
     var btn = document.getElementById('ticketRailToggle'), rail = document.getElementById('ticketViewsRail'), main = document.getElementById('ticketMainCol');
     if (!btn || !rail || !main) return;

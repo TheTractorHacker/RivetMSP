@@ -79,7 +79,7 @@ if (!empty($report_export_csv)) {
     <div class="card-body p-0">
         <form class="p-3">
             <select class="form-control auto-submit-select" name="year" aria-label="Year">
-                <?php while ($row = mysqli_fetch_assoc($sql_payment_years)) {
+                <?php foreach (reportYearRows($sql_payment_years, 'payment_year', $year) as $row) {
                     $payment_year = intval($row['payment_year']); ?>
                     <option <?php if ($year == $payment_year) { ?> selected <?php } ?>><?php echo $payment_year; ?></option>
                 <?php } ?>

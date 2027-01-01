@@ -62,7 +62,7 @@ while ($row = mysqli_fetch_assoc($sql_tickets)) {
                 <div class="col-auto">
                     <select class="form-control auto-submit-select" name="year" aria-label="Year">
                         <?php
-                        while ($row = mysqli_fetch_assoc($sql_charge_years)) {
+                        foreach (reportYearRows($sql_charge_years, 'charge_year', $year) as $row) {
                             $charge_year = intval($row['charge_year']); ?>
                             <option <?php if ($year == $charge_year) { ?> selected <?php } ?> value="<?= $charge_year ?>"><?= $charge_year ?></option>
                         <?php } ?>

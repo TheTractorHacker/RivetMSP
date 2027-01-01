@@ -220,15 +220,15 @@ if ($balance > 0) {
                 <table class="table table-sm table-borderless align-middle">
                     <tr>
                         <th>Invoice #:</th>
-                        <td class="text-end"><?php echo "$invoice_prefix$invoice_number"; ?></td>
+                        <td class="text-nowrap text-end"><?php echo "$invoice_prefix$invoice_number"; ?></td>
                     </tr>
                     <tr>
                         <th>Date:</th>
-                        <td class="text-end"><?php echo $invoice_date; ?></td>
+                        <td class="text-nowrap text-end"><?php echo $invoice_date; ?></td>
                     </tr>
                     <tr>
                         <th>Due:</th>
-                        <td class="text-end"><?php echo $invoice_due; ?></td>
+                        <td class="text-nowrap text-end"><?php echo $invoice_due; ?></td>
                     </tr>
                 </table>
             </div>
@@ -284,9 +284,9 @@ if ($balance > 0) {
                                     <td><?php echo $item_name; ?></td>
                                     <td><?php echo nl2br($item_description); ?></td>
                                     <td class="text-center"><?php echo $item_quantity; ?></td>
-                                    <td class="text-end"><?php echo numfmt_format_currency($currency_format, $item_price, $invoice_currency_code); ?></td>
-                                    <td class="text-end"><?php echo numfmt_format_currency($currency_format, $item_tax, $invoice_currency_code); ?></td>
-                                    <td class="text-end"><?php echo numfmt_format_currency($currency_format, $item_total, $invoice_currency_code); ?></td>
+                                    <td class="text-nowrap text-end"><?php echo numfmt_format_currency($currency_format, $item_price, $invoice_currency_code); ?></td>
+                                    <td class="text-nowrap text-end"><?php echo numfmt_format_currency($currency_format, $item_tax, $invoice_currency_code); ?></td>
+                                    <td class="text-nowrap text-end"><?php echo numfmt_format_currency($currency_format, $item_total, $invoice_currency_code); ?></td>
                                 </tr>
 
                             <?php } ?>
@@ -313,14 +313,14 @@ if ($balance > 0) {
                     <tbody>
                     <tr>
                         <td>Subtotal:</td>
-                        <td class="text-end"><?php echo numfmt_format_currency($currency_format, $sub_total, $invoice_currency_code); ?></td>
+                        <td class="text-nowrap text-end"><?php echo numfmt_format_currency($currency_format, $sub_total, $invoice_currency_code); ?></td>
                     </tr>
                     <?php
                     if ($invoice_discount > 0) {
                         ?>
                         <tr>
                             <td>Discount:</td>
-                            <td class="text-end">-<?php echo numfmt_format_currency($currency_format, $invoice_discount, $invoice_currency_code); ?></td>
+                            <td class="text-nowrap text-end">-<?php echo numfmt_format_currency($currency_format, $invoice_discount, $invoice_currency_code); ?></td>
                         </tr>
                     <?php
                     }
@@ -328,24 +328,24 @@ if ($balance > 0) {
                     <?php if ($total_tax > 0) { ?>
                         <tr>
                             <td>Tax:</td>
-                            <td class="text-end"><?php echo numfmt_format_currency($currency_format, $total_tax, $invoice_currency_code); ?></td>
+                            <td class="text-nowrap text-end"><?php echo numfmt_format_currency($currency_format, $total_tax, $invoice_currency_code); ?></td>
                         </tr>
                     <?php } ?>
                     <tr>
                         <td>Total:</td>
-                        <td class="text-end"><?php echo numfmt_format_currency($currency_format, $invoice_amount, $invoice_currency_code); ?></td>
+                        <td class="text-nowrap text-end"><?php echo numfmt_format_currency($currency_format, $invoice_amount, $invoice_currency_code); ?></td>
                     </tr>
                     <?php if ($amount_paid > 0) { ?>
                         <tr>
                             <td><div class="text-success">Paid:</div></td>
-                            <td class="text-end text-success"><?php echo numfmt_format_currency($currency_format, $amount_paid, $invoice_currency_code); ?></td>
+                            <td class="text-nowrap text-end text-success"><?php echo numfmt_format_currency($currency_format, $amount_paid, $invoice_currency_code); ?></td>
                         </tr>
                     <?php
                     }
                     ?>
                     <tr class="h5 text-bold">
                         <td>Balance:</td>
-                        <td class="text-end"><?php echo numfmt_format_currency($currency_format, $balance, $invoice_currency_code); ?></td>
+                        <td class="text-nowrap text-end"><?php echo numfmt_format_currency($currency_format, $balance, $invoice_currency_code); ?></td>
                     </tr>
 
                     </tbody>
@@ -402,10 +402,10 @@ if ($current_invoices_count > 0) { ?>
                 ?>
 
                 <tr <?php if ($_GET['invoice_id'] == $invoice_id) { echo "class='table-primary'"; } ?>>
-                    <th class="text-center"><a href="guest_view_invoice.php?invoice_id=<?php echo $invoice_id; ?>&url_key=<?php echo $invoice_url_key; ?>"><?php echo "$invoice_prefix$invoice_number"; ?></a></th>
-                    <td><?php echo $invoice_date; ?></td>
-                    <td><?php echo $invoice_due; ?> (Due in <?php echo $days; ?> Days)</td>
-                    <td class="text-end text-bold"><?php echo numfmt_format_currency($currency_format, $invoice_amount, $invoice_currency_code); ?></td>
+                    <th class="text-nowrap text-center"><a href="guest_view_invoice.php?invoice_id=<?php echo $invoice_id; ?>&url_key=<?php echo $invoice_url_key; ?>"><?php echo "$invoice_prefix$invoice_number"; ?></a></th>
+                    <td class="text-nowrap"><?php echo $invoice_date; ?></td>
+                    <td><span class="text-nowrap"><?php echo $invoice_due; ?></span> (Due in <?php echo $days; ?> Days)</td>
+                    <td class="text-nowrap text-end text-bold"><?php echo numfmt_format_currency($currency_format, $invoice_amount, $invoice_currency_code); ?></td>
                 </tr>
 
             <?php } ?>
@@ -464,10 +464,10 @@ if ($outstanding_invoices_count > 0) { ?>
                 ?>
 
                 <tr <?php if ($_GET['invoice_id'] == $invoice_id) { echo "class='table-primary'"; } ?>>
-                    <th class="text-center"><a href="guest_view_invoice.php?invoice_id=<?php echo $invoice_id; ?>&url_key=<?php echo $invoice_url_key; ?>"><?php echo "$invoice_prefix$invoice_number"; ?></a></th>
-                    <td><?php echo $invoice_date; ?></td>
-                    <td class="text-danger"><?php echo $invoice_due; ?> (Over Due by <?php echo $days; ?> Days)</td>
-                    <td class="text-end text-bold"><?php echo numfmt_format_currency($currency_format, $invoice_amount, $invoice_currency_code); ?></td>
+                    <th class="text-nowrap text-center"><a href="guest_view_invoice.php?invoice_id=<?php echo $invoice_id; ?>&url_key=<?php echo $invoice_url_key; ?>"><?php echo "$invoice_prefix$invoice_number"; ?></a></th>
+                    <td class="text-nowrap"><?php echo $invoice_date; ?></td>
+                    <td class="text-danger"><span class="text-nowrap"><?php echo $invoice_due; ?></span> (Over Due by <?php echo $days; ?> Days)</td>
+                    <td class="text-nowrap text-end text-bold"><?php echo numfmt_format_currency($currency_format, $invoice_amount, $invoice_currency_code); ?></td>
                 </tr>
 
                 <?php

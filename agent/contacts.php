@@ -34,6 +34,8 @@ if (isset($_GET['client_id'])) {
     }
 }
 
+require_once '../includes/list_ui.php';   // rivet_status_badge_vars(): soft tint for the record chips
+
 // The per-row record counts belong to other modules: show them only to roles that hold the module.
 $perm_support_count = (int) lookupUserPermission('module_support');
 $perm_credential_count = (int) lookupUserPermission('module_credential');
@@ -91,6 +93,8 @@ $sql = mysqli_query($mysqli, "SELECT SQL_CALC_FOUND_ROWS contacts.*, clients.*, 
 $num_rows = mysqli_fetch_row(mysqli_query($mysqli, "SELECT FOUND_ROWS()"));
 
 ?>
+
+<link rel="stylesheet" href="/css/itflow_contacts.css">
 
 <div class="card card-dark">
     <div class="card-header py-2">
@@ -296,7 +300,7 @@ $num_rows = mysqli_fetch_row(mysqli_query($mysqli, "SELECT FOUND_ROWS()"));
             <input type="hidden" name="csrf_token" value="<?php echo $_SESSION['csrf_token'] ?>">
 
             <div class="table-responsive">
-                <table class="table border">
+                <table class="table border contacts-table">
                     <thead class="thead-light <?php if (!$num_rows[0]) { echo "d-none"; } ?>">
                     <tr>
                         <td class="bg-light checkbox-column">
@@ -416,7 +420,7 @@ $num_rows = mysqli_fetch_row(mysqli_query($mysqli, "SELECT FOUND_ROWS()"));
                         $row = $perm_support_count >= 1 ? mysqli_fetch_assoc(mysqli_query($mysqli, "SELECT COUNT('asset_id') AS num FROM assets WHERE asset_contact_id = $contact_id AND asset_archived_at IS NULL")) : ['num' => 0];
                         $asset_count = $row['num'];
                         if ($asset_count) {
-                            $asset_count_display = "<a href='contact_details.php?client_id=$client_id&contact_id=$contact_id#assets' class='me-2 mb-1 badge rounded-pill text-bg-primary p-2' title='Assets ($asset_count)'><i class='fas fa-fw fa-desktop me-2'></i>$asset_count</a>";
+                            $asset_count_display = "<a href='contact_details.php?client_id=$client_id&contact_id=$contact_id#assets' class='status-badge me-1 mb-1 text-decoration-none' style='" . rivet_status_badge_vars('#2563eb') . "' title='Assets ($asset_count)'><i class='fas fa-fw fa-desktop me-1'></i>$asset_count <span class='fw-normal'>" . ($asset_count == 1 ? 'Asset' : 'Assets') . "</span></a>";
                         } else {
                             $asset_count_display = '';
                         }
@@ -425,7 +429,7 @@ $num_rows = mysqli_fetch_row(mysqli_query($mysqli, "SELECT FOUND_ROWS()"));
                         $row = $perm_credential_count >= 1 ? mysqli_fetch_assoc(mysqli_query($mysqli, "SELECT COUNT('credential_id') AS num FROM credentials WHERE credential_contact_id = $contact_id AND credential_archived_at IS NULL")) : ['num' => 0];
                         $credential_count = $row['num'];
                         if ($credential_count) {
-                            $credential_count_display = "<a href='contact_details.php?client_id=$client_id&contact_id=$contact_id#credentials' class='me-2 mb-1 badge rounded-pill text-bg-warning p-2' title='Credentials ($credential_count)'><i class='fas fa-fw fa-key me-2'></i>$credential_count</a>";
+                            $credential_count_display = "<a href='contact_details.php?client_id=$client_id&contact_id=$contact_id#credentials' class='status-badge me-1 mb-1 text-decoration-none' style='" . rivet_status_badge_vars('#d97706') . "' title='Credentials ($credential_count)'><i class='fas fa-fw fa-key me-1'></i>$credential_count <span class='fw-normal'>" . ($credential_count == 1 ? 'Credential' : 'Credentials') . "</span></a>";
                         } else {
                             $credential_count_display = '';
                         }
@@ -434,7 +438,7 @@ $num_rows = mysqli_fetch_row(mysqli_query($mysqli, "SELECT FOUND_ROWS()"));
                         $row = $perm_support_count >= 1 ? mysqli_fetch_assoc(mysqli_query($mysqli, "SELECT COUNT('software_id') AS num FROM software, software_contacts WHERE software.software_id = software_contacts.software_id AND software_contacts.contact_id = $contact_id AND software_archived_at IS NULL")) : ['num' => 0];
                         $software_count = $row['num'];
                         if ($software_count) {
-                            $software_count_display = "<a href='contact_details.php?client_id=$client_id&contact_id=$contact_id#software' class='me-2 mb-1 badge rounded-pill text-bg-info p-2' title='Licenses ($software_count)'><i class='fas fa-fw fa-cube me-2'></i>$software_count</a>";
+                            $software_count_display = "<a href='contact_details.php?client_id=$client_id&contact_id=$contact_id#software' class='status-badge me-1 mb-1 text-decoration-none' style='" . rivet_status_badge_vars('#0891b2') . "' title='Licenses ($software_count)'><i class='fas fa-fw fa-cube me-1'></i>$software_count <span class='fw-normal'>" . ($software_count == 1 ? 'License' : 'Licenses') . "</span></a>";
                         } else {
                             $software_count_display = '';
                         }
@@ -443,7 +447,7 @@ $num_rows = mysqli_fetch_row(mysqli_query($mysqli, "SELECT FOUND_ROWS()"));
                         $row = $perm_support_count >= 1 ? mysqli_fetch_assoc(mysqli_query($mysqli, "SELECT COUNT('ticket_id') AS num FROM tickets WHERE ticket_contact_id = $contact_id AND ticket_archived_at IS NULL")) : ['num' => 0];
                         $ticket_count = $row['num'];
                         if ($ticket_count) {
-                            $ticket_count_display = "<a href='contact_details.php?client_id=$client_id&contact_id=$contact_id#tickets' class='me-2 mb-1 badge rounded-pill text-bg-danger p-2' title='Tickets ($ticket_count)'><i class='fas fa-fw fa-life-ring me-2'></i>$ticket_count</a>";
+                            $ticket_count_display = "<a href='contact_details.php?client_id=$client_id&contact_id=$contact_id#tickets' class='status-badge me-1 mb-1 text-decoration-none' style='" . rivet_status_badge_vars('#64748b') . "' title='Tickets ($ticket_count)'><i class='fas fa-fw fa-life-ring me-1'></i>$ticket_count <span class='fw-normal'>" . ($ticket_count == 1 ? 'Ticket' : 'Tickets') . "</span></a>";
                         } else {
                             $ticket_count_display = '';
                         }
@@ -477,7 +481,7 @@ $num_rows = mysqli_fetch_row(mysqli_query($mysqli, "SELECT FOUND_ROWS()"));
                                     <input class="form-check-input bulk-select" type="checkbox" name="contact_ids[]" value="<?php echo $contact_id ?>">
                                 </div>
                             </td>
-                            <td>
+                            <td class="c-name">
                                 <a class="text-dark" href="contact_details.php?client_id=<?php echo $client_id; ?>&contact_id=<?php echo $contact_id; ?>">
                                     <div class="media">
                                         <?php if ($contact_photo) { ?>
@@ -506,16 +510,16 @@ $num_rows = mysqli_fetch_row(mysqli_query($mysqli, "SELECT FOUND_ROWS()"));
                                 </a>
 
                             </td>
-                            <td><?php echo $contact_department; ?></td>
-                            <td><?php echo $contact_info_display; ?></td>
-                            <td><?php echo $location_name_display; ?></td>
-                            <td>
+                            <td class="c-group<?= trim(strip_tags((string) $contact_department)) === '-' ? ' c-empty' : '' ?>"><?php echo $contact_department; ?></td>
+                            <td class="contact-info-cell c-info"><?php echo $contact_info_display; ?></td>
+                            <td class="c-loc<?= trim(strip_tags((string) $location_name_display)) === '-' || trim(strip_tags((string) $location_name_display)) === 'N/A' ? ' c-empty' : '' ?>"><?php echo $location_name_display; ?></td>
+                            <td class="c-rec">
                                 <?php echo "$asset_count_display$credential_count_display$software_count_display$ticket_count_display"; ?>
                             </td>
                             <?php if (!$client_url) { ?>
-                            <td><a href="contacts.php?client_id=<?php echo $client_id; ?>"><?php echo $client_name; ?></a></td>
+                            <td class="c-dept"><a href="contacts.php?client_id=<?php echo $client_id; ?>"><?php echo $client_name; ?></a></td>
                             <?php } ?>
-                            <td>
+                            <td class="c-act">
                                 <div class="dropdown dropleft text-center">
                                     <button class="btn btn-secondary btn-sm" type="button" data-bs-toggle="dropdown" data-boundary="window">
                                         <i class="fas fa-ellipsis-h"></i>

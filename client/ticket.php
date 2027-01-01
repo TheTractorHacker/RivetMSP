@@ -269,17 +269,21 @@ if (isset($_GET['id']) && intval($_GET['id'])) {
         <?php } elseif (empty($ticket_resolved_at)) { ?>
             <!-- Reply -->
 
-            <form action="post.php" enctype="multipart/form-data" method="post">
-                <input type="hidden" name="csrf_token" value="<?= $_SESSION['csrf_token'] ?>">
-                <input type="hidden" name="ticket_id" value="<?php echo $ticket_id ?>">
-                <div class="form-group">
-                    <textarea class="form-control tinymce" name="comment" placeholder="Add a comment..." aria-label="Your reply"></textarea>
-                </div>
-                <div class="form-group">
-                    <input type="file" class="form-control-file" name="file[]" multiple id="fileInput" accept=".jpg, .jpeg, .gif, .png, .webp, .pdf, .txt, .md, .doc, .docx, .odt, .csv, .xls, .xlsx, .ods, .pptx, .odp, .zip, .tar, .gz, .xml, .msg, .json, .wav, .mp3, .ogg, .mov, .mp4, .av1, .ovpn">
-                </div>
-                <button type="submit" class="btn btn-primary" name="add_ticket_comment">Reply</button>
-            </form>
+            <!-- Folded, so the conversation (newest first) starts right under the ticket -->
+            <details class="portal-reply mb-3">
+                <summary class="btn btn-primary mb-2"><i class="fas fa-fw fa-reply me-1"></i> Write a reply</summary>
+                <form action="post.php" enctype="multipart/form-data" method="post">
+                    <input type="hidden" name="csrf_token" value="<?= $_SESSION['csrf_token'] ?>">
+                    <input type="hidden" name="ticket_id" value="<?php echo $ticket_id ?>">
+                    <div class="form-group">
+                        <textarea class="form-control tinymce" name="comment" placeholder="Add a comment..." aria-label="Your reply"></textarea>
+                    </div>
+                    <div class="form-group">
+                        <input type="file" class="form-control-file" name="file[]" multiple id="fileInput" accept=".jpg, .jpeg, .gif, .png, .webp, .pdf, .txt, .md, .doc, .docx, .odt, .csv, .xls, .xlsx, .ods, .pptx, .odp, .zip, .tar, .gz, .xml, .msg, .json, .wav, .mp3, .ogg, .mov, .mp4, .av1, .ovpn">
+                    </div>
+                    <button type="submit" class="btn btn-primary" name="add_ticket_comment">Reply</button>
+                </form>
+            </details>
 
         <?php } elseif (empty($ticket_closed_at)) { ?>
             <!-- Re-open -->
@@ -339,8 +343,8 @@ if (isset($_GET['id']) && intval($_GET['id'])) {
         while ($row = mysqli_fetch_assoc($sql)) {
             $ticket_reply_id = intval($row['ticket_reply_id']);
             $ticket_reply = $purifier->purify($row['ticket_reply']);
-            $ticket_reply_created_at = nullable_htmlentities($row['ticket_reply_created_at']);
-            $ticket_reply_updated_at = nullable_htmlentities($row['ticket_reply_updated_at']);
+            $ticket_reply_created_at = nullable_htmlentities(date("$config_date_format $config_time_format", strtotime($row['ticket_reply_created_at'])));
+            $ticket_reply_updated_at = $row['ticket_reply_updated_at'] ? nullable_htmlentities(date("$config_date_format $config_time_format", strtotime($row['ticket_reply_updated_at']))) : '';
             $ticket_reply_by = intval($row['ticket_reply_by']);
             $ticket_reply_type = $row['ticket_reply_type'];
 

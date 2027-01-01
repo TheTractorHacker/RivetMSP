@@ -131,7 +131,23 @@ if ($total_found_rows > 5) {
 }
 
 if ($total_found_rows == 0) {
-    echo "<center class='my-3'><i class='far fa-fw fa-6x fa-meh-rolling-eyes text-secondary'></i><h3 class='text-secondary mt-3'>No Results</h3></center>";
+    // One calm empty state for every filtered list (same as RivetIT).
+    // "No results match your filters" is only honest when a filter or search is actually applied.
+    $empty_filter_applied = false;
+    foreach ($_GET as $empty_k => $empty_v) {
+        if (in_array($empty_k, ['page', 'sort', 'order', 'client_id', 'tab', 'type', 'canned_date', 'dtf', 'dtt'], true)) { continue; }
+        if (is_array($empty_v) ? !empty(array_filter($empty_v, static fn ($x) => is_string($x) && $x !== '')) : trim((string) $empty_v) !== '') { $empty_filter_applied = true; break; }
+    }
+    echo "<div class='text-center text-muted py-5'>"
+       . "<i class='far fa-folder-open fa-2x d-block mb-3 opacity-50'></i>"
+       . "<p class='mb-0'>" . ($empty_filter_applied ? "No results match your filters." : "Nothing here yet.") . "</p>";
+    if (!empty($empty_state_extra)) {
+        echo $empty_state_extra;   // a page can say WHICH filters empty the list and offer the way out (already escaped HTML)
+    } elseif ($empty_filter_applied) {
+        $empty_keep = array_intersect_key($_GET, array_flip(['client_id', 'tab', 'type']));
+        echo "<p class='mt-3 mb-0'><a class='btn btn-sm btn-outline-secondary text-decoration-none' href='?" . htmlspecialchars(http_build_query($empty_keep), ENT_QUOTES) . "'><i class='fas fa-times me-1' aria-hidden='true'></i>Clear filters</a></p>";
+    }
+    echo "</div>";
 }
 
 ?>

@@ -34,6 +34,8 @@ if (isset($_GET['client_id'])) {
     }
 }
 
+require_once '../includes/list_ui.php';   // rivet_status_badge(): the soft status pill
+
 // Perms
 enforceUserPermission('module_support');
 
@@ -873,11 +875,7 @@ $can_rmm_remote_connect = lookupUserPermission('module_rmm_remote_connect') >= 1
                                 <div><small><?php echo $asset_physical_location_display; ?></small></div>
                             </td>
                             <td data-label="Status">
-                                <?php if ($asset_status_color) { ?>
-                                    <span class="badge rounded-pill <?php echo tagTextClass($asset_status_color); ?> p-2" style="background-color: <?php echo $asset_status_color; ?>;"><?php echo $asset_status; ?></span>
-                                <?php } else { ?>
-                                    <span class="badge rounded-pill text-bg-secondary p-2"><?php echo $asset_status; ?></span>
-                                <?php } ?>
+                                <?= $asset_status !== '' ? rivet_status_badge($asset_status, $asset_status_color) : '<span class="text-secondary">-</span>' ?>
                             </td>
                             <?php if (!$client_url) { ?>
                             <td data-label="Client"><a href="assets.php?client_id=<?php echo $client_id; ?>"><?php echo $client_name; ?></a></td>

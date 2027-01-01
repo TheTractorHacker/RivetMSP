@@ -15,6 +15,26 @@ This file documents all notable changes made to ITFlow.
 
 - Bulk actions check their target before writing: a blank choice or field, a missing or inaccessible target, or an empty e-mail or reply now changes and sends nothing. Clearing a field takes the new "Clear this field on the selected items" tick.
 - A bulk action is applied to every selected record or to none; if some cannot take the chosen value, nothing changes and the message names them.
+- **Phones:** the ticket list starts on the first screen (one card per ticket; saved views, counts and filters sit behind "Filters"), and the contacts list is one card per person instead of a table cut off at the side.
+- **Dark mode:** the text editor now follows the theme instead of staying a white box (same script as RivetIT).
+- **Sign-in page:** buttons and focus rings use the company's accent colour instead of the default teal.
+- **Ticket on a phone:** the reply box opens from a "Reply or add a note" button, the contact (with Call and Email) and a link to time, tasks and details are at the top, and the two SLA meters sit side by side.
+- **Status pills:** asset status uses the same soft pill as RivetIT, and the record counts on Contacts say what they count.
+- **Account menu:** compact, with the avatar beside the name.
+- **Ticket filters:** search comes first and "Assigned to" is in the filter row; the date field and tags moved under "More filters"; the grey box around the filters is gone.
+- **Calendar:** rounded toolbar, today marked with a blue dot, tinted event chips, and check boxes to show or hide each calendar (remembered in this browser).
+- **Ticket timer:** the button says "Start" or "Pause" instead of showing an icon only.
+- **File upload:** file fields are a drop zone that lists the accepted types and the server size limit.
+- **Asset page:** the name and the Edit, New, Link and Manage buttons are in one title card, and the facts are a labelled "Details" list.
+- **Ticket tasks in dark mode:** task names were dark text on a dark card; they follow the theme now.
+- **Reports in a new year:** the year box now always holds the year being shown. With no data yet for the new year it showed last year over this year's figures.
+- **Reports on a phone:** the money figures get the full width, so a large amount no longer runs under its icon.
+- **Empty lists:** a calm message that says whether filters are hiding things, with "Clear filters"; on Tickets, "Show all open tickets" and "Include closed".
+- **Client portal:** the "Welcome back" card is on the home page only, and smaller on a phone.
+- Amounts, dates and invoice or quote numbers no longer break in the middle on invoice, quote and recurring invoice pages, in the client portal lists and on the pages customers open from e-mail. Client names in those lists wrap between words.
+- On a phone, the Clients list and the client portal's Invoices, Quotes and Assets lists stack each row instead of running off the side of the screen.
+- Client portal ticket page: the reply box is folded behind "Write a reply", so the conversation is no longer pushed down the page.
+- Client portal ticket replies show the date as "Jan 01, 2027 5:47 AM". The "no access" page names the area instead of an internal module name. Accept and Decline on a quote sit side by side.
 
 ## [26.10.56] - 2027-01-01
 

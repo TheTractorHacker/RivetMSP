@@ -67,6 +67,7 @@
 
 <!--- TinyMCE -->
 <script src="/plugins/tinymce/tinymce.min.js" referrerpolicy="origin"></script>
+<script src="/js/tinymce_theme.js"></script>
 
 <script nonce="<?= htmlspecialchars($csp_nonce ?? '') ?>">
     
