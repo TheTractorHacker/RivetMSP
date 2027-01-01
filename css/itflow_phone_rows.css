@@ -1,0 +1,10 @@
+/* Client portal lists (client/invoices.php, quotes.php, assets.php). Loaded only there. On a phone each row is a block and each value carries
+   its column's name (data-label), so nothing runs off the side of the screen. */
+@media (max-width: 767.98px) {
+  .phone-rows, .phone-rows > tbody { display: block; width: 100%; min-width: 0; }
+  .phone-rows > thead { display: none; }
+  .card .table.phone-rows > tbody > tr { display: block; padding: .75rem 1rem; border-bottom: 1px solid var(--tblr-border-color, #dadfe5); }
+  .card .table.phone-rows > tbody > tr > td { display: flow-root; width: auto; min-width: 0; padding: .15rem 0; border: 0; white-space: normal; background: transparent !important; box-shadow: none; }
+  .card .table.phone-rows > tbody > tr > td[data-label] { padding-left: 6.5rem; }
+  .phone-rows td[data-label]::before { content: attr(data-label); float: left; width: 6.5rem; margin-left: -6.5rem; color: var(--tblr-secondary-color, #667085); }
+}

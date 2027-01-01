@@ -28,8 +28,9 @@ $quotes_sql = mysqli_query($mysqli, "SELECT * FROM quotes WHERE quote_client_id 
 
         <div class="card card-outline card-primary">
             <div class="card-body p-0">
+<link rel="stylesheet" href="/css/itflow_phone_rows.css">
                 <div class="table-responsive">
-        <table class="table table-hover mb-0">
+        <table class="table table-hover mb-0 phone-rows">
             <thead class="thead-light">
             <tr>
                 <th>#</th>
@@ -80,11 +81,11 @@ $quotes_sql = mysqli_query($mysqli, "SELECT * FROM quotes WHERE quote_client_id 
                 ?>
 
                 <tr>
-                    <td class="text-nowrap"><a target="_blank" href="//<?php echo $config_base_url ?>/guest/guest_view_quote.php?quote_id=<?php echo "$quote_id&url_key=$quote_url_key"?>"> <?php echo "$quote_prefix$quote_number"; ?></a></td>
-                    <td><?php echo $quote_scope_display; ?></td>
-                    <td class="text-nowrap"><?php echo numfmt_format_currency($currency_format, $quote_amount, $session_company_currency); ?></td>
-                    <td class="text-nowrap"><?php echo $quote_date; ?></td>
-                    <td>
+                    <td data-label="Quote" class="text-nowrap"><a target="_blank" href="//<?php echo $config_base_url ?>/guest/guest_view_quote.php?quote_id=<?php echo "$quote_id&url_key=$quote_url_key"?>"> <?php echo "$quote_prefix$quote_number"; ?></a></td>
+                    <td data-label="Scope"><?php echo $quote_scope_display; ?></td>
+                    <td data-label="Amount" class="text-nowrap"><?php echo numfmt_format_currency($currency_format, $quote_amount, $session_company_currency); ?></td>
+                    <td data-label="Date" class="text-nowrap"><?php echo $quote_date; ?></td>
+                    <td data-label="Status">
                         <span class="p-2 badge badge-<?php echo $quote_badge_color; ?>">
                             <?php echo $quote_status; ?>
                         </span>

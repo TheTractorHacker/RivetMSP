@@ -29,8 +29,9 @@ $invoices_sql = mysqli_query($mysqli, "SELECT * FROM invoices WHERE invoice_clie
 
         <div class="card card-outline card-primary">
             <div class="card-body p-0">
+<link rel="stylesheet" href="/css/itflow_phone_rows.css">
                 <div class="table-responsive">
-                <table class="table table-hover mb-0">
+                <table class="table table-hover mb-0 phone-rows">
             <thead class="thead-light">
             <tr>
                 <th>#</th>
@@ -89,12 +90,12 @@ $invoices_sql = mysqli_query($mysqli, "SELECT * FROM invoices WHERE invoice_clie
                 ?>
 
                 <tr>
-                    <td class="text-nowrap"><a target="_blank" href="//<?php echo $config_base_url ?>/guest/guest_view_invoice.php?invoice_id=<?php echo "$invoice_id&url_key=$invoice_url_key"?>"> <?php echo "$invoice_prefix$invoice_number"; ?></a></td>
-                    <td><?php echo $invoice_scope_display; ?></td>
-                    <td class="text-nowrap"><?php echo numfmt_format_currency($currency_format, $invoice_amount, $session_company_currency); ?></td>
-                    <td class="text-nowrap"><?php echo $invoice_date; ?></td>
-                    <td class="text-nowrap <?php echo $overdue_color; ?>"><?php echo $invoice_due; ?></td>
-                    <td>
+                    <td data-label="Invoice" class="text-nowrap"><a target="_blank" href="//<?php echo $config_base_url ?>/guest/guest_view_invoice.php?invoice_id=<?php echo "$invoice_id&url_key=$invoice_url_key"?>"> <?php echo "$invoice_prefix$invoice_number"; ?></a></td>
+                    <td data-label="Scope"><?php echo $invoice_scope_display; ?></td>
+                    <td data-label="Amount" class="text-nowrap"><?php echo numfmt_format_currency($currency_format, $invoice_amount, $session_company_currency); ?></td>
+                    <td data-label="Date" class="text-nowrap"><?php echo $invoice_date; ?></td>
+                    <td data-label="Due" class="text-nowrap <?php echo $overdue_color; ?>"><?php echo $invoice_due; ?></td>
+                    <td data-label="Status">
                         <span class="p-2 badge badge-<?php echo $invoice_badge_color; ?>">
                             <?php echo $invoice_status; ?>
                         </span>
