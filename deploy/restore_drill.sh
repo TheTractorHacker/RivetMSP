@@ -1,5 +1,25 @@
 #!/usr/bin/env bash
 set -euo pipefail
+# root-location-check (the same text in every script here; tests/deploy_no_root_from_app.sh)
+if [ "$(id -u)" -eq 0 ]; then
+    for _p in "$(dirname -- "${BASH_SOURCE[0]}")" "${BASH_SOURCE[0]}" "$(dirname -- "${BASH_SOURCE[0]}")/lib" "$(dirname -- "${BASH_SOURCE[0]}")/lib/"*.sh; do
+        [ -e "${_p}" ] || continue
+        read -r _u _g _m < <(stat -L -c '%u %g %a' -- "${_p}"); _ok=1
+        [ "${_u}" = 0 ] || [ "${_u}" = "${SUDO_UID:-0}" ] || _ok=0
+        (( (8#${_m} & 2) == 0 )) || _ok=0
+        if (( (8#${_m} & 16) != 0 )) && [ "${_g}" != 0 ]; then   # group write counts when someone else is in the group, or with an ACL
+            _n="$(getent passwd "${_u}" | cut -d: -f1 || true)"
+            _o="$( { getent group "${_g}" | cut -d: -f4 | tr ',' '\n'; getent passwd | awk -F: -v g="${_g}" '$4==g{print $1}'; } | grep -vxF -e "" -e root -e "${_n}" || true)"
+            [ -z "${_o}" ] && [ "$(ls -ld -- "${_p}" | cut -c11)" != "+" ] || _ok=0
+        fi
+        if [ "${_ok}" = 0 ]; then
+            logger -p auth.err -t rivetmsp-deploy -- "refused to run as root from ${_p}" 2>/dev/null || true
+            echo "Refusing to run as root from ${_p}: another account can change it. Use the root-owned copy (/usr/local/lib/rivetmsp-deploy) or a fresh download: docs/UPDATING.md, \"Running the server tools as root\"." >&2
+            exit 1
+        fi
+    done
+    unset _p _u _g _m _ok _n _o
+fi
 
 # Test-only hooks (RIVETMSP_TRUST_*, RIVETMSP_TEST_*, RIVETMSP_ETC_DIR) exist for unit tests of lib/common.sh functions; an entry script never
 # honours them from its environment, so nothing a caller (sudo from the web user included) puts there can relax a trust check.
@@ -20,7 +40,7 @@ unset _rv_v
 # It never touches the live database, never starts the application against the scratch copy, and runs no sync or cron code.
 #
 # Usage:
-#   sudo deploy/restore_drill.sh --app-dir=<path> --passphrase-file=<path> [--backup=<file>] [--dest=<dir>] [--php=<bin>]
+#   sudo /usr/local/lib/rivetmsp-deploy/restore_drill.sh --app-dir=<path> --passphrase-file=<path> [--backup=<file>] [--dest=<dir>] [--php=<bin>]
 # Exit code: that of cron/restore_drill.php (0 pass/warn, 1 fail/error, 2 not configured).
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -34,7 +54,7 @@ print_help() {
     cat <<'HELP'
 RivetMSP - restore drill for deploy/backup.sh archives (run as root)
 
-  sudo deploy/restore_drill.sh --app-dir=<path> --passphrase-file=<path> [options]
+  sudo /usr/local/lib/rivetmsp-deploy/restore_drill.sh --app-dir=<path> --passphrase-file=<path> [options]
 
 Required:
   --app-dir=<path>           Webroot of the instance (contains config.php, cron/restore_drill.php).
@@ -91,30 +111,36 @@ drill_fail() {   # record "this archive cannot be restored" as the drill result 
     exit 1
 }
 
-# 2. checksum file
-if [[ -f "${BACKUP_FILE}.sha256" ]]; then
-    want="$(awk '{print $1}' "${BACKUP_FILE}.sha256")"
-    got="$(sha256sum "${BACKUP_FILE}" | awk '{print $1}')"
+# 2. root's own copy of the archive, in a private directory (shredded by the shared EXIT trap). Everything below reads that copy: the name in
+# DEST can be given to another file at any moment.
+WORK="$(mktemp -d)"; chmod 700 "${WORK}"; register_tmpfile "${WORK}"
+OWN="${WORK}/archive.enc"
+copyerr="$(rivetmsp_safe_copy "${BACKUP_FILE}" "${OWN}" 2>&1)" || drill_fail "${NAME} was not copied for the drill: ${copyerr//"${OWN}"/the private copy}"
+
+# checksum file
+if [[ -e "${BACKUP_FILE}.sha256" || -L "${BACKUP_FILE}.sha256" ]]; then
+    want="$(_rivetmsp_safe_read "${BACKUP_FILE}.sha256" any 0 | awk '{print $1}')" || drill_fail "${NAME}.sha256 is not a plain regular file (a symlink, FIFO or device was planted there)"
+    got="$(sha256sum "${OWN}" | awk '{print $1}')"
     [[ "${want}" == "${got}" ]] || drill_fail "${NAME} does not match its .sha256 checksum file (the archive is damaged or was altered)"
     success "Checksum matches ${NAME}.sha256"
 else
     warn "No ${NAME}.sha256 checksum file (archives from before the checksum step have none)."
 fi
 
-# 3. decrypt + unpack into a private directory (shredded by the shared EXIT trap)
-WORK="$(mktemp -d)"; chmod 700 "${WORK}"; register_tmpfile "${WORK}"
+# 3. decrypt + unpack
 COMBINED="${WORK}/combined.tar.gz"
 # Same cipher as deploy/backup.sh / restore.sh: current archives use -iter 600000, archives from before that use openssl's default,
 # so try the known sets in that order.
 decrypted=0
 for extra in "-iter 600000" ""; do
     # shellcheck disable=SC2086
-    if openssl enc -d -aes-256-cbc -pbkdf2 ${extra} -in "${BACKUP_FILE}" -out "${COMBINED}" -pass file:"${PASSPHRASE_FILE}" 2>/dev/null \
+    if openssl enc -d -aes-256-cbc -pbkdf2 ${extra} -in "${OWN}" -out "${COMBINED}" -pass file:"${PASSPHRASE_FILE}" 2>/dev/null \
         && tar -tzf "${COMBINED}" >/dev/null 2>&1; then
         decrypted=1; break
     fi
 done
 [[ "${decrypted}" -eq 1 ]] || drill_fail "${NAME} could not be decrypted and unpacked with the passphrase file (wrong passphrase, or a damaged archive)"
+rm -f -- "${OWN}"
 UNPACKED="${WORK}/unpacked"; mkdir -p "${UNPACKED}"
 tar -xzf "${COMBINED}" -C "${UNPACKED}" --no-same-owner --no-same-permissions
 shred -u "${COMBINED}" 2>/dev/null || rm -f "${COMBINED}"

@@ -21,6 +21,7 @@ if ($sub === 'categories') {
         "SELECT kb_category_id, kb_category_name, kb_category_parent_id, kb_category_client_id
          FROM kb_categories
          WHERE kb_category_archived_at IS NULL
+           AND (kb_category_client_id = 0 OR " . api_client_scope_sql('kb_category_client_id') . ")
          ORDER BY kb_category_order ASC, kb_category_name ASC"
     );
     while ($row = mysqli_fetch_assoc($sql)) {

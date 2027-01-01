@@ -1,6 +1,7 @@
 # Prevent access to .git, .github, and config.php
 # MSP-DS-4/20: also config/ (Firebase service account), deploy/, docker/, scripts/, tests/ and any dotfile (.env, .env.example)
-RedirectMatch 404 ^/(\.git|\.github|config\.php|config/|deploy/|docker/|docs/|scripts/|backups/|tests/|\.env)
+# restore/: the Docker restore flow keeps a backup and its passphrase file there
+RedirectMatch 404 ^/(\.git|\.github|config\.php|config/|deploy/|docker/|docs/|scripts/|backups/|restore(/|$)|tests/|\.env)
 # MSP-DATA-4: parity with the nginx rules (deploy/templates/itflow-locations.conf, docker/nginx.conf); tests/msp_rt1121_data_4_htaccess_parity.php checks both.
 # Dotfiles at any depth (the ACME path /.well-known/ stays reachable)
 RedirectMatch 404 /\.(?!well-known/)

@@ -60,7 +60,7 @@ if (!function_exists('vaultReveal')) {
             $rows[] = (int) $r[0];
         }
 
-        return $rows === [] || in_array($clientId, $rows, true);
+        return $rows === [] || ($clientId > 0 && in_array($clientId, $rows, true));
     }
 
     /** Tell the administrators that a user hit the reveal limit. Never throws. */

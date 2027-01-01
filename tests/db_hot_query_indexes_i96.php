@@ -26,13 +26,18 @@ $version = $found ? $vm[1][0] : '';
 $start = $found ? $vm[0][1] : 0;
 $end = $found ? strpos($src, "'$version'", $start + 20) : false;
 $block = $end !== false ? substr($src, $start, $end - $start) : '';
-preg_match_all('/mysqli_query\(\$mysqli, "(ALTER TABLE[^"]+)"\)/s', $block, $mm);
-$alters = $mm[1] ?? [];
-$ok(count($alters) === 2, 'the step runs two ALTER TABLE statements (notifications, tickets)');
+preg_match_all('/dbAddMissing\(\$mysqli, [^;]+;/', $block, $mm);
+$alters = $mm[0] ?? [];
+require_once "$root/includes/db_schema_helpers.php";
+$ok(count($alters) === 2, 'the step changes two tables (notifications, tickets)');
 preg_match('/"(\d+\.\d+\.\d+)"/', (string) file_get_contents("$root/includes/database_version.php"), $latest);
 $ok($version !== '' && version_compare($latest[1] ?? '0', $version, '>='), "LATEST_DATABASE_VERSION is at least the step's $version");
 
-$run = function () use ($m, $alters) { foreach ($alters as $q) { if (!mysqli_query($m, $q)) { return mysqli_error($m); } } return ''; };
+// Take the indexes away first (db.sql already has them), so the step has something to add.
+foreach (['notifications' => ['idx_notifications_user_dismissed'], 'tickets' => ['idx_tickets_assigned_closed', 'idx_tickets_contact', 'idx_tickets_number']] as $t => $names) {
+    foreach ($names as $n) { try { mysqli_query($m, "ALTER TABLE `$t` DROP INDEX `$n`"); } catch (\mysqli_sql_exception) { /* not there */ } }
+}
+$run = function () use ($m, $alters) { $mysqli = $m; try { foreach ($alters as $call) { eval($call); } } catch (\Throwable $e) { return $e->getMessage(); } return ''; };
 $ok($run() === '', 'migration applies on the scratch schema');
 $ok($run() === '', 'migration is idempotent (second run, no error)');
 

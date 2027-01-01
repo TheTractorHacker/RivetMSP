@@ -4,6 +4,7 @@ require_once "includes/inc_all_admin.php";
 require_once "../includes/database_version.php";
 require_once "../includes/update_checks.php";
 require_once "../includes/core_migrations.php";
+require_once "../includes/backup_warning.php";
 
 $updates = fetchUpdates();
 
@@ -18,7 +19,9 @@ $git_log_raw = shell_exec("git log HEAD.." . escapeshellarg(RELEASE_REMOTE . '/'
 $channel_status = $updates->channel_status;
 $channels = releaseChannels();
 
-$update_checks = updateChecks(dirname(__DIR__), defined('CURRENT_DATABASE_VERSION') ? (string) CURRENT_DATABASE_VERSION : null, (string) LATEST_DATABASE_VERSION);
+require_once "../includes/update_helper.php";
+echo updateHelperNotice(dirname(__DIR__));
+$update_checks = updateChecks(dirname(__DIR__), defined('CURRENT_DATABASE_VERSION') ? (string) CURRENT_DATABASE_VERSION : null, (string) LATEST_DATABASE_VERSION, $mysqli);
 $check_problems = count(array_filter($update_checks, static fn($c) => $c['status'] === 'fail'));
 $check_warnings = count(array_filter($update_checks, static fn($c) => $c['status'] === 'warn'));
 
@@ -59,7 +62,14 @@ $csrf_url = urlencode($_SESSION['csrf_token']);
 $h = static fn($v): string => htmlspecialchars((string) $v, ENT_QUOTES);
 $short_hash = static fn($hash): string => strlen((string) $hash) > 12 ? substr((string) $hash, 0, 9) : (string) $hash;
 
-if ($db_update_pending && $db_cmp === 0) {
+require_once "../includes/db_privileges.php";
+$db_problem = dbPrivilegeProblem($mysqli);
+$engine_problem = dbEngineProblem($mysqli);
+if ($engine_problem !== '') {
+    $status = ['crit', 'This database server cannot be updated', $engine_problem];
+} elseif ($db_problem !== '') {
+    $status = updateDatabaseHeadline($core_check, $db_problem);
+} elseif ($db_update_pending && $db_cmp === 0) {
     $status = ['warn', 'Database update needed', count($core_pending) . ' RivetCore migration' . (count($core_pending) === 1 ? ' has' : 's have') . ' not been applied yet. Run the database update to finish installing this release.'];
 } elseif ($db_update_pending) {
     $status = ['warn', 'Database update needed', 'The code on this server expects database version ' . $db_latest . ', but the database is at ' . $db_current . '. Run the database update to finish installing this release.'];
@@ -68,10 +78,10 @@ if ($db_update_pending && $db_cmp === 0) {
         . ($latest_version_tag !== $current_version_tag ? ': ' . $current_version_tag . ' to ' . $latest_version_tag . '.' : ' (newer commits, no new release number yet).')];
 } elseif ($db_cmp < 0) {
     $status = ['crit', 'Database is newer than this code', 'The database (' . $db_current . ') is ahead of this code (' . $db_latest . '). Do not run more updates; see Checks below.'];
+} elseif (($db_headline = updateDatabaseHeadline($core_check, '')) !== null) {
+    $status = $db_headline;
 } elseif ($fetch_failed) {
     $status = ['warn', 'Could not check for updates', 'The update source could not be reached, so this page cannot tell whether a newer release exists. What is installed is shown below.'];
-} elseif ($core_check === null) {
-    $status = ['warn', 'Could not check for pending migrations', 'This page could not ask RivetCore which migrations have been applied, so it cannot say the database is up to date. Check the PHP error log, and that the PHP libraries are installed.'];
 } else {
     $status = ['ok', 'Up to date', 'This server runs the latest release on the ' . $channel_label . ' channel.'];
 }
@@ -135,7 +145,7 @@ $render_check = static function (array $chk) use ($h, $pill, $check_kind, $check
 ?>
 <link rel="stylesheet" href="/css/admin_update.css?v=<?= (int) @filemtime(__DIR__ . '/../css/admin_update.css') ?>">
 
-<div class="upd-page" data-upd-last-app="<?= (int) $history_last_ids['app'] ?>" data-upd-last-database="<?= (int) $history_last_ids['database'] ?>">
+<div class="upd-page" data-upd-last-app="<?= (int) $history_last_ids['app'] ?>" data-upd-last-database="<?= (int) $history_last_ids['database'] ?>" data-upd-version="<?= $h($current_version) ?>">
 
     <!-- Outcome of the update this browser just started (filled by js/admin_update.js from the result message; hidden otherwise). -->
     <div class="alert upd-result mb-3" id="upd-result" role="status" hidden>
@@ -147,6 +157,15 @@ $render_check = static function (array $chk) use ($h, $pill, $check_kind, $check
             </div>
         </div>
     </div>
+
+    <?= backupWarningHtml($mysqli, dirname(__DIR__)) ?>
+    <?php if (!$db_update_pending && (new \RivetMSP\Audit\AuditChain($mysqli))->needsAnchorSetup()) { ?>
+    <div class="alert alert-warning mb-3" id="update-anchor-todo" role="alert">
+        <strong>To do: set up the audit trail anchor.</strong> The audit trail has no anchor file, and new entries stay unsealed until it is set up.
+        Right after an update from 26.10.54 or older this is expected once; at any other time, look into why the file is gone first.
+        <a href="audit_trail.php#audit-anchor-setup" class="alert-link">Set it up under Administration &gt; Audit trail</a>.
+    </div>
+    <?php } ?>
 
     <section class="card card-dark mb-3 upd-hero upd-hero-<?= $h($status[0]) ?>" id="update-status" aria-labelledby="upd-status-title" data-upd-state="<?= $h($status[0]) ?>">
         <div class="card-body">
@@ -194,6 +213,8 @@ $render_check = static function (array $chk) use ($h, $pill, $check_kind, $check
                             <?= $pill('warn', $db_cmp === 0 ? 'Core migrations waiting' : 'Needs ' . $db_latest) ?>
                         <?php } elseif ($db_cmp < 0) { ?>
                             <?= $pill('crit', 'Newer than code (' . $db_latest . ')') ?>
+                        <?php } elseif ($core_check === null) { ?>
+                            <?= $pill('warn', 'Could not check') ?>
                         <?php } else { ?>
                             <?= $pill('ok', 'Matches the code') ?>
                         <?php } ?>
@@ -218,6 +239,7 @@ $render_check = static function (array $chk) use ($h, $pill, $check_kind, $check
                 foreach (glob($_SERVER['DOCUMENT_ROOT'] . '/backups/*.zip') ?: [] as $upd_bf) {
                     $upd_last_backup = max($upd_last_backup, (int) filemtime($upd_bf));
                 }
+                $upd_passphrase = mysqli_fetch_row(mysqli_query($mysqli, 'SELECT config_backup_passphrase FROM settings WHERE company_id = 1'))[0] ?? '';
                 $upd_backup_stale = !$upd_last_backup || $upd_last_backup < time() - 86400;
                 ?>
                 <label class="alert alert-secondary upd-backup mb-0 d-flex flex-nowrap align-items-start gap-2" for="updBackup">
@@ -235,6 +257,9 @@ $render_check = static function (array $chk) use ($h, $pill, $check_kind, $check
                         </span>
                     </span>
                 </label>
+                <?php if (strlen((string) decryptSetting($upd_passphrase)) < 16) { ?>
+                    <div class="alert alert-warning upd-backup mb-0 small" id="upd-passphrase-needed"><?= backupPassphraseNeededHtml() ?></div>
+                <?php } ?>
 
                 <div class="upd-actions mt-3">
                     <?php if ($db_update_pending) { ?>

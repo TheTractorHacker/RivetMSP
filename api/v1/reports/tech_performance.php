@@ -6,10 +6,7 @@ api_require_module_permission($mysqli, $api_user_id, 'module_support');
 
 $year = isset($_GET['year']) ? intval($_GET['year']) : intval(date('Y'));
 
-// A legacy API key deliberately restricted to one client ($api_key_client_id) must never
-// see another client's (or the whole company's) technician workload - an unrestricted key
-// keeps the same company-wide behavior as before.
-$client_where = !empty($api_key_client_id) ? " AND ticket_client_id = " . intval($api_key_client_id) : '';
+$client_where = api_report_filter('ticket_client_id');
 
 $techs = [];
 

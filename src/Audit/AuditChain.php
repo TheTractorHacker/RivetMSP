@@ -875,6 +875,17 @@ final class AuditChain
         }
     }
 
+    /** A keyed install with entries but no anchor file: the one-time setup on Administration > Audit trail is outstanding (never done, or the file was removed). */
+    public function needsAnchorSetup(): bool
+    {
+        if ($this->key === null) {
+            return false;
+        }
+        $this->readAnchor();
+
+        return $this->anchorState === 'absent' && $this->hasAnyRows();
+    }
+
     private function hasAnyRows(): bool
     {
         $r = $this->db->query('SELECT 1 FROM audit_events LIMIT 1');

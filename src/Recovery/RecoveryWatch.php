@@ -19,6 +19,11 @@ final class RecoveryWatch
             $out['backup'] = 'error: ' . $e->getMessage();
         }
         try {
+            $out['units'] = BackupUnits::watch($db, $appRoot);
+        } catch (\Throwable $e) {
+            $out['units'] = 'error: ' . $e->getMessage();
+        }
+        try {
             $out['sync'] = SyncWatch::run($db, $rmmModuleOn);
         } catch (\Throwable $e) {
             $out['sync'] = 'error: ' . $e->getMessage();

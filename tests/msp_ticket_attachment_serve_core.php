@@ -67,23 +67,39 @@ foreach ($files as $n => $bytes) { file_put_contents("$dir/$n", $bytes); }
 file_put_contents("$tmp/uploads/tickets/6/other.jpg", $jpg);
 file_put_contents("$tmp/secret.txt", 'TOP SECRET');
 @symlink("$tmp/secret.txt", "$dir/link.jpg");
+$token = bin2hex(random_bytes(8));
 file_put_contents("$tmp/router.php", '<?php
+if (str_ends_with($_SERVER["REQUEST_URI"], "/__token")) { echo ' . var_export($token, true) . '; return; }
 define("FROM_KB_MEDIA", true);
 require ' . var_export($root . '/agent/includes/kb_media_serve.php', true) . ';
 $sub = $_GET["sub"] ?? "tickets";
 $p = kbMediaResolve(($_GET["rel"] ?? ""), $sub);
 kbMediaServe($p, (string) ($_GET["name"] ?? "x"), !empty($_GET["download"]));');
 
-$port = random_int(38000, 38900);
-$php = PHP_BINARY;
-$proc = proc_open([$php, '-S', "127.0.0.1:$port", '-t', $tmp, "$tmp/router.php"], [0 => ['file', '/dev/null', 'r'], 1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']], $pipes);
-register_shutdown_function(static function () use ($proc, $tmp) {
-    proc_terminate($proc);
+// Parallel tests run their own web servers, so a port is only used once the server on it has answered with this run's token: a port somebody else holds is skipped.
+$proc = null;
+$port = 0;
+register_shutdown_function(static function () use (&$proc, $tmp) {
+    if (is_resource($proc)) {
+        proc_terminate($proc);
+    }
     $it = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($tmp, FilesystemIterator::SKIP_DOTS), RecursiveIteratorIterator::CHILD_FIRST);
     foreach ($it as $f) { $f->isLink() || $f->isFile() ? @unlink($f->getPathname()) : @rmdir($f->getPathname()); }
     @rmdir($tmp);
 });
-for ($i = 0; $i < 50; $i++) { if (@fsockopen('127.0.0.1', $port)) { break; } usleep(100000); }
+for ($attempt = 0, $ready = false; $attempt < 5 && !$ready; $attempt++) {
+    $probe = stream_socket_server('tcp://127.0.0.1:0');
+    $port = (int) substr((string) strrchr((string) stream_socket_get_name($probe, false), ':'), 1);
+    fclose($probe);
+    $proc = proc_open([PHP_BINARY, '-S', "127.0.0.1:$port", '-t', $tmp, "$tmp/router.php"], [0 => ['file', '/dev/null', 'r'], 1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']], $pipes);
+    for ($i = 0; $i < 50 && !$ready; $i++) {
+        $got = @file_get_contents("http://127.0.0.1:$port/__token", false, stream_context_create(['http' => ['timeout' => 1]]));
+        $ready = $got === $token;
+        if (!$ready) { usleep(100000); }
+    }
+    if (!$ready) { proc_terminate($proc); }
+}
+if (!$ready) { dsF_ok(false, 'the test web server did not start'); dsF_done(); }
 
 function get(int $port, string $query, array $headers = []): array
 {

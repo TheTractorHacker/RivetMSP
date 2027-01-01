@@ -37,9 +37,11 @@ sudo deploy/install.sh --help
 
 ### What it does, in order
 
-1. **Packages** — installs nginx, MariaDB, PHP 8.4 (added via the `ondrej/php` PPA if Ubuntu's default
-   repos don't carry it), certbot, ufw, fail2ban, git, composer, and friends. Anything already installed
+1. **Packages** — installs nginx, MariaDB, PHP 8.5 (Ubuntu 26.04 from its own repos; Ubuntu 24.04 via the
+   `ondrej/php` PPA; updating an older server: [docs/UPDATING.md](../docs/UPDATING.md#php-version)), certbot, ufw, fail2ban, git, composer, and friends. Anything already installed
    (e.g. because another instance is already running on this box) is left alone.
+   Before anything is added, the server is checked: the installer stops if MySQL is on it, or if a package step
+   would remove a package. An installed MariaDB keeps its version.
 2. **Application code** — if run from inside an existing checkout of this repo, that checkout is copied
    into the new instance's app directory (so a second company doesn't need its own GitHub network
    access); otherwise it's cloned fresh from GitHub. `composer install --no-dev` runs if `composer.json`
@@ -155,12 +157,20 @@ to `restore.sh`, which overwrites the database and `uploads/` with the real back
 
 ---
 
+## Root-owned tools
+
+On an installed server, never run a script from the app folder as root: the web server can write there. Run the root-owned copy in
+`/usr/local/lib/rivetmsp-deploy` (`install.sh` makes it). See
+[Running the server tools as root](../docs/UPDATING.md#running-the-server-tools-as-root). A first install runs from a fresh clone.
+
 ## harden.sh
 
+The `/usr/local/lib/rivetmsp-deploy/` path below exists once the server tools are installed (`install.sh --install-backup-timers` or `install-trusted-tooling.sh`); otherwise run it from the clone you installed from.
+
 ```
-sudo deploy/harden.sh                    # box-wide hardening only
-sudo deploy/harden.sh --dry-run          # preview every action, change nothing
-sudo deploy/harden.sh --domain itflow.example.com --app-root /var/www/itflow.example.com \
+sudo /usr/local/lib/rivetmsp-deploy/harden.sh                    # box-wide hardening only
+sudo /usr/local/lib/rivetmsp-deploy/harden.sh --dry-run          # preview every action, change nothing
+sudo /usr/local/lib/rivetmsp-deploy/harden.sh --domain itflow.example.com --app-root /var/www/itflow.example.com \
     --ssl-cert /etc/ssl/certs/itflow.example.com.crt \
     --ssl-cert-key /etc/ssl/private/itflow.example.com.key
                                           # also (re)render that vhost hardened
@@ -203,7 +213,7 @@ you'll only actually pick up the two extra steps `install.sh` doesn't do itself:
 
 ```bash
 sudo deploy/install.sh --domain=itflow.example.com ...
-sudo deploy/harden.sh
+sudo ~/RivetMSP/deploy/harden.sh
 ```
 
 `harden.sh` is also the right tool, entirely on its own, for a company that already has ITFlow running
@@ -248,7 +258,7 @@ sudo systemctl enable --now itflow-backup.timer
 sudo systemctl list-timers itflow-backup.timer     # confirm the next scheduled run
 ```
 
-Run `deploy/backup.sh` once by hand first (`sudo deploy/backup.sh --app-dir=<path> --passphrase-file=/etc/itflow/backup-passphrase`)
+Run `deploy/backup.sh` once by hand first (`sudo /usr/local/lib/rivetmsp-deploy/backup.sh --app-dir=<path> --passphrase-file=/etc/itflow/backup-passphrase`)
 to confirm it succeeds and to see where it writes output, before trusting the timer to run it
 unattended.
 
@@ -283,7 +293,7 @@ if they differ. An archive written before this change still carries the key in i
 actually have:
 
 ```bash
-sudo deploy/restore.sh --app-dir=/var/www/<scratch-instance> \
+sudo /usr/local/lib/rivetmsp-deploy/restore.sh --app-dir=/var/www/<scratch-instance> \
     --backup=<dest>/backup-<dbname>-<timestamp>.tar.gz.enc \
     --passphrase-file=/etc/itflow/backup-passphrase \
     --confirm-restore
@@ -308,7 +318,7 @@ deleting the other's files (`backup.sh` only ever touches its own `backup-*.enc`
 ## restore.sh
 
 ```
-sudo deploy/restore.sh --app-dir=<path> --backup=<path> \
+sudo /usr/local/lib/rivetmsp-deploy/restore.sh --app-dir=<path> --backup=<path> \
     --passphrase-file=<path> --confirm-restore [options]
 ```
 
@@ -366,10 +376,52 @@ account's password is unchanged after a restore, vault data decrypts normally.
 
 ---
 
+## Uploads on another disk
+
+`uploads/` must be a real folder, not a link: `restore.sh` refuses a linked one, and `backup.sh` leaves its files out
+and reports the backup as failed. To keep the files on another disk, mount a folder of that disk at `uploads/` with a bind mount. As root, for an
+app in `/var/www/rivetmsp.example.com` and the new disk at `/mnt/data`:
+
+```bash
+app=/var/www/rivetmsp.example.com
+mkdir -p /mnt/data/rivetmsp-uploads
+cp -a "$app/uploads/." /mnt/data/rivetmsp-uploads/     # skip if the files are already there (uploads is a link to this folder)
+if [ -L "$app/uploads" ]; then rm "$app/uploads"; else mv "$app/uploads" /root/rivetmsp-uploads.old; fi   # not inside the web folder
+mkdir "$app/uploads"
+echo "/mnt/data/rivetmsp-uploads $app/uploads none bind 0 0" >> /etc/fstab
+mount "$app/uploads"
+chown -R www-data:www-data "$app/uploads"
+```
+
+Check that the files are there and the app opens them, then delete `/root/rivetmsp-uploads.old`.
+
+## When uploads cannot be replaced
+
+A restore removes what is in `uploads/` and copies the backup's files, as the web server account. It stops before anything changes when a
+**folder** inside `uploads/` belongs to another account, something there cannot be read by the web server account, or something is marked
+immutable or append-only. Give an unreadable item back to the web server account, or put the whole folder aside
+and create a new one (as root; keep the old one outside the web folder):
+
+```bash
+app=/var/www/rivetmsp.example.com
+mv "$app/uploads" /root/rivetmsp-uploads.old
+install -d -o www-data -g www-data -m 770 "$app/uploads"
+```
+
+Run the restore again, then delete `/root/rivetmsp-uploads.old` once you have what you need from it. With a bind mount, move the folder on the
+other disk aside instead and create a new one in its place, then mount it again.
+
+A linked `backups/` folder that the web server account made is refused: no backup is made. A link the administrator made is followed.
+
+`deploy/backup.sh` exit status: 0 complete, 1 no usable backup, 3 the off-site copy failed, 7 `uploads/` is not in the archive (3 wins when
+both apply). `deploy/update.sh` goes on after 7 with a warning.
+
+---
+
 ## update.sh
 
 ```bash
-sudo deploy/update.sh
+sudo /usr/local/lib/rivetmsp-deploy/update.sh
 ```
 
 Wraps `scripts/update_cli.php`: pulls application code updates, then runs any pending database
@@ -410,3 +462,61 @@ regardless of anything else:
    `plugins/totp`) and WebAuthn/passkeys are both real, working authentication methods. None of this is
    turned on by default for the account `scripts/setup_cli.php` creates; do it as one of the first
    things after logging in for the first time.
+
+## Restore on MySQL, and a restore during an update
+
+On MySQL the database update only runs from database version 2.6.137 (26.10.53) on. `restore.sh` and the setup wizard therefore refuse an
+older backup, or one whose database version cannot be read, before the database is replaced. Restore it on MariaDB.
+
+`restore.sh` takes the same lock as `update.sh` and Update App and does not start while an update is running; while it runs, an update does
+not start. `--ignore-lock` passes a lock on the database server that another program left behind, never the root lock.
+
+A backup newer than the installed code is refused (database version or RivetCore migrations): install the beta branch or a newer release
+first. An older backup is restored, and the run ends with the database update command.
+
+## Which database a restore may overwrite
+
+`restore.sh` and the setup wizard's restore drop the database `config.php` names, so they first check it: empty, or marked as this
+installation's own and holding only this application's tables. Otherwise they ask you to type its name (`--confirm-database=<name>`) and
+name some of the tables that are not this application's; such a database is never marked by the update. Setup, restore and updates record
+the mark as a database comment; MySQL has none, so it asks each time.
+
+The mark cannot tell a copy from the original: a copied server (same `config.php`, so the same installation id and database name) that
+still points at the original's database passes without a question. The restore prints the database name and host before it starts: check
+them. The RMM PostgreSQL database is not checked in this way.
+
+## Objects of another database account
+
+Views, triggers and routines in a backup name the database account they belong to. `restore.sh` removes that name from a backup that has
+views, so they are created under the account in `config.php`. When a backup still names another account (triggers or routines and no view),
+the restore stops before changing anything. If the named account does not exist yet, it prints the commands to run. If it already exists (or
+is a system account), no command is printed: restore such a backup only if you know where it comes from, and then give the account in
+`config.php` the right to act as the named one (MariaDB `SET USER`, MySQL `SET_ANY_DEFINER` or `SET_USER_ID`) yourself, restore, and take
+the right away again.
+
+## Settings key and two-factor after a restore
+
+Saved mail and API passwords, the credential vault and the two-factor seeds are encrypted with `$config_settings_enc_key` from `config.php`.
+A restore takes the key from the backup when its passphrase is given. If the restored server does not have it, those values cannot be read,
+and an account with two-factor sign-in is refused ("Your two-factor setup could not be read").
+
+**Put the original key in.** Take it from the old server's `config.php`, or from the backup zip itself (on any computer; `openssl` asks for
+the backup passphrase; for a backup made before the passphrase used 600000 iterations, leave out `-iter 600000`):
+
+```bash
+unzip backup.zip backup-manifest.json.enc
+openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -salt -in backup-manifest.json.enc | grep settings_enc_key
+```
+
+Set `$config_settings_enc_key` in `config.php` to that value, editing the file as the web server account
+(`sudo -u www-data nano /var/www/<site>/config.php`). Do this before saving new passwords or settings: those are encrypted with the key that
+is in place when you save them.
+
+**If the key is lost,** clear two-factor for the account that has to get in, then set it up again after signing in (the database name is
+`$database` in `config.php`):
+
+```bash
+sudo mariadb <database> -e "UPDATE users SET user_token = NULL WHERE user_email = 'you@example.com' AND user_type = 1"
+```
+
+Saved passwords have to be entered again.

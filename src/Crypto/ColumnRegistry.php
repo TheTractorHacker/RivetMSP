@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace RivetMSP\Crypto;
 
+use RivetCore\Crypto\KeyPurpose;
+
 /**
  * Every column that holds a value written by encryptSetting() (or the TOTP seed form), as one list for the rewrap tool, the Keys panel
  * and the tests. Adding a column that stores encryptSetting() output means adding it here, or a key rotation will not reach it.
@@ -13,6 +15,9 @@ namespace RivetMSP\Crypto;
  */
 final class ColumnRegistry
 {
+    /** The same value as the CTX constant in includes/rmm_agent_build.php (tests/msp_crypto_registry_complete.php keeps them equal). */
+    private const AGENT_BUILD_CONTEXT = 'agent_feed_token';
+
     /**
      * "table.column" => true for every column whose readers ALL go through decryptSetting() (includes/security_crypto.php secStragglerColumns(),
      * the list DB update 2.6.79 and the lazy re-wrap use): a cleartext value in one of them is wrapped by a rewrap. A column in
@@ -91,6 +96,19 @@ final class ColumnRegistry
         // Roadmap #22 (structured documentation field builder) - password-type field values, same
         // (table, pk, pk2) -> value_enc shape as rmm_custom_field_values just above.
         $specs[] = new ColumnSpec('structured_document_values', 'doc_id', 'value_enc', 'settings', false, true, null, 'field_id');
+        // The credential vault's data key, wrapped by the key file (VaultV3), under the context VaultKeyWrap::wrapForInstance() builds.
+        $specs[] = new ColumnSpec('settings', 'company_id', 'config_vault_dek_wrap', 'custom', false, true,
+            static fn (string $id): string => 'vault-dek|' . VaultV3::WRAP_CONTEXT);
+        // The agent build's GitHub token: one row of the feed state table, sealed under its own context name (includes/rmm_agent_build.php CTX).
+        $specs[] = new ColumnSpec('endpoint_agent_feed_state', 'state_key', 'state_value', 'custom', false, false,
+            static fn (string $id): string => SettingsCrypto::contextFor(KeyPurpose::SETTINGS, self::AGENT_BUILD_CONTEXT));
+        // RivetCore's package parameters and security integrations (both keyed by more than one column).
+        $specs[] = new ColumnSpec('rmm_package_params', 'package_id', 'value_enc', 'settings', false, true, null, null, ['scope_type' => 's', 'scope_id' => 'i', 'name' => 's']);
+        $specs[] = new ColumnSpec('security_integration', 'client_id', 'secrets_enc', 'custom', false, true, static function (string $id): string {
+            [$client, $provider] = json_decode($id, true);
+
+            return \RivetCore\Security\SecurityIntegrationStore::context((int) $client, (string) $provider);
+        }, null, ['provider' => 's']);
         // The license keys were cleartext on old installs; every reader goes through decryptSetting().
         $specs[] = new ColumnSpec('software', 'software_id', 'software_key', 'settings', $wrap('software', 'software_key'));
         $specs[] = new ColumnSpec('software_keys', 'software_key_id', 'software_key', 'settings', $wrap('software_keys', 'software_key'));
@@ -107,7 +125,11 @@ final class ColumnRegistry
      */
     public static function rowFilter(ColumnSpec $spec): ?string
     {
-        return $spec->table === 'recovery_settings' ? "`setting_key` = 'drill_db_pass'" : null;
+        return match ($spec->table) {
+            'recovery_settings' => "`setting_key` = 'drill_db_pass'",
+            'endpoint_agent_feed_state' => "`state_key` = 'gh_token'",
+            default => null,
+        };
     }
 
     /** @return array<string, ColumnSpec> name => spec */

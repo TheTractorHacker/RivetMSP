@@ -4,9 +4,76 @@ This file documents all notable changes made to ITFlow.
 
 ## [Unreleased]
 
+### Security
+
+- **The `restore/` folder is no longer served.** The Docker restore flow keeps a backup and its passphrase file there, inside the web root, and the nginx and Apache rules let them be downloaded. Docker: rebuild the image (`docker compose up -d --build`). Installer-made servers: run the server hardening tool again (see docs/UPDATING.md) so the new nginx rules are copied; Update App alone does not do this. If `restore/` held files on a server others could reach, change the backup passphrase and treat that backup as disclosed.
+- **nesbot/carbon 3.16.1 to 3.17.0** in `plugins/` (GHSA-5cvh-686p-h46c, GHSA-3hfg-7jjg-93f8).
+- **predis/predis 3.8.1 to 3.9.0** (GHSA-76pm-m236-89rf, GHSA-wq5p-q267-q2qv, GHSA-694h-p8j6-pw4j).
+- **API:** read-only roles and read-only API keys no longer receive the outtake form `sign_token`, which opens the signing page; the field is `null` for them.
+
 ### Changed
 - Admin > Backup: a failed off-site copy is shown as a warning beside the last backup run, with a short reason; the raw error is under "Technical details".
 - New page: what to do when the server is gone (docs/RECOVER_A_LOST_SERVER.md), linked from Admin > Backup.
+
+## [26.10.55] - 2026-12-23
+
+Database 2.6.137 to 2.6.155: run Update Database. Coming from 26.10.53 or 26.10.54, set a backup passphrase first (Admin > Backup). Read [docs/UPDATING.md](docs/UPDATING.md) before updating.
+
+- **A fresh install leaves the shipped files under `vendor/` as released**, so a later update is not stopped by what Composer rewrote. `deploy/update.sh` and `scripts/update_cli.php` now name the files they put back before updating.
+- **Update App is not stopped by files an install rewrote.** Changed tracked files under `vendor/` and `plugins/vendor/` are put back to the released copy before the update, and the page names them.
+- **A slow server no longer looks like a failed or finished update.** A git command that hits its time limit is reported as such, with nothing changed (checks 30 seconds, download 270 seconds; the step that changes files has no limit). A failed download stops a force update instead of reporting success, and Update Database says when there was nothing to apply.
+- **Restore in the setup wizard:** a backup made after the app had written its own `index.php` into an upload folder was refused as holding PHP files. The release's guard files and the app's folder guard are now restored, each only where it belongs and only with exactly that content.
+- **Fresh installs keep the release's guard files.** `deploy/install.sh` run from a downloaded copy left out `uploads/.htaccess` and `backups/.htaccess` and emptied the `index.php` files in the upload folders; they are now installed as released. On MySQL, `deploy/backup.sh` no longer prints an error about tablespaces.
+- **Installer: checks the server's database and packages before changing anything.** `deploy/install.sh` stops on a server that has MySQL, or when a step would remove a package; an installed MariaDB keeps its version. `deploy/harden.sh` and `deploy/setup-build-host.sh` check their package steps the same way.
+- **Temporary copies of `config.php`** are now also removed when the update or a restore is stopped as root, where the writing process is signalled twice.
+- **Update App says why it did not update.** It showed only the first two lines of git's output, which hid the reason. A lock file left in `.git` by a git command that was cut off is now named under Checks and by the button, with the command that removes it, and the Update page's own check no longer takes that lock.
+- **A backup that cannot be written now fails.** With a full disk the database dump could be cut off and the backup was still recorded as made; it could not be restored. The free space is checked first, the finished zip is read back before it counts, and older backups are only removed after a good one. Partial files that an interrupted backup left behind are removed after a day.
+- **Temporary copies of `config.php`** made while it is rewritten are private, are removed when the script is stopped, and `deploy/update.sh` deletes ones older than an hour that a killed run left.
+- **API:** `include_other_rmm` left out of a run or a new schedule means true, so existing API clients running on a tag, a client or all computers now also reach computers marked as managed by another RMM. Send `false` to keep them out. An update of a schedule without it keeps the stored value.
+- **Scripts on computers another RMM manages** (RivetCore 1.0.0-rc.92, database 2.6.155, run Update Database): scripts you start or schedule now run on them. Each schedule has "Include computers managed by another RMM", on for new schedules; existing schedules keep it off and say how many computers they skip, with an "Include them" button. Patching and software installs stay off for those computers.
+- **Backup and restore: stricter file handling.** `uploads/` must be a real folder for `deploy/backup.sh` and `deploy/restore.sh`; to keep it on another disk use a bind mount (`deploy/README.md`, "Uploads on another disk"). With a linked `uploads/`, a backup holds the database only, is reported as failed, keeps older backups and ends with exit status 7 (`deploy/update.sh` goes on with a warning), and a restore stops before anything changes. A restore checks that the content of `uploads/` can be replaced before it starts and copies the files last. The restore drill works on its own copy of the archive. A backup zip with a folder named `.htaccess` or `.user.ini` is not restored. MySQL older than 8.0 is refused before anything is replaced, and `deploy/install.sh --restore-from` checks this before it sets up the instance.
+- **Backup jobs of a second installation:** on a server where a second installation belongs to another account than the recorded web user, the installers switch its job off and say so (no scheduled backup for it) instead of running it as the wrong user. At a terminal you can stop the installer first, with nothing changed.
+- **Remember me and two-factor:** a remember-me cookie alone no longer signs in an account that has two-factor, unless "Allow remember-me to skip two-factor" is on (Admin > Security). Such users type their password again; those without administrator or vault access are still not asked for the code.
+- **A missing encryption key is noticed:** Admin > Security and a nightly alert say when stored secrets name a key that is not in the key file, and tell that apart from a key file that cannot be read. Retiring a key is refused when the vault check cannot be asked. See docs/KEY_MANAGEMENT.md, "Repairing a removed key".
+- **Forms keep a stored secret that can't be read** (its key is missing or it is damaged): software licence key, credential username, password and OTP secret, Comet webhook secret, login key. Saving with the field empty no longer overwrites it, and the form says so. An RMM Client ID and Secret pair that can't be read is replaced only when both are typed.
+- **Server tools:** no script in `deploy/` runs as root from a folder that another account can change. Run them from `/usr/local/lib/rivetmsp-deploy`, or from a fresh download (docs/UPDATING.md, "Running the server tools as root"). On-screen and documented commands now say so.
+- **Wazuh:** after the update, "Link all matching computers" (Administration > Security connections, To confirm) links every clear match at once, each one checked as usual.
+- **Before updating (Security module):** if the installer made this server, check that the database user may create views (see [docs/UPDATING.md](docs/UPDATING.md)). Update the server first and run Update Database, then update the endpoint agents. Until its agent is updated a computer keeps scanning, but its ClamAV findings read "unverified", quarantine is not offered and Linux ClamAV settings cannot be sent to it. Virus findings recorded before this update stay "unverified" until an updated agent scans again.
+- **Wazuh links made before this update are hidden** until a sync brings suggestions and an administrator confirms which computer they belong to ("Link all matching computers" does every clear match at once). Findings and alerts are kept. Computers with the same name at two clients are never linked again automatically: link them by hand. Wazuh 5.0.0 or newer is required.
+- **Wazuh:** Sync now, the last sync with what could not be read, a warning when the server looks restored or rebuilt (nothing is imported until an administrator accepts it), suggested matches, group mapping, hidden links and an "All clients" view. Wazuh 5.0.0 or newer is required. Tested against a simulated manager only.
+- **ClamAV:** findings are marked confirmed, unverified or not listed; a result that could not be saved is shown so the computer can be scanned again.
+- **Configuration:** the editor shows the saved draft against the newest revision before publishing, and nobody approves what they wrote. When a revision builds on somebody's revision that is not approved yet, approve that one first.
+- **After updating, on servers that use Update App or the installed deploy tools:** they keep their old root-owned copy until you refresh it: `install-web-update.sh` again with the same options as before (recorded in `/etc/rivetmsp/web-update.conf`), or `install-trusted-tooling.sh` if you only use the backup tools. As root, run it from a fresh clone of the official repository, not from the app folder ([docs/UPDATING.md](docs/UPDATING.md#who-owns-the-application-folder)):
+  1. `d=$(mktemp -d /root/rivetmsp.XXXXXX) && git clone --depth 1 --branch v26.10.55 https://github.com/TheTractorHacker/RivetMSP.git "$d" && git -C "$d" rev-parse HEAD`
+  2. Compare the printed commit id with the one on the 26.10.55 release page on GitHub. Go on only if they are the same.
+  3. `bash "$d"/deploy/install-web-update.sh --app-dir=<app folder> --web-user=www-data --passphrase-file=<file>` (or `--no-backup-confirmed` instead of the passphrase file)
+- **MySQL:** list pages such as Clients, Assets, Credentials and Network open on MySQL 8.0 and 8.4; they stopped with a database error there. The application now sets the SQL mode of its own connection to match MariaDB's.
+- **MySQL:** the database update now runs on MySQL 8.0 and 8.4 from database version 2.6.137 (26.10.53) on (it stopped part way before). On an older MySQL, or with an older database on MySQL, it refuses before anything is applied. MariaDB remains the supported database.
+- **Restore on MySQL:** a backup whose database is older than 2.6.137 (26.10.53), or whose database version cannot be read, is refused before the database is replaced, by `deploy/restore.sh` and by the setup page. Restore such a backup on MariaDB.
+- **A newer database is refused:** `deploy/restore.sh` (exit status 20) and the setup page no longer restore a backup that is newer than the installed code, and Update Database and `update_cli.php --update_db` do not run against a newer database. Both versions are named. A backup whose version cannot be compared needs `--restore-even-if-version-unknown`, or the box on the setup page.
+- **A restore and an update no longer run at the same time:** `deploy/restore.sh` takes the update lock. `--ignore-lock` passes a database lock left by another program.
+- **Audit trail after an update:** an install updated from 26.10.54 or older has no audit anchor file yet. The alert now says that this is expected once, the Update page lists it as a to-do with a link, and Administration > Audit trail offers the one-time setup straight away.
+- **Scheduled backups after updating from 26.10.53 or earlier:** jobs that run from the app folder make no backup until the installed tools are refreshed. The installers now point those jobs at the root-owned copy, and Admin > Backup, Admin > Update, a notification and an e-mail say so until it is done. Backups that failed or are overdue are shown on both pages. See [docs/UPDATING.md](docs/UPDATING.md#scheduled-backups-after-an-update).
+- The repository check also looks at ACLs. Where one is set, `getfacl` (`apt install acl`) is needed to examine it.
+- **A second update from the Update page works again on Ubuntu:** files git writes for the web user are group-writable there, and the repository check refused them although only that user is in the group.
+- **Only one update runs at a time,** whether it is started from the Update page, `deploy/update.sh` or `update_cli.php`; a second one is told when the first started and does nothing. `deploy/update.sh --ignore-lock` passes a database lock left by another program.
+- **Update App no longer ends in a gateway error on servers with the helper:** PHP-FPM is reloaded shortly after the answer, one update runs at a time, and the page reports the installed version if the answer is lost.
+- **Before updating from the command line or with Update App:** the application folder has to belong to an ordinary account, normally the web user. `deploy/update.sh` and Update App now stop if it belongs to root or to an account with sudo rights ([docs/UPDATING.md](docs/UPDATING.md#who-owns-the-application-folder)).
+- Backups taken by the deploy scripts work again on servers where the Update App helper is installed.
+- The Update page finds the Update App helper after it was installed from a folder with restricted permissions; run `install-web-update.sh` again, from a fresh clone as above, to fix an existing one.
+
+### Changed
+- **Encryption keys:** the rewrap and the per-key use count now cover every value sealed under the key file. Run the rewrap again before retiring an old key.
+- Updated the bundled symfony/http-foundation library to 7.4.27 and Carbon to 3.16.1; CI now checks both Composer lock files for published advisories.
+- Knowledge base category lists (pages, pop-ups and the API) and the change title on the Problems list now follow the user's client access.
+- Missing off-site backups are easier to see: the notice on Admin > Backup is now a warning, and Server status shows an "Off-site copy" line. Both stay quiet when backups are marked as made outside RivetMSP.
+- Updated the bundled guzzle library to 8.8.1.
+- CSV export of software or payments for one client, and of invoices without dates, no longer fails. A ticket that does not exist or is not yours says so.
+- Locations: "Use" next to a seen public IP no longer sits inside the bulk actions form.
+- **A user whose client access names no client now sees no client,** and an administrator is never limited.
+- **API reports and lists follow the same client access as the pages.** Income, expense and profit and loss in the API are limited to the caller's clients and say so (`scope`).
+- **Before updating: install PHP 8.5 first** ([docs/UPDATING.md](docs/UPDATING.md#php-version)). The first update is run by the old script, which cannot stop on PHP 8.4: it reports success and the site is down until PHP 8.5 is in place.
+- **Before updating:** the app's database account needs `CREATE VIEW` and `SHOW VIEW`, which earlier installers did not grant. On the server, with `$database` and `$dbusername` from `config.php`: ``sudo mysql -e 'GRANT CREATE VIEW, SHOW VIEW ON `your_database`.* TO "your_user"@"localhost";'``. If `SHOW GRANTS` shows the account's rights on a pattern (such as `itflow\_%`), name that pattern instead, or the account loses its other rights on this database.
 - **1280px screens:** ticket times on an asset no longer break mid-value, asset names stay on one line, the category is shown in full in the ticket list, and the billable mark is a small outlined $.
 - **ClamAV offers only what a computer can do:** Check now where the agent announces status checks, Scan where it announces scanning and ClamAV is installed. Findings fit at laptop widths.
 - **Phones:** Assets, RMM Assets and Users show one card per row; the Assets filters sit behind a Filters button; Ticket Views is collapsed; on an asset the breadcrumb and New / Link / Manage come first. The ticket list fits 1440px and 1280px screens (below 1600px Board, Billable, CSAT and Tags sit under the subject; the views panel has a Show views button), and RMM Assets uses the shared tiles.
@@ -197,6 +264,25 @@ This file documents all notable changes made to ITFlow.
 - **Mail requests:** converting a held mail request drops the sender's Cc watchers (the verdict is not stored with the request); same-client contact matching in replies and conversion compares the real address, not the collation-folded one.
 - **Uploads:** a refused image upload is reported to the user (the favicon accepts a PNG) and `uploads/` sends a sandbox CSP header on nginx too.
 - **Tests:** `tests/msp_mrr_18_21.php` was also edited in round 2 (legacy-head fixtures kept as v1, commit d82226238); `tests/lib/with_scratch_db.sh` never uses the host socket, has per-run ini/temp directories and cleans up on INT/TERM.
+
+## [26.10.54] - 2026-12-23
+
+No database change.
+
+### Changed
+- New installations: the installer sets up PHP 8.5, which this version needs.
+- Restore: stricter checks on backup files. Update before restoring a backup you did not make yourself.
+- `deploy/restore.sh` onto a server with another database name takes four extra commands; it prints them and changes nothing until then.
+- Setup: restoring a backup zip onto a server with another database name works, and is refused before anything changes when the database account cannot create everything in it. Setup reads the `config.php` it has just written, accepts the empty `index.php` guard files every backup holds in `uploads/`, and checks the uploaded files before it changes the database.
+- Setup: the restore keeps this server's own `uploads/.htaccess` and guard files. Files a web server could run (such as `.php`, `.sh`, `.py`) and web pages (`.html`, `.js`) are named and nothing changes, unless you tick "Restore without these files"; a file with script text under an ordinary name is restored and listed.
+- Apache: uploaded `.svg` and `.xml` files are sent as downloads (needs `mod_headers`).
+- Setup restore: the backup passphrase is checked before anything changes; going on without the settings key is an explicit tick. The restore ends on a page that says what was restored and whether the key was applied.
+- Sign-in: an account whose two-factor setup cannot be read is not signed in until it is reset (see "Settings key and two-factor after a restore" in deploy/README.md).
+- Restore on MySQL: the server has no database comments, so a restore over a database that holds data asks for its name (`--confirm-database=<name>`).
+- If you installed the update helper, its root-owned copy (with the restore tool) is not updated with the app. As root, download this release into a folder only root can write, and run the installer from there, with the options recorded in `/etc/rivetmsp/web-update.conf`:
+  1. `d=$(mktemp -d /root/rivetmsp.XXXXXX) && git clone --depth 1 --branch v26.10.54 https://github.com/TheTractorHacker/RivetMSP.git "$d" && git -C "$d" rev-parse HEAD`
+  2. Compare the printed commit id with the one on the 26.10.54 release page on GitHub. Go on only if they are the same.
+  3. `bash "$d"/deploy/install-web-update.sh --app-dir=<app folder> --web-user=www-data --passphrase-file=<file>` (or `--no-backup-confirmed` instead of the passphrase file)
 
 ## [26.10.53] - 2026-11-15
 
@@ -698,7 +784,6 @@ Fixes the false-positive and repeating "sync stopped / sync failing" emails the 
 
 **DB and tests:** DB 2.6.92; `db.sql` gains `recovery_watch_overrides` (a fresh import and the 2.6.91-to-2.6.92 update produce the same schema, no `uca1400`; the step is idempotent). **Tests:** new `tests/recovery_watch.php` (80 checks: the exact live cases, UniFi with 94-day-old runs, Sophos with sentinel rows mixed in, a genuinely failing integration mailed once then not for 24 h, the 23 h / 24 h / 48 h boundaries, recovered notice once, a declared 24 h interval, mute, the 30-day dormant notice, forget history, the panel's rendering and escaping, the handlers with their audit lines and clamps, the session-time-zone guard) and a browser smoke `tests/browser/recovery_watch_smoke.mjs` (6 checks: real login, every state rendered, Edit / Mute / Unmute / Forget history through the real forms, phone width). `tests/recovery_drill.php` 125 (the 6 h window became 24 h, failed runs carry a message), `tests/wave1_integration.php` 87 and `tests/endpoint_agent_module.php` 87 (the 2.6.92 step and its idempotence), `tests/rmm_ui.php` 1755, `tests/endpoint_agent_smoke.php` 47, `tests/rmm_installer_ui.php` 141, golden replay 10, RivetCore PHPUnit 229 tests, and the security / crypto / platform / compliance / mail-intake suites all pass. Known failures, identical on 26.10.19 (verified on a clean checkout): `sla_pause` 2, `recovery_integration` 3, the strict golden replay.
 
-
 ## [26.10.19] RivetMSP — RivetCore 1.0.0-rc.16: push the MeshCentral agent to an enrolled device, and an MSI installer
 
 Adopts RivetCore **1.0.0-rc.16**. Two owner requests. **(A)** The Mesh options live only in a stamped installer, so an agent that enrolled without them, or one that updated itself, never got a Mesh agent: a technician can now **push the install** (and the removal) from the device page, and install it on many devices from the fleet page. **(B)** The server could hand out only the stamped exe: it can now also hand out an **`.msi`**, built from an uploaded **MSI template**.
@@ -882,9 +967,7 @@ Deploy notes: dump the database first; make sure `$config_settings_enc_key` is i
 
 Installs that already ran 26.10.9's chain (the live site did not): 26.10.9 wrote 2.6.78 = security, 2.6.79 = intake, 2.6.80 = recovery, 2.6.81 = RivetCore 0017. On this release those numbers mean something else, so such a database simply continues from its number: at 2.6.81 only the 2.6.82 RivetCore runner step runs (idempotent; applies 0017 if missing); at 2.6.78, 2.6.79 or 2.6.80 the steps from that number on run again (security, intake, recovery are all idempotent: `CREATE TABLE IF NOT EXISTS`, `ADD COLUMN IF NOT EXISTS`, already-wrapped secrets left alone) and then the Core step. Nothing is lost or skipped. Verified on a database migrated by 26.10.9's own chain and then by this release (schema identical to a fresh import).
 
-
 ### Wave 1 detail (first shipped as 26.10.9)
-
 
 - **Pins `rivet/rivet-core` 1.0.0-rc.8** (`^1.0.0-rc.8`; composer.json, lock and the tracked `vendor/` agree). rc.7/rc.8 bring CORE-1 (RMM enrollment is bound to the token's client: a machine identity that exists under another client creates a new pending device instead of reusing it), CORE-2, F8 (migration 0017) and F10. **Database step 2.6.82** (gated on 2.6.81, idempotent) runs the Core migration runner so `mcp_unlinked_identities.issuer/subject` become `utf8mb4_bin`; an edition applies new Core migrations through its own step, the package alone never does.
 - **Mail OAuth secrets are wrapped.** `cron/mail_queue.php` reads `config_mail_oauth_client_secret`, `config_mail_oauth_refresh_token` and `config_mail_oauth_access_token` through `decryptSetting()` and stores refreshed tokens with `encryptSetting()`, so the three columns moved from `secDeferredColumns()` to `secStragglerColumns()` and the 2.6.79 step wraps them.
@@ -1062,7 +1145,6 @@ This is the first tagged release since the 26.10 work below. Apply database migr
 - **Administration > Update has a Release channel switch.** Production follows the `master` branch (tested releases); Beta follows `beta` (early access, changes more often). Each server chooses its own. The update check, **Update App**, the force update and `scripts/update_cli.php` (and so `deploy/update.sh`) all follow the chosen channel and move the server onto its branch. This replaces the old fixed `$repo_branch` value in `config.php`, which a server could be left pointing at a retired branch.
 - **A server never goes backwards.** Switching to a channel whose latest release is older than the code already running is refused with an explanation, because the database may already be newer than that code can read. A switch that would overwrite hand-edited files is refused and leaves them untouched.
 - Existing servers keep following the branch they are on today (a server on `beta` starts as Beta, everything else as Production), so nothing moves by itself. Database migration 2.6.65 adds the setting; a fresh install gets it from `db.sql`.
-
 
 ## [26.10] RivetMSP — SLA pause, resolution time rules, compliance status, saved-view filters and RivetCore
 
@@ -1457,7 +1539,6 @@ Remote MCP is not wired here: it needs agent single sign-on columns RivetMSP doe
 
 
 
-
 ## [25.10.1]
 - Deprecation Notice: `/scripts/cron_mail_queue.php` , `/scripts/cron_ticket_email_parser.php` , `/scripts/cron.php` `/scripts/cron_domain_refresher.php`, `/scripts/cron_certificate_refresher.php` are being phased out. Please transition to `/cron/mail_queue.php` , `/cron/ticket_email_parser.php`, `/cron/cron.php`, `/cron/domain_refresher.php`, `/cron/certificate_refresher.php` These older scripts will be removed in the November 25.11 release—update accordingly. 25.10.1 installs have the script already configured.
 
@@ -1518,7 +1599,6 @@ We will provide example code with directory structure for each custom directory 
 
 ### Other notes
 - Major releases will happen on the first week of every Month.
-
 
 ## [25.09.2]
 
@@ -1643,7 +1723,6 @@ We will provide example code with directory structure for each custom directory 
 - Replaced legacy code with newer functions like `redirect()`, `getFieldById()`, and `flash_alert()`.
 - Significantly improved performance of queries used for filter selection boxes.
 
-
 ## [25.06.1]
 
 ### Fixed
@@ -1685,7 +1764,6 @@ We will provide example code with directory structure for each custom directory 
 - Addressed multiple minor reported security vulnerabilities.
 - Tickets with open tasks are no longer resolved in bulk; a warning is shown along with a count of affected tickets.
 
-
 ## [25.05.1]
 
 ### Added / Changed
@@ -1696,7 +1774,6 @@ We will provide example code with directory structure for each custom directory 
 ### Fixed
 - Add Payment not showing in Invoice.
 - Updated Client Overview Entities to not show archived client's Entities even though the entity may not be archived.
-
 
 ## [25.05]
 
@@ -1723,7 +1800,6 @@ We will provide example code with directory structure for each custom directory 
 - Bump tinyMCE from 7.7.1 to 7.9.0.
 - Bump phpMailer from 6.9.2 to 6.10.0.
 - Bump stripe-php from 16.4.0 to 17.2.1.
-
 
 ### Fixed
 - "None" option for SMTP encryption now functions correctly.
@@ -1762,7 +1838,6 @@ We will provide example code with directory structure for each custom directory 
 - Add Purchase Reference to copy asset.
 - Add Link to asset details from the global search.
 - Fix Bulk assign ticket only showing contacts instead of ITFlow users.
-
 
 ## [25.03.3]
 

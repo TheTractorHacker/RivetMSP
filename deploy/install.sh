@@ -12,11 +12,35 @@
 #   sudo deploy/install.sh --help
 #
 # See print_help() below for the full flag reference.
-set -euo pipefail
+set -Eeuo pipefail
+# root-location-check (the same text in every script here; tests/deploy_no_root_from_app.sh)
+if [ "$(id -u)" -eq 0 ]; then
+    for _p in "$(dirname -- "${BASH_SOURCE[0]}")" "${BASH_SOURCE[0]}" "$(dirname -- "${BASH_SOURCE[0]}")/lib" "$(dirname -- "${BASH_SOURCE[0]}")/lib/"*.sh; do
+        [ -e "${_p}" ] || continue
+        read -r _u _g _m < <(stat -L -c '%u %g %a' -- "${_p}"); _ok=1
+        [ "${_u}" = 0 ] || [ "${_u}" = "${SUDO_UID:-0}" ] || _ok=0
+        (( (8#${_m} & 2) == 0 )) || _ok=0
+        if (( (8#${_m} & 16) != 0 )) && [ "${_g}" != 0 ]; then   # group write counts when someone else is in the group, or with an ACL
+            _n="$(getent passwd "${_u}" | cut -d: -f1 || true)"
+            _o="$( { getent group "${_g}" | cut -d: -f4 | tr ',' '\n'; getent passwd | awk -F: -v g="${_g}" '$4==g{print $1}'; } | grep -vxF -e "" -e root -e "${_n}" || true)"
+            [ -z "${_o}" ] && [ "$(ls -ld -- "${_p}" | cut -c11)" != "+" ] || _ok=0
+        fi
+        if [ "${_ok}" = 0 ]; then
+            logger -p auth.err -t rivetmsp-deploy -- "refused to run as root from ${_p}" 2>/dev/null || true
+            echo "Refusing to run as root from ${_p}: another account can change it. Use the root-owned copy (/usr/local/lib/rivetmsp-deploy) or a fresh download: docs/UPDATING.md, \"Running the server tools as root\"." >&2
+            exit 1
+        fi
+    done
+    unset _p _u _g _m _ok _n _o
+fi
+# No silent exits: whatever command stops the install is named (the text as written, so no expanded secrets).
+trap 'echo "[FAIL] install.sh stopped at line ${LINENO}: ${BASH_COMMAND}" >&2' ERR
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=./lib/common.sh
 source "${SCRIPT_DIR}/lib/common.sh"
+# shellcheck source=./lib/pkg_guard.sh
+source "${SCRIPT_DIR}/lib/pkg_guard.sh"
 
 # ---------------------------------------------------------------------------
 # Constants
@@ -26,20 +50,22 @@ REPO_BRANCH="master"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 TEMPLATES_DIR="${SCRIPT_DIR}/templates"
 LOG_FILE="/var/log/itflow-install.log"
-PHP_SOCK="/run/php/php8.4-fpm.sock"
+# The PHP this installs; must satisfy composer.json's require.php (tests/lib/check_php_version.sh fails CI when it does not).
+PHP_VERSION="8.5"
+PHP_SOCK="/run/php/php${PHP_VERSION}-fpm.sock"
 
 # Base packages needed regardless of PHP version. gettext-base provides
 # envsubst (used to render the nginx vhost template); rsync is used when
 # install.sh is run from inside an already-cloned checkout (see
 # provision_app_code). Both are near-universally preinstalled on Ubuntu, but
 # are listed explicitly so a minimal/container base image still works.
-REQUIRED_BASE_PACKAGES=(nginx mariadb-server redis-server certbot python3-certbot-nginx ufw fail2ban git composer openssl unattended-upgrades gettext-base rsync)
+REQUIRED_BASE_PACKAGES=(nginx mariadb-server redis-server certbot python3-certbot-nginx ufw fail2ban git composer openssl unattended-upgrades gettext-base rsync curl iproute2 acl)
 
-# php8.4-mysqli is not a real ondrej/php package name — mysqli/pdo_mysql
-# ship together in php8.4-mysql. php8.4-sodium does not exist either:
+# php8.5-mysqli is not a real ondrej/php package name — mysqli/pdo_mysql
+# ship together in php8.5-mysql. php8.5-sodium does not exist either:
 # libsodium has been a PHP core (bundled) extension since PHP 7.2, so it
-# comes for free with php8.4-common (a dependency of every package below).
-REQUIRED_PHP_PACKAGES=(php8.4-fpm php8.4-cli php8.4-mysql php8.4-curl php8.4-gd php8.4-mbstring php8.4-intl php8.4-xml php8.4-zip php8.4-bcmath php8.4-opcache)
+# comes for free with php8.5-common (a dependency of every package below).
+REQUIRED_PHP_PACKAGES=("php${PHP_VERSION}-fpm" "php${PHP_VERSION}-cli" "php${PHP_VERSION}-mysql" "php${PHP_VERSION}-curl" "php${PHP_VERSION}-gd" "php${PHP_VERSION}-mbstring" "php${PHP_VERSION}-intl" "php${PHP_VERSION}-xml" "php${PHP_VERSION}-zip" "php${PHP_VERSION}-bcmath")
 
 # Every uploads/* subdirectory the application writes to, all already
 # tracked in git with a placeholder `index.php` (denies directory listing)
@@ -75,6 +101,7 @@ ZIP=""
 PHONE=""
 COMPANY_EMAIL=""
 WEBSITE=""
+COMPOSER_RAN=0
 RESTORE_FROM=""
 RESTORE_PASSPHRASE_FILE=""
 RESTORE_KEY_FILE=""
@@ -141,7 +168,7 @@ Deployment options:
                             account. Without this flag, or --no-build-host, an
                             interactive install asks; a --non-interactive one
                             installs nothing. Can be run later on its own:
-                            sudo deploy/setup-build-host.sh
+                            sudo /usr/local/lib/rivetmsp-deploy/setup-build-host.sh --app-dir=<app folder>
   --no-build-host            Do not install it and do not ask.
   --skip-firewall            Do not touch ufw.
   --skip-fail2ban             Do not touch fail2ban.
@@ -341,6 +368,16 @@ setup_logging() {
 # ---------------------------------------------------------------------------
 # 1. Packages
 # ---------------------------------------------------------------------------
+# check_packages PACKAGE...: what installing the missing ones would do, worked out before anything is installed (lib/pkg_guard.sh).
+check_packages() {
+    local pkg
+    local -a wanted=()
+    for pkg in "$@"; do
+        package_installed "${pkg}" || wanted+=("${pkg}")
+    done
+    [[ "${#wanted[@]}" -eq 0 ]] || pkg_guard_apt install -y "${wanted[@]}"
+}
+
 apt_install_if_missing() {
     local -a missing=()
     local pkg
@@ -348,35 +385,73 @@ apt_install_if_missing() {
         package_installed "${pkg}" || missing+=("${pkg}")
     done
     if [[ "${#missing[@]}" -gt 0 ]]; then
+        pkg_guard_apt install -y "${missing[@]}"
         info "Installing packages: ${missing[*]}"
         # One retry after refreshing the package lists: a mirror that rotated a package out (404) between the
         # earlier `apt-get update` and now makes the first attempt fail on an otherwise healthy box.
-        if ! DEBIAN_FRONTEND=noninteractive apt-get install -y "${missing[@]}"; then
+        if ! DEBIAN_FRONTEND=noninteractive apt-get install -y --no-remove "${missing[@]}"; then
             warn "apt-get install failed; refreshing package lists and retrying once."
             apt-get update -qq
-            DEBIAN_FRONTEND=noninteractive apt-get install -y "${missing[@]}"
+            DEBIAN_FRONTEND=noninteractive apt-get install -y --no-remove "${missing[@]}"
         fi
     else
         info "Requested packages already installed, skipping apt-get install for: $*"
     fi
 }
 
+# Every instance on a box includes one nginx snippet that names one PHP-FPM socket, so installing this one can move the others to
+# PHP ${PHP_VERSION}. Say so and ask, before anything changes.
+confirm_shared_snippet_move() {
+    local moved answer=""
+    moved="$(nginx_snippet_shared_move /etc/nginx/snippets/itflow-locations.conf "${PHP_VERSION}" /etc/nginx/sites-enabled "${DOMAIN}")"
+    [[ -n "${moved}" ]] || return 0
+    warn "These other sites on this server will also move to PHP ${PHP_VERSION} (shared nginx snippet; cron's /usr/bin/php may change too): ${moved//$'\n'/, }"
+    warn "Update each of them to a release that runs on PHP ${PHP_VERSION} (docs/UPDATING.md)."
+    [[ "${NON_INTERACTIVE}" -eq 0 && -t 0 ]] || die "Not continuing without a confirmation. Run the installer in a terminal and answer the question; nothing was changed."
+    read -r -p "Move them too and continue? [y/N] " answer
+    [[ "${answer}" =~ ^[Yy]([Ee][Ss])?$ ]] || die "Stopped; nothing was changed."
+}
+
+# Enables and starts a unit this install cannot do without, and says which one failed and where to look.
+ensure_service() {
+    systemctl enable --now "$1" || die "Could not enable and start $1. Check 'systemctl status $1' and 'journalctl -u $1', fix it, then re-run the installer."
+}
+
 install_packages() {
     info "Refreshing apt package index..."
     apt-get update -qq
 
-    if ! apt-cache show php8.4-fpm >/dev/null 2>&1; then
-        info "php8.4-fpm not available from this box's configured repos — adding the ondrej/php PPA."
-        package_installed software-properties-common || apt-get install -y software-properties-common
+    # An installed MariaDB server is left out of the list, so it keeps its version.
+    local -a base=() first=()
+    mapfile -t base < <(pkg_guard_without_installed_mariadb "${REQUIRED_BASE_PACKAGES[@]}")
+    [[ "${#base[@]}" -eq "${#REQUIRED_BASE_PACKAGES[@]}" ]] || info "MariaDB is already installed: keeping it."
+    # Checked before any package or repository is added. PHP is part of it when the configured repositories have it.
+    first=("${base[@]}")
+    if apt-cache show "php${PHP_VERSION}-fpm" >/dev/null 2>&1; then first+=("${REQUIRED_PHP_PACKAGES[@]}"); fi
+    check_packages "${first[@]}"
+
+    if ! apt-cache show php${PHP_VERSION}-fpm >/dev/null 2>&1; then
+        info "php${PHP_VERSION}-fpm not available from this box's configured repos — adding the ondrej/php PPA."
+        [[ "${OS_ID}" != "debian" ]] || die "PHP ${PHP_VERSION} is not in this Debian release's repositories and the ondrej/php PPA is Ubuntu only. Supported: Ubuntu 26.04 and 24.04."
+        if ! package_installed software-properties-common; then
+            pkg_guard_apt install -y software-properties-common
+            apt-get install -y --no-remove software-properties-common
+        fi
         add-apt-repository -y ppa:ondrej/php
         apt-get update -qq
+        if ! ( check_packages "${base[@]}" "${REQUIRED_PHP_PACKAGES[@]}" ); then
+            add-apt-repository -y --remove ppa:ondrej/php || warn "Could not remove ppa:ondrej/php again: run 'add-apt-repository --remove ppa:ondrej/php'."
+            apt-get update -qq || true
+            die "Stopped. The ppa:ondrej/php repository added a moment ago was removed again."
+        fi
     fi
 
-    apt_install_if_missing "${REQUIRED_BASE_PACKAGES[@]}" "${REQUIRED_PHP_PACKAGES[@]}"
+    apt_install_if_missing "${base[@]}" "${REQUIRED_PHP_PACKAGES[@]}"
 
-    if ! service_is_active php8.4-fpm; then
-        systemctl enable --now php8.4-fpm
-    fi
+    # A package that was already installed may be stopped or disabled, so do not rely on apt having started it.
+    ensure_service "php${PHP_VERSION}-fpm"
+    ensure_service mariadb
+    ensure_service nginx
     success "Packages ready."
 }
 
@@ -396,12 +471,18 @@ provision_app_code() {
 
     if [[ -f "${REPO_ROOT}/scripts/setup_cli.php" ]]; then
         info "Running from inside an existing checkout (${REPO_ROOT}) — copying it into ${APP_DIR} instead of cloning fresh."
+        # uploads/ and backups/: only the guard files the release ships are copied, never the checkout's own data (first matching rule wins)
         rsync -a \
             --exclude='/config.php' \
             --exclude='/node_modules/' \
             --exclude='/.claude/' \
-            --exclude='/uploads/' \
-            --exclude='/backups/' \
+            --include='/uploads/.htaccess' \
+            --include='/uploads/index.php' \
+            --include='/uploads/*/' \
+            --include='/uploads/*/index.php' \
+            --exclude='/uploads/**' \
+            --include='/backups/.htaccess' \
+            --exclude='/backups/**' \
             "${REPO_ROOT}/" "${APP_DIR}/"
     else
         info "Cloning ${REPO_URL} (branch: ${REPO_BRANCH}) into ${APP_DIR}..."
@@ -409,6 +490,7 @@ provision_app_code() {
     fi
 
     if [[ -f "${APP_DIR}/composer.json" ]] && command_exists composer; then
+        COMPOSER_RAN=1
         info "Installing PHP dependencies via composer..."
         # RivetCore (rivet/rivet-core) is installed from its GitHub repository, so the server needs outbound access to github.com.
         # This repository also commits vendor/, so a failed download is survivable when RivetCore is already on disk.
@@ -420,6 +502,14 @@ provision_app_code() {
             fi
         fi
     fi
+}
+
+# restore_shipped_vendor(): this repository commits vendor/, and some Composer versions (2.7.1, Ubuntu 24.04) rewrite tracked files there
+# during `composer install`, which later stops an update that changes them. Put them back as committed. Runs after set_file_permissions,
+# so git runs as the owner of the files and never as root.
+restore_shipped_vendor() {
+    [[ "${COMPOSER_RAN}" -eq 1 && -d "${APP_DIR}/.git" ]] || return 0
+    restore_vendor_files "${APP_DIR}" www-data
 }
 
 setup_upload_dirs() {
@@ -460,10 +550,17 @@ set_file_permissions() {
 # 3. Database
 # ---------------------------------------------------------------------------
 provision_database() {
-    if mysql -u root -e "SHOW DATABASES LIKE '${DB_NAME}';" 2>/dev/null | grep -q "${DB_NAME}"; then
-        info "Database '${DB_NAME}' already exists — leaving it and its user alone (re-run against an already-set-up instance)."
+    if [[ -f "${APP_DIR}/config.php" ]]; then
+        info "config.php exists in ${APP_DIR} — leaving its database and user alone (re-run against an already-set-up instance)."
         return 0
     fi
+    # No config.php: a new install, or a re-run after one that failed before writing it. A user or database left by that run gets the new
+    # password and grants, but only when nothing else is using them.
+    local existing
+    existing="$(mysql -u root -N -e "SELECT (SELECT COUNT(*) FROM mysql.user WHERE user = '${DB_NAME}') + (SELECT COUNT(*) FROM information_schema.schemata WHERE schema_name = '${DB_NAME}')")"
+    [[ "${existing}" == 0 ]] || db_account_reusable "${APP_DIR}" "${DB_NAME}"
+    # "_" is a wildcard in a grant's database name (ex_com would also cover exacom): escape it.
+    local db_grant="${DB_NAME//_/\\_}"
 
     info "Creating database and user '${DB_NAME}'..."
     local defaults_file
@@ -474,13 +571,19 @@ provision_database() {
     # Grants deliberately include CREATE/DROP at the database level (not
     # just table level within it) — deploy/restore.sh's DROP DATABASE +
     # CREATE DATABASE step, run later by this same user, needs exactly
-    # this. Nothing global, no SUPER/FILE/GRANT OPTION.
+    # this. CREATE VIEW: db.sql and RivetCore's migrations create the rpt_* reporting views; SHOW VIEW: mysqldump
+    # (deploy/backup.sh) needs it to dump them. Nothing global, no SUPER/FILE/GRANT OPTION.
     mysql -u root <<SQL
 CREATE DATABASE IF NOT EXISTS \`${DB_NAME}\`;
 CREATE USER IF NOT EXISTS '${DB_NAME}'@'localhost' IDENTIFIED BY '${DB_PASSWORD}';
-GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, ALTER, INDEX, DROP, REFERENCES, LOCK TABLES, CREATE TEMPORARY TABLES ON \`${DB_NAME}\`.* TO '${DB_NAME}'@'localhost';
+ALTER USER '${DB_NAME}'@'localhost' IDENTIFIED BY '${DB_PASSWORD}';
+GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, ALTER, INDEX, DROP, REFERENCES, LOCK TABLES, CREATE TEMPORARY TABLES, CREATE VIEW, SHOW VIEW ON \`${db_grant}\`.* TO '${DB_NAME}'@'localhost';
 FLUSH PRIVILEGES;
 SQL
+    # a wildcard grant an earlier installer made for this same user is replaced by the escaped one above
+    if [[ "${db_grant}" != "${DB_NAME}" ]] && mysql -u root -N -r -e "SHOW GRANTS FOR '${DB_NAME}'@'localhost'" | grep -qF "ON \`${DB_NAME}\`.*"; then
+        mysql -u root -e "REVOKE ALL PRIVILEGES ON \`${DB_NAME}\`.* FROM '${DB_NAME}'@'localhost'"
+    fi
     rm -f "${defaults_file}"
     success "Database '${DB_NAME}' and user '${DB_NAME}'@'localhost' ready."
 }
@@ -605,7 +708,8 @@ EOF
     if ! nginx -t; then
         die "nginx -t failed after rendering the vhost for ${DOMAIN} — inspect /etc/nginx/sites-available/${DOMAIN}.conf before re-running."
     fi
-    systemctl reload nginx
+    ensure_service nginx
+    systemctl reload nginx || die "Could not reload nginx. Check 'systemctl status nginx' and 'journalctl -u nginx', fix it, then re-run the installer."
     success "nginx vhost for ${DOMAIN} live."
 }
 
@@ -627,16 +731,16 @@ maybe_run_certbot() {
 #    see deploy/README.md for why install.sh doesn't just call harden.sh)
 # ---------------------------------------------------------------------------
 apply_php_hardening() {
-    local dest="/etc/php/8.4/fpm/conf.d/99-itflow-hardening.ini"
+    local dest="/etc/php/${PHP_VERSION}/fpm/conf.d/99-itflow-hardening.ini"
     if [[ -f "${dest}" ]] && cmp -s "${TEMPLATES_DIR}/php-hardening.ini" "${dest}"; then
         info "PHP-FPM hardening already up to date at ${dest}."
         return 0
     fi
     install -o root -g root -m 0644 "${TEMPLATES_DIR}/php-hardening.ini" "${dest}"
-    if ! php-fpm8.4 -t; then
-        die "php-fpm8.4 -t failed after installing ${dest}. Not restarting php8.4-fpm with a config that fails to validate — inspect the file and re-run."
+    if ! php-fpm${PHP_VERSION} -t; then
+        die "php-fpm${PHP_VERSION} -t failed after installing ${dest}. Not restarting php${PHP_VERSION}-fpm with a config that fails to validate — inspect the file and re-run."
     fi
-    systemctl restart php8.4-fpm
+    systemctl restart php${PHP_VERSION}-fpm || die "Could not restart php${PHP_VERSION}-fpm. Check 'journalctl -u php${PHP_VERSION}-fpm', fix it, then re-run the installer."
     success "PHP-FPM hardening applied."
 }
 
@@ -759,7 +863,7 @@ install_backup_timers() {
     fi
 
     # The timers run as root: they execute a root-owned copy, never the web-user-writable app tree (MSP-DS-34).
-    bash "${SCRIPT_DIR}/install-trusted-tooling.sh"
+    RIVETMSP_NONINTERACTIVE="${NON_INTERACTIVE}" bash "${SCRIPT_DIR}/install-trusted-tooling.sh"
 
     local unit
     for unit in backup restore-drill; do
@@ -831,7 +935,7 @@ run_fresh_setup() {
     [[ "${NON_INTERACTIVE}" -eq 1 ]] && setup_args+=(--non-interactive)
 
     # MSP-DS-95: the passwords travel in the environment (sudo --preserve-env), never on the argv of sudo/env where /proc/PID/cmdline shows them
-    ( cd "${APP_DIR}/scripts" && export ITFLOW_DB_PASSWORD="${DB_PASSWORD}" ITFLOW_ADMIN_PASSWORD="${ADMIN_PASSWORD}" && sudo --preserve-env=ITFLOW_DB_PASSWORD,ITFLOW_ADMIN_PASSWORD -u www-data env RIVETMSP_SKIP_KEYFILE=1 php setup_cli.php "${setup_args[@]}" < /dev/null )
+    ( cd "${APP_DIR}/scripts" && export ITFLOW_DB_PASSWORD="${DB_PASSWORD}" ITFLOW_ADMIN_PASSWORD="${ADMIN_PASSWORD}" && sudo --preserve-env=ITFLOW_DB_PASSWORD,ITFLOW_ADMIN_PASSWORD -u www-data env RIVETMSP_SKIP_KEYFILE=1 php setup_cli.php "${setup_args[@]}" < /dev/null 9>&- )
     verify_setup_completed
     success "Application setup complete."
     create_key_file
@@ -892,7 +996,7 @@ run_restore_setup() {
     )
 
     # MSP-DS-95: environment, not argv
-    ( cd "${APP_DIR}/scripts" && export ITFLOW_DB_PASSWORD="${DB_PASSWORD}" ITFLOW_ADMIN_PASSWORD="${placeholder_password}" && sudo --preserve-env=ITFLOW_DB_PASSWORD,ITFLOW_ADMIN_PASSWORD -u www-data env RIVETMSP_SKIP_KEYFILE=1 php setup_cli.php "${setup_args[@]}" < /dev/null )
+    ( cd "${APP_DIR}/scripts" && export ITFLOW_DB_PASSWORD="${DB_PASSWORD}" ITFLOW_ADMIN_PASSWORD="${placeholder_password}" && sudo --preserve-env=ITFLOW_DB_PASSWORD,ITFLOW_ADMIN_PASSWORD -u www-data env RIVETMSP_SKIP_KEYFILE=1 php setup_cli.php "${setup_args[@]}" < /dev/null 9>&- )
     verify_setup_completed
     success "Placeholder setup complete."
 
@@ -905,7 +1009,7 @@ run_restore_setup() {
     if ! "${SCRIPT_DIR}/restore.sh" --app-dir="${APP_DIR}" --backup="${RESTORE_FROM}" \
         --passphrase-file="${RESTORE_PASSPHRASE_FILE}" --confirm-restore \
         --no-pre-restore-backup-confirmed "${restore_key_args[@]}"; then
-        die "deploy/restore.sh failed (see its output above). ${APP_DIR}/config.php exists but points at a placeholder instance, not the restored one — fix the restore failure and re-run deploy/restore.sh directly against ${APP_DIR} (it no longer needs install.sh once config.php exists)."
+        die "deploy/restore.sh failed (see its output above). ${APP_DIR}/config.php exists but points at a placeholder instance, not the restored one — fix the restore failure and re-run deploy/restore.sh directly against ${APP_DIR} (it no longer needs install.sh once config.php exists). Only if it says the database is not marked as this installation's own (on MySQL it always does), add --confirm-database=${DB_NAME}; that does not help with any other refusal."
     fi
     success "Restore onto the new instance complete."
 }
@@ -913,13 +1017,28 @@ run_restore_setup() {
 # ---------------------------------------------------------------------------
 # Main
 # ---------------------------------------------------------------------------
+# check_restore_engine(): --restore-from on a server that is not MariaDB: the refusal deploy/restore.sh would make, made before this
+# instance is set up. The archive is opened the way restore.sh opens it, in a subshell whose temporary files go when it ends.
+check_restore_engine() {
+    local server why
+    server="$(mysql -u root -N -e 'SELECT VERSION()')" || die "Cannot read the database server's version. Nothing was set up for this instance."
+    [[ "${server,,}" != *mariadb* ]] || return 0
+    why="$(
+        source "${SCRIPT_DIR}/restore.sh"
+        BACKUP_FILE="${RESTORE_FROM}"; PASSPHRASE_FILE="${RESTORE_PASSPHRASE_FILE}"
+        decrypt_and_extract >&2
+        php -d memory_limit=1G "${SCRIPT_DIR}/lib/restore_guard.php" engine "${server}" "${SQL_FILE}"
+    )" || die "Cannot check ${RESTORE_FROM} against the database server. Nothing was set up for this instance."
+    [[ -z "${why}" ]] || die "${why} Nothing was set up for this instance."
+}
+
 # run_db_migrations(): bring the schema (and RivetCore's own tables) to the latest version after setup or a restore (the backup
 # may be older than this code). update_cli.php applies the pending steps; repeat until it reports the latest version or stops.
 run_db_migrations() {
     info "Bringing the database schema up to date (scripts/update_cli.php --update_db)..."
     local i out
     for (( i = 1; i <= 200; i++ )); do
-        if ! out="$( cd "${APP_DIR}/scripts" && sudo -u www-data php update_cli.php --update_db 2>&1 )"; then
+        if ! out="$( cd "${APP_DIR}/scripts" && sudo -u www-data php update_cli.php --update_db 2>&1 9>&- )"; then
             warn "update_cli.php --update_db failed: ${out}"
             return 1
         fi
@@ -936,18 +1055,23 @@ main() {
     parse_args "$@"
     require_root "$@"
     detect_os
+    # Before anything is written, installed or added: a server with MySQL is left as it is.
+    pkg_guard_no_mysql "Use another server or a container without MySQL (Docker Compose, in README.md, runs MariaDB in its own container), or set RivetMSP up by hand without this installer (README.md, \"Getting Started\"; docs/UPDATING.md, \"MariaDB and MySQL\", says which MySQL versions the database update runs on)."
     validate_args
     setup_logging
 
     info "=== RivetMSP install starting: domain=${DOMAIN} app-dir=${APP_DIR} db-name=${DB_NAME} ==="
+    confirm_shared_snippet_move
 
     install_packages
+    [[ -z "${RESTORE_FROM}" ]] || check_restore_engine
     configure_redis
     provision_app_code
     setup_upload_dirs
     set_file_permissions
     ensure_updater_remote "${APP_DIR}" www-data
     ignore_git_filemode "${APP_DIR}" www-data
+    restore_shipped_vendor
 
     set +x
     DB_PASSWORD="$(gen_secret 32)"
@@ -972,8 +1096,11 @@ main() {
     else
         run_fresh_setup
     fi
-    run_db_migrations || true
+    run_db_migrations || die "The database update did not finish (see the error above), so this install is NOT complete. Fix the cause, then run: cd ${APP_DIR}/scripts && sudo -u www-data php update_cli.php --update_db   (repeat until it reports the latest version)."
     install_build_host
+
+    # What people will actually open. Direct TLS and --skip-tls serve https on 443 (80 only redirects); --proxy-mode adds 8443 for the proxy.
+    verify_signin_page "${DOMAIN}" "$([[ "${PROXY_MODE}" -eq 1 ]] && echo 8443 || echo 443)" 80 443
 
     set +x
     success "=== Install complete for ${DOMAIN} ==="
@@ -988,7 +1115,7 @@ Manual follow-ups (see deploy/README.md's Security model section for the full li
   1. Enable "Enable Cron" in the app's own Settings once you've logged in —
      the system cron entry above is inert until you do.
   2. Set up a backup passphrase and enable deploy/templates/itflow-backup.timer.
-  3. Consider running 'sudo deploy/harden.sh' too (mysql_secure_installation-
+  3. Consider running 'sudo ${SCRIPT_DIR}/harden.sh' too (mysql_secure_installation-
      equivalent cleanup + unattended-upgrades — see deploy/README.md).
   4. Enable MFA on the admin account.
 EOF

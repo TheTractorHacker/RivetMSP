@@ -43,6 +43,29 @@ function updateHelperMode(string $dir): string
 }
 
 /**
+ * HTML warning while the root-owned copy of deploy/ made by deploy/install-web-update.sh differs from the app's own (updating the app does not
+ * refresh it, so the restore tool in it stays old), '' otherwise. A copy this user cannot read is reported as one to check. The release
+ * notes say how to refresh the copy.
+ */
+function updateHelperNotice(string $dir, string $copy = '/usr/local/lib/rivetmsp-deploy', string $conf = '/etc/rivetmsp/web-update.conf'): string
+{
+    if (!is_file($conf)) {
+        return '';
+    }
+    $text = 'The restore tool on this server could not be compared with the app. See the 26.10.54 release notes.';
+    if (is_readable("$copy/lib/common.sh")) {
+        $old = array_filter(glob("$dir/deploy/{*.sh,lib/*.sh,lib/*.php}", GLOB_BRACE) ?: [],
+            static fn (string $f): bool => @md5_file($copy . substr($f, strlen("$dir/deploy"))) !== md5_file($f));
+        if (!$old) {
+            return '';
+        }
+        $text = 'The restore tool on this server is older than the app. See the 26.10.54 release notes.';
+    }
+
+    return '<div class="alert alert-warning">' . $text . '</div>';
+}
+
+/**
  * Run the helper through sudo (no password prompt: -n). $branch is passed as the helper's own validated option.
  *
  * @return array{ok:bool,code:int,tail:string}
@@ -56,9 +79,9 @@ function updateHelperRun(string $branch): array
     $code = 1;
     @set_time_limit(900);
     exec($cmd, $out, $code);
-    $text = trim(implode("\n", array_slice($out, -12)));
+    $text = trim(implode("\n", array_slice($out, -30)));
     // never echo anything that looks like a secret back to the page
     $text = (string) preg_replace('/(pass(word|phrase)?|token|secret|key)\s*[=:]\s*\S+/i', '$1=[hidden]', $text);
 
-    return ['ok' => $code === 0, 'code' => $code, 'tail' => substr($text, -1500)];
+    return ['ok' => $code === 0, 'code' => $code, 'tail' => substr($text, -3000)];
 }

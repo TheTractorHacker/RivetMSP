@@ -19,7 +19,7 @@ $sql = mysqli_query($mysqli, "SELECT mr.*, m.mailbox_name, m.mailbox_email,
       AND (
           NOT EXISTS (SELECT 1 FROM user_client_permissions WHERE user_id = $session_user_id LIMIT 1)
           OR m.mailbox_default_client_id IS NULL
-          OR EXISTS (SELECT 1 FROM user_client_permissions ucp WHERE ucp.user_id = $session_user_id AND ucp.client_id = m.mailbox_default_client_id LIMIT 1)
+          OR EXISTS (SELECT 1 FROM user_client_permissions ucp WHERE ucp.user_id = $session_user_id AND ucp.client_id > 0 AND ucp.client_id = m.mailbox_default_client_id LIMIT 1)
       )
     ORDER BY mr.mail_request_created_at DESC");
 

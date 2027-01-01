@@ -175,6 +175,11 @@ if (isset($_POST['save_rmm_integration'])) {
                     $decoded = json_decode(decryptSetting($row['api_key_enc'] ?? ''), true);
                     if (is_array($decoded)) { $existing = array_merge($existing, $decoded); }
                 }
+                require_once __DIR__ . '/../../includes/security_crypto.php';
+                if (($api_key === '' || $client_secret === '') && secUnreadable($row['api_key_enc'] ?? '')) {
+                    flash_alert("The stored Client ID and Client Secret can't be read. Type both to replace them.", 'error');
+                    redirect();
+                }
                 $creds = [
                     'client_id'     => $api_key !== '' ? $api_key : $existing['client_id'],
                     'client_secret' => $client_secret !== '' ? $client_secret : $existing['client_secret'],

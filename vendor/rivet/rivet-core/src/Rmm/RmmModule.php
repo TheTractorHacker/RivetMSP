@@ -303,7 +303,7 @@ final class RmmModule
     private readonly RmmEventsInterface $events;
 
     /**
-     * @param array{vuln_fetcher?:\RivetCore\Rmm\Vuln\Feed\VulnFeedFetcherInterface,binary_dir?:?string,transfer_dir?:?string,allow_insecure_http?:bool,allow_linux?:bool,host_fallback?:?string,integration_name?:string,installer_prefix?:string,max_upload_bytes?:?int,hosted_max_bytes?:?int,client_label?:string,denial_reasons?:array<string,string>,remote_session_policy?:\RivetCore\Rmm\Contracts\RemoteSessionPolicyStoreInterface,escalation?:RmmEscalationInterface,audit_service?:\RivetCore\Audit\AuditService,threshold_resolver?:ThresholdResolverInterface,cache?:\Psr\SimpleCache\CacheInterface,redis?:\RivetCore\Redis\RedisClientProviderInterface,metric_reader?:RmmMetricReaderInterface,starter_packs?:list<string>,retention_floors?:\RivetCore\Rmm\Settings\RetentionFloorsInterface,postgres?:PostgresConnectionInterface|PostgresConfig|\Closure():(PostgresConnectionInterface|PostgresConfig|null)|null,security_envelope?:\RivetCore\Crypto\EnvelopeInterface,security_roles?:\RivetCore\Security\SecurityRoleResolver,wazuh_transport?:\RivetCore\Security\Wazuh\WazuhTransport} $options
+     * @param array{vuln_fetcher?:\RivetCore\Rmm\Vuln\Feed\VulnFeedFetcherInterface,binary_dir?:?string,transfer_dir?:?string,allow_insecure_http?:bool,allow_linux?:bool,host_fallback?:?string,integration_name?:string,installer_prefix?:string,max_upload_bytes?:?int,hosted_max_bytes?:?int,client_label?:string,denial_reasons?:array<string,string>,remote_session_policy?:\RivetCore\Rmm\Contracts\RemoteSessionPolicyStoreInterface,escalation?:RmmEscalationInterface,audit_service?:\RivetCore\Audit\AuditService,threshold_resolver?:ThresholdResolverInterface,cache?:\Psr\SimpleCache\CacheInterface,redis?:\RivetCore\Redis\RedisClientProviderInterface,metric_reader?:RmmMetricReaderInterface,starter_packs?:list<string>,retention_floors?:\RivetCore\Rmm\Settings\RetentionFloorsInterface,postgres?:PostgresConnectionInterface|PostgresConfig|\Closure():(PostgresConnectionInterface|PostgresConfig|null)|null,security_envelope?:\RivetCore\Crypto\EnvelopeInterface,security_roles?:\RivetCore\Security\SecurityRoleResolver,wazuh_transport?:\RivetCore\Security\Wazuh\WazuhTransport,wazuh_auto_match_by_name?:bool,wazuh_sync_cooldown?:int} $options
      */
     public function __construct(
         private readonly DatabaseInterface $database,
@@ -644,7 +644,7 @@ final class RmmModule
     {
         $env = $this->securityEnvelope();
 
-        return $env === null ? null : new \RivetCore\Security\SecurityIntegrationStore($this->sql(), $env, $this->securityAudit(), $this->policy);
+        return $env === null ? null : new \RivetCore\Security\SecurityIntegrationStore($this->sql(), $env, $this->securityAudit(), $this->policy, ($r = $this->options['security_roles'] ?? null) instanceof \RivetCore\Security\SecurityRoleResolver ? $r : null);
     }
 
     public function securityFindings(): \RivetCore\Security\SecurityFindingStore
@@ -698,7 +698,7 @@ final class RmmModule
     {
         $res = $this->wazuhResolver();
 
-        return $res === null ? null : ($this->wazuhProviderObj ??= new \RivetCore\Security\Wazuh\WazuhProvider($res, $this->wazuhTransport(), new \RivetCore\Security\Wazuh\SqlWazuhDeviceDirectory($this->sql()), $this->clock));
+        return $res === null ? null : ($this->wazuhProviderObj ??= new \RivetCore\Security\Wazuh\WazuhProvider($res, $this->wazuhTransport(), new \RivetCore\Security\Wazuh\SqlWazuhDeviceDirectory($this->sql()), $this->clock, null, new \RivetCore\Security\Wazuh\WazuhLinkStore($this->sql())));
     }
 
     /** @param bool $asSystem true for the scheduled pass: no acting user, so no policy question (the sync was authorized when the integration was saved) */
@@ -710,7 +710,33 @@ final class RmmModule
         }
         $settings = $this->settings();
 
-        return new \RivetCore\Security\Wazuh\WazuhManagement($res, $this->wazuhTransport(), new \RivetCore\Security\Wazuh\SqlWazuhDeviceDirectory($this->sql()), $this->securityAudit(), $asSystem ? null : $this->policy, static fn (string $f): bool => $settings->featureOn($f));
+        return new \RivetCore\Security\Wazuh\WazuhManagement($res, $this->wazuhTransport(), new \RivetCore\Security\Wazuh\SqlWazuhDeviceDirectory($this->sql()), $this->securityAudit(), $asSystem ? null : $this->policy, static fn (string $f): bool => $settings->featureOn($f), new \RivetCore\Security\Wazuh\WazuhSyncStateStore($this->sql()),
+            new \RivetCore\Security\Wazuh\WazuhLinkStore($this->sql(), $this->securityAudit()), ($this->options['wazuh_auto_match_by_name'] ?? false) === true,
+            ($r = $this->options['security_roles'] ?? null) instanceof \RivetCore\Security\SecurityRoleResolver ? $r : null);
+    }
+
+    /**
+     * The Wazuh sync, the one the scheduler runs: {@see \RivetCore\Security\Wazuh\WazuhScheduledSync::syncConnection()} syncs one connection now (client 0: the
+     * company-wide connection) with the same steps as the cron. Built with the edition's policy, so a user is checked; `$asSystem` is for the scheduled pass.
+     */
+    public function wazuhSync(bool $asSystem = false): ?\RivetCore\Security\Wazuh\WazuhScheduledSync
+    {
+        $m = $this->wazuhManagement($asSystem);
+        $p = $this->wazuhProvider();
+
+        return $m === null || $p === null ? null : new \RivetCore\Security\Wazuh\WazuhScheduledSync($this->sql(), $m, $p, $this->securityFindings(), new \RivetCore\Security\Wazuh\WazuhSyncStateStore($this->sql()), max(0, (int) ($this->options['wazuh_sync_cooldown'] ?? \RivetCore\Security\Wazuh\WazuhScheduledSync::MANUAL_COOLDOWN_SECONDS)));
+    }
+
+    /**
+     * The result of the last Wazuh sync of a client (client 0: the company-wide connection) as `$actorUserId` may see it, or null when none is stored or the `wazuh` switch
+     * is off. Needs `security.view` on the client; a client that uses the company-wide connection gets only its own numbers (see {@see \RivetCore\Security\Wazuh\WazuhManagement::syncState()}).
+     *
+     * @return array{scope:string,client_id:int,last_attempt_at:string,last_success_at:?string,agents_total:?int,agents_matched:?int,agents_ambiguous:?int,agents_unmatched:?int,findings_read:?int,last_error:?string}|null
+     * @throws \RivetCore\Contracts\AccessDenied
+     */
+    public function wazuhSyncState(?int $actorUserId, int $clientId): ?array
+    {
+        return $this->wazuhManagement()?->syncState($actorUserId, $clientId);
     }
 
     /** The ClamAV job types exist only while the `clamav` switch is on (a server that never turns it on has exactly the job types it had). */
@@ -731,7 +757,7 @@ final class RmmModule
         $this->registerClamAvJobTypes($this->jobs()->registry());   // the switch may have been turned on after the job service was built
 
         return $this->clamAvService ??= new \RivetCore\Security\ClamAv\ClamAvService($this->sql(), $this->jobs(), $this->settings(), $this->securityFindings(), new \RivetCore\Security\SecurityDeviceStateStore($this->sql()),
-            new \RivetCore\Security\ClamAv\QuarantineStore($this->sql(), $this->securityAudit()), $this->securityAudit(), $this->policy);
+            new \RivetCore\Security\ClamAv\QuarantineStore($this->sql(), $this->securityAudit()), $this->securityAudit(), $this->policy, $this->eventPublisher(), $this->bridge);
     }
 
     private function securityScheduler(): \RivetCore\Security\SecurityScheduler
@@ -745,12 +771,7 @@ final class RmmModule
             fn () => new \RivetCore\Security\ClamAv\ClamAvScheduler($this->sql(), $this->settings(), $this->clamAv(), $this->policy),
             fn () => new \RivetCore\Security\SecurityHealthMonitor($this->sql(), $this->settings(), $this->securityProviders(), new \RivetCore\Security\SecurityProviderHealthStore($this->sql())),
             fn () => new \RivetCore\Security\SecurityAlerter($this->sql(), $this->settings(), $this->bridge, $this->eventPublisher()),
-            function (): ?\RivetCore\Security\Wazuh\WazuhScheduledSync {
-                $m = $this->wazuhManagement(true);
-                $p = $this->wazuhProvider();
-
-                return $m === null || $p === null ? null : new \RivetCore\Security\Wazuh\WazuhScheduledSync($this->sql(), $m, $p, $this->securityFindings());
-            },
+            fn (): ?\RivetCore\Security\Wazuh\WazuhScheduledSync => $this->wazuhSync(true),
             $devices,
             fn (int $client): int => $this->configDeployments()->releaseDue($client),
             fn () => $this->configAgent(),
@@ -780,7 +801,29 @@ final class RmmModule
             return array_map(static fn (array $r): int => (int) $r['device_id'], $rows);
         };
 
-        return new \RivetCore\Security\Config\ConfigDeploymentService($sql, $this->configProfiles(), $this->configApprovals(), $this->securityProviders(), $scope, \RivetCore\Security\Config\ConfigGate::fromSettings($this->settings()), $this->securityAudit(), $this->policy);
+        // What a site, group or operating system layer is matched against: the device's location, its groups (directly or through a tag of the group) and its OS.
+        $context = static function (int $client, array $ids) use ($sql): array {
+            if ($ids === []) {
+                return [];
+            }
+            $ids = array_map('intval', $ids);
+            $in = implode(',', array_fill(0, count($ids), '?'));
+            $out = [];
+            foreach ($sql->all("SELECT device_id, location_id, os FROM endpoint_agent_devices WHERE client_id = ? AND device_id IN ($in)", [$client, ...$ids]) as $r) {
+                $out[(int) $r['device_id']] = ['os' => (string) $r['os']] + ((int) $r['location_id'] > 0 ? ['site_id' => (int) $r['location_id']] : []) + ['group_ids' => []];
+            }
+            $groups = $sql->all("SELECT gd.device_id, gd.group_id FROM rmm_group_devices gd WHERE gd.device_id IN ($in)
+                UNION SELECT dt.device_id, gt.group_id FROM rmm_group_tags gt JOIN rmm_device_tags dt ON dt.tag_id = gt.tag_id WHERE dt.device_id IN ($in)", [...$ids, ...$ids]);
+            foreach ($groups as $g) {
+                if (isset($out[(int) $g['device_id']])) {
+                    $out[(int) $g['device_id']]['group_ids'][] = (int) $g['group_id'];
+                }
+            }
+
+            return $out;
+        };
+
+        return new \RivetCore\Security\Config\ConfigDeploymentService($sql, $this->configProfiles(), $this->configApprovals(), $this->securityProviders(), $scope, \RivetCore\Security\Config\ConfigGate::fromSettings($this->settings()), $this->securityAudit(), $this->policy, $context);
     }
 
     /** Queues the agent jobs of configuration deployments and drift checks and applies what the agents report (see {@see \RivetCore\Security\Config\ConfigAgentDispatcher}). */
@@ -795,6 +838,7 @@ final class RmmModule
             $this->configDrift(),
             fn (int $id): ?array => $this->devices()->find($id),
             $this->securityAudit(),
+            fn (int $id): array => \RivetCore\Rmm\Device\DeviceState::capabilitiesOf($this->deviceState()->get($id)),
         );
     }
 
@@ -824,6 +868,7 @@ final class RmmModule
             fn () => new \RivetCore\Security\ClamAv\QuarantineStore($this->sql(), $this->securityAudit(), $this->policy),
             fn () => $this->wazuhManagement(),
             ($r = $this->options['security_roles'] ?? null) instanceof \RivetCore\Security\SecurityRoleResolver ? $r : null,
+            fn () => $this->wazuhSync(),
         );
     }
 

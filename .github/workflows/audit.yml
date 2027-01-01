@@ -1,0 +1,26 @@
+# Fails when a locked Composer package has a published advisory, in the root lock or in plugins/.
+name: Dependency audit
+
+on:
+  push:
+    branches: [beta]
+  pull_request:
+  schedule:
+    # GitHub runs schedules from the default branch's copy of this file; the check itself looks at beta.
+    - cron: '17 6 * * *'
+
+permissions:
+  contents: read
+
+jobs:
+  composer-audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          ref: ${{ github.event_name == 'schedule' && 'beta' || '' }}
+      - name: composer audit (application)
+        run: composer audit --locked --no-interaction
+      - name: composer audit (plugins)
+        run: composer audit --locked --no-interaction --working-dir=plugins

@@ -483,7 +483,7 @@ function loadTab(type) {
     fetch(`/agent/post/rmm_live_data.php?link_id=${LINK_ID}&type=${type}&csrf_token=${CSRF_TOKEN}`)
         .then(r => r.json())
         .then(d => {
-            if (!d.success) { container.innerHTML = `<p class="text-muted text-center py-3">${d.error || 'Failed to load'}</p>`; return; }
+            if (!d.success) { container.innerHTML = `<p class="text-muted text-center py-3">${esc(d.error || 'Failed to load')}</p>`; return; }
             if (type === 'software') {
                 let html = '<table class="table table-sm table-hover mb-0"><thead class="text-muted small border-bottom"><tr><th class="ps-3">Name</th><th>Version</th><th>Publisher</th></tr></thead><tbody>';
                 (d.data || []).forEach(s => {
@@ -510,7 +510,7 @@ function loadLiveHardware() {
     fetch(`/agent/post/rmm_live_data.php?link_id=${LINK_ID}&type=wmi&csrf_token=${CSRF_TOKEN}`)
         .then(r => r.json())
         .then(d => {
-            if (!d.success) { div.innerHTML = `<p class="text-danger small">${d.error}</p>`; return; }
+            if (!d.success) { div.innerHTML = `<p class="text-danger small">${esc(d.error)}</p>`; return; }
             div.innerHTML = `<pre class="bg-dark text-light p-2 rounded small" style="max-height:300px;overflow:auto">${esc(JSON.stringify(d.data, null, 2))}</pre>`;
         });
 }

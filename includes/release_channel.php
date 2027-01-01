@@ -11,6 +11,14 @@
  * older than the code already running is refused, because the database may already be newer than that code can read.
  */
 
+// How long the update waits for git. A check only reads the local repository; a fetch may be large on a small server, and has to
+// answer before the web server gives up on the page (300 seconds).
+if (!defined('UPDATE_CHECK_GIT_SECONDS')) {
+    define('UPDATE_CHECK_GIT_SECONDS', 30);
+}
+if (!defined('UPDATE_FETCH_SECONDS')) {
+    define('UPDATE_FETCH_SECONDS', 270);
+}
 // RivetMSP's updater fetches the "fork" git remote and its production branch is master.
 if (!defined('RELEASE_REMOTE')) {
     define('RELEASE_REMOTE', 'fork');
@@ -73,14 +81,125 @@ function releaseGit(string $dir, array $args): array
     return [$code, $out];
 }
 
-/**
- * Composer rewrites vendor/composer/* (it records the checkout's git HEAD), so on a server the tracked copies are always
- * "modified" and git then refuses to switch branches or pull. They are generated files: put them back before any
- * branch switch or pull (the deploy script does the same). Nothing else is touched.
- */
-function releaseResetGeneratedFiles(string $dir): void
+/** What the page says when git did not answer in time. */
+function releaseTooSlow(string $what, int $seconds): string
 {
-    releaseGit($dir, ['checkout', '--', ':/vendor/composer']);
+    return "The server was too slow: git did not $what within $seconds seconds. Nothing was changed. Try again.";
+}
+
+/**
+ * Fetch the release remote under a time limit. Null when it worked, else what to tell the user; nothing in the checkout has
+ * changed either way.
+ */
+function releaseFetch(string $dir): ?string
+{
+    $out = [];
+    $code = 1;
+    exec('timeout ' . UPDATE_FETCH_SECONDS . ' ' . releaseGitCommand($dir, ['fetch', RELEASE_REMOTE]) . ' 2>&1', $out, $code);
+    if ($code === 0) {
+        return null;
+    }
+
+    return $code === 124 ? releaseTooSlow('finish fetching', UPDATE_FETCH_SECONDS) : releaseGitProblem($out);
+}
+
+/**
+ * Git's own reason from the output of a failed command. A pull prints its fetch progress first, so the first lines of the output say
+ * nothing about why it stopped: take the lines from the first "fatal:" or "error:" on, or else the last lines.
+ *
+ * @param list<string> $out
+ */
+function releaseGitProblem(array $out): string
+{
+    $lines = array_values(array_filter(array_map('trim', $out), static fn($l) => $l !== ''));
+    foreach ($lines as $i => $line) {
+        if (str_starts_with($line, 'fatal:') || str_starts_with($line, 'error:')) {
+            return implode(' ', array_slice($lines, $i, 4));
+        }
+    }
+
+    return implode(' ', array_slice($lines, -3));
+}
+
+/** Whether any git program is running on this server (any user, any repository). */
+function releaseGitProcessRunning(): bool
+{
+    if (@file_get_contents('/proc/1/comm') === false) {
+        return true;   // other users' processes are hidden here (hidepid), so "none running" cannot be known
+    }
+    foreach (glob('/proc/[0-9]*/comm') ?: [] as $comm) {
+        $name = trim((string) @file_get_contents($comm));
+        if ($name === 'git' || str_starts_with($name, 'git-')) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+/**
+ * A lock file that stops git from changing the checkout, or null. It is "stale" (left behind by a git command that was cut off,
+ * and safe to remove) only when it is empty, older than 10 minutes and no git program is running. Nothing here removes it.
+ *
+ * @return array{stale:bool, path:string, message:string}|null
+ */
+function releaseGitLockProblem(string $dir, ?callable $gitRunning = null): ?array
+{
+    [$code, $out] = releaseGit($dir, ['rev-parse', '--git-path', 'index.lock']);
+    $path = $code === 0 ? trim((string) ($out[0] ?? '')) : '';
+    if ($path === '') {
+        return null;
+    }
+    if ($path[0] !== '/') {
+        $path = rtrim($dir, '/') . '/' . $path;
+    }
+    clearstatcache(true, $path);
+    $stat = @stat($path);
+    if ($stat === false) {
+        return null;
+    }
+    $old = time() - $stat['mtime'] >= 600;
+    $stale = $old && $stat['size'] === 0 && !($gitRunning ?? 'releaseGitProcessRunning')();
+    $since = date('Y-m-d H:i', $stat['mtime']);
+    if ($stale) {
+        $owner = function_exists('posix_getpwuid') ? (posix_getpwuid((int) fileowner(dirname($path)))['name'] ?? 'www-data') : 'www-data';
+        $command = 'sudo -u ' . $owner . ' rm ' . (preg_match('#^[A-Za-z0-9_./-]+$#', $path) ? $path : escapeshellarg($path));
+        $message = "Git is locked: an earlier git command on this server was cut off and left an empty lock file ($path, from $since). "
+            . "No git program is running now. On the server, run: $command - then press Update App again.";
+    } elseif ($old && $stat['size'] > 0) {
+        $message = "Git is locked by $path (from $since). The file is not empty, so look at it on the server before removing it.";
+    } else {
+        $message = "Git is locked right now ($path, from $since): an update or another git command may still be running. "
+            . 'Wait ten minutes, then try again.';
+    }
+
+    return ['stale' => $stale, 'path' => $path, 'message' => $message];
+}
+
+/**
+ * Composer rewrites tracked files under vendor/ during an install or a maintenance run (vendor/composer/*, on some versions
+ * vendor/autoload.php too), and git then refuses to switch branches or pull. They are generated from the release, so every
+ * tracked file under vendor/ and plugins/vendor/ that differs from the commit is put back before the code changes.
+ * Nothing outside those two folders is touched.
+ *
+ * @return list<string> the files that were restored
+ */
+function releaseResetGeneratedFiles(string $dir): array
+{
+    $restored = [];
+    foreach (['vendor', 'plugins/vendor'] as $folder) {
+        [$code, $out] = releaseGit($dir, ['-c', 'core.quotePath=false', 'diff', '--name-only', 'HEAD', '--', ':/' . $folder]);
+        $files = $code === 0 ? array_values(array_filter(array_map('trim', $out), static fn($f) => str_starts_with($f, $folder . '/'))) : [];
+        if ($files === []) {
+            continue;
+        }
+        [$code] = releaseGit($dir, ['checkout', 'HEAD', '--', ':/' . $folder]);
+        if ($code === 0) {
+            $restored = array_merge($restored, $files);
+        }
+    }
+
+    return $restored;
 }
 
 function releaseCurrentBranch(string $dir): string
@@ -165,7 +284,7 @@ function releaseChannelEnsureBranch(string $dir, string $channel): array
         ? releaseGit($dir, ['checkout', $st['branch']])
         : releaseGit($dir, ['checkout', '-b', $st['branch'], '--track', $st['ref']]);
     if ($code !== 0) {
-        return ['ok' => false, 'switched' => false, 'message' => 'Could not switch to the ' . $st['branch'] . ' branch: ' . trim(implode(' ', array_slice(array_filter(array_map('trim', $out)), 0, 2)))];
+        return ['ok' => false, 'switched' => false, 'message' => 'Could not switch to the ' . $st['branch'] . ' branch: ' . releaseGitProblem($out)];
     }
     // An existing local branch can be behind the channel: bring it level straight away so the server is never left on older code.
     if ($exists === 0) {
@@ -173,7 +292,7 @@ function releaseChannelEnsureBranch(string $dir, string $channel): array
         if ($code !== 0) {
             releaseGit($dir, ['checkout', $st['current_branch']]);
 
-            return ['ok' => false, 'switched' => false, 'message' => 'The local ' . $st['branch'] . ' branch could not be brought up to date, so nothing was changed: ' . trim(implode(' ', array_slice(array_filter(array_map('trim', $out)), 0, 2)))];
+            return ['ok' => false, 'switched' => false, 'message' => 'The local ' . $st['branch'] . ' branch could not be brought up to date, so nothing was changed: ' . releaseGitProblem($out)];
         }
     }
 
@@ -185,18 +304,40 @@ function releaseChannelEnsureBranch(string $dir, string $channel): array
  *
  *   1. fetch, move onto the channel's branch (forward only)
  *   2. unless $force: fast-forward check; a diverged checkout is refused BEFORE anything is touched
- *   3. only then restore the generated vendor files and `git pull --ff-only` (or reset --hard when $force)
+ *   3. only then restore the generated vendor files and `git merge --ff-only` (or reset --hard when $force)
  *
  * (vendor/ is tracked in RivetMSP, so unlike RivetIT there is no composer step: the pull brings the packages.)
  *
- * @return array{ok:bool, switched:bool, message:string, git_message:string}
+ * @return array{ok:bool, switched:bool, message:string, git_message:string, locked?:bool, restored?:list<string>}
  */
 function releaseApplyUpdate(string $dir, string $channel, bool $force): array
 {
     $res = ['ok' => false, 'switched' => false, 'message' => '', 'git_message' => ''];
     $branch = releaseChannelBranch($channel);
     $ref = RELEASE_REMOTE . '/' . $branch;
-    releaseGit($dir, ['fetch', RELEASE_REMOTE]);
+    // A leftover lock stops every git command that changes files. A git command that is just finishing gets a few seconds.
+    for ($i = 0; ($lock = releaseGitLockProblem($dir)) !== null && !$lock['stale'] && $i < 5; $i++) {
+        sleep(1);
+    }
+    if ($lock !== null) {
+        $res['message'] = $lock['message'];
+        $res['locked'] = true;
+        return $res;
+    }
+    // Stop here when the fetch failed: a force update would otherwise reset to the old refs and report success.
+    if (($problem = releaseFetch($dir)) !== null) {
+        $res['message'] = $problem;
+        return $res;
+    }
+
+    // Before the branch switch or pull: the release must run on this server's PHP (vendor/ is tracked, so a pull takes effect at once).
+    require_once __DIR__ . '/php_requirement.php';
+    $php = phpRequirementCheck($dir, $ref);
+    if (!$php['ok']) {
+        $res['message'] = $php['message'];
+        $res['php_blocked'] = true;
+        return $res;
+    }
 
     $ensure = releaseChannelEnsureBranch($dir, $channel);
     if (!$ensure['ok']) {
@@ -216,15 +357,18 @@ function releaseApplyUpdate(string $dir, string $channel, bool $force): array
         return $res;
     }
 
-    releaseResetGeneratedFiles($dir);
+    $res['restored'] = releaseResetGeneratedFiles($dir);
     if ($force) {
         [$code, $out] = releaseGit($dir, ['reset', '--hard', $ref]);
     } else {
-        [$code, $out] = releaseGit($dir, ['pull', '--ff-only', RELEASE_REMOTE, $branch]);
+        // Already fetched, so this is local. Deliberately no time limit: git killed half way would leave a mixed tree.
+        [$code, $out] = releaseGit($dir, ['merge', '--ff-only', $ref]);
     }
     $res['git_message'] = trim(implode("\n", $out));
     if ($code !== 0) {
-        $res['message'] = trim(implode(' ', array_slice(array_filter(array_map('trim', $out)), 0, 2)));
+        $lock = releaseGitLockProblem($dir);
+        $res['locked'] = $lock !== null;
+        $res['message'] = $lock !== null ? $lock['message'] : releaseGitProblem($out);
         return $res;
     }
     $res['ok'] = true;

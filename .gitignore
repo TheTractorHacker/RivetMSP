@@ -80,3 +80,4 @@ api/v1/custom/*
 !api/v1/custom/readme.php
 .zed
 tests/core/.phpunit.result.cache
+uploads/.update-running*

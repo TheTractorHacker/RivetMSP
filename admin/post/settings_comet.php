@@ -45,7 +45,12 @@ if (isset($_POST['save_comet_settings'])) {
     if (isset($_POST['config_comet_webhook_secret'])) {
         // Webhook secret is shown/edited as plain text (the admin needs to copy it into Comet Server's webhook config), so it's always saved as
         // submitted - encrypted at rest, unlike password/TOTP which are write-only (blank = keep existing).
-        $set_parts[] = "config_comet_webhook_secret='" . mysqli_real_escape_string($mysqli, encryptSetting(sanitizeInput($_POST['config_comet_webhook_secret']))) . "'";
+        // a secret that can't be read was shown as an empty field: empty keeps it
+        require_once __DIR__ . '/../../includes/security_crypto.php';
+        $stored_hook = (string) (mysqli_fetch_row(mysqli_query($mysqli, 'SELECT config_comet_webhook_secret FROM settings WHERE company_id = 1'))[0] ?? '');
+        if (trim((string) $_POST['config_comet_webhook_secret']) !== '' || !secUnreadable($stored_hook)) {
+            $set_parts[] = "config_comet_webhook_secret='" . mysqli_real_escape_string($mysqli, encryptSetting(sanitizeInput($_POST['config_comet_webhook_secret']))) . "'";
+        }
     }
 
     if (!empty(trim($_POST['config_comet_admin_pass'] ?? ''))) {

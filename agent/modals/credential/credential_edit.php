@@ -20,6 +20,16 @@ vaultGate('credential edit form');
 $credential_username = nullable_htmlentities(decryptCredentialEntry($row['credential_username'], $row['credential_id'] ?? null, 'username'));
 $credential_password = nullable_htmlentities(decryptCredentialEntry($row['credential_password'], $row['credential_id'] ?? null, 'password'));
 $credential_otp_secret = nullable_htmlentities(decryptOtpSecret($row['credential_otp_secret'] ?? '', $row['credential_id'] ?? null));
+// A stored value that can't be decrypted shows as an empty field; the save keeps it while the field stays empty.
+$credential_unreadable = [];
+foreach (['username' => 'credential_username', 'password' => 'credential_password'] as $field => $column) {
+    if ((string) $row[$column] !== '' && !is_string(decryptCredentialEntry($row[$column], $row['credential_id'] ?? null, $field))) {
+        $credential_unreadable[$field] = true;
+    }
+}
+if ((string) ($row['credential_otp_secret'] ?? '') !== '' && $credential_otp_secret === '') {
+    $credential_unreadable['otp_secret'] = true;
+}
 $credential_note = nullable_htmlentities($row['credential_note']);
 $credential_created_at = nullable_htmlentities($row['credential_created_at']);
 $credential_archived_at = nullable_htmlentities($row['credential_archived_at']);
@@ -121,6 +131,7 @@ ob_start();
                         </div>
                         <input type="text" class="form-control" name="username" placeholder="Username or ID" maxlength="350" value="<?php echo $credential_username; ?>">
                     </div>
+                    <?php if (isset($credential_unreadable['username'])) { ?><small class="form-text text-danger">The stored value can't be read. It is kept while this field stays empty; type a value to replace it.</small><?php } ?>
                 </div>
 
                 <div class="form-group">
@@ -129,7 +140,7 @@ ob_start();
                         <div class="input-group-prepend">
                             <span class="input-group-text"><i class="fa fa-fw fa-lock"></i></span>
                         </div>
-                        <input type="password" class="form-control" data-toggle="password" name="password" placeholder="Password or Key" maxlength="350" value="<?php echo $credential_password; ?>" required autocomplete="new-password">
+                        <input type="password" class="form-control" data-toggle="password" name="password" placeholder="Password or Key" maxlength="350" value="<?php echo $credential_password; ?>"<?php echo isset($credential_unreadable['password']) ? '' : ' required'; ?> autocomplete="new-password">
                         <div class="input-group-append">
                             <span class="input-group-text"><i class="fa fa-fw fa-eye"></i></span>
                         </div>
@@ -137,6 +148,7 @@ ob_start();
                             <button class="btn btn-default clipboardjs" type="button" data-clipboard-text="<?php echo $credential_password; ?>"><i class="fa fa-fw fa-copy"></i></button>
                         </div>
                     </div>
+                    <?php if (isset($credential_unreadable['password'])) { ?><small class="form-text text-danger">The stored value can't be read. It is kept while this field stays empty; type a value to replace it.</small><?php } ?>
                 </div>
 
                 <div class="form-group">
@@ -150,6 +162,7 @@ ob_start();
                             <span class="input-group-text"><i class="fa fa-fw fa-eye"></i></span>
                         </div>
                     </div>
+                    <?php if (isset($credential_unreadable['otp_secret'])) { ?><small class="form-text text-danger">The stored value can't be read. It is kept while this field stays empty; type a value to replace it.</small><?php } ?>
                 </div>
 
                 <div class="form-group">

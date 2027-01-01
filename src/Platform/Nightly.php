@@ -66,7 +66,7 @@ final class Nightly
         }
         PlatformSettings::set($db, 'nightly_last_run', $today);
 
-        foreach (['audit_chain' => 'verifyAuditChain', 'document_reviews' => 'documentReviews', 'stale_assets' => 'staleAssets', 'orphan_links' => 'orphanLinks'] as $key => $method) {
+        foreach (['sealed_keys' => 'checkSealedKeys', 'audit_chain' => 'verifyAuditChain', 'document_reviews' => 'documentReviews', 'stale_assets' => 'staleAssets', 'orphan_links' => 'orphanLinks'] as $key => $method) {
             try {
                 $out[$key] = self::$method($db);
             } catch (\Throwable $e) {
@@ -80,6 +80,32 @@ final class Nightly
         return $out;
     }
 
+    /** Stored secrets that name a key the key file no longer holds cannot be opened: say so while an older copy of the file may still exist. @return array<string,int> */
+    public static function checkSealedKeys(\mysqli $db): array
+    {
+        $missing = (new \RivetMSP\Crypto\RewrapService($db))->missingKeys();
+        $state = \RivetMSP\Crypto\KeyStore::load();
+        // A key file that cannot be read (or is not there) is not a removed key: nothing in it or in the database is to be repaired.
+        if ($state->source === 'file-error' || ($state->source !== 'file' && $missing !== [])) {
+            RecoveryAlerts::raise($db, 'crypto.key_file', 'The key file cannot be used',
+                ($state->error ?? 'The key file ' . (string) $state->path . ' is not there.') . ' The web server must be able to read it: owner root, group of the web server, mode 0640, '
+                . 'in a folder it can enter. Put the file or its permissions back; do not repair or retire keys for this.', 'crypto.key_missing', ['path' => (string) $state->path], '/admin/settings_security.php');
+
+            return $missing;
+        }
+        RecoveryAlerts::clear($db, 'crypto.key_file');
+        if ($missing === []) {
+            RecoveryAlerts::clear($db, 'crypto.key_missing');
+
+            return [];
+        }
+        RecoveryAlerts::raise($db, 'crypto.key_missing', 'Stored secrets cannot be opened: a key is missing',
+            array_sum($missing) . ' stored value(s) are sealed with a key that is not in the key file (' . implode(', ', array_keys($missing)) . '). The repair comes with the key tool (next update). Keep every '
+            . 'keys.json.bak file until then, and don\'t change keys. See docs/KEY_MANAGEMENT.md, "Repairing a removed key".', 'crypto.key_missing', ['kids' => array_keys($missing), 'values' => array_sum($missing)], '/admin/settings_security.php');
+
+        return $missing;
+    }
+
     /** @return array<string,mixed> */
     public static function verifyAuditChain(\mysqli $db, bool $manual = false): array
     {
@@ -88,7 +114,10 @@ final class Nightly
         $chain->record($res);
         if ($res['status'] === 'broken' && ($res['cause'] ?? '') === 'anchor_missing') {
             // M3-16: an install upgraded from 26.10.12 has no anchor file yet. Say what to do instead of crying tampering (which trains admins to press Re-anchor).
-            RecoveryAlerts::raise($db, 'audit_chain.broken', 'Audit trail anchor file missing', $res['reason'], 'audit.chain_broken', ['status' => 'broken', 'cause' => 'anchor_missing'], '/admin/audit_trail.php');
+            $what = 'The audit trail has no anchor file. Right after an update from 26.10.54 or older this is expected once: set it up under Administration > Audit trail. At any other time it means the file was removed; look into it before you set it up again.';
+            // A database restore leaves setup's own anchor behind: keep the check's explanation, which says to use Re-anchor.
+            $detail = str_contains($res['reason'], 'restored from a backup') ? "\n\n" . $res['reason'] : '';
+            RecoveryAlerts::raise($db, 'audit_chain.broken', 'The audit trail has no anchor file. Expected once after an update from 26.10.54 or older: set it up under Administration > Audit trail. Otherwise look into it first.', $what . $detail, 'audit.chain_broken', ['status' => 'broken', 'cause' => 'anchor_missing'], '/admin/audit_trail.php');
         } elseif ($res['status'] === 'broken') {
             RecoveryAlerts::raise($db, 'audit_chain.broken', 'Audit trail tampering suspected', $res['reason'] . ' Review Administration > Audit trail and restore from a backup if the change was not yours.',
                 'audit.chain_broken', ['status' => 'broken', 'audit_id' => $res['broken_at']], '/admin/audit_trail.php');

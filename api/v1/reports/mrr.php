@@ -6,4 +6,4 @@ defined('FROM_API') || die();
 
 api_require_module_permission($mysqli, $api_user_id, 'module_financial');
 
-api_response(200, getMrrReport($mysqli, !empty($api_key_client_id) ? intval($api_key_client_id) : null));
+api_response(200, getMrrReport($mysqli, api_report_client()));

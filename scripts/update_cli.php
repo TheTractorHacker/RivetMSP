@@ -30,7 +30,6 @@ putenv('GIT_CONFIG_KEY_1=core.fsmonitor');
 putenv('GIT_CONFIG_VALUE_1=false');
 
 require_once "../config.php";
-require_once "../functions.php";
 
 // A function to print the help message so that we don't duplicate it
 function printHelp() {
@@ -39,7 +38,9 @@ function printHelp() {
     echo "  --help          Show this help message.\n";
     echo "  --update        Perform a git pull to update the application.\n";
     echo "  --force_update  Perform a git fetch and hard reset to the release channel branch.\n";
+    echo "  --preflight[=ref]  Check PHP and database privileges for the next release, changing nothing (--update does this itself).\n";
     echo "  --update_db     Update the database structure to the latest version.\n";
+    echo "  --ignore_lock   Skip the database update lock. Only when you know no update is running; its use is logged.\n";
     echo "  --rewrap_secrets  Encrypt stored secrets that are still plaintext (needs \$config_settings_enc_key in config.php; safe to repeat).\n";
     echo "\nIf no options are provided, a standard update (git pull) is performed.\n";
 }
@@ -49,12 +50,15 @@ $allowed_options = [
     'help',
     'update',
     'force_update',
+    'lock_check',
+    'ignore_lock',
     'update_db',
-    'rewrap_secrets'
+    'rewrap_secrets',
+    'preflight'
 ];
 
 // Parse command-line options
-$options = getopt('', ['update', 'force_update', 'update_db', 'rewrap_secrets', 'help']);
+$options = getopt('', ['update', 'force_update', 'update_db', 'rewrap_secrets', 'preflight::', 'lock_check', 'ignore_lock', 'help']);
 
 // Check for invalid options by comparing argv against allowed options
 $argv_copy = $argv;
@@ -90,22 +94,97 @@ if (count($options) === 0) {
     $options['update'] = true;
 }
 
+// One update at a time (includes/update_lock.php). The lock is held until this script ends.
+if (isset($options['update']) || isset($options['force_update']) || isset($options['update_db']) || isset($options['lock_check'])) {
+    require_once __DIR__ . '/../includes/update_lock.php';
+    if (isset($options['ignore_lock'])) {
+        fwrite(STDERR, "--ignore_lock: not checking the database update lock.\n");
+        error_log('RivetMSP update_cli.php --ignore_lock: the database update lock was skipped');
+        if (function_exists('syslog')) {
+            syslog(LOG_WARNING, 'RivetMSP update_cli.php --ignore_lock: the database update lock was skipped');
+        }
+    }
+    $busy = isset($options['ignore_lock']) ? '' : rivetUpdateLockTake($mysqli, dirname(__DIR__), getenv('RIVETMSP_UPDATE_RUN') === '1');
+    if ($busy !== '') {
+        fwrite(STDERR, $busy . "\n");
+        exit(4);
+    }
+    if (isset($options['lock_check'])) {
+        exit(0);
+    }
+}
+
+// Before anything changes: can this database account and this PHP take the incoming release? Runs ahead of functions.php, which may
+// already load vendor/ code that an old PHP cannot.
+if (isset($options['preflight']) || isset($options['update']) || isset($options['force_update']) || isset($options['update_db'])) {
+    require_once __DIR__ . '/../includes/db_privileges.php';
+    // Before a pull the problem is just reported. Before database steps (the first update runs this file only from here on: the old
+    // updater has already pulled) it also says how to go back. With a pull asked for in the same run, a database newer than the code is
+    // not a reason to stop yet: the pull is what brings newer code. The database step below checks it again.
+    $problem = isset($options['update_db']) && !isset($options['update']) && !isset($options['force_update']) ? updatePreflight($mysqli, dirname(__DIR__), false) : (dbEngineProblem($mysqli) ?: dbPrivilegeProblem($mysqli));
+    if ($problem !== '') {
+        fwrite(STDERR, $problem . "\n");
+        exit(3);
+    }
+}
+if (isset($options['preflight']) || isset($options['update']) || isset($options['force_update'])) {
+    require_once __DIR__ . '/../includes/release_channel.php';
+    require_once __DIR__ . '/../includes/php_requirement.php';
+    $target = is_string($options['preflight'] ?? null) ? $options['preflight'] : '';
+    if ($target === '') {
+        if (($fetch_problem = releaseFetch(dirname(__DIR__))) !== null) {
+            fwrite(STDERR, "Warning: could not fetch, checking the last fetched release. $fetch_problem\n");
+        }
+        $target = RELEASE_REMOTE . '/' . releaseChannelBranch(releaseChannelConfigured($mysqli ?? null, dirname(__DIR__)));
+    }
+    if (!preg_match('#^[A-Za-z0-9][A-Za-z0-9._/-]{0,100}$#', $target)) {
+        fwrite(STDERR, "Not a valid git ref.\n");
+        exit(1);
+    }
+    $php = phpRequirementCheck(dirname(__DIR__), $target);
+    if ($php['warning'] !== '') {
+        fwrite(STDERR, "Warning: " . $php['warning'] . "\n");
+    }
+    if (!$php['ok']) {
+        fwrite(STDERR, $php['message'] . "\n");
+        exit(3);
+    }
+}
+
+require_once "../functions.php";
+
 // If "update" or "force_update" is requested
 if (isset($options['update']) || isset($options['force_update'])) {
+    require_once __DIR__ . '/../includes/release_channel.php';
+    // Composer rewrites tracked files under vendor/; git refuses to pull or switch over them. Put them back and say which.
+    $restore_vendor = static function (): void {
+        $restored = releaseResetGeneratedFiles(dirname(__DIR__));
+        if ($restored !== []) {
+            echo "Restored to the released copy before updating:\n  " . implode("\n  ", $restored) . "\n";
+        }
+    };
     if (isset($options['force_update'])) {
         // Perform a hard reset
         require_once __DIR__ . '/../includes/release_channel.php';
         $release_channel = releaseChannelConfigured($mysqli ?? null, dirname(__DIR__));
         $release_branch  = releaseChannelBranch($release_channel);
-        exec("git fetch --all 2>&1", $output, $return_var);
+        if (($fetch_problem = releaseFetch(dirname(__DIR__))) !== null) {
+            fwrite(STDERR, "Update stopped: $fetch_problem\n");
+            exit(1);   // resetting to the old refs would report success and change nothing
+        }
+        $restore_vendor();
         exec("git reset --hard " . escapeshellarg(RELEASE_REMOTE . '/' . $release_branch) . " 2>&1", $output2, $return_var2);
-        echo implode("\n", $output) . "\n" . implode("\n", $output2) . "\n";
+        echo implode("\n", $output2) . "\n";
     } else {
         // Follow the release channel (Administration > Update): move onto its branch first (forward only), then pull from it.
         require_once __DIR__ . '/../includes/release_channel.php';
         $release_channel = releaseChannelConfigured($mysqli ?? null, dirname(__DIR__));
         $release_branch  = releaseChannelBranch($release_channel);
-        exec("timeout 60 git fetch " . escapeshellarg(RELEASE_REMOTE) . " 2>&1");
+        if (($fetch_problem = releaseFetch(dirname(__DIR__))) !== null) {
+            fwrite(STDERR, "Update stopped: $fetch_problem\n");
+            exit(1);
+        }
+        $restore_vendor();   // before the branch switch too, which would otherwise restore them without naming them
         $ensure = releaseChannelEnsureBranch(dirname(__DIR__), $release_channel);
         if (!$ensure['ok']) {
             fwrite(STDERR, "Update stopped: " . $ensure['message'] . "\n");
@@ -136,6 +215,13 @@ if (isset($options['update']) || isset($options['force_update'])) {
 
 // If "update_db" is requested
 if (isset($options['update_db'])) {
+    if (isset($options['update']) || isset($options['force_update'])) {
+        require_once __DIR__ . '/../includes/db_privileges.php';
+        if (($problem = updateNewerDatabaseProblemIn($mysqli, dirname(__DIR__))) !== '') {   // reads the pulled code's version
+            fwrite(STDERR, $problem . "\n");
+            exit(3);
+        }
+    }
     require_once "../includes/database_version.php";
 
     $latest_db_version = LATEST_DATABASE_VERSION;
@@ -169,6 +255,13 @@ if (isset($options['update_db'])) {
     $result = mysqli_query($mysqli, "SELECT config_current_database_version FROM settings LIMIT 1");
     $row = mysqli_fetch_assoc($result);
     $new_db_version = $row['config_current_database_version'];
+
+    // An installation set up before databases were marked as its own gets the mark now, so a restore over it asks nothing. Only after an
+    // update that really finished.
+    if ($new_db_version === $latest_db_version && rivetmspCoreMigrationsPending($mysqli) === []) {
+        require_once __DIR__ . '/../deploy/lib/restore_guard.php';
+        rivetDatabaseAdopt($mysqli, (string) ($installation_id ?? ''));
+    }
 
     if ($old_db_version !== $latest_db_version) {
         echo "Database updated from version $old_db_version to $new_db_version.\n";

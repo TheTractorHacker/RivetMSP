@@ -285,6 +285,8 @@ register_shutdown_function(function () {
 });
 
 require "../config.php";
+require_once __DIR__ . '/../includes/db_sql_mode.php';
+dbUseAppSqlMode($mysqli);
 
 // The key file (RivetCore\Crypto, docs/KEY_MANAGEMENT.md): a fresh install starts on it, with the config.php key as kid k1. A restore
 // (setup with --settings-enc-key) gets the same, and deploy/restore.sh --key-file then puts the original key file over it.
@@ -295,6 +297,15 @@ if (getenv('RIVETMSP_SKIP_KEYFILE') !== '1') {
     $key_file_result = \RivetMSP\Crypto\KeyAdmin::createForInstall($settings_enc_key);
     echo ($key_file_result['status'] === 'failed' ? "WARNING: " : "") . $key_file_result['message'] . "\n";
 }
+
+// db.sql replaces same-named tables: only into an empty database, or one this setup already started on. (Nothing was written to it yet.)
+require_once __DIR__ . '/../deploy/lib/restore_guard.php';
+if (!rivetDatabaseIsOwnOrEmpty($mysqli, $installation_id)) {
+    unlink('../config.php');
+    fwrite(STDERR, "The database '$database' holds data that is not this installation's, so setup will not write into it. Use an empty database.\n");
+    exit(1);
+}
+rivetDatabaseSetMark($mysqli, RIVET_DATABASE_SETUP_MARK);
 
 // Import DB Schema
 echo "Importing database schema...\n";
@@ -453,6 +464,7 @@ mysqli_query($mysqli,"INSERT INTO accounts SET account_name = 'Cash', account_cu
 
 // finalize config
 $myfile = fopen("../config.php", "a");
+rivetDatabaseSetMark($mysqli, rivetDatabaseMark($installation_id, (string) $database));
 $txt = "\$config_enable_setup = 0;\n\n";
 fwrite($myfile, $txt);
 fclose($myfile);

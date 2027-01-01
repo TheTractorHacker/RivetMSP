@@ -6,12 +6,10 @@ api_require_module_permission($mysqli, $api_user_id, 'module_financial');
 
 $year = isset($_GET['year']) ? intval($_GET['year']) : intval(date('Y'));
 
-// A legacy API key deliberately restricted to one client ($api_key_client_id) must never
-// see another client's (or the whole company's) P&L - an unrestricted key keeps the same
-// company-wide behavior as the classic web report.
-$invoices_client_where = !empty($api_key_client_id) ? " AND invoices.invoice_client_id = " . intval($api_key_client_id) : '';
-$revenues_client_where = !empty($api_key_client_id) ? " AND revenue_client_id = " . intval($api_key_client_id) : '';
-$expense_client_where  = !empty($api_key_client_id) ? " AND expense_client_id = " . intval($api_key_client_id) : '';
+// A caller limited to some clients gets their money only: a payment, revenue or expense without a client is company money and stays out.
+$invoices_client_where = api_report_filter('invoices.invoice_client_id');
+$revenues_client_where = api_report_filter('revenue_client_id');
+$expense_client_where  = api_report_filter('expense_client_id');
 
 $income = array_fill(1, 12, 0.0);
 $sql_income = mysqli_query($mysqli,
@@ -50,4 +48,4 @@ for ($m = 1; $m <= 12; $m++) {
     ];
 }
 
-api_response(200, ['year' => $year, 'months' => $months]);
+api_response(200, ['year' => $year, 'scope' => api_report_clients() === null ? 'all' : 'limited', 'months' => $months]);

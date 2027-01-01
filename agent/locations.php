@@ -219,6 +219,7 @@ $num_rows = mysqli_fetch_row(mysqli_query($mysqli, "SELECT FOUND_ROWS()"));
             </div>
         </form>
         <hr>
+        <?php $seen_forms = []; // one per "Use" button of a seen public IP: form id => [location, address] ?>
         <form id="bulkActions" action="post.php" method="post" enctype="multipart/form-data">
             <input type="hidden" name="csrf_token" value="<?php echo $_SESSION['csrf_token'] ?>">
 
@@ -377,7 +378,10 @@ $num_rows = mysqli_fetch_row(mysqli_query($mysqli, "SELECT FOUND_ROWS()"));
                                     $wan_tip = ($wan_list ? 'Devices here report a different public IP than the one entered' : 'Devices here report this public IP') . ' (' . intval($wan_seen[$wan_n]) . ' device(s))';
                                     echo "<div class='small mt-1' title='" . nullable_htmlentities($wan_tip) . "'><span class='badge " . ($wan_list ? 'text-bg-warning' : 'text-bg-info') . "'><i class='fa fa-fw fa-satellite-dish me-1'></i>Seen: $wan_n_h</span>";
                                     if (lookupUserPermission('module_client') >= 2) {
-                                        echo " <form action='post.php' method='post' class='d-inline'><input type='hidden' name='csrf_token' value='" . $_SESSION['csrf_token'] . "'><input type='hidden' name='location_id' value='$location_id'><input type='hidden' name='seen_ip' value='$wan_n_h'><button type='submit' name='use_seen_wan_ip' class='btn btn-link btn-sm p-0 align-baseline'>Use</button></form>";
+                                        // The form is printed after the bulk actions form: a form inside a form is not allowed, and its fields would be sent with every bulk action.
+                                        $seen_form_id = 'use-seen-' . count($seen_forms);
+                                        $seen_forms[$seen_form_id] = [$location_id, $wan_n_h];
+                                        echo " <button type='submit' form='$seen_form_id' name='use_seen_wan_ip' class='btn btn-link btn-sm p-0 align-baseline'>Use</button>";
                                     }
                                     echo '</div>';
                                 }
@@ -429,6 +433,13 @@ $num_rows = mysqli_fetch_row(mysqli_query($mysqli, "SELECT FOUND_ROWS()"));
                 </table>
             </div>
         </form>
+        <?php foreach ($seen_forms as $seen_form_id => [$seen_location_id, $seen_ip_html]) { ?>
+        <form id="<?php echo $seen_form_id; ?>" action="post.php" method="post">
+            <input type="hidden" name="csrf_token" value="<?php echo $_SESSION['csrf_token']; ?>">
+            <input type="hidden" name="location_id" value="<?php echo $seen_location_id; ?>">
+            <input type="hidden" name="seen_ip" value="<?php echo $seen_ip_html; ?>">
+        </form>
+        <?php } ?>
         <?php require_once "../includes/filter_footer.php"; ?>
     </div>
 </div>

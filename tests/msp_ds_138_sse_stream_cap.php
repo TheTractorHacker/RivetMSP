@@ -9,7 +9,9 @@ $ok(strpos($src, 'MSP-DS-138') !== false, 'include has the cap');
 preg_match('#(\$sse_owner = .*?)\n\$channel#s', $src, $m);
 $snippet = str_replace(["exit;", "http_response_code(429);", "header('Retry-After: 60');", 'register_shutdown_function('], ['return "BLOCKED";', '', '', '$GLOBALS["__sd"][] = ('], $m[1]);
 $snippet = preg_replace('/\$GLOBALS\["__sd"\]\[\] = \(static function/', '$GLOBALS["__sd"][] = (static function', $snippet);
-$port = 6391 + (getmypid() % 500);
+$free = stream_socket_server('tcp://127.0.0.1:0', $en, $es);   // a port the system says is free, so parallel tests do not collide
+$port = (int) substr((string) strrchr((string) stream_socket_get_name($free, false), ':'), 1);
+fclose($free);
 $proc = proc_open(['redis-server', '--port', (string) $port, '--save', '', '--appendonly', 'no', '--bind', '127.0.0.1'], [1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']], $pipes);
 usleep(600000);
 try {

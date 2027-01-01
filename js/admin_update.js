@@ -29,7 +29,8 @@
         if (!panel) { return; }
         var kind = link.getAttribute('data-upd-action') === 'database' ? 'database' : 'app';
         var page = document.querySelector('.upd-page');
-        store({ kind: kind, at: Date.now(), lastId: page ? parseInt(page.getAttribute('data-upd-last-' + kind) || '0', 10) : 0 });
+        store({ kind: kind, at: Date.now(), lastId: page ? parseInt(page.getAttribute('data-upd-last-' + kind) || '0', 10) : 0,
+            version: page ? page.getAttribute('data-upd-version') : null });
 
         panel.querySelector('[data-upd-progress-title]').textContent = kind === 'database' ? 'Updating the database…' : 'Updating the app…';
         panel.querySelectorAll('[data-upd-steps]').forEach(function (list) { list.hidden = list.getAttribute('data-upd-steps') !== kind; });
@@ -59,6 +60,29 @@
         panel.focus({ preventScroll: true });
     }
 
+    // An app update is sent from here instead of by leaving the page: it can restart PHP, and then the answer is lost although the
+    // update finished. The result message stays in the session for the next page load because the redirect is not followed here.
+    function send(link) {
+        var options = { credentials: 'same-origin', redirect: 'manual', cache: 'no-store' };
+        var show = function () { window.location.assign('update.php'); };
+        var tries = 0;
+        var ask = function () {
+            window.setTimeout(function () {
+                var again = function () { if (++tries < 60) { ask(); } else { show(); } };
+                window.fetch('update.php', { credentials: 'same-origin', cache: 'no-store' })
+                    .then(function (res) { if (res.ok) { show(); } else { again(); } }, again);
+            }, 5000);
+        };
+        var lost = function () {
+            var started = load();
+            if (started) { started.lost = true; store(started); }
+            ask();
+        };
+        window.fetch(link.getAttribute('href'), options).then(function (res) {
+            if (res.type === 'opaqueredirect' || res.status < 500) { show(); } else { lost(); }
+        }, lost);
+    }
+
     function reset() {
         if (timer) { window.clearInterval(timer); timer = null; }
         var panel = document.getElementById('upd-progress');
@@ -86,6 +110,11 @@
             var go = pending;
             pending = null;
             start(go);
+            if (window.fetch && go.getAttribute('data-upd-action') === 'app') {
+                e.preventDefault();
+                e.stopImmediatePropagation();   // js/confirm_modal.js would otherwise leave the page for the link
+                send(go);
+            }
         }
     }, true);
 
@@ -105,6 +134,10 @@
         var ok;
         if (toast) {
             ok = toast.classList.contains('toast-success');
+        } else if (started.lost) {
+            // The server never answered: the installed version tells whether the update arrived.
+            var at = document.querySelector('.upd-page');
+            ok = !!started.version && !!at && at.getAttribute('data-upd-version') !== started.version;
         } else {
             // No message (already dismissed, or toasts unavailable): a new entry in Update history means it finished.
             var page = document.querySelector('.upd-page');
@@ -116,6 +149,8 @@
         box.querySelector('[data-upd-result-icon]').classList.add(ok ? 'fa-check-circle' : 'fa-times-circle');
         box.querySelector('[data-upd-result-title]').textContent = ok ? 'The ' + what + ' finished.' : 'The ' + what + ' did not finish.';
         box.querySelector('[data-upd-result-text]').textContent = text !== '' ? text
+            : started.lost ? (ok ? 'The server closed the connection before it answered. The new version is installed.'
+                : 'The server closed the connection before it answered, and the version has not changed. Look at the Checks below, then try again.')
             : (ok ? 'It is listed under Update history below.' : 'Nothing new was recorded. Look at the Checks below, then try again.');
         box.hidden = false;
     }

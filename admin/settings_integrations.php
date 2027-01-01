@@ -589,6 +589,10 @@ while ($sm = mysqli_fetch_assoc($sql_unifi_site_maps)) {
         </div>
         <?php endif; ?>
         <div class="card-body">
+<?php
+require_once __DIR__ . '/../includes/security_crypto.php';
+$comet_hook_unreadable = secUnreadable(mysqli_fetch_row(mysqli_query($mysqli, 'SELECT config_comet_webhook_secret FROM settings WHERE company_id = 1'))[0] ?? '');
+?>
             <form action="post.php" method="post">
                 <input type="hidden" name="csrf_token" value="<?= $_SESSION['csrf_token'] ?>">
                 <fieldset <?= $config_comet_enabled ? '' : 'disabled' ?>>
@@ -642,8 +646,9 @@ while ($sm = mysqli_fetch_assoc($sql_unifi_site_maps)) {
                             <input type="text" class="form-control form-control-sm font-monospace"
                                    name="config_comet_webhook_secret" autocomplete="off"
                                    value="<?= nullable_htmlentities($config_comet_webhook_secret) ?>"
-                                   placeholder="random-secret-string">
+                                   placeholder="<?= $comet_hook_unreadable ? 'Stored, but can\'t be read' : 'random-secret-string' ?>">
                             <small class="text-muted">Comet sends this in the <code>X-Comet-Secret</code> header. Leave blank to skip verification.</small>
+                            <?php if ($comet_hook_unreadable) { ?><small class="form-text text-danger">The stored secret can't be read. It is kept while this field stays empty; type a secret to replace it.</small><?php } ?>
                         </div>
                     </div>
                 </div>

@@ -34,7 +34,7 @@ foreach (['ada', 'tess', 'vic'] as $n) { scratchHttp($app, 'POST', '/login.php',
 
 [$st, , $b] = scratchHttp($app, 'GET', '/agent/security.php', null, 'ada');
 $ok("admin: Overview renders all clients ($st)", $st === 200 && str_contains($b, 'Security overview') && str_contains($b, 'Alpha Co') && str_contains($b, 'Beta Co') && str_contains($b, 'beta manager unreachable'));
-$ok('admin: the strip has Overview, Wazuh, Threat detections and Findings', (bool) preg_match('#rmm-group-tabs.*href="/agent/security.php".*href="/agent/security_wazuh.php".*href="/agent/security_threats.php".*href="/agent/security_findings.php"#s', $b));
+$ok('admin: the strip has Overview, Wazuh, Threat detections and Findings', (bool) preg_match('#rmm-group-tabs.*href="/agent/security.php".*href="/agent/security_findings.php".*href="/agent/security_threats.php".*href="/agent/security_wazuh.php"#s', $b));
 $ok('admin: two critical findings, one down connection', (bool) preg_match('#rmmx-kpi-value[^>]*>2</span><span class="rmmx-kpi-label[^>]*>Critical findings#', $b));
 [$st, , $b] = scratchHttp($app, 'GET', '/agent/security.php', null, 'tess');
 $ok("technician scoped to Alpha: Overview shows Alpha only ($st)", $st === 200 && str_contains($b, 'Alpha') && !str_contains($b, 'Beta Co') && !str_contains($b, 'beta manager') && !str_contains($b, 'Beta ransomware'));

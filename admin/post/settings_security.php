@@ -180,14 +180,18 @@ if (isset($_POST['edit_security_settings'])) {
         redirect();
     }
 
+    // a secret that can't be read was shown as an empty field: empty keeps it, and the "required" switch stays as chosen
+    require_once __DIR__ . '/../../includes/security_crypto.php';
+    $stored_login_key = (string) (mysqli_fetch_row(mysqli_query($mysqli, 'SELECT config_login_key_secret FROM settings WHERE company_id = 1'))[0] ?? '');
+    $keep_login_key = $posted_login_key === '' && secUnreadable($stored_login_key);
+
     // Disallow turning on login key without a secret
-    if (empty($config_login_key_secret)) {
+    if (empty($config_login_key_secret) && !$keep_login_key) {
         $config_login_key_required = 0;
     }
 
     // The login key secret is stored wrapped (encryptSetting); an empty one stays empty.
-    require_once __DIR__ . '/../../includes/security_crypto.php';
-    $config_login_key_secret_stored = mysqli_real_escape_string($mysqli, secWrapIfPlain(trim(strip_tags((string) ($_POST['config_login_key_secret'] ?? '')))));
+    $config_login_key_secret_stored = mysqli_real_escape_string($mysqli, $keep_login_key ? $stored_login_key : secWrapIfPlain($posted_login_key));
 
     mysqli_query($mysqli,"UPDATE settings SET config_login_message = '$config_login_message', config_login_key_required = '$config_login_key_required', config_login_key_secret = '$config_login_key_secret_stored', config_login_remember_me_expire = $config_login_remember_me_expire, config_login_session_lifetime = $config_login_session_lifetime, config_log_retention = $config_log_retention WHERE company_id = 1");
 

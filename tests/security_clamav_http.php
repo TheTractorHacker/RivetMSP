@@ -87,8 +87,8 @@ $ok('Devices covered counts only computers a tool covers (2 of 5, not 3)', str_c
 [, , $bv] = scratchHttp($app, 'GET', '/agent/security_clamav.php?client_id=6', null, 'ada');
 $ok('counted per client: Beta Co is its own', str_contains($bv, 'ClamAV is installed on 1 of 1 computers.'));
 $m->query("DELETE FROM security_device_state WHERE device_id BETWEEN 21 AND 24"); $m->query("DELETE FROM rmm_device_state WHERE device_id BETWEEN 21 AND 24"); $m->query("DELETE FROM endpoint_agent_devices WHERE device_id BETWEEN 21 AND 24");
-// strip order: Overview, ClamAV, Threats, Quarantine, Findings (manifest order: overview 10, clamav 50, threats 60, quarantine 70, findings 90)
-$ok('the strip follows the manifest order', (bool) preg_match('#rmm-group-tabs.*href="/agent/security.php".*href="/agent/security_clamav.php".*href="/agent/security_threats.php".*href="/agent/security_quarantine.php".*href="/agent/security_findings.php"#s', $b));
+// strip order: results first (rivetRmmNavGroups), setup last
+$ok('the strip has results first', (bool) preg_match('#rmm-group-tabs.*href="/agent/security.php".*href="/agent/security_findings.php".*href="/agent/security_threats.php".*href="/agent/security_clamav.php".*href="/agent/security_quarantine.php"#s', $b));
 
 $csrfOf = function (string $who) use (&$app) { [, , $pb] = scratchHttp($app, 'GET', '/agent/security_clamav.php', null, $who); preg_match('/name="csrf_token" value="([^"]+)"/', $pb, $cc); return $cc[1] ?? ''; };
 $act = fn (string $who, array $f) => scratchHttp($app, 'POST', '/agent/post/security.php', ['csrf_token' => $csrfOf($who), 'return' => '/agent/security_clamav.php'] + $f, $who, '127.0.0.1', ['Referer: ' . $app['base'] . '/agent/security_clamav.php']);

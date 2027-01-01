@@ -27,17 +27,13 @@ if ($method === 'GET') {
     $filter_source   = $_GET['source'] ?? 'all';
     $filter_client   = intval($_GET['client_id'] ?? 0);
 
-    // Client-restricted API users (rows in user_client_permissions) should only
-    // ever see alerts for clients they're permitted to access - unrestricted
-    // users (no rows) see everything, matching enforceClientAccess()'s model.
-    // Alerts with no client_id at all aren't tied to any specific client, so
-    // they stay visible to everyone rather than being hidden by the scoping.
-    $client_scope_for = fn(string $col) => "($col IS NULL OR " . api_client_scope_sql($col) . ")";
+    // As the web list: a caller limited to some clients sees only their alerts, so not those without a client.
+    $client_scope_for = fn(string $col) => '1=1' . api_report_filter($col);
 
     $alerts = [];
 
     if ($filter_source === 'all' || $filter_source === 'rmm') {
-        $where = "1=1 AND " . $client_scope_for('a.client_id');
+        $where = $client_scope_for('a.client_id');
         if ($filter_status && $filter_status !== 'all') {
             $where .= " AND a.status='" . mysqli_real_escape_string($mysqli, $filter_status) . "'";
         }
@@ -72,7 +68,7 @@ if ($method === 'GET') {
     }
 
     if (!empty($config_comet_enabled) && ($filter_source === 'all' || $filter_source === 'backup')) {
-        $where = "1=1 AND " . $client_scope_for('a.alert_client_id');
+        $where = $client_scope_for('a.alert_client_id');
         if ($filter_status && $filter_status !== 'all') {
             $where .= " AND a.alert_status='" . mysqli_real_escape_string($mysqli, $filter_status) . "'";
         }
@@ -137,7 +133,8 @@ if ($method === 'POST') {
 
         // Enforce per-client access
         $alert_client = intval($alert['client_id']);
-        if ($alert_client && !api_client_scope_ok($alert_client)) {
+        $allowed = api_report_clients();
+        if ($allowed !== null && !in_array($alert_client, $allowed, true)) {
             api_error(403, 'Access denied');
         }
 
@@ -154,7 +151,8 @@ if ($method === 'POST') {
 
         // Enforce per-client access
         $alert_client = intval($alert['alert_client_id']);
-        if ($alert_client && !api_client_scope_ok($alert_client)) {
+        $allowed = api_report_clients();
+        if ($allowed !== null && !in_array($alert_client, $allowed, true)) {
             api_error(403, 'Access denied');
         }
 

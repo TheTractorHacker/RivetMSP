@@ -1463,6 +1463,11 @@ if ($config_backup_auto_enabled) {
             backupRefusedNotifyOnce('Automatic backup was NOT taken: turn on "Allow unencrypted in-app backups" in Maintenance > Backup, or switch to deploy/backup.sh.');
             echo gmdate('Y-m-d\\TH:i:s\\Z') . " cron: auto-backup refused (unencrypted override not set)\n";
             $result = null;
+        } catch (RuntimeException $e) {
+            logApp('Backup', 'error', 'Auto-backup failed: ' . $e->getMessage());
+            backupRefusedNotifyOnce('Automatic backup failed: ' . $e->getMessage());
+            echo gmdate('Y-m-d\\TH:i:s\\Z') . " cron: auto-backup failed\n";
+            $result = null;
         }
         if ($result !== null) {
             prune_backups($backup_dir, $config_backup_retain_count);
@@ -1498,7 +1503,7 @@ try {
  */
 try {
     $recovery_found = \RivetMSP\Recovery\RecoveryWatch::run($mysqli, dirname(__DIR__), (bool) $config_backup_auto_enabled, (bool) intval($settings_row['config_module_enable_rmm'] ?? 0));
-    if (($recovery_found['backup'] ?? 'ok') === 'stale' || ($recovery_found['sync'] ?? []) !== [] || in_array($recovery_found['drill'] ?? 'ok', ['stale'], true)) {
+    if (($recovery_found['backup'] ?? 'ok') === 'stale' || ($recovery_found['units'] ?? 'ok') !== 'ok' || ($recovery_found['sync'] ?? []) !== [] || in_array($recovery_found['drill'] ?? 'ok', ['stale'], true)) {
         echo gmdate('Y-m-d\TH:i:s\Z') . " cron: recovery watch found problems: " . json_encode($recovery_found) . "\n";
     }
 } catch (\Throwable $e) {

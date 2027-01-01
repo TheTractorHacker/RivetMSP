@@ -1,5 +1,6 @@
 <?php
 
+ob_start();   // buffered so a ticket that is not there can still answer 404 after the app shell has started
 // MSP-TENANT-1 (r4): declared before the layout include so a role without the module gets a real HTTP 403, not a 200 page after the header
 $page_required_module = 'module_support';
 
@@ -67,9 +68,11 @@ if (isset($_GET['ticket_id'])) {
     );
 
     if (mysqli_num_rows($sql) == 0) {
-        echo "<center><h1 class='text-secondary mt-5'>Nothing to see here</h1><a class='btn btn-lg btn-secondary mt-3' href='tickets.php'><i class='fa fa-fw fa-arrow-left'></i> Go Back</a></center>";
-
+        // Missing and not allowed read the same, so the page does not tell which tickets exist. Nothing below this is for a ticket that is not shown.
+        http_response_code(404);
+        echo "<div class='text-center mt-5' data-ticket-unavailable><h1 class='h3 text-secondary'>This ticket doesn&#039;t exist or you don&#039;t have access</h1><a class='btn btn-secondary mt-3' href=\"tickets.php" . ($client_url !== '' ? '?client_id=' . intval($client_id) : '') . "\"><i class='fa fa-fw fa-arrow-left'></i> Back to tickets</a></div>";
         require_once "../includes/footer.php";
+        exit;
     } else {
 
         $row = mysqli_fetch_assoc($sql);

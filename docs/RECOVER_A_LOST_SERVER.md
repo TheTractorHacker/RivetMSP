@@ -5,22 +5,26 @@ Read this first, then follow the steps in order. Nothing here needs the old serv
 
 ## Do this today, while the server still works
 
-- Keep backup files somewhere other than this server (Admin > Backup: off-site copy, or download them).
-- Keep the backup passphrase somewhere that is not this server.
-- For `.tar.gz.enc` archives, copy each `.settings-key` file off the server too, stored apart from the archive. If `/etc/rivetmsp/keys.json` exists, keep an offline copy of it as well.
-- Write down the version and the branch this server follows (Admin > Update shows "follows origin/..."), and keep the login for your DNS. Keep a copy of this page with those notes.
+- Keep backup files somewhere other than this server. The off-site copy set in Admin > Backup sends the zips;
+  `deploy/backup.sh` has its own (`/etc/itflow/offsite.conf`, see the [recovery runbook](RECOVERY_RUNBOOK.md#5-off-site-copies-of-the-encrypted-backup)).
+- Keep the backup passphrases (the one in Admin > Backup, and the passphrase file `backup.sh` uses) somewhere that is not this server.
+- For `.tar.gz.enc` archives, copy each `.settings-key` file off the server too, stored apart from the archive. The off-site
+  copy does **not** send it. If `/etc/rivetmsp/keys.json` exists, keep an offline copy of it as well.
+- Write down the branch this server follows (Admin > Update shows "follows origin/..."), and keep the login for your DNS.
+  Keep a copy of this page with those notes.
 
 ## What you need at hand
 
 | Item | Which backups need it |
 |---|---|
-| The backup file: `backup-*.tar.gz.enc` (from `deploy/backup.sh`) | the procedures below |
-| The backup passphrase that was in use **when that backup was taken** | all |
+| The backup file: `backup-*.tar.gz.enc` (from `deploy/backup.sh`) or `itflow_*.zip` (from Admin > Backup) | one of the two is enough |
+| The backup passphrase that was in use **when that backup was taken** | both |
 | The `.settings-key` file with the same name as the archive | `.tar.gz.enc` |
-| Your offline copy of the key file (`keys.json`), if the old server had one (`/etc/rivetmsp/keys.json`; the installer makes one) | all. A backup never contains it |
-| A new server, root access, and the DNS name | all |
+| Your offline copy of the key file (`keys.json`), if the old server had one (`/etc/rivetmsp/keys.json`; the installer makes one) | both. A backup never contains it |
+| A new Ubuntu server (26.04 or 24.04), root access, and the DNS name | both |
 
-Only have a zip from Admin > Backup (`itflow_*.zip`)? Read [that section](#a-zip-from-admin--backup) first.
+If you have both kinds, use the `.tar.gz.enc`: it is one command. For a zip, do steps 1 and 2, then
+[A zip from Admin > Backup](#a-zip-from-admin--backup), then step 3.
 
 If the old server still runs, stop its web service and cron first, so two copies do not work on the same data.
 
@@ -28,64 +32,36 @@ If the old server still runs, stop its web service and cron first, so two copies
 
 ```bash
 sudo mkdir -m 700 /root/restore
-# copy the archive and its .settings-key file into /root/restore
-sudo install -m 600 /dev/null /root/restore/passphrase
-sudo nano /root/restore/passphrase          # type the passphrase, one line
+# copy the backup file, its .settings-key file and keys.json into /root/restore
 ```
 
-Keep the `.settings-key` file next to the archive, with the same name (`backup-x.tar.gz.enc` and
-`backup-x.settings-key`). The restore finds it there, and only accepts it when it is owned by root with mode 600:
+For a `.tar.gz.enc` archive, also write the passphrase to a file. Keep the `.settings-key` file next to the archive, with
+the same name (`backup-x.tar.gz.enc` and `backup-x.settings-key`). The restore finds it there, and only accepts it when it
+is owned by root with mode 600:
 
 ```bash
+sudo install -m 600 /dev/null /root/restore/passphrase
+sudo nano /root/restore/passphrase          # type the passphrase, one line
 sudo chown root:root /root/restore/*.settings-key
 sudo chmod 600 /root/restore/*.settings-key
 ```
 
-## 2. Get the software, in the right version
+## 2. Install the software
 
-**Never restore onto code that is older than the server you lost.** The restore does not check this: it accepts a newer
-database on older code without any warning, and the application is then not safe to use. Newer code with an older backup
-is fine: the database update brings it up to date.
-
-Use the branch the old server followed: `master` (stable) or `beta`. If you do not know, use `beta`: it carries the
-newest database version, so no backup is newer than it.
-
-If you also have a zip from Admin > Backup from the same time, it names the version. The zip is encrypted, so this asks
-for the backup passphrase (on Ubuntu 26.04 the package is `7zip`):
-
-```bash
-sudo apt-get install -y 7zip
-sudo 7z e -so /root/restore/itflow_NAME.zip version.txt
-```
-
-A `.tar.gz.enc` archive does not record the version anywhere you can read without decrypting it.
+Use the branch the old server followed: `master` (stable) or `beta`. If you do not know, start with `master`: a restore
+refuses a backup that is newer than the installed code, changes nothing, and names both database versions. In that case
+use `beta` and install again. Newer code with an older backup is fine.
 
 ```bash
 git clone --branch master https://github.com/TheTractorHacker/RivetMSP.git     # or: --branch beta
 cd RivetMSP
-grep DEFINE includes/database_version.php
-```
-
-The number printed must be the same as the backup's `DB Version`, or higher. If it is lower, use `beta`.
-
-A new server needs a version whose installer sets up PHP 8.5 (pull request #128). Check before going on:
-
-```bash
-grep -n '^PHP_VERSION="8.5"' deploy/install.sh
-```
-
-If this prints nothing, that checkout cannot complete a fresh install: use a newer version that does.
-
-`sudo deploy/install.sh --help` lists every option, including `--proxy-mode` (behind your own reverse proxy) and `--skip-tls`, which replace `--email`.
-
-## Install, then restore
-
-Install a fresh instance. The account and company it asks for are replaced by the restore.
-
-```bash
 sudo deploy/install.sh --domain=helpdesk.example.com --email=you@example.com
 sudo deploy/install-trusted-tooling.sh --web-user=www-data
 ```
+
+`sudo deploy/install.sh --help` lists every option, including `--proxy-mode` (behind your own reverse proxy) and
+`--skip-tls`, which replace `--email`. The account and company the installer asks for are replaced by the restore.
+The app folder is `/var/www/<domain>` unless you chose another with `--app-dir`.
 
 **Stop the scheduled jobs before restoring.** The restored database still holds your mail and integration settings, and
 the installer has already scheduled the jobs that use them. They would start by themselves within minutes:
@@ -96,7 +72,7 @@ sudo systemctl disable --now cron
 
 This stops every scheduled job on the new server. You start it again in step 3, after you have checked the result.
 
-Restore. The app folder is `/var/www/<domain>` unless you chose another with `--app-dir`.
+## Restore an encrypted archive
 
 ```bash
 sudo /usr/local/lib/rivetmsp-deploy/restore.sh \
@@ -118,25 +94,59 @@ cd /var/www/helpdesk.example.com/scripts
 sudo -u www-data php update_cli.php --update_db
 ```
 
+Go on with step 3.
+
 ## A zip from Admin > Backup
 
-`deploy/install.sh` and `deploy/restore.sh` do not take this zip. It is meant to be restored through the browser setup
-page, but **in this version that restore does not complete**: it stops with "uploads.zip failed validation and was not
-restored", after the database has already been replaced. Do not treat the server as recovered if you see that message.
+`deploy/install.sh` and `deploy/restore.sh` do not take this zip. It is restored on the setup page of the new install, which
+the installer has closed. Open it again as follows (steps 1 and 2 done first).
 
-Use an encrypted `deploy/backup.sh` archive (above) if you have one anywhere, including off-site. If the zip is all you
-have, keep it, its passphrase and the key file safe and unchanged, and ask for help before going further.
+**1. Let only your own address reach the site.** Until the restore finishes, anyone who can open the site can use the setup
+page. Replace `203.0.113.5` with your public address (with `--proxy-mode`, or another firewall, limit access there instead):
 
-To avoid this, run the encrypted backup on a schedule: see the [recovery runbook](RECOVERY_RUNBOOK.md).
+```bash
+sudo ufw delete allow 443/tcp
+sudo ufw allow from 203.0.113.5 to any port 443 proto tcp
+```
 
-`deploy/install.sh --restore-from=...` can also restore in one command, but then mail and syncs start by themselves as soon
-as it finishes, so this page does not use it.
+**2. Open the setup page.** This removes the temporary account the installer made:
+
+```bash
+cd /var/www/helpdesk.example.com
+sudo -u www-data sed -i '/^\$config_enable_setup = 0;/d' config.php
+grep '^\$database ' config.php                              # the database name, used below
+sudo mariadb helpdesk_example_com -e "DELETE FROM users"
+```
+
+**3. Only if the zip is larger than 100 MB,** raise the upload limits (here to 2 GB; `/tmp` needs free space of about
+three times the zip's size). A file over the limit is not restored and the page may just hang:
+
+```bash
+printf 'upload_max_filesize = 2G\npost_max_size = 2G\n' | sudo tee /etc/php/8.5/fpm/conf.d/zz-restore-upload.ini
+sudo sed -i 's/client_max_body_size 500M;/client_max_body_size 2G;/' /etc/nginx/sites-available/helpdesk.example.com.conf
+sudo nginx -t && sudo systemctl restart php8.5-fpm && sudo systemctl reload nginx
+```
+
+**4. Restore.** Open `https://helpdesk.example.com/setup/?restore`, choose the zip, enter its backup passphrase and press
+"Restore Backup". Success is a page headed "Backup restored" with "Settings key: Applied". A message that starts with
+"Nothing was restored" says what to correct; send the zip again after that.
+
+**5. Finish.** Put the key file back (if the old server had one), update the database, and open the site again:
+
+```bash
+sudo install -m 640 -o root -g www-data /root/restore/keys.json /etc/rivetmsp/keys.json
+cd /var/www/helpdesk.example.com/scripts && sudo -u www-data php update_cli.php --update_db
+sudo rm -f /etc/php/8.5/fpm/conf.d/zz-restore-upload.ini && sudo systemctl restart php8.5-fpm
+sudo ufw allow 443/tcp
+sudo ufw delete allow from 203.0.113.5 to any port 443 proto tcp
+```
 
 ## 3. Check that it worked
 
 1. Sign in with an administrator account **from the old server**.
 2. Open a stored password (a client credential). It must show the real value, not blank.
 3. Open a ticket or document that has an attachment, and download it. The logo and other uploads should show.
+4. If Administration > Audit trail says the anchor is missing, use "Re-anchor" there. This is expected after a restore.
 
 Then read steps 10 and 11 of the [recovery runbook](RECOVERY_RUNBOOK.md#6-full-recovery-order): mail that was waiting when
 the backup was taken is still queued, and syncs will talk to your live systems. Check you want that. Then start the
@@ -146,17 +156,22 @@ scheduled jobs again:
 sudo systemctl enable --now cron
 ```
 
-Take a new backup (Admin > Backup), set up the off-site copy again if it is not there, and delete
-`/root/restore/passphrase`.
+Take a new backup (Admin > Backup) and set up the off-site copy again if it is not there. The new server has no scheduled
+`deploy/backup.sh` run until you set one up ([runbook, section 5](RECOVERY_RUNBOOK.md#installing-the-timers)). Then delete
+`/root/restore`.
 
 ## If it stops with an error
 
-A wrong or missing passphrase is refused: correct the passphrase file and run the command again. For anything else, read the message and see the [recovery runbook](RECOVERY_RUNBOOK.md).
+A wrong or missing passphrase is refused before anything changes: correct it and try again. "Newer than the installed code":
+see step 2. "Settings key: NOT applied": see "Settings key and two-factor after a restore" in `deploy/README.md`. For
+anything else, read the message and see the [recovery runbook](RECOVERY_RUNBOOK.md).
 
-## How long it takes, and what has been tested
+## What has been tested
 
-The recovery drill has **not** been run on RivetMSP yet. The commands above were checked against RivetMSP's own scripts.
-The timings and the end-to-end verification come from a drill of the sister product, RivetIT, on fresh machines with a
-small amount of test data: `install.sh` took 35 to 45 seconds (some packages were already installed) and the restore
-about 10 seconds. A real server takes longer: installing everything from nothing, copying the backup, DNS and
-certificates all add time, and the restore grows with the amount of data.
+Both restores were run on release 26.10.55 in a throwaway Ubuntu 26.04 container with a few test records and a key file:
+`install.sh`, then `restore.sh` for one and the setup page (the form sent with `curl`) for the other. Afterwards the old
+administrator password, an encrypted mail password and an attached file were all there. Each restore took under a minute.
+
+**Not** tested: a real server (systemd, Let's Encrypt, DNS), Ubuntu 24.04, opening the credential vault in a browser, and
+large amounts of data. A real recovery takes longer. Run the quarterly drill in the
+[recovery runbook](RECOVERY_RUNBOOK.md#7-quarterly-drill-checklist) so you know your own time.

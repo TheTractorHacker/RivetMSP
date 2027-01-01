@@ -23,7 +23,7 @@ function rivetNavManifestUrls(): array
             'catalog' => '/agent/rmm_software_catalog.php', 'assignments' => '/agent/rmm_software_assignments.php', 'software_report' => '/agent/rmm_software_report.php'],
         'logs' => '/agent/rmm_logs.php',
         'configuration' => ['profiles' => '/admin/config_profiles.php', 'editor' => '/admin/config_editor.php', 'revisions' => '/admin/config_revisions.php', 'approvals' => '/admin/config_approvals.php', 'deployments' => '/admin/config_deployments.php', 'drift' => '/admin/config_drift.php'],
-        'security' => ['overview' => '/agent/security.php', 'agents' => '/agent/security_agents.php', 'wazuh' => '/agent/security_wazuh.php', 'clamav' => '/agent/security_clamav.php', 'threats' => '/agent/security_threats.php', 'quarantine' => '/agent/security_quarantine.php', 'scans' => '/agent/security_scans.php', 'findings' => '/agent/security_findings.php'],
+        'security' => ['overview' => '/agent/security.php', 'apps' => '/agent/security_apps.php', 'agents' => '/agent/security_agents.php', 'wazuh' => '/agent/security_wazuh.php', 'clamav' => '/agent/security_clamav.php', 'threats' => '/agent/security_threats.php', 'quarantine' => '/agent/security_quarantine.php', 'scans' => '/agent/security_scans.php', 'findings' => '/agent/security_findings.php'],
         'modules' => '/admin/modules.php',
         'price_quotes' => '/agent/quotes.php',
     ];
@@ -71,7 +71,8 @@ function rivetNavManifestContext(?int $userId, array $extraReserved = [], array 
             // Security module abilities: the role-level question (client 0) through the edition's own policy, the same one Core asks.
             return rivetNavSecurityPolicy()->can($userId, $a, 'client', 0);
         }
-        $map = ['alert.manage' => \RivetCore\Rmm\Authz\RmmAbility::ALERT_MANAGE, 'audit.read' => \RivetCore\Rmm\Authz\RmmAbility::AUDIT_READ];
+        $map = ['alert.manage' => \RivetCore\Rmm\Authz\RmmAbility::ALERT_MANAGE, 'audit.read' => \RivetCore\Rmm\Authz\RmmAbility::AUDIT_READ,
+            'patch.view' => \RivetCore\Rmm\Authz\RmmAbility::PATCH_VIEW, 'software.view' => \RivetCore\Rmm\Authz\RmmAbility::SOFTWARE_VIEW, 'job.run_saved' => \RivetCore\Rmm\Authz\RmmAbility::JOB_RUN_SAVED];
         if (!isset($map[$a])) {
             return false;
         }

@@ -15,6 +15,8 @@ pushes and deletions; ideally require a pull request).
 
 1. Everything is on `beta` and tested on a beta server. `CHANGELOG.md` has the release heading (the `[Unreleased]`
    section is renamed) and `includes/app_version.php` holds the same version.
+   Replace every `RELEASE_VERSION` in the new section with that version (without it, the refresh steps name no tag);
+   CI (`tests/lib/check_release_version.sh`) fails while one is left in a released section.
 2. Fast-forward production to beta (this must be a pure fast-forward; if it is refused, merge `master` into `beta` first):
 
        git fetch origin

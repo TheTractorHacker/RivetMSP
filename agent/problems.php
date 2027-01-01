@@ -30,7 +30,7 @@ $sql = mysqli_query(
         (SELECT COUNT(*) FROM tickets WHERE ticket_problem_id = problems.problem_id) AS linked_ticket_count
      FROM problems
      LEFT JOIN users u ON u.user_id = problems.created_by
-     LEFT JOIN changes c ON c.change_id = problems.change_problem_id
+     LEFT JOIN changes c ON c.change_id = problems.change_problem_id " . clientScopeSql('c.client_id', true) . "
      WHERE (problems.title LIKE '%$q%' OR problems.description LIKE '%$q%')
      $status_query
      ORDER BY $sort $order LIMIT $record_from, $record_to"

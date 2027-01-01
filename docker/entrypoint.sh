@@ -121,6 +121,8 @@ restore_from_backup() {
     if ! "${APP_DIR}/deploy/restore.sh" --app-dir="${APP_DIR}" --backup="${RESTORE_FROM}" \
         --passphrase-file="${RESTORE_PASSPHRASE_FILE}" --confirm-restore \
         --no-pre-restore-backup-confirmed --unattended; then
+        tail -n 6 /var/log/itflow-restore.log >&2 2>/dev/null || true
+        echo "entrypoint: if it says the database is not marked as this installation's own (on MySQL it always does), run the restore again with --confirm-database=${DB_NAME} added." >&2
         echo "entrypoint: deploy/restore.sh failed (see /var/log/itflow-restore.log inside the container). config.php exists but config_enable_setup was left enabled, so /setup is still reachable to retry or fall back to a fresh install." >&2
         return 0
     fi

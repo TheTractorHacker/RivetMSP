@@ -116,6 +116,10 @@ function rivetRmmModule($mysqli = null): RmmModule
         $options['security_envelope'] = new \RivetMSP\Core\Adapter\Security\SecurityEnvelope();
     }
     $options['security_roles'] = new \RivetMSP\Core\Adapter\Security\SecurityRoles($db);
+    // Tests only, set by a scratch install's config.php: a stand-in for the Wazuh server (Core's FakeWazuhServer). No request can set it.
+    if (($GLOBALS['rivet_test_wazuh_transport'] ?? null) instanceof \RivetCore\Security\Wazuh\WazuhTransport) {
+        $options['wazuh_transport'] = $GLOBALS['rivet_test_wazuh_transport'];
+    }
     $metrics = new \RivetCore\Rmm\Support\DatabaseMetricSink($db, new \RivetCore\Support\SystemClock());
     $sink = $metrics;
     $store = rivetRmmExternalStore($mysqli);

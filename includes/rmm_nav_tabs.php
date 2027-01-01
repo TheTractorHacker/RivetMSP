@@ -38,6 +38,13 @@ function rivetRmmNavGroups(): array
                 $ids[basename($url)] = $t->id;
             }
         }
+        if ($e->id === 'security') {
+            // results first, setup last; "Apps to update" is this edition's own tab (Core's manifest has no entry for it)
+            $tabs['security_apps.php'] = 'Apps to update';
+            $ids['security_apps.php'] = 'apps';
+            $order = array_flip(['security.php', 'security_apps.php', 'security_findings.php', 'security_threats.php', 'security_clamav.php', 'security_quarantine.php', 'security_scans.php', 'security_agents.php', 'security_wazuh.php']);
+            uksort($tabs, static fn (string $a, string $b): int => ($order[$a] ?? 99) <=> ($order[$b] ?? 99));
+        }
         $groups[$e->id] = ['title' => $e->label, 'icon' => $icons[$e->id], 'tabs' => $tabs, 'tab_ids' => $ids];
     }
 
@@ -133,6 +140,9 @@ function rivetRmmNavAvailable(int $userId): array
     }
     // The manifest decides too (switches, abilities, gates per tab); a page must pass both.
     $vis = rivetRmmNavManifestVisible($userId);
+    if (isset($vis['security']['findings'])) {
+        $vis['security']['apps'] = true;   // same gates as Findings
+    }
     foreach (array_keys($out) as $f) {
         $g = rivetRmmNavGroupOf($f);
         if ($g !== null && !isset($vis[$g][rivetRmmNavGroups()[$g]['tab_ids'][$f]])) {

@@ -6,17 +6,14 @@ defined('FROM_API') || die();
 api_require_module_permission($mysqli, $api_user_id, 'module_support');
 
 $type = $_GET['type'] ?? 'domains';
-$days = max(1, intval($_GET['days'] ?? 30));
+$days = min(365, max(1, intval($_GET['days'] ?? 30)));
 
 if (!in_array($type, ['domains', 'certificates'], true)) {
     api_error(400, "type must be 'domains' or 'certificates'");
 }
 
-// A legacy API key deliberately restricted to one client ($api_key_client_id) must never
-// see another client's (or the whole company's) expiring domains/certificates - an
-// unrestricted key keeps the same company-wide behavior as before.
 if ($type === 'domains') {
-    $client_filter = !empty($api_key_client_id) ? " AND domain_client_id = " . intval($api_key_client_id) : '';
+    $client_filter = api_report_filter('domain_client_id');
     $sql = mysqli_query($mysqli,
         "SELECT domain_id AS id, domain_name AS name, domain_expire AS expire_date, client_name
          FROM domains
@@ -28,7 +25,7 @@ if ($type === 'domains') {
          ORDER BY domain_expire ASC"
     );
 } else {
-    $client_filter = !empty($api_key_client_id) ? " AND certificate_client_id = " . intval($api_key_client_id) : '';
+    $client_filter = api_report_filter('certificate_client_id');
     $sql = mysqli_query($mysqli,
         "SELECT certificate_id AS id, certificate_name AS name, certificate_expire AS expire_date, client_name
          FROM certificates

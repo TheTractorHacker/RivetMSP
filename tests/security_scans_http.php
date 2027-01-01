@@ -28,7 +28,7 @@ $m->query("INSERT INTO security_provider_health SET client_id = 6, provider = 'w
 
 $m->query("INSERT INTO security_device_state SET client_id = 5, device_id = 12, provider = 'clamav', installed_version = '1.4.1', service_health = 'degraded', signatures_updated_at = DATE_SUB(NOW(), INTERVAL 10 DAY), last_seen = NOW(), updated_at = NOW()");
 $m->query("INSERT INTO security_device_state SET client_id = 6, device_id = 13, provider = 'clamav', installed_version = '9.9.9-beta', service_health = 'ok', signatures_updated_at = NOW(), last_seen = NOW(), updated_at = NOW()");
-$m->query("INSERT INTO rmm_device_state SET device_id = 12, platform = 'linux', capabilities_json = '" . json_encode(['clamav:status', 'clamav:scan', 'clamav:quarantine']) . "'");
+$m->query("INSERT INTO rmm_device_state SET device_id = 12, platform = 'linux', capabilities_json = '" . json_encode(['clamav:status', 'clamav:scan', 'clamav:quarantine', 'clamav:verified']) . "'");
 $q = fn (int $c, int $d, string $item, string $threat, string $path, string $st = 'quarantined') => $m->query("INSERT INTO clamav_quarantine SET client_id = $c, device_id = $d, item_id = '$item', original_path = '" . $m->real_escape_string($path) . "', sha256 = '" . str_repeat('a', 64) . "', size_bytes = 2048, threat = '" . $m->real_escape_string($threat) . "', status = '$st', quarantined_at = NOW()");
 $q(5, 12, str_repeat('1', 32), 'Eicar-Alpha', '/home/a/eicar.com');
 $q(5, 12, str_repeat('2', 32), 'Old-Alpha', '/home/a/<b>old</b>.bin', 'deleted');
@@ -44,8 +44,8 @@ $ok('asking for Beta Co shows Alpha, never Beta', !str_contains($b, 'beta-pc') &
 $ok('admin sees Beta Co', str_contains($b, 'beta-pc') && str_contains($b, '9.9.9-beta'));
 [, , $b] = scratchHttp($app, 'GET', '/agent/security_clamav.php', null, 'vic');
 $ok('viewer sees the list and gets no Check now or Scan', str_contains($b, 'alpha-pc') && !str_contains($b, 'value="clamav_status"') && !str_contains($b, 'value="clamav_scan"'));
-// strip order: Overview, ClamAV, Threats, Quarantine, Findings (manifest order: overview 10, clamav 50, threats 60, quarantine 70, findings 90)
-$ok('the strip follows the manifest order', (bool) preg_match('#rmm-group-tabs.*href="/agent/security.php".*href="/agent/security_clamav.php".*href="/agent/security_threats.php".*href="/agent/security_quarantine.php".*href="/agent/security_findings.php"#s', $b));
+// strip order: results first (rivetRmmNavGroups), setup last
+$ok('the strip has results first', (bool) preg_match('#rmm-group-tabs.*href="/agent/security.php".*href="/agent/security_findings.php".*href="/agent/security_threats.php".*href="/agent/security_clamav.php".*href="/agent/security_quarantine.php"#s', $b));
 
 $csrfOf = function (string $who) use (&$app) { [, , $pb] = scratchHttp($app, 'GET', '/agent/security_findings.php', null, $who); preg_match('/name="csrf_token" value="([^"]+)"/', $pb, $cc); return $cc[1] ?? ''; };
 $act = fn (string $who, array $f) => scratchHttp($app, 'POST', '/agent/post/security.php', ['csrf_token' => $csrfOf($who), 'return' => '/agent/security_findings.php?client_id=5'] + $f, $who, '127.0.0.1', ['Referer: ' . $app['base'] . '/agent/security_findings.php', 'Accept: application/json']);
@@ -61,6 +61,10 @@ $bid = (int) $m->insert_id;
 $ok('technician: Quarantine on the ClamAV finding only', substr_count($b, 'value="finding_quarantine"') === 2);
 [, , $b] = scratchHttp($app, 'GET', '/agent/security_findings.php?client_id=5', null, 'vic');
 $ok('viewer: no Quarantine button', !str_contains($b, 'finding_quarantine'));
+$m->query("UPDATE rmm_device_state SET capabilities_json = '" . json_encode(['clamav:status', 'clamav:scan', 'clamav:quarantine']) . "' WHERE device_id = 12");
+[, , $b] = scratchHttp($app, 'GET', '/agent/security_findings.php?client_id=5', null, 'tess');
+$ok('an agent without verified detections: no Quarantine button, and the reason is shown', substr_count($b, 'value="finding_quarantine"') === 0 && str_contains($b, 'Update this computer&#039;s agent to use quarantine.') && str_contains($b, 'Unverified'));
+$m->query("UPDATE rmm_device_state SET capabilities_json = '" . json_encode(['clamav:status', 'clamav:scan', 'clamav:quarantine', 'clamav:verified']) . "' WHERE device_id = 12");
 [, , $b] = $act('vic', ['action' => 'finding_quarantine', 'client_id' => 5, 'finding_id' => $fid]);
 $ok('viewer cannot quarantine', str_contains($b, '"success":false') && (int) $m->query("SELECT COUNT(*) FROM clamav_job WHERE type = 'clamav_quarantine'")->fetch_row()[0] === 0);
 [, , $b] = $act('tess', ['action' => 'finding_quarantine', 'client_id' => 5, 'finding_id' => $bid]);

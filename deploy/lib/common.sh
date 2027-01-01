@@ -82,7 +82,7 @@ announce() {
 # service state should call this before doing anything else.
 require_root() {
     if [[ "${EUID}" -ne 0 ]]; then
-        die "This script must be run as root. Re-run with: sudo $0 $*"
+        die "This script must be run as root. Re-run with: sudo /usr/local/lib/rivetmsp-deploy/$(basename -- "$0") $*"
     fi
 }
 
@@ -154,6 +154,42 @@ service_is_active() {
 }
 
 # command_exists(name): thin wrapper kept for readability at call sites.
+# db_account_reusable APP_DIR NAME [CONFIG_GLOB]: before install.sh gives an EXISTING database or user NAME a new password (a re-run after
+# a failure), make sure nothing else uses them: no other instance's config.php names them, the account has no rights anywhere else and no
+# open connection, and the database is empty. Stops with the reason; changes nothing. NAME is [a-z0-9_] only.
+db_account_reusable() {
+    local app="$1" name="$2" glob="${3:-/var/www/*/config.php}" f grants line scope
+    # shellcheck disable=SC2086
+    for f in ${glob}; do
+        [[ -f "${f}" && "${f%/config.php}" != "${app%/}" ]] || continue
+        if grep -qE "^[[:space:]]*\\\$(dbusername|database)[[:space:]]*=[[:space:]]*['\"]${name}['\"]" "${f}"; then
+            die "The database or user '${name}' is used by ${f}. Pick another with --db-name; nothing was changed."
+        fi
+    done
+    grants="$(mysql -u root -N -r -e "SHOW GRANTS FOR '${name}'@'localhost'" 2>/dev/null || true)"
+    while IFS= read -r line; do
+        [[ "${line}" == "GRANT "* && "${line}" != "GRANT USAGE ON *.*"* ]] || continue
+        scope="${line#* ON }"; scope="${scope%% TO *}"; scope="${scope//\\/}"
+        [[ "${scope}" == "\`${name}\`."* ]] || die "The database user '${name}' already exists with rights beyond '${name}' (${line%% IDENTIFIED*}), so another application may use it. Pick another --db-name, or remove that user yourself; nothing was changed."
+    done <<<"${grants}"
+    [[ "$(mysql -u root -N -e "SELECT COUNT(*) FROM information_schema.processlist WHERE user = '${name}'")" == 0 ]] \
+        || die "The database user '${name}' has open connections, so something is using it. Stop that first, or pick another --db-name; nothing was changed."
+    [[ "$(mysql -u root -N -e "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = '${name}'")" == 0 ]] \
+        || die "The database '${name}' already has tables but ${app} has no config.php, so it may hold data. Pick another --db-name, or drop it yourself if it is a failed install's leftover; nothing was changed."
+}
+
+# nginx_snippet_shared_move SNIPPET PHP_VERSION VHOST_DIR OWN_DOMAIN: the sites that would move to PHP_VERSION if the shared locations
+# snippet (which names one PHP-FPM socket) were replaced. Prints nothing when no other site is affected.
+nginx_snippet_shared_move() {
+    local snippet="$1" version="$2" dir="$3" own="$4" f
+    [[ -f "${snippet}" ]] || return 0
+    grep -E '^[[:space:]]*fastcgi_pass[[:space:]]+unix:' "${snippet}" | grep -qvF "php${version}-fpm.sock" || return 0
+    for f in "${dir}"/*; do
+        [[ -f "${f}" && "${f##*/}" != "${own}.conf" ]] || continue
+        if grep -qE '^[[:space:]]*include[[:space:]].*itflow-locations\.conf' "${f}"; then printf '%s\n' "${f##*/}"; fi
+    done
+}
+
 # php_fpm_unit(): print the name of the active PHP-FPM systemd unit, or nothing (exit 1) when none is active. A source-built PHP
 # (this project's servers run /opt/php-8.5.12) installs php<full version>-fpm, apt installs php<major.minor>-fpm, so try the full
 # version first. PHP_FPM_UNIT_CANDIDATES (space separated) overrides the list; tests use it with a stubbed systemctl.
@@ -253,6 +289,197 @@ apply_real_ip_block() {
     rm -f "${tmp}"
 }
 
+# _unit_scripts <file>: the backup and restore-drill scripts a unit or cron file runs (commented lines ignored).
+_unit_scripts() { sed -E '/^[[:space:]]*#/d' -- "$1" 2>/dev/null | grep -oE '/[^[:space:]"'\'']*/(backup|restore_drill)\.sh' || true; }
+
+# units_from_app_folder <app dir>: unit, drop-in and /etc/cron.d files that run a backup script of this installation from its own folder.
+units_from_app_folder() {
+    local app="${1%/}" dir="/etc/systemd/system" cron="/etc/cron.d" f
+    if [[ "${RIVETMSP_TRUST_TEST_NONROOT:-}" == "1" && "${EUID}" -ne 0 ]]; then dir="${RIVETMSP_UNIT_DIR:-${dir}}"; cron="${RIVETMSP_CRON_DIR:-/nonexistent}"; fi
+    for f in "${dir}"/*.service "${dir}"/*.service.d/*.conf "${cron}"/*; do
+        [[ -f "${f}" ]] || continue
+        if _unit_scripts "${f}" | grep -qF -e "${app}/deploy/"; then printf '%s\n' "${f}"; fi
+    done
+}
+
+# warn_units_from_app <app dir>: the last thing update.sh says when a scheduled backup would not run.
+warn_units_from_app() {
+    local found
+    found="$(units_from_app_folder "$1")"
+    [[ -n "${found}" ]] || return 0
+    warn "SCHEDULED BACKUPS WILL NOT RUN: these still run a backup script from the application folder: $(printf '%s' "${found}" | tr '\n' ' ')"
+    warn "Refresh the installed tools now: docs/UPDATING.md, \"Scheduled backups after an update\"."
+}
+
+# _other_account_job <unit's ExecStart line> <recorded web user> <number of app folders> <Update App folder>: prints "folder<TAB>owner" when the
+# job belongs to a second installation under another account. Needs "shape" from the caller.
+_other_account_job() {
+    local old="$1" web="$2" folders="$3" helper="$4" target owner group
+    target="$(sed -n -E "s/.*--app-dir=[\"']?([^\"' ]+).*/\1/p" <<< "${old}")"
+    [[ -n "${target}" ]] || target="$(sed -n -E "s#${shape}.*#\1#p" <<< "${old}")"
+    target="${target%/}"
+    [[ -n "${web}" && -f "${target}/config.php" ]] || return 1
+    (( folders > 1 )) || [[ -n "${helper}" && "${helper}" != "${target}" ]] || return 1
+    read -r owner group < <(stat -L -c '%U %G' -- "${target}/config.php")
+    [[ "${owner}" != "${web}" && "${owner}" != "root" && "${group}" != "$(id -gn -- "${web}" 2>/dev/null)" ]] || return 1
+    printf '%s\t%s\n' "${target}" "${owner}"
+}
+
+# report_other_jobs: the installers print this LAST, so nobody misses that a job makes no backup.
+report_other_jobs() {
+    local line
+    for line in "${REFUSED_JOBS[@]:-}"; do
+        [[ -z "${line}" ]] || warn "NO backup is made for ${line%%|*}: ${line#*|} is switched off (another account than the recorded web user). Run both installations under the same account, then run this installer again."
+    done
+}
+
+# _backup_job_context: sets the caller's dir, shape, helper, folders_all and units (the backup jobs this product installed).
+_backup_job_context() {
+    local etc=/etc/rivetmsp f
+    dir="/etc/systemd/system"
+    if [[ "${RIVETMSP_TRUST_TEST_NONROOT:-}" == "1" && "${EUID}" -ne 0 ]]; then dir="${RIVETMSP_UNIT_DIR:-${dir}}"; etc="${RIVETMSP_ETC_DIR:-${etc}}"; fi
+    shape='^ExecStart=/usr/bin/env bash (/[^[:space:]]+)/deploy/(backup|restore_drill)\.sh([[:space:]]|$)'
+    helper=""
+    [[ ! -f "${etc}/web-update.conf" ]] || helper="$(sed -n -E "s/^APP_DIR=[\"']?([^\"']*[^\"'\/])\/?[\"']?$/\1/p" "${etc}/web-update.conf" | head -n 1)"
+    units=()
+    for f in "${dir}"/rivetmsp-backup-*.service "${dir}"/rivetmsp-restore-drill-*.service "${dir}"/itflow-backup*.service "${dir}"/itflow-restore-drill*.service; do
+        [[ -f "${f}" && ! -L "${f}" ]] && grep -q '^Description=RivetMSP ' "${f}" && units+=("${f}")
+    done
+    # A second installation is one when the jobs name more than one folder, or Update App is on record for another one. A switched-off
+    # job no longer names its folder; its saved copy does.
+    folders_all="$(for f in "${units[@]:-}"; do
+        [[ -z "${f}" ]] || cat -- "${f}" "${f}.before-refuse" 2>/dev/null | sed -n -E "s/^ExecStart=.*--app-dir=[\"']?([^\"' ]+).*/\1/p"
+    done | sed 's#/$##' | sort -u | grep -c . || true)"
+}
+
+# preflight_other_jobs <web user that will be on record>: called BEFORE an installer changes anything. Says which jobs it will switch off;
+# at a terminal the person can stop the whole installer. There is no way to keep such a job running.
+preflight_other_jobs() {
+    local web="$1" helper_will_be="${2:-}" dir shape helper folders_all f old job answer unsafe=0
+    local -a units=() found=()
+    _backup_job_context
+    [[ -z "${helper_will_be}" ]] || helper="${helper_will_be%/}"
+    if [[ -z "${web}" ]]; then
+        # with no web user on record nothing can be decided: change nothing at all
+        for f in "${units[@]:-}"; do
+            [[ -n "${f}" ]] && grep -qE "${shape}" "${f}" || continue
+            warn "UNSAFE, nothing was changed: ${f} runs a script from the application folder as root and no web user is recorded. Run this installer again with --web-user=www-data (the account PHP runs as)."
+            unsafe=1
+        done
+        return "${unsafe}"
+    fi
+    for f in "${units[@]:-}"; do
+        [[ -n "${f}" ]] || continue
+        old="$(grep -E "${shape}" "${f}" | head -n 1)" || continue
+        job="$(_other_account_job "${old}" "${web}" "${folders_all}" "${helper}")" || continue
+        found+=("${f}|${job%%$'\t'*}")
+        warn "${f} will be SWITCHED OFF: ${job%%$'\t'*}/config.php belongs to ${job#*$'\t'}, but the web user is ${web}. The installed tools serve one web account per server, and this job runs as root a script that ${job#*$'\t'} can edit. There will be NO scheduled backup for ${job%%$'\t'*} until both use one account."
+    done
+    (( ${#found[@]} )) || return 0
+    if [[ -t 0 && "${RIVETMSP_NONINTERACTIVE:-0}" != 1 ]]; then
+        read -r -p "Continue? Answering n stops the installer and changes nothing. [Y/n] " answer
+        if [[ "${answer}" == [nN]* ]]; then
+            for f in "${found[@]}"; do warn "UNSAFE, nothing was changed: ${f%%|*} runs a script from ${f#*|} as root, which that account can edit."; done
+            return 1
+        fi
+    fi
+    return 0
+}
+
+# repoint_backup_units <tooling folder> <1: a web user is on record>: point the backup and restore-drill units THIS product installed
+# (name, RivetMSP description and the shipped ExecStart form) at the root-owned copy. Only that one path changes: options, other lines and
+# drop-ins are kept. Anything else that runs those scripts is named, not edited. Returns 1 when a unit needs it but no web user is recorded
+# (the script would then refuse to report or read the database).
+repoint_backup_units() {
+    local dest="$1" have_user="$2" dir shape f old new changed=0 apps=" " web="" other=" " helper="" folders_all job target owner d
+    local -a units=()
+    REFUSED_JOBS=()
+    [[ "${have_user}" != 1 ]] || web="$(rivetmsp_web_user "" 2>/dev/null)" || web=""
+    _backup_job_context
+    # A switched-off job comes back only when both accounts are known, usable and equal.
+    for f in "${units[@]:-}"; do
+        [[ -n "${f}" && -f "${f}.before-refuse" && ! -L "${f}.before-refuse" ]] && grep -q '^ExecStart=.*RivetMSP: not run\.' "${f}" || continue
+        target="$(sed -n -E "s/^ExecStart=.*--app-dir=[\"']?([^\"' ]+).*/\1/p" "${f}.before-refuse" | head -n 1)"; target="${target%/}"
+        owner=""; [[ -z "${target}" || ! -f "${target}/config.php" ]] || owner="$(stat -c '%U' -- "${target}/config.php")"
+        if [[ -n "${web}" && "${owner}" == "${web}" ]]; then
+            cp -- "${f}.before-refuse" "${f}" && chmod 0644 "${f}" && rm -f -- "${f}.before-refuse"
+            for d in "${f}".d/*.conf.before-refuse; do [[ ! -f "${d}" ]] || mv -f -- "${d}" "${d%.before-refuse}"; done
+            info "Restored ${f}"; changed=1
+        else
+            REFUSED_JOBS+=("${target}|${f}")
+        fi
+    done
+    for f in "${units[@]:-}"; do
+        [[ -n "${f}" ]] || continue
+        old="$(grep -E "${shape}" "${f}" | head -n 1)" || continue
+        [[ -n "${old}" ]] || continue
+        [[ "${old}" =~ ${shape} && "${BASH_REMATCH[1]}" != "${dest}" ]] && apps+="${BASH_REMATCH[1]} "
+        if [[ "${have_user}" != 1 ]]; then
+            warn "${f} still runs a script from the application folder. NOT changed: no web user is recorded. Run this installer again with --web-user=www-data (the account PHP runs as)."
+            return 1
+        fi
+        # A job of a second installation under another account is made to refuse: it may neither run the installed tools as the wrong user
+        # nor keep running, as root, a script that account can edit. Every other Exec line and drop-in is set aside with it.
+        if job="$(_other_account_job "${old}" "${web}" "${folders_all}" "${helper}")"; then
+            target="${job%%$'\t'*}"; other+="${f} "
+            local safe="${target//[^A-Za-z0-9._\/-]/_}"
+            # override files first, then the unit, then a check: "switched off" is only said when nothing can run the script any more
+            local broke="UNSAFE: ${f} could NOT be switched off, so it may still run a script from ${target} as root, which another account can edit. Fix the cause shown above and run this installer again."
+            for d in "${f}".d/*.conf; do
+                if [[ -f "${d}" ]] && grep -qE '^[[:space:]]*Exec' "${d}"; then mv -f -- "${d}" "${d}.before-refuse" || die "${broke}"; fi
+            done
+            install -m 0600 -- "${f}" "${f}.before-refuse" || die "${broke}"
+            [[ ! -e "${f}.new" || -f "${f}.new" ]] || die "${broke}"
+            awk -v new="ExecStart=/usr/bin/env bash -c 'echo \"RivetMSP: not run. ${safe} belongs to another account than the recorded web user, so no backup is made. Use one account for both installations, then run the installer again. See docs/UPDATING.md.\" >&2; exit 1'" \
+                '/^[[:space:]]*Exec[A-Za-z]*[[:space:]]*=/ { print "# was: " $0; if (!done && $0 ~ /^ExecStart=/) { print new; done = 1 } next } { print }' "${f}" > "${f}.new" || die "${broke}"
+            { chmod 0644 "${f}.new" && mv -fT -- "${f}.new" "${f}"; } || die "${broke}"
+            grep -q '^ExecStart=.*RivetMSP: not run\.' "${f}" && [[ "$(grep -cE '^[[:space:]]*Exec' "${f}")" == 1 ]] || die "${broke}"
+            ! grep -qsE '^[[:space:]]*Exec' "${f}".d/*.conf || die "${broke}"
+            if [[ "${EUID}" -eq 0 ]] && command -v systemctl >/dev/null 2>&1; then systemctl daemon-reload || die "${broke}"; fi
+            warn "${f} is switched off: NO scheduled backup is made for ${target}."
+            REFUSED_JOBS+=("${target}|${f}"); changed=1
+            continue
+        fi
+        sed -i -E "s#${shape}#ExecStart=/usr/bin/env bash ${dest}/\2.sh\3#" "${f}"
+        new="$(grep '^ExecStart=' "${f}" | head -n 1)"
+        info "Repointed ${f}"
+        info "  was: ${old}"
+        info "  now: ${new}"
+        changed=1
+    done
+    if (( changed )) && [[ "${EUID}" -eq 0 ]] && command -v systemctl >/dev/null 2>&1; then
+        systemctl daemon-reload
+        info "Reloaded systemd."
+    fi
+    # What is left was not installed by this product, or a drop-in overrides the command: named for the administrator, not edited. Only
+    # for RivetMSP folders, so another product's jobs on the same server are not mentioned.
+    local s app left=""
+    for f in "${dir}"/*.service "${dir}"/*.service.d/*.conf; do
+        [[ -f "${f}" && "${other}" != *" ${f} "* ]] || continue
+        while IFS= read -r s; do
+            [[ "${s}" == */deploy/*.sh && "${s}" != "${dest}/"* ]] || continue
+            app="${s%/deploy/*}"
+            [[ "${apps}" == *" ${app} "* || -d "${app}/src/Recovery" ]] || continue
+            left+="${f} "
+            break
+        done < <(_unit_scripts "${f}")
+    done
+    [[ -z "${left}" ]] || warn "Not changed, because this product did not write these lines: ${left}- change the script path to ${dest}/ by hand."
+    return 0
+}
+
+# report_refused_backup <app dir> <message>: record a refused run so the application shows and mails it. Installs up to v26.10.53 have no
+# web-user record yet; www-data, when it is an ordinary account, is then used for this report only. It can already change that code, so
+# running it as www-data gives nothing away.
+report_refused_backup() {
+    local app="$1" msg="$2" user
+    user="$(rivetmsp_web_user "${app}" 2>/dev/null)" || user=""
+    if [[ -z "${user}" ]] && id www-data >/dev/null 2>&1 && ! _rivetmsp_user_privileged www-data; then user=www-data; fi
+    [[ -n "${user}" ]] || return 0
+    local -a cmd=("${PHP_BIN:-php}" "${app}/deploy/lib/backup_status.php" --app-dir="${app}" --ok=0 --started="$(date +%s)" --error="${msg}")
+    if _rivetmsp_root_mode; then ( cd / && as_web_user "${user}" "${cmd[@]}" ); else ( cd / && "${cmd[@]}" ); fi
+}
+
 # require_trusted_tooling <calling-script>: refuse to run privileged tooling (backup, restore, restore drill, update) from a tree the web
 # user can write, because that user could replace common.sh or the script itself and become root at the next timer run. The refusal is
 # loud: non-zero exit, a syslog entry, and (best effort, as the web user) a failed-backup report the application shows to administrators.
@@ -269,11 +496,11 @@ require_trusted_tooling() {
                 warn "Running although the tooling is not root-protected (${why}); RIVETMSP_ALLOW_UNTRUSTED_TOOLING=1 was set."
                 return 0
             fi
-            msg="Refusing to run as root from a tree the web user can modify (${why}). Run: sudo deploy/install-trusted-tooling.sh, then use /usr/local/lib/rivetmsp-deploy/$(basename "${caller:-backup.sh}") and point the systemd units there."
+            msg="Refusing to run as root from a tree the web user can modify (${why}). Refresh the installed tools from a fresh download: docs/UPDATING.md, \"Scheduled backups after an update\". That installer points the scheduled jobs at /usr/local/lib/rivetmsp-deploy."
             logger -t rivetmsp-deploy -p user.crit "${msg}" 2>/dev/null || true
             if [[ -n "${APP_DIR:-}" && -f "${APP_DIR}/deploy/lib/backup_status.php" ]]; then
                 # subshell: with no resolvable web user run_app_php dies, and that must not pre-empt the refusal below
-                ( run_app_php "${APP_DIR}" "${APP_DIR}/deploy/lib/backup_status.php" --app-dir="${APP_DIR}" --ok=0 --started="$(date +%s)" --error="${msg}" ) >/dev/null 2>&1 || true
+                ( report_refused_backup "${APP_DIR}" "${msg}" ) >/dev/null 2>&1 || true
             fi
             die "${msg}"
         fi
@@ -399,7 +626,7 @@ rivetmsp_web_user() {
         if [[ -n "${u}" ]]; then src="${f}"; break; fi
     done
     if ! [[ "${u}" =~ ^[a-z_][a-z0-9_-]{0,31}$ ]]; then
-        echo "ERROR: cannot determine the web user (no WEB_USER in a root-owned ${etc}/web-user.conf; the owner of ${app_dir:-APP_DIR} is deliberately NOT used, it may be a sudo-capable admin account). Refusing to run application code as root. Run: sudo deploy/install-trusted-tooling.sh --web-user=www-data" >&2
+        echo "ERROR: cannot determine the web user (no WEB_USER in a root-owned ${etc}/web-user.conf; the owner of ${app_dir:-APP_DIR} is deliberately NOT used, it may be a sudo-capable admin account). Refusing to run application code as root. Run: from a fresh download by root (docs/UPDATING.md, \"Running the server tools as root\"), run deploy/install-trusted-tooling.sh --web-user=www-data" >&2
         return 1
     fi
     if [[ "${u}" == "root" || "$(id -u "${u}" 2>/dev/null || echo 0)" == "0" ]]; then
@@ -407,14 +634,15 @@ rivetmsp_web_user() {
         return 1
     fi
     if _rivetmsp_user_privileged "${u}"; then
-        echo "ERROR: the web user '${u}' from ${src} is in a privileged group (sudo/admin/wheel/docker/root) or has sudo rights, so running application code as it would still be root. Refusing. Use a dedicated unprivileged web account (www-data): sudo deploy/install-trusted-tooling.sh --web-user=www-data" >&2
+        echo "ERROR: the web user '${u}' from ${src} is in a privileged group (sudo/admin/wheel/docker/root) or has sudo rights, so running application code as it would still be root. Refusing. Use a dedicated unprivileged web account (www-data): from a fresh download by root (docs/UPDATING.md, \"Running the server tools as root\"), run deploy/install-trusted-tooling.sh --web-user=www-data" >&2
         return 1
     fi
     printf '%s' "${u}"
 }
 
 # _rivetmsp_user_privileged <user>: true when the account is root-equivalent: member of sudo/admin/wheel/docker/lxd/root, or listed in sudoers
-# (`sudo -n -l -U user` prints "may run the following commands"). Application code must never run as such an account.
+# (`sudo -n -l -U user` prints "may run the following commands") with anything besides this product's own Update App rule, which
+# deploy/install-web-update.sh gives the web user. Application code must never run as such an account.
 _rivetmsp_user_privileged() {
     local u="$1" g out
     # test hook (only with RIVETMSP_TRUST_TEST_NONROOT=1 and a non-root caller): lets a test use its own, possibly sudo-capable, account
@@ -423,10 +651,93 @@ _rivetmsp_user_privileged() {
         case "${g}" in sudo|admin|wheel|docker|lxd|root) return 0 ;; esac
     done
     if command -v sudo >/dev/null 2>&1; then
-        out="$(sudo -n -l -U "${u}" 2>&1 || true)"
-        [[ "${out}" == *"may run the following commands"* ]] && return 0
+        local rc=0
+        out="$(LC_ALL=C sudo -n -l -U "${u}" 2>&1)" || rc=$?
+        if [[ "${out}" == *"may run the following commands"* ]]; then
+            _rivetmsp_only_update_rule "${out}" || return 0
+        elif (( rc != 0 )); then
+            return 0   # the rules could not be read
+        fi
     fi
     return 1
+}
+
+# _rivetmsp_only_update_rule <sudo -l output>: true when every rule listed after "may run the following commands" is exactly the root-owned
+# Update App helper: the current rule, or the one released up to v26.10.53 (the helper, and the helper with --branch=*, on one line).
+# Anything else, including a line in a format not recognised here, is false.
+_rivetmsp_only_update_rule() {
+    local line seen=0 found=0 helper='/usr/local/lib/rivetmsp-deploy/web-update\.sh' re
+    re="^[[:space:]]*\(root\)[[:space:]]+NOPASSWD:[[:space:]]+${helper}(,[[:space:]]+${helper}[[:space:]]+--branch\\\\?=\\*)?[[:space:]]*$"
+    while IFS= read -r line; do
+        if (( ! seen )); then
+            [[ "${line}" == *"may run the following commands"* ]] && seen=1
+            continue
+        fi
+        [[ "${line}" =~ ^[[:space:]]*$ ]] && continue
+        [[ "${line}" =~ $re ]] || return 1
+        found=1
+    done <<< "$1"
+    (( found ))
+}
+
+# web_update_rule_text <web user> <helper folder>: the sudo rule deploy/install-web-update.sh installs. No environment passing: env_reset is
+# forced for the command and SETENV is off. A command with no argument list allows any arguments (the helper validates its one optional
+# --branch=<name>); sudo-rs and newer sudo reject the old `web-update.sh --branch=*` wildcard form.
+web_update_rule_text() {
+    printf 'Defaults!%s/web-update.sh env_reset, !setenv\n%s ALL=(root) NOPASSWD: %s/web-update.sh\n' "$2" "$1" "$2"
+}
+
+# replace_released_web_rule <rule file> <helper folder>: rewrite a rule file that holds exactly the text released up to v26.10.53 into the
+# current one. Any other content is left alone, and the old file stays whenever the new one cannot be checked or put in place.
+replace_released_web_rule() {
+    local rule="$1" dest="$2" have user tmp
+    [[ -f "${rule}" && ! -L "${rule}" ]] || return 0
+    have="$(cat -- "${rule}"; printf x)"; have="${have%x}"
+    user="${have%% *}"
+    [[ "${user}" =~ ^[a-z_][a-z0-9_-]{0,31}$ ]] || return 0
+    [[ "${have}" == "${user} ALL=(root) NOPASSWD: ${dest}/web-update.sh, ${dest}/web-update.sh --branch=*"$'\n' ]] || return 0
+    # a name with a dot is not read by sudo, so the half-written file is never live
+    tmp="$(mktemp "$(dirname "${rule}")/.rivetmsp-rule.XXXXXX")" || { warn "Could not replace the old Update App rule; it was kept."; return 0; }
+    if web_update_rule_text "${user}" "${dest}" > "${tmp}" && chmod 0440 "${tmp}" && visudo -cf "${tmp}" >/dev/null && mv -fT "${tmp}" "${rule}"; then
+        info "Replaced the old Update App sudo rule with the current one."
+    else
+        rm -f "${tmp}"
+        warn "Could not replace the old Update App rule; it was kept."
+    fi
+}
+
+# set_tooling_modes <root-owned copy of deploy/>: explicit modes, whatever the app tree had. The web user must be able to enter the folder (the
+# Update page looks for the helper there) and can change nothing in it.
+set_tooling_modes() {
+    chmod -R u=rwX,go=rX "$1"
+}
+
+# take_update_lock <app dir> [run dir]: one root update at a time (see includes/update_lock.php). The lock file is root-only, because anyone
+# who can open a file can hold a lock on it; the note beside it is what the web side reads. The lock goes when the process and what it started
+# end. A process started by the one holding it (web-update.sh -> update.sh) keeps it.
+take_update_lock() {
+    local app="$1" run="${2:-/run}" key lock note since start
+    command -v flock >/dev/null 2>&1 || die "flock is needed to run one root update or restore at a time (package util-linux). Nothing was done."
+    key="$(printf '%s' "$(realpath -- "${app}")" | sha256sum | cut -c1-16)"
+    lock="${run}/rivetmsp-update-${key}.lock"; note="${run}/rivetmsp-update-${key}.running"
+    [[ "$(readlink /proc/self/fd/9 2>/dev/null)" == "${lock}" ]] && return 0
+    ( umask 077; : >> "${lock}" ) || die "Cannot open the update lock ${lock}."
+    exec 9<"${lock}"
+    if ! flock -n 9; then
+        since="$(awk '{print $3}' "${note}" 2>/dev/null)"
+        die "An update is already running${since:+, started at $(date -d "@${since}" '+%Y-%m-%d %H:%M %Z')}. Nothing was done."
+    fi
+    start="$(sed 's/.*) //' "/proc/$$/stat" | awk '{print $20}')"
+    printf '%s %s %s\n' "$$" "${start}" "$(date +%s)" > "${note}" && chmod 0644 "${note}"
+}
+
+# require_unprivileged_owner <user>: update_cli.php and composer load config.php and other files of the application, which the web user can
+# write. They run as the owner of the code, so that account must be neither root nor root-equivalent.
+require_unprivileged_owner() {
+    local u="${1:?owner}" uid
+    uid="$(id -u "${u}" 2>/dev/null)" || die "The code owner '${u}' is not a user account on this server."
+    if [[ "${u}" != "root" && "${uid}" != "0" ]] && ! _rivetmsp_user_privileged "${u}"; then return 0; fi
+    die "Refusing to update: the application files are owned by '${u}', which is root or has sudo rights, and the update would run application code as that account. See \"Who owns the application folder\" in docs/UPDATING.md for what to do."
 }
 
 # write_web_user_conf <user>: install-time half of rivetmsp_web_user (root only): /etc/rivetmsp/web-user.conf, root:root 0644.
@@ -463,7 +774,7 @@ run_app_exec() {
     local owner; owner="$(_app_exec_user "${app_dir}")" || die "Refusing to run application code as root."
     if _rivetmsp_root_mode; then
         [[ -n "${owner}" && "${owner}" != "root" ]] || die "Refusing to run application code as root (no web user)."
-        ( cd / && runuser -u "${owner}" -- "$@" )
+        ( cd / && as_web_user "${owner}" "$@" )
     else
         ( cd / && "$@" )
     fi
@@ -481,7 +792,7 @@ run_rmm_pg_script() {
     if _rivetmsp_root_mode; then
         [[ -n "${owner}" && "${owner}" != "root" ]] || die "Refusing to run application code as root (no web user)."
         [[ -n "${RMM_PG_USER_PASSFILE:-}" && -f "${RMM_PG_USER_PASSFILE}" && ! -L "${RMM_PG_USER_PASSFILE}" ]] || die "No password file prepared for the RMM PostgreSQL step."
-        ( cd / && PGPASSFILE="${RMM_PG_USER_PASSFILE}" runuser -u "${owner}" -- "${script}" "$@" )
+        ( export PGPASSFILE="${RMM_PG_USER_PASSFILE}"; cd / && as_web_user "${owner}" "${script}" "$@" )
     else
         ( cd / && "${script}" "$@" )
     fi
@@ -623,6 +934,20 @@ _cleanup_tmpfiles() {
 # (post-merge, reference-transaction, ...) and core.fsmonitor run arbitrary commands. GIT_CONFIG_COUNT/KEY/VALUE is "command" scope, wins over
 # .git/config, and is inherited by every git the child starts. Use as: sudo -u "${OWNER}" env "${RIVETMSP_GIT_SAFE_ENV[@]}" git ...
 RIVETMSP_GIT_SAFE_ENV=(GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=/dev/null GIT_CONFIG_KEY_1=core.fsmonitor GIT_CONFIG_VALUE_1=false)
+# Put before every command run for the code owner: sudo gives an account with a private group umask 002 (Ubuntu), and git then leaves
+# group-writable files behind.
+RIVETMSP_UMASK=(sh -c 'umask 022; exec "$@"' sh)
+
+# Every switch to another account goes through these two. They close the update lock's descriptor (take_update_lock): a process left behind by
+# code that account can write would otherwise keep the lock and stop every later root update. tests/msp_update_lock_handle.sh looks for others.
+as_web_user() { local u="$1"; shift; runuser -u "${u}" -- "$@" 9>&-; }
+# as_code_owner <user> [NAME=value ...] <command> [args]: git, composer and update_cli for the code owner, with the safe git env and umask 022.
+as_code_owner() {
+    local u="$1"; shift
+    local -a extra=()
+    while [[ "${1:-}" == *=* ]]; do extra+=("$1"); shift; done
+    sudo -u "${u}" env "${RIVETMSP_GIT_SAFE_ENV[@]}" "${extra[@]}" "${RIVETMSP_UMASK[@]}" "$@" 9>&-
+}
 
 # require_git_tree_trusted APP_DIR OWNER: MSP-DS-34 (re-review RR2). RIVETMSP_GIT_SAFE_ENV switches off hooks and fsmonitor, but a repository the web
 # user can write can run code as OWNER through many more keys (core.sshCommand, remote.*.uploadpack, filter.*.smudge + info/attributes,
@@ -633,6 +958,34 @@ RIVETMSP_GIT_SAFE_ENV=(GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=core.hooksPath GIT_CO
 # A violation is a loud refusal (non-zero die, syslog) naming the first offending path and the fix. RIVETMSP_ALLOW_UNTRUSTED_GIT=1 overrides
 # for an operator who reviewed the tree. The safe env stays as defence in depth. Not a no-op for OWNER == web user (same account: nothing to
 # escalate to, and the check passes on a normally installed tree).
+_rivetmsp_private_group() {
+    local u="$1" gid members others
+    gid="$(id -g "${u}" 2>/dev/null)" || return 1
+    members="$(getent group "${gid}" | cut -d: -f4)" || return 1
+    [[ -z "${members}" || "${members}" == "${u}" ]] || return 1
+    others="$(getent passwd | awk -F: -v g="${gid}" -v u="${u}" '$4 == g && $1 != u' | head -n 1)"
+    [[ -z "${others}" ]] || return 1
+    # the listing must be able to show others: a second group with this id, or an account source that does not list accounts, keeps it strict
+    [[ "$(getent group | awk -F: -v g="${gid}" '$3 == g' | wc -l)" -le 1 ]] || return 1
+    getent passwd | awk -F: -v u="${u}" '$1 == u { found = 1 } END { exit !found }' || return 1
+    printf '%s' "${gid}"
+}
+
+# _rivetmsp_no_acl_write <app dir> <.git>: true when no ACL can give another account write access. With an ACL the group bits are only the
+# mask, so the private-group rule would not see who else can write. `ls` marks any ACL, access or default, with a "+": without a mark there
+# is none. With a mark, getfacl has to show that no named user or group may write; if it is missing, fails or shows nothing (an NFSv4 ACL,
+# which it cannot read), the answer is false.
+_rivetmsp_no_acl_write() {
+    local marked out
+    # (a recursive listing does not show the top folder itself, so both folders are listed by name first)
+    marked="$(LC_ALL=C ls -ld -- "$1" "$2" 2>/dev/null && LC_ALL=C ls -lAR -- "$2" 2>/dev/null)" || return 1
+    grep -qE '^[-dlbcps][-rwxsStT]{9}[+]' <<< "${marked}" || return 0
+    command -v getfacl >/dev/null 2>&1 || return 1
+    out="$(getfacl -p -s -- "$1" 2>/dev/null && getfacl -R -s -p -- "$2" 2>/dev/null)" || return 1
+    [[ -n "${out}" ]] || return 1
+    ! grep -qE '^(default:)?(user|group):[^:]+:[r-]w' <<< "${out}"
+}
+
 require_git_tree_trusted() {
     local app="${1:?app dir}" owner="${2:?owner}" g bad="" msg
     g="${app}/.git"
@@ -640,10 +993,14 @@ require_git_tree_trusted() {
     if [[ -L "${g}" || ! -d "${g}" ]]; then
         bad="${g} is not a plain directory (symlink or gitdir file)"
     else
-        bad="$(find "${app}" -maxdepth 0 \( ! -user "${owner}" ! -user root -o -perm /022 \) -printf '%p (owner %u, mode %m)\n' 2>/dev/null | head -n 1)"
-        [[ -n "${bad}" ]] || bad="$(find "${g}" \( -type l -a ! -user "${owner}" -a ! -user root \) -o \( ! -type l -a \( \( ! -user "${owner}" -a ! -user root \) -o -perm /022 \) \) -printf '%p (owner %u, mode %m)\n' 2>/dev/null | head -n 1)"
+        # Group write by the owner's private group gives no other account anything (git run through sudo creates such files on Ubuntu).
+        local gid; local -a writable=(-perm /022)
+        if gid="$(_rivetmsp_private_group "${owner}")" && _rivetmsp_no_acl_write "${app}" "${g}"; then writable=(\( -perm /002 -o -perm /020 ! -group "${gid}" \)); fi
+        bad="$(find "${app}" -maxdepth 0 \( ! -user "${owner}" ! -user root -o "${writable[@]}" \) -printf '%p (owner %u, mode %m)\n' 2>/dev/null | head -n 1)"
+        [[ -n "${bad}" ]] || bad="$(find "${g}" \( -type l -a ! -user "${owner}" -a ! -user root \) -o \( ! -type l -a \( \( ! -user "${owner}" -a ! -user root \) -o "${writable[@]}" \) \) -printf '%p (owner %u, mode %m)\n' 2>/dev/null | head -n 1)"
     fi
     [[ -n "${bad}" ]] || return 0
+    command -v getfacl >/dev/null 2>&1 || bad="${bad} (if an ACL is set here, getfacl is needed to examine it: apt install acl)"
     msg="Refusing to run git/composer as ${owner}: ${bad} could be changed by another account, and a repository the web user can write can run code as ${owner} (core.sshCommand, remote.*.uploadpack, filter smudge, credential.helper, include.path). Fix: sudo chown -R ${owner} '${g}' && sudo chmod -R go-w '${g}' '${app}', then re-run. RIVETMSP_ALLOW_UNTRUSTED_GIT=1 overrides after you reviewed .git/config and .git/hooks."
     if [[ "${RIVETMSP_ALLOW_UNTRUSTED_GIT:-}" == "1" ]]; then warn "${msg}"; return 0; fi
     logger -t rivetmsp-deploy -p user.crit "${msg}" 2>/dev/null || true
@@ -662,7 +1019,7 @@ ensure_updater_remote() {
     name="$(sed -n "s/.*define('RELEASE_REMOTE', *'\([^']*\)').*/\1/p" "${rf}" | head -1)"
     [[ -n "${name}" && "${name}" != "origin" ]] || return 0
     local -a g=(git -C "${app}")
-    [[ -n "${owner}" ]] && g=(sudo -u "${owner}" env "${RIVETMSP_GIT_SAFE_ENV[@]}" git -C "${app}")
+    [[ -n "${owner}" ]] && g=(as_code_owner "${owner}" git -C "${app}")
     if "${g[@]}" remote get-url "${name}" >/dev/null 2>&1; then
         return 0
     fi
@@ -686,9 +1043,186 @@ ignore_git_filemode() {
     [[ -d "${app}/.git" ]] || return 0
     [[ -n "${owner}" ]] && require_git_tree_trusted "${app}" "${owner}"
     local -a g=(git -C "${app}")
-    [[ -n "${owner}" ]] && g=(sudo -u "${owner}" env "${RIVETMSP_GIT_SAFE_ENV[@]}" git -C "${app}")
+    [[ -n "${owner}" ]] && g=(as_code_owner "${owner}" git -C "${app}")
     [[ "$("${g[@]}" config --get core.fileMode 2>/dev/null || true)" == "false" ]] && return 0
     "${g[@]}" config core.fileMode false || warn "Could not set core.fileMode=false in ${app}; a later update may be blocked by file-mode differences."
 }
 
+# restore_vendor_files APP_DIR OWNER: every tracked file under vendor/ and plugins/vendor/ that differs from the commit is named and put
+# back (they come from the release; nothing outside those two folders is touched). git runs as OWNER, on a tree it may be trusted with.
+# A folder git tracks nothing in is skipped. The same job as releaseResetGeneratedFiles() in includes/release_channel.php.
+restore_vendor_files() {
+    local app="${1:?app dir}" owner="${2:?owner}" folder changed
+    [[ -d "${app}/.git" ]] || return 0
+    require_git_tree_trusted "${app}" "${owner}"
+    for folder in vendor plugins/vendor; do
+        [[ -n "$(as_code_owner "${owner}" git -C "${app}" ls-files -- "${folder}" 2>/dev/null)" ]] || continue
+        changed="$(as_code_owner "${owner}" git -C "${app}" -c core.quotePath=false diff --name-only HEAD -- "${folder}")" \
+            || die "Could not compare ${app}/${folder} with the released copy (see above)."
+        [[ -n "${changed}" ]] || continue
+        info "Putting these files under ${folder}/ back to the released copy:"
+        printf '  %s\n' "${changed//$'\n'/$'\n'  }"
+        as_code_owner "${owner}" git -C "${app}" checkout -q HEAD -- "${folder}" \
+            || die "Could not restore ${app}/${folder} to the released copy (see above)."
+    done
+}
+
 trap _cleanup_tmpfiles EXIT
+
+# verify_signin_page DOMAIN PORT [OTHER_PORT...]: open https://DOMAIN/login.php once, from this server, on the local PORT nginx should serve
+# it on (443; 8443 behind a reverse proxy). An install that nobody can sign in to must not report success: nginx keeps serving what it had
+# when it cannot bind a port (another program on any address of that port is enough). A certificate browsers do not trust is only noted.
+verify_signin_page() {
+    local domain="$1" port="$2"
+    shift 2
+    if ! command -v curl >/dev/null 2>&1; then
+        warn "curl is not installed, so the sign-in page was not checked: open https://${domain}/login.php yourself."
+        return 0
+    fi
+    local url="https://${domain}/login.php" body code="" try p holder
+    local -a to=(--noproxy '*' --connect-to "${domain}:443:127.0.0.1:${port}" --max-time 20)
+    body="$(mktemp)"
+    for try in 1 2 3; do
+        code="$(curl -ksS "${to[@]}" -o "${body}" -w '%{http_code}' "${url}" 2>/dev/null)" || true
+        if [[ "${code}" == 200 ]] && grep -qiE 'name="(password|login)"|sign in' "${body}"; then
+            rm -f "${body}"
+            success "The sign-in page answers at ${url} (checked from this server, port ${port})."
+            if ! curl -sS "${to[@]}" -o /dev/null "${url}" >/dev/null 2>&1; then
+                warn "The certificate on port ${port} is not trusted (self-signed or from an unknown authority): browsers will warn until a trusted one is in place. Behind a reverse proxy this is expected."
+            fi
+            return 0
+        fi
+        [[ "${try}" -eq 3 ]] || sleep 2
+    done
+    rm -f "${body}"
+    for p in "${port}" "$@"; do
+        holder="$(ss -Hltnp "sport = :${p}" 2>/dev/null | grep -oE '\("[^"]+",pid=[0-9]+' | grep -v '^("nginx"' | cut -d'"' -f2 | sort -u | paste -sd, -)" || true
+        if [[ -n "${holder}" ]]; then
+            die "The sign-in page does not answer at ${url}: port ${p} is already used by ${holder}, so nginx cannot open it. See 'sudo ss -ltnp \"sport = :${p}\"', stop or move that program, run 'sudo systemctl restart nginx', then open ${url}. This install is NOT complete."
+        fi
+    done
+    if [[ -z "$(ss -Hltn "sport = :${port}" 2>/dev/null)" ]]; then
+        die "The sign-in page does not answer at ${url}: nothing is listening on port ${port}. See 'journalctl -u nginx' and /var/log/nginx/error.log (look for 'bind()'), fix it, run 'sudo systemctl restart nginx', then open ${url}. This install is NOT complete."
+    fi
+    die "The sign-in page does not answer at ${url} (port ${port} returned HTTP ${code:-nothing}). See /var/log/nginx/error.log and the PHP-FPM log, fix the error, then open ${url}. This install is NOT complete."
+}
+
+# uploads_link_problem APP_DIR: why uploads/ cannot be used because it is a link; prints nothing otherwise. The link is never resolved.
+uploads_link_problem() {
+    [[ -L "$1/uploads" ]] || return 0
+    echo "$1/uploads is a link. The restore and backup scripts do not work through a link: to keep uploads on another disk, mount it there with a bind mount instead (deploy/README.md, \"Uploads on another disk\")"
+}
+
+# printable_name NAME: NAME as it can be shown on a terminal: with control or non-ASCII bytes, in the shell's quoted form.
+printable_name() {
+    local LC_ALL=C
+    if [[ "$1" == *[![:print:]]* ]]; then printf '%q' "$1"; else printf '%s' "$1"; fi
+}
+
+# uploads_owner_problem APP_DIR: why the old content of uploads/ could not be replaced; prints nothing when it can. A file of another
+# account does not matter (it is removed from a folder of the web user's and written again); a FOLDER of another account does, and so does
+# anything the web user cannot read or that is marked immutable or append-only. Looked at as the web user, before anything changes.
+uploads_owner_problem() {
+    local up="$1/uploads" user other way
+    [[ -d "${up}" && ! -L "${up}" ]] || return 0
+    user="$(_app_exec_user "$1")" || exit 1
+    user="${user:-$(id -un)}"
+    way='rename the uploads folder and create a new one (deploy/README.md, "When uploads cannot be replaced")'
+    other="$(run_app_exec "$1" find -P "${up}" -type d '!' -user "${user}" -print -quit 2>/dev/null || true)"
+    if [[ -n "${other}" ]]; then
+        echo "$(printable_name "${other}") is a folder of another account, so the web server account ${user} cannot replace what is in it: ${way}"
+        return 0
+    fi
+    other="$(run_app_exec "$1" find -P "${up}" '(' -type d '(' '!' -readable -o '!' -executable ')' -o -type f '!' -readable ')' -print -quit 2>/dev/null || true)"
+    if [[ -n "${other}" ]]; then
+        echo "$(printable_name "${other}") cannot be read by the web server account ${user}: give it back to that account (owner and read permission), or ${way}"
+        return 0
+    fi
+    command -v lsattr >/dev/null 2>&1 || return 0
+    other="$(run_app_exec "$1" lsattr -R -a "${up}" 2>/dev/null | awk '$1 ~ /^[-A-Za-z]+$/ && $1 ~ /[ia]/ { sub(/^[^ ]+ +/, ""); if ($0 !~ /\/\.\.$/) { print; exit } }' || true)"
+    [[ -z "${other}" ]] || echo "$(printable_name "${other}") is marked immutable or append-only (lsattr shows it), so it cannot be replaced: clear that mark, or ${way}"
+}
+
+# rivetmsp_backup_dir APP_DIR DIR: the folder backups go to. A link made by the administrator is followed once; one the web server account
+# made is refused (status 1). Outside the application folder the path is resolved as usual.
+rivetmsp_backup_dir() {
+    local app="${1%/}" dir="$2" user
+    while [[ "${dir}" == */ && "${dir}" != "/" ]]; do dir="${dir%/}"; done
+    if [[ -L "${dir}" ]]; then
+        user="$(rivetmsp_web_user "${app}" 2>/dev/null)" || user=""
+        [[ "$(stat -c '%U' -- "${dir}")" != "${user}" ]] || return 1
+        dir="$(readlink -f -- "${dir}")" || return 1
+    elif [[ "${dir}" != "${app}"/* ]]; then
+        dir="$(readlink -m -- "${dir}")" || return 1
+    fi
+    printf '%s' "${dir}"
+}
+
+# rivetmsp_in_dir APP_DIR DIR CMD...: run CMD inside DIR, making the folders that are missing. Below APP_DIR (which the web user writes) every
+# step refuses a link and checks that it entered the folder it looked at, so nothing is created or removed anywhere else. CMD works by plain
+# names. Returns 1 when DIR cannot be used that way.
+rivetmsp_in_dir() {
+    local app="${1%/}" dir="$2"; shift 2
+    while [[ "${dir}" == */ && "${dir}" != "/" ]]; do dir="${dir%/}"; done
+    (
+        if [[ -n "${app}" && "${dir}" == "${app}"/* ]]; then
+            cd -P -- "${app}" || exit 1
+            rest="${dir#"${app}"/}"
+        else
+            mkdir -p -- "$(dirname -- "${dir}")" && cd -P -- "$(dirname -- "${dir}")" || exit 1
+            rest="$(basename -- "${dir}")"
+        fi
+        IFS=/ read -r -a parts <<< "${rest}"
+        for part in "${parts[@]}"; do
+            [[ -n "${part}" ]] || continue
+            [[ "${part}" != ".." ]] || exit 1
+            [[ -e "./${part}" || -L "./${part}" ]] || mkdir -- "./${part}" 2>/dev/null || true
+            pin="$(stat -c '%F|%d:%i' -- "./${part}" 2>/dev/null)"
+            [[ "${pin}" == "directory|"* ]] || exit 1
+            cd -P -- "./${part}" || exit 1
+            [[ "$(stat -c '%F|%d:%i' -- .)" == "${pin}" ]] || exit 1
+        done
+        "$@"
+    )
+}
+
+# rivetmsp_by_name CMD...: for rivetmsp_in_dir: CMD sees the folder it is in as DEST (DEST_SHOWN keeps the path for messages).
+rivetmsp_by_name() {
+    # shellcheck disable=SC2034  # read by CMD
+    local DEST_SHOWN="${DEST}" DEST=.
+    "$@"
+}
+
+# rivetmsp_publish APP_DIR DIR SRC NAME: a copy of SRC (absolute path) as DIR/NAME. The copy is a new file (an existing name is never written
+# through), made and renamed over NAME from inside DIR.
+rivetmsp_publish() {
+    rivetmsp_in_dir "$1" "$2" _rivetmsp_put "$3" "$4"
+}
+_rivetmsp_put() {
+    local src="$1" name="$2" tmp=".partial.$$.${RANDOM}${RANDOM}"
+    if ( umask 077; dd if="${src}" of="./${tmp}" bs=1M conv=excl status=none ) && mv -fT -- "./${tmp}" "./${name}"; then return 0; fi
+    rm -f -- "./${tmp}"
+    return 1
+}
+
+# rivetmsp_safe_copy SRC DEST: root's own copy of a file that sits in a folder the web user can write: a plain file with one hard link, never
+# opened through a link, the same file before and after. No fixed size limit: it must fit twice in the free space beside DEST (the copy and what
+# is decrypted from it), and no more than its size is read. The reason for a refusal goes to stderr.
+rivetmsp_safe_copy() {
+    local p="$1" out="$2" before after size free why
+    [[ ! -L "${p}" ]] || { echo "'${p}' is a symlink; refusing to follow it as root." >&2; return 1; }
+    before="$(stat -c '%F|%d:%i:%h:%s' -- "${p}" 2>/dev/null)" || { echo "'${p}' does not exist." >&2; return 1; }
+    [[ "${before}" == "regular file|"* || "${before}" == "regular empty file|"* ]] || { echo "'${p}' is not a regular file; refusing to open it as root." >&2; return 1; }
+    [[ "${before%:*}" == *:1 ]] || { echo "'${p}' has more than one hard link; refusing it." >&2; return 1; }
+    size="${before##*:}"
+    free="$(df -P -B1 -- "$(dirname -- "${out}")" 2>/dev/null | awk 'NR==2 {print $4}' || true)"
+    if [[ "${free}" =~ ^[0-9]+$ ]] && (( size > free / 2 )); then
+        echo "not enough free space in $(dirname -- "$(dirname -- "${out}")"): the archive is ${size} bytes, the drill needs twice that and ${free} are free. Set TMPDIR to a folder on a larger disk." >&2
+        return 1
+    fi
+    if ! why="$( umask 077; LC_ALL=C timeout 3600 dd if="${p}" of="${out}" bs=1M iflag=nofollow,nonblock,fullblock,count_bytes count="$(( size + 1 ))" status=none 2>&1 )"; then
+        rm -f -- "${out}"; echo "'${p}' could not be copied: ${why:-timed out}" >&2; return 1
+    fi
+    after="$(stat -c '%F|%d:%i:%h:%s' -- "${p}" 2>/dev/null || true)"
+    [[ "${after}" == "${before}" && ! -L "${p}" ]] || { rm -f -- "${out}"; echo "'${p}' changed or was replaced while being copied." >&2; return 1; }
+}

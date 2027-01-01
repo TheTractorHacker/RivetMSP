@@ -942,7 +942,7 @@ if (isset($_POST['export_invoices_csv'])) {
         $date_query = "DATE(invoice_date) BETWEEN '$date_from' AND '$date_to'";
         $file_name_date = "$date_from-to-$date_to";
     }else{
-        $date_query = "";
+        $date_query = "1=1";
         $file_name_date = date('Y-m-d_H-i-s');
     }
 

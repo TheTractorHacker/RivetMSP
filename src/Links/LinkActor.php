@@ -64,7 +64,8 @@ final class LinkActor
             $ids[] = (int) $x[0];
         }
 
-        return $ids === [] ? null : $ids;
+        // any row limits the user; only rows naming a real client give access to one
+        return $ids === [] ? null : array_values(array_filter($ids, static fn (int $id): bool => $id > 0));
     }
 
     /** The clients this user is limited to, or null when every client is open to them (admins, users with no restriction). */

@@ -6,7 +6,7 @@
 # a build host + token created through the application's own code. Safe to run again at any time (idempotent). One-line setup, also shown on
 # Administration > Endpoint agent > Agent updates:
 #
-#   sudo deploy/setup-build-host.sh            (add --yes to skip the question, --check to see what it would do)
+#   sudo /usr/local/lib/rivetmsp-deploy/setup-build-host.sh --app-dir=<app folder>            (add --yes to skip the question, --check to see what it would do)
 #
 # Options:
 #   --check, --dry-run     show what would be done; change nothing (needs no root; still downloads and verifies the pinned files)
@@ -31,6 +31,26 @@
 # user (this script refuses to continue if the web user is already in that group). The build token goes straight from the application into
 # /etc/rivetit/build-host.conf (mode 600, owned by rivetit-build); it is never printed, logged, or placed on a command line.
 set -euo pipefail
+# root-location-check (the same text in every script here; tests/deploy_no_root_from_app.sh)
+if [ "$(id -u)" -eq 0 ]; then
+    for _p in "$(dirname -- "${BASH_SOURCE[0]}")" "${BASH_SOURCE[0]}" "$(dirname -- "${BASH_SOURCE[0]}")/lib" "$(dirname -- "${BASH_SOURCE[0]}")/lib/"*.sh; do
+        [ -e "${_p}" ] || continue
+        read -r _u _g _m < <(stat -L -c '%u %g %a' -- "${_p}"); _ok=1
+        [ "${_u}" = 0 ] || [ "${_u}" = "${SUDO_UID:-0}" ] || _ok=0
+        (( (8#${_m} & 2) == 0 )) || _ok=0
+        if (( (8#${_m} & 16) != 0 )) && [ "${_g}" != 0 ]; then   # group write counts when someone else is in the group, or with an ACL
+            _n="$(getent passwd "${_u}" | cut -d: -f1 || true)"
+            _o="$( { getent group "${_g}" | cut -d: -f4 | tr ',' '\n'; getent passwd | awk -F: -v g="${_g}" '$4==g{print $1}'; } | grep -vxF -e "" -e root -e "${_n}" || true)"
+            [ -z "${_o}" ] && [ "$(ls -ld -- "${_p}" | cut -c11)" != "+" ] || _ok=0
+        fi
+        if [ "${_ok}" = 0 ]; then
+            logger -p auth.err -t rivetmsp-deploy -- "refused to run as root from ${_p}" 2>/dev/null || true
+            echo "Refusing to run as root from ${_p}: another account can change it. Use the root-owned copy (/usr/local/lib/rivetmsp-deploy) or a fresh download: docs/UPDATING.md, \"Running the server tools as root\"." >&2
+            exit 1
+        fi
+    done
+    unset _p _u _g _m _ok _n _o
+fi
 umask 022
 
 # ---- pins: the RivetCore commit the files are fetched from and their SHA-256. Bump all four together (see docs/RMM_MODULE.md, "Bumping the pin"). ----
@@ -50,6 +70,11 @@ BH_CONF="${BH_CONF_DIR}/build-host.conf"
 UNIT_DIR="/etc/systemd/system"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=lib/pkg_guard.sh
+if [[ -f "${SCRIPT_DIR}/lib/pkg_guard.sh" ]]; then
+    # shellcheck disable=SC1091
+    source "${SCRIPT_DIR}/lib/pkg_guard.sh"
+fi
 APP_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 CHECK=0 YES=0 UNINSTALL=0 PURGE_DOCKER=0 KEEP_HOST=0 KEEP_WORKDIR=0 NO_REGISTER=0
 HOST_NAME="" SITE_URL="" CORE_REPO="https://github.com/TheTractorHacker/rivet-core.git" ALLOWED_REFS="main v* agent-v*"
@@ -98,7 +123,7 @@ for arg in "$@"; do
 done
 
 if [[ "${PURGE_DOCKER}" -eq 1 && "${UNINSTALL}" -ne 1 ]]; then die "--purge-docker only makes sense with --uninstall"; fi
-if [[ "${EUID}" -ne 0 && "${CHECK}" -ne 1 ]]; then die "this script must run as root (try: sudo $0 ...). Use --check to preview without root."; fi
+if [[ "${EUID}" -ne 0 && "${CHECK}" -ne 1 ]]; then die "this script must run as root (try: sudo /usr/local/lib/rivetmsp-deploy/setup-build-host.sh --app-dir=<app folder> ...). Use --check to preview without root."; fi
 
 # ---- values that end up in a file bash will source: strict allowlists (no quotes, $, `, ;, newlines) ----
 [[ -n "${HOST_NAME}" ]] || HOST_NAME="build-$(hostname -s 2>/dev/null | tr -c 'A-Za-z0-9.-' '-' | cut -c1-60)"
@@ -117,7 +142,7 @@ if [[ -n "${FETCH_BASE}" ]]; then
     warn "--fetch-base is for tests: the files are still checked against the pinned SHA-256 values."
 fi
 
-as_user() { local u="$1"; shift; runuser -u "${u}" -- "$@"; }
+as_user() { local u="$1"; shift; runuser -u "${u}" -- "$@" 9>&-; }
 web_php() { as_user "${WEB_USER}" "${PHP_BIN}" "${APP_DIR}/scripts/build_host_setup.php" "$@"; }
 
 confirm() {
@@ -153,8 +178,9 @@ do_uninstall() {
     if [[ "${PURGE_DOCKER}" -eq 1 ]]; then
         warn "--purge-docker removes docker.io and EVERY image, container and volume on this machine."
         confirm "Really purge Docker?" || die "cancelled"
+        [[ "${CHECK}" -eq 1 ]] || PKG_GUARD_MAY_REMOVE=docker.io pkg_guard_apt purge -y docker.io
         act apt-get purge -y docker.io
-        act apt-get autoremove -y
+        say "  Packages Docker brought with it were left installed ('apt-get autoremove' lists them before removing)."
     else
         say "  Docker itself was left installed (add --purge-docker to remove it)."
     fi
@@ -220,7 +246,8 @@ EOF
     command -v flock >/dev/null 2>&1 || need+=(util-linux)
     if [[ "${#need[@]}" -gt 0 ]]; then
         command -v apt-get >/dev/null 2>&1 || die "apt-get not found; install these yourself and run again: ${need[*]}"
-        act env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "${need[@]}"
+        [[ "${CHECK}" -eq 1 ]] || pkg_guard_apt install -y --no-install-recommends "${need[@]}"
+        act env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends --no-remove "${need[@]}"
     else
         say "  docker, git and python3 are already installed"
     fi
@@ -332,7 +359,7 @@ EOF
   Builds from:  ${CORE_REPO} (refs: ${ALLOWED_REFS})
 
 Next: Administration > Endpoint agent > Agent updates > Build a new version > "Build on my build host".
-Remove it all again with: sudo deploy/setup-build-host.sh --uninstall
+Remove it all again with: sudo /usr/local/lib/rivetmsp-deploy/setup-build-host.sh --app-dir=<app folder> --uninstall
 EOF
 }
 

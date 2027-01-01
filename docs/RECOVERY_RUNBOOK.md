@@ -93,7 +93,7 @@ GRANT ALL PRIVILEGES ON `drill\_%`.* TO 'rivet_drill'@'localhost';
 FLUSH PRIVILEGES;
 ```
 
-(The SQL above uses the plain name `rivet_drill` as an example; any name works, as long as it is the one you enter in the panel. An install set up before this change keeps its `rivet_drill` account.) On a fresh install, setup does this for you: it creates a per-install account named `rivet_drill_<8 hex>` (derived from the database name and host, so two installs on one database server never share one), stores its password encrypted and turns the nightly drill on. If setup's database account may not create users, the drill stays off and setup prints the SQL to run. Otherwise, after running the grant, go to Admin > Backup > Restore drill: enter the user and password (the password is stored encrypted), tick **Enable**, Save, and press
+(The SQL above uses the plain name `rivet_drill` as an example; any name works, as long as it is the one you enter in the panel. An install set up before this change keeps its `rivet_drill` account.) The web setup wizard (`/setup`) does this for you when it sets up the database: it creates a per-install account named `rivet_drill_<8 hex>` (derived from the database name and host, so two installs on one database server never share one), stores its password encrypted and turns the nightly drill on. If setup's database account may not create users, the drill stays off and setup prints the SQL to run. A command-line install (`scripts/setup_cli.php`, which `deploy/install.sh` uses) does not create the account: the drill stays off until you do. In that case, and if the wizard could not create it, run the SQL above, then go to Admin > Backup > Restore drill: enter the user and password (the password is stored encrypted), tick **Enable**, Save, and press
 **Run drill now**. Until the account exists the page shows "Not set up" with these steps, and the drill reports `not configured`; it
 never fails silently. Needs the `mysql` or `mariadb` command-line client on the server and enough free disk in the temp directory for
 `db.sql` (and for `uploads.zip`, which is only opened for the sample check when there is room).
@@ -157,8 +157,8 @@ services, verification before anything talks to the outside world.
 2. **Provision a clean host** of the same or newer PHP/MariaDB generation: `sudo deploy/install.sh --domain=<name> ...` (see
    `deploy/README.md`). With the encrypted archive you can do steps 3 to 5 in one go with `--restore-from=<archive>
    --restore-passphrase-file=<file>`.
-3. **Restore the database.** Encrypted archive: `sudo deploy/restore.sh --app-dir=<app> --backup=<file.enc> --passphrase-file=<pp>
-   --confirm-restore`. An in-app zip is not taken by this script: see
+3. **Restore the database.** Encrypted archive: `sudo /usr/local/lib/rivetmsp-deploy/restore.sh --app-dir=<app> --backup=<file.enc> --passphrase-file=<pp>
+   --confirm-restore`. In-app zip (`restore.sh` does not take it): restore it on the setup page of the new install, see
    [A zip from Admin > Backup](RECOVER_A_LOST_SERVER.md#a-zip-from-admin--backup).
 4. **Restore `uploads/`** (the same scripts do it; check that `uploads/` has files and is owned by the web user).
 5. **Config and keys.** Put `config.php` (or at least `$config_settings_enc_key` and `$installation_id`) from escrow in place **before the

@@ -490,8 +490,8 @@ if (!function_exists('secSessionLimits')) {
             }
             $has_mfa = mysqli_fetch_row(mysqli_query($mysqli, "SELECT COUNT(*) FROM users WHERE user_id = $uid AND user_token IS NOT NULL AND user_token <> ''"));
 
-            // a remember-me cookie never stands in for the second factor of an administrator or vault user unless the setting allows it
-            return !((int) ($has_mfa[0] ?? 0) > 0 && !secRememberMeMaySkipMfa($mysqli, $uid));
+            // with no password typed, a remember-me cookie never signs in an account that has two-factor unless "Allow remember-me to skip two-factor" is on
+            return !((int) ($has_mfa[0] ?? 0) > 0 && secSetting('remember_me_skips_mfa', $mysqli) !== '1');
         };
 
         $row = mysqli_fetch_assoc(mysqli_query($mysqli, "

@@ -71,7 +71,7 @@ if (!isset($client_id)) {
     $sql_client_select = mysqli_query($mysqli, "SELECT client_id, client_name FROM clients WHERE client_archived_at IS NULL $access_permission_query ORDER BY client_name ASC");
 }
 
-$sql_category_filter_select = mysqli_query($mysqli, "SELECT kb_category_id, kb_category_name FROM kb_categories WHERE kb_category_archived_at IS NULL ORDER BY kb_category_name ASC");
+$sql_category_filter_select = mysqli_query($mysqli, "SELECT kb_category_id, kb_category_name FROM kb_categories WHERE kb_category_archived_at IS NULL " . searchClientScope((string) $client_access_string, (bool) $session_is_admin, 'kb_category_client_id', true) . " ORDER BY kb_category_name ASC");
 
 // Group articles by category for the card grid
 $kb_groups = [];

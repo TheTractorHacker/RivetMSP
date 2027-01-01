@@ -9,9 +9,15 @@ $src = file_get_contents(__DIR__ . '/../functions.php');
 foreach (['randomString', 'decryptUserSpecificKey', 'rewrapUserKeyForPasswordChange'] as $fn) { preg_match('/^function ' . $fn . '\(.*?^}\n/ms', $src, $m); eval($m[0]); }
 $me = file_get_contents(__DIR__ . '/../api/v1/me.php');
 $ok('me.php calls the re-wrap helper on a password change', str_contains($me, 'rewrapUserKeyForPasswordChange(') && str_contains($me, 'user_specific_encryption_ciphertext ='));
+$check = strpos($me, "password_verify($cur_pass");
+$ok('...after it has checked the current password', $check !== false && $check < strpos($me, 'rewrapUserKeyForPasswordChange('));
 $master = 'FICTIONALMASTER1'; $old = 'OldPass!2026x'; $new = 'NewPass!2026y';
-$salt = randomString(); $iv = randomString();
-$wrap = 'V2:' . $salt . $iv . openssl_encrypt($master, 'aes-128-cbc', hash_pbkdf2('sha256', $old, $salt, 100000, 16, true), 0, $iv);
+// AES-CBC has no check value: about 1 wrong password in 256 happens to give valid padding and "decrypts" to junk. me.php verifies the current
+// password before it re-wraps, so this cannot happen there; here the wrap is drawn again until the wrong password used below really fails.
+do {
+    $salt = randomString(); $iv = randomString();
+    $wrap = 'V2:' . $salt . $iv . openssl_encrypt($master, 'aes-128-cbc', hash_pbkdf2('sha256', $old, $salt, 100000, 16, true), 0, $iv);
+} while (decryptUserSpecificKey($wrap, 'Wrong!') !== false);
 $mysqli->query("INSERT INTO users SET user_id = 2, user_name = 't', user_email = 't@example.test', user_password = 'x', user_specific_encryption_ciphertext = '" . $mysqli->real_escape_string($wrap) . "'");
 $ok('before: old password opens the wrap', decryptUserSpecificKey($wrap, $old) === $master);
 $ok('wrong current password gives no re-wrap', rewrapUserKeyForPasswordChange($mysqli, 2, 'Wrong!', $new) === null);

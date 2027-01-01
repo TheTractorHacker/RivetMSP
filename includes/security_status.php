@@ -34,6 +34,8 @@ function rivetSecWazuhStatus(\mysqli $mysqli, int $clientId): array
         return $is('down', 'Down', 'crit', $msg !== '' ? $msg : 'The manager did not answer.', $at);
     }
     $synced = $one("SELECT last_run_at FROM security_job_run WHERE name = 'wazuh_sync' AND last_run_at >= '" . mysqli_real_escape_string($mysqli, (string) $conn['created_at']) . "'");
+    // a "Sync now" does not stamp the scheduled job, so Core's sync state counts too
+    $synced ??= $one('SELECT last_success_at FROM security_wazuh_sync_state WHERE client_id = ' . (int) $conn['client_id'] . " AND last_success_at >= '" . mysqli_real_escape_string($mysqli, (string) $conn['created_at']) . "'");
     if ($h === null || $synced === null) {
         return $is('never', 'Configured, never synced', 'off', 'The connection is saved; the scheduled sync has not run for it yet.', $at);
     }
@@ -172,21 +174,4 @@ function rivetSecClamavLine(array $b): string
     }
 
     return '<p class="mb-3 rmmx-clamav-line"><strong>ClamAV is installed on ' . $b['installed'] . ' of ' . $b['total'] . ' computers.</strong> <span class="text-muted">' . rmmH(implode(' · ', $parts)) . '</span></p>';
-}
-
-/**
- * Computers some security tool actually covers. A ClamAV row that says "not installed" covers nothing.
- *
- * @param list<int> $clientIds
- */
-function rivetSecCoveredComputers(\mysqli $mysqli, array $clientIds): int
-{
-    $ids = implode(',', array_map('intval', $clientIds));
-    if ($ids === '') {
-        return 0;
-    }
-    $r = mysqli_query($mysqli, "SELECT COUNT(DISTINCT s.device_id) FROM security_device_state s JOIN endpoint_agent_devices d ON d.device_id = s.device_id AND d.client_id = s.client_id
-        WHERE s.client_id IN ($ids) AND d.revoked_at IS NULL AND d.retired_at IS NULL AND d.link_state <> 'panel' AND NOT (s.provider = 'clamav' AND COALESCE(s.installed_version, '') = '')");
-
-    return $r ? (int) mysqli_fetch_row($r)[0] : 0;
 }

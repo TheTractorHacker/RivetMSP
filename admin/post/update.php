@@ -38,9 +38,13 @@ function update_pre_backup(bool $reuseRecent = false): ?string {
         $result = build_backup($mysqli, 'manual', $BACKUP_DIR);
         logAction('System', 'Backup Save', "$session_name saved backup {$result['name']} to server before an update");
         backup_upload_to_s3($result['path'], $result['name']);
+    } catch (\BackupPassphraseRequired $e) {
+        logApp('Backup', 'error', 'Pre-update backup failed: ' . $e->getMessage());
+        require_once __DIR__ . '/../../includes/backup_warning.php';
+        return backupPassphraseNeededHtml();
     } catch (\Throwable $e) {
         logApp('Backup', 'error', 'Pre-update backup failed: ' . $e->getMessage());
-        return 'The backup failed (' . htmlspecialchars(strtok($e->getMessage(), "\n"), ENT_QUOTES) . '), so the update was not run. Fix the problem, or turn off "Back up first" to update without a backup.';
+        return 'The backup failed (' . htmlspecialchars(strtok($e->getMessage(), "\n"), ENT_QUOTES) . '), so the update was not run. Fix the problem (if the disk is full, free some space), or take a backup somewhere else first and then turn off "Back up first".';
     }
 
     return null;
@@ -61,7 +65,10 @@ if (isset($_POST['save_release_channel'])) {
     }
     $old_channel = releaseChannelConfigured($mysqli, dirname(__DIR__, 2));
     if ($new_channel !== $old_channel) {
-        exec("timeout 30 git fetch " . escapeshellarg(RELEASE_REMOTE) . " 2>&1");
+        if (($fetch_problem = releaseFetch(dirname(__DIR__, 2))) !== null) {
+            flash_alert(htmlspecialchars($fetch_problem, ENT_QUOTES | ENT_SUBSTITUTE), 'error');
+            redirect();
+        }
         $status = releaseChannelStatus(dirname(__DIR__, 2), $new_channel);
         if (!$status['ref_exists'] || !$status['can_switch']) {
             flash_alert(htmlspecialchars($status['reason'], ENT_QUOTES), 'error');
@@ -85,17 +92,36 @@ if (isset($_GET['update'])) {
 
     validateCSRFToken($_GET['csrf_token'] ?? '');
 
+    // A slow server can outlast the web server's wait (300 seconds): finish the work anyway, never stop half way.
+    ignore_user_abort(true);
+    set_time_limit(0);
+
     validateAdminRole(); // Old function
 
     // rivet-core#39: the web server user must not run git against a checkout somebody else owns. When deploy/install-web-update.sh has been run, the
     // update goes through the root-owned helper (backup, git as the file owner, composer, migrations, PHP-FPM reload) and failures are reported.
     // Without the helper, a checkout the web user itself owns still updates in the page as before; any other layout is refused with the fix instead of
     // failing halfway and leaving a mixed-ownership tree.
+    // One update at a time. With the helper only look: it and its update_cli.php steps take the locks themselves.
+    require_once __DIR__ . '/../../includes/update_lock.php';
+    require_once __DIR__ . '/../../includes/db_privileges.php';
+    if (($engine_problem = dbEngineProblem($mysqli)) !== '') {
+        flash_alert(htmlspecialchars($engine_problem, ENT_QUOTES), 'error');
+        redirect();
+    }
+
     require_once __DIR__ . '/../../includes/update_helper.php';
     $update_mode = updateHelperMode(dirname(__DIR__, 2));
+    $busy = $update_mode === 'helper'
+        ? (string) rivetUpdateBusy($mysqli, dirname(__DIR__, 2))
+        : rivetUpdateLockTake($mysqli, dirname(__DIR__, 2));
+    if ($busy !== '') {
+        flash_alert($busy, 'error');
+        redirect();
+    }
     if ($update_mode === 'helper') {
         if (isset($_GET['force_update'])) {
-            flash_alert('FORCE update discards local changes, so it is not offered through the page when the update helper is installed. Run deploy/update.sh on the server, or git reset --hard there, as the file owner.', 'error');
+            flash_alert('FORCE update discards local changes, so it is not offered through the page when the update helper is installed. Run update.sh from /usr/local/lib/rivetmsp-deploy on the server as root, or git reset --hard there as the file owner.', 'error');
             redirect();
         }
         require_once __DIR__ . '/../../includes/release_channel.php';
@@ -110,14 +136,14 @@ if (isset($_GET['update'])) {
         redirect();
     }
     if ($update_mode === 'unsupported') {
-        flash_alert('The update did not run: the app files are not owned by the web server user, so the page cannot update them safely. On the server, run as root: <code>deploy/install-web-update.sh --app-dir=' . htmlspecialchars(dirname(__DIR__, 2), ENT_QUOTES) . ' --web-user=' . htmlspecialchars(updateCheckWebUser(), ENT_QUOTES) . ' --passphrase-file=&lt;file&gt;</code> (or <code>deploy/update.sh</code> by hand).', 'error');
+        flash_alert('The update did not run: the app files are not owned by the web server user, so the page cannot update them safely. See <strong>Who owns the application folder</strong> in docs/UPDATING.md for what to do. Do not run files from the app folder as root.', 'error');
         redirect();
     }
 
     // Stop with a plain explanation (not a half-run git command) when the server cannot update itself; the Checks panel has the details.
     require_once __DIR__ . '/../../includes/update_checks.php';
     foreach (updateChecks(dirname(__DIR__, 2)) as $update_check) {
-        if ($update_check['status'] === 'fail' && in_array($update_check['id'], ['exec', 'git', 'repo', 'gitwrite', 'treewrite'], true)) {
+        if ($update_check['status'] === 'fail' && in_array($update_check['id'], ['exec', 'git', 'repo', 'gitwrite', 'treewrite', 'slow'], true)) {
             flash_alert('The update did not run: ' . htmlspecialchars($update_check['detail'] . ' ' . $update_check['fix'], ENT_QUOTES), 'error');
             redirect();
         }
@@ -139,14 +165,29 @@ if (isset($_GET['update'])) {
         redirect();
     }
 
+    require_once __DIR__ . '/../../includes/db_privileges.php';
+    if (($db_problem = dbPrivilegeProblem($mysqli)) !== '') {
+        flash_alert('<pre class="small mb-0" style="white-space:pre-wrap">' . htmlspecialchars($db_problem, ENT_QUOTES) . '</pre>', 'error');
+        redirect();
+    }
+
     // Follow the release channel: move onto its branch first (forward only; refused if it would install older code), check the
     // update is a fast-forward BEFORE touching any file, then pull (or reset --hard for the Advanced force update).
     require_once __DIR__ . '/../../includes/release_channel.php';
     $release_channel = releaseChannelConfigured($mysqli, dirname(__DIR__, 2));
     $update = releaseApplyUpdate(dirname(__DIR__, 2), $release_channel, isset($_GET['force_update']));
+    if (!empty($update['php_blocked'])) {
+        logApp('Update', 'error', 'Update stopped: the server\'s PHP is too old for the new release');
+        flash_alert('<pre class="small mb-0" style="white-space:pre-wrap">' . htmlspecialchars($update['message'], ENT_QUOTES) . '</pre>', 'error');
+        redirect();
+    }
     if (!$update['ok']) {
         logApp('Update', 'error', 'Update failed: ' . substr($update['message'], 0, 500));
-        flash_alert('The update did not run: ' . htmlspecialchars(substr($update['message'], 0, 400), ENT_QUOTES)
+        if (!empty($update['locked'])) {
+            flash_alert('The update did not run. ' . htmlspecialchars($update['message'], ENT_QUOTES), 'error');
+            redirect();
+        }
+        flash_alert('The update did not run: ' . htmlspecialchars(substr($update['message'], 0, 400), ENT_QUOTES | ENT_SUBSTITUTE)
             . ' If local files were changed by hand, use Advanced: force update. If it says permission denied, the web server user cannot write to the install folder.', 'error');
         redirect();
     }
@@ -156,6 +197,15 @@ if (isset($_GET['update'])) {
     // RivetMSP sends nothing anywhere.
 
     logAction("App", "Update", "$session_name ran updates");
+
+    $restored = $update['restored'] ?? [];
+    if ($restored !== []) {
+        logApp('Update', 'info', 'Restored to the released copy before updating: ' . substr(implode(', ', $restored), 0, 900));
+        flash_alert('Update successful. ' . count($restored) . ' changed file(s) under vendor/ were put back to the released copy first: '
+            . htmlspecialchars(implode(', ', array_slice($restored, 0, 5)), ENT_QUOTES | ENT_SUBSTITUTE) . (count($restored) > 5 ? ' and more (see the application log).' : '.'));
+        sleep(1);
+        redirect();
+    }
 
     flash_alert("Update successful");
 
@@ -169,18 +219,27 @@ if (isset($_GET['update_db'])) {
 
     validateCSRFToken($_GET['csrf_token'] ?? '');
 
+    // A slow server can outlast the web server's wait (300 seconds): finish the work anyway, never stop half way.
+    ignore_user_abort(true);
+    set_time_limit(0);
+
     //validateAdminRole(); // Old function
 
-    if (($backup_error = update_pre_backup(true)) !== null) {
-        flash_alert($backup_error, 'error');
+    require_once __DIR__ . '/../../includes/db_privileges.php';
+    if (($db_problem = updatePreflight($mysqli, dirname(__DIR__, 2), false)) !== '') {
+        flash_alert('<pre class="small mb-0" style="white-space:pre-wrap">' . htmlspecialchars($db_problem, ENT_QUOTES) . '</pre>', 'error');
         redirect();
     }
 
-    // One database update at a time: a second click or a CLI run while one is going must not run the same steps twice.
-    require_once __DIR__ . '/../../includes/redis_guards.php';
-    $update_lock = rivetLocks() ? rivetLocks()->acquire('update_db', 900) : null;
-    if ($update_lock !== null && !$update_lock->held()) {
-        flash_alert('A database update is already running. Wait for it to finish.', 'error');
+    // One update at a time: a second click, Update App or a run on the server must not go side by side with these steps.
+    require_once __DIR__ . '/../../includes/update_lock.php';
+    if (($busy = rivetUpdateLockTake($mysqli, dirname(__DIR__, 2))) !== '') {
+        flash_alert($busy, 'error');
+        redirect();
+    }
+
+    if (($backup_error = update_pre_backup(true)) !== null) {
+        flash_alert($backup_error, 'error');
         redirect();
     }
 
@@ -192,31 +251,25 @@ if (isset($_GET['update_db'])) {
         require_once ('database_updates.php');
     } catch (\DbUpdateRefusedException $e) {
         // A migration step refused to run because data needs an admin decision first (nothing of that step was applied): show why.
-        if ($update_lock !== null) {
-            $update_lock->release();
-        }
         flash_alert($e->getMessage(), 'error');
         redirect();
     } catch (\RivetCore\Migration\MigrationInProgressException $e) {
         // Another process holds the RivetCore migration lock for this schema: not a failure, just try again shortly.
-        if ($update_lock !== null) {
-            $update_lock->release();
-        }
         flash_alert('Another database update is running (RivetCore migration lock). Wait for it to finish and try again.', 'error');
         redirect();
     } catch (\Throwable $e) {
         // Safe to run again: a step that throws has not advanced the version, and Core records only what finished.
-        if ($update_lock !== null) {
-            $update_lock->release();
-        }
         logAction("Database", "Update", "$session_name: the database update stopped");
         error_log('Database update stopped: ' . $e->getMessage());
         flash_alert('The database update stopped: ' . htmlspecialchars($e->getMessage(), ENT_QUOTES) . ' Fix the cause and run it again.', 'error');
         redirect();
     }
 
-    if ($update_lock !== null) {
-        $update_lock->release();
+    // Nothing to apply usually means the app itself was not updated: do not call that a successful update.
+    if (version_compare((string) CURRENT_DATABASE_VERSION, (string) LATEST_DATABASE_VERSION, '>=')) {
+        require_once __DIR__ . '/../../includes/app_version.php';
+        flash_alert('The database already matches the installed version ' . htmlspecialchars(APP_VERSION, ENT_QUOTES) . '. No database step was needed.', 'info');
+        redirect();
     }
 
     logAction("Database", "Update", "$session_name updated the database structure");

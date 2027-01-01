@@ -57,7 +57,7 @@ if [[ -z "$srv_host" || "$srv_host" == "$(hostname 2>/dev/null)" ]]; then echo "
 run_one() {
     t="$1"; n="$(basename "$t")"
     # the command is on the "// Run: ..." line, or on the next comment line when "Run:" ends one ("// ... Run:" then "//   SCRATCH_TABLES=... php ...")
-    line="$(awk '/^\/\/ Run: /{sub(/^\/\/ Run: /,""); print; exit} /^\/\/.*Run:[[:space:]]*$/{getline; sub(/^\/\/[[:space:]]*/,""); print; exit}' "$t" | sed -E 's#[[:space:]]{2,}\(.*$##')"
+    line="$(awk '/^\/\/ Run: /{sub(/^\/\/ Run: /,""); print; exit} /^\/\/.*Run:[[:space:]]*$/{getline; sub(/^\/\/[[:space:]]*/,""); print; exit}' "$t" | sed -E 's#[[:space:]]+\(.*$##')"
     if [[ -n "$line" ]]; then out="$(timeout 1800 bash -c "$line" 2>&1)"; rc=$?
     elif [[ "$t" == *.sh ]]; then out="$(timeout 1800 bash "$t" 2>&1)"; rc=$?
     elif [[ "$t" == *.js ]]; then out="$(timeout 1800 node "$t" 2>&1)"; rc=$?
@@ -77,6 +77,11 @@ else list="$(ls $pat 2>/dev/null | grep -E 'tests/(msp|it|security)_.*\.php$')";
 if [[ -z "$list" ]]; then echo "SUITE: 0 tests matched '$pat'; nothing was run"; exit 1; fi
 results="$(printf '%s\n' "$list" | xargs -P "$jobs" -I{} bash -c 'run_one {}' | sort -k2 | tee "$OUT/summary.txt" 2>/dev/null)"
 printf '%s\n' "$results"
+# what each failed test said (CI keeps nothing else: a failure that does not repeat would leave no trace)
+while read -r rc n; do
+    [[ "$rc" =~ ^[0-9]+$ && "$rc" != 0 && -f "$OUT/$n.log" ]] || continue
+    printf '\n----- %s (rc %s), last lines -----\n' "$n" "$rc"; cat "$OUT/$n.log"
+done <<< "$results"
 # RT1121-R4: rc 77 = the test skipped itself (e.g. git history missing): reported separately and NOT green unless ALLOW_SKIP=1 is set
 total=$(printf '%s\n' "$results" | grep -c '^[0-9][0-9]* ')
 skip=$(printf '%s\n' "$results" | grep -c '^77 ')

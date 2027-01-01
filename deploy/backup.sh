@@ -1,5 +1,25 @@
 #!/usr/bin/env bash
 set -euo pipefail
+# root-location-check (the same text in every script here; tests/deploy_no_root_from_app.sh)
+if [ "$(id -u)" -eq 0 ]; then
+    for _p in "$(dirname -- "${BASH_SOURCE[0]}")" "${BASH_SOURCE[0]}" "$(dirname -- "${BASH_SOURCE[0]}")/lib" "$(dirname -- "${BASH_SOURCE[0]}")/lib/"*.sh; do
+        [ -e "${_p}" ] || continue
+        read -r _u _g _m < <(stat -L -c '%u %g %a' -- "${_p}"); _ok=1
+        [ "${_u}" = 0 ] || [ "${_u}" = "${SUDO_UID:-0}" ] || _ok=0
+        (( (8#${_m} & 2) == 0 )) || _ok=0
+        if (( (8#${_m} & 16) != 0 )) && [ "${_g}" != 0 ]; then   # group write counts when someone else is in the group, or with an ACL
+            _n="$(getent passwd "${_u}" | cut -d: -f1 || true)"
+            _o="$( { getent group "${_g}" | cut -d: -f4 | tr ',' '\n'; getent passwd | awk -F: -v g="${_g}" '$4==g{print $1}'; } | grep -vxF -e "" -e root -e "${_n}" || true)"
+            [ -z "${_o}" ] && [ "$(ls -ld -- "${_p}" | cut -c11)" != "+" ] || _ok=0
+        fi
+        if [ "${_ok}" = 0 ]; then
+            logger -p auth.err -t rivetmsp-deploy -- "refused to run as root from ${_p}" 2>/dev/null || true
+            echo "Refusing to run as root from ${_p}: another account can change it. Use the root-owned copy (/usr/local/lib/rivetmsp-deploy) or a fresh download: docs/UPDATING.md, \"Running the server tools as root\"." >&2
+            exit 1
+        fi
+    done
+    unset _p _u _g _m _ok _n _o
+fi
 
 # Test-only hooks (RIVETMSP_TRUST_*, RIVETMSP_TEST_*, RIVETMSP_ETC_DIR) exist for unit tests of lib/common.sh functions; an entry script never
 # honours them from its environment, so nothing a caller (sudo from the web user included) puts there can relax a trust check.
@@ -21,6 +41,13 @@ unset _rv_v
 # daily systemd timer) or root's own crontab — see this script's own
 # argument parsing below for exactly what it needs. It is also called
 # directly by deploy/update.sh as the mandatory pre-update backup step.
+#
+# Exit codes (the systemd unit and cron treat any non-zero as a failed run):
+#   0  complete backup
+#   1  no usable backup was made
+#   3  archive made, the off-site copy failed
+#   7  archive made, uploads/ is not in it (uploads/ is a link); deploy/update.sh goes on with a warning
+# When both 3 and 7 apply the code is 3.
 #
 # Usage:
 #   backup.sh --app-dir=<path> --passphrase-file=<path> [options]
@@ -74,6 +101,7 @@ APP_DIR=""
 RETENTION_DAYS=14
 DEST=""
 PASSPHRASE_FILE=""
+NO_RETENTION=0
 OFFSITE_ENABLED=0
 OFFSITE_DISABLED=0
 OFFSITE_CONFIG="/etc/itflow/offsite.conf"
@@ -84,7 +112,7 @@ print_help() {
 RivetMSP — single-instance encrypted backup
 
 Usage:
-  sudo deploy/backup.sh --app-dir=<path> --passphrase-file=<path> [options]
+  sudo /usr/local/lib/rivetmsp-deploy/backup.sh --app-dir=<path> --passphrase-file=<path> [options]
 
 Required:
   --app-dir=<path>           Webroot of the instance to back up (must
@@ -103,6 +131,7 @@ Options:
                               too. <config> defaults to /etc/itflow/offsite.conf
                               (template: deploy/etc/offsite.conf.example; rclone,
                               S3, SFTP or a mounted directory).
+  --no-retention              Delete no older backup, here or off-site (deploy/restore.sh uses this for its safety backup).
   --no-offsite                Skip the off-site copy even if /etc/itflow/offsite.conf
                               exists (without --offsite/--no-offsite, that file's
                               presence turns the off-site copy on).
@@ -125,6 +154,7 @@ parse_args() {
             --passphrase-file=*)  PASSPHRASE_FILE="${arg#*=}" ;;
             --offsite)            OFFSITE_ENABLED=1 ;;
             --no-offsite)         OFFSITE_DISABLED=1 ;;
+            --no-retention)       NO_RETENTION=1 ;;
             --offsite=*)          OFFSITE_ENABLED=1; OFFSITE_CONFIG="${arg#*=}" ;;
             --offsite-retention-days=*) OFFSITE_RETENTION_OVERRIDE="${arg#*=}" ;;
             --help|-h)
@@ -210,27 +240,38 @@ write_settings_key_file() {
 # why this only ever touches backup-*.enc, never the app's own
 # admin/post/backup.php output living in the same directory.
 cleanup_old_backups() {
-    info "Enforcing retention: removing backup-*.enc older than ${RETENTION_DAYS} day(s) from ${DEST}..."
+    [[ "${NO_RETENTION}" -eq 0 ]] || { info "Retention skipped (--no-retention): no older backup is deleted."; return 0; }
+    info "Enforcing retention: removing backup-*.enc older than ${RETENTION_DAYS} day(s) from ${DEST_SHOWN:-${DEST}}..."
     local -a deleted=()
+    local rc=0   # returned: the caller's "|| warn" switches set -e off in here
     while IFS= read -r -d '' f; do
         deleted+=("$(basename "${f}")")
     done < <(find "${DEST}" -maxdepth 1 -type f -name 'backup-*.enc' -mtime "+${RETENTION_DAYS}" -print0)
+    wait "$!" || rc=1
 
     if [[ "${#deleted[@]}" -gt 0 ]]; then
-        find "${DEST}" -maxdepth 1 -type f -name 'backup-*.enc' -mtime "+${RETENTION_DAYS}" -delete
+        find "${DEST}" -maxdepth 1 -type f -name 'backup-*.enc' -mtime "+${RETENTION_DAYS}" -delete || rc=1
         info "Deleted ${#deleted[@]} backup(s) older than ${RETENTION_DAYS}d: ${deleted[*]}"
     else
         info "No backups older than ${RETENTION_DAYS} day(s) to delete."
     fi
     # The settings-key files that belong to those archives age out with them.
-    find "${DEST}" -maxdepth 1 -type f -name 'backup-*.settings-key' -mtime "+${RETENTION_DAYS}" -delete
+    find "${DEST}" -maxdepth 1 -type f -name 'backup-*.settings-key' -mtime "+${RETENTION_DAYS}" -delete || rc=1
+    # A copy that was killed while being published leaves its temporary file (rivetmsp_publish); a day old, nothing is writing it.
+    find "${DEST}" -maxdepth 1 -type f -name '.partial.*' -mmin +1440 -delete || rc=1
+    return "${rc}"
 }
 
 do_backup() {
     local start_ts end_ts duration
     start_ts="$(date +%s)"
 
-    mkdir -p "${DEST}"
+    local dir
+    dir="$(rivetmsp_backup_dir "${APP_DIR}" "${DEST}")" \
+        || die "${DEST} is a link owned by the web server user; remove it or pass --dest. No backup was made."
+    DEST="${dir}"
+    rivetmsp_in_dir "${APP_DIR}" "${DEST}" true \
+        || die "Cannot use the backup folder: it, or a folder above it inside ${APP_DIR}, is a link or not a folder. To keep backups on another disk, use a bind mount or --dest=<folder outside the application>. No backup was made."
 
     # MSP-DS-19: DEST (usually APP_DIR/backups) is writable by the web user, who could plant symlinks at predictable names there; root
     # would then truncate/chmod/shred whatever they point at. Every intermediate lives in a root-only staging directory instead, and only
@@ -276,7 +317,14 @@ user=${DB_USER}
 password=${DB_PASS}
 EOF
 
-    if ! mysqldump --defaults-extra-file="${defaults_file}" \
+    # MySQL's mysqldump reports an error about tablespaces unless the account has the global PROCESS privilege, which the app's account does
+    # not need. MariaDB's is run as before.
+    local dump_version
+    dump_version="$(mysqldump --version 2>/dev/null || true)"
+    local -a dump_args=()
+    [[ "${dump_version,,}" == *mariadb* ]] || dump_args=(--no-tablespaces)
+
+    if ! mysqldump --defaults-extra-file="${defaults_file}" "${dump_args[@]}" \
         --single-transaction --quick --routines --triggers \
         "${DB_NAME}" > "${sql_file}"; then
         die "mysqldump failed for database '${DB_NAME}'. No encrypted backup was produced this run; the (600, root-only) partial dump will be shredded on exit."
@@ -358,14 +406,7 @@ EOF
 
     info "Bundling the database dump with ${APP_DIR}/uploads into ${combined}..."
     local -a tar_members=(-C "$(dirname "${sql_file}")" "$(basename "${sql_file}")" "$(basename "${manifest_file}")" "${snapshot_member[@]}" "${rmm_pg_member[@]}")
-    if [[ -d "${APP_DIR}/uploads" ]]; then
-        tar_members+=(-C "${APP_DIR}" uploads)
-    else
-        warn "${APP_DIR}/uploads does not exist; backing up the database only. (Every ITFlow install creates this directory — check --app-dir is correct.)"
-    fi
-    if ! tar -czf "${combined}" "${tar_members[@]}"; then
-        die "tar failed while bundling the backup archive. No encrypted backup was produced this run."
-    fi
+    backup_bundle "${combined}" "${APP_DIR}" "${tar_members[@]}"
     success "Archive bundled ($(du -h "${combined}" | awk '{print $1}'))."
 
     info "Encrypting archive..."
@@ -388,21 +429,36 @@ EOF
 
     write_settings_key_file "${keyfile}"
 
-    # Publish: rename into DEST (never write through a path the web user controls). -T so a directory or symlink at the name is replaced, not entered.
-    mv -fT "${encrypted}" "${final_encrypted}"
+    # Publish a copy into DEST (never written through a name the web user controls). Root keeps its own file in the staging folder: the
+    # checksum, the report and the off-site copy use that one, not the published name.
+    rivetmsp_publish "${APP_DIR}" "${DEST}" "${encrypted}" "${encrypted_name}" || die "Could not write ${final_encrypted}. No backup was made."
+    # shellcheck disable=SC2034  # read by lib/backup_extras.sh
+    BACKUP_OWN_FILE="${encrypted}"
+    if [[ -f "${keyfile}" ]]; then
+        rivetmsp_publish "${APP_DIR}" "${DEST}" "${keyfile}" "${final_keyfile##*/}" || die "Could not write ${final_keyfile}."
+    fi
     encrypted="${final_encrypted}"
-    [[ -f "${keyfile}" ]] && mv -fT "${keyfile}" "${final_keyfile}"
 
     end_ts="$(date +%s)"
     duration=$(( end_ts - start_ts ))
     local size_human
-    size_human="$(du -h "${encrypted}" | awk '{print $1}')"
+    size_human="$(du -h "${BACKUP_OWN_FILE}" | awk '{print $1}')"
 
     BACKUP_RESULT_FILE="${encrypted}"
-    success "Backup complete: ${encrypted} (${size_human}, ${duration}s)"
+    if [[ -n "${BACKUP_UPLOADS_ERROR}" ]]; then
+        error "Backup written WITHOUT uploads/: ${encrypted} (${size_human}, ${duration}s). ${BACKUP_UPLOADS_ERROR}"
+    else
+        success "Backup complete: ${encrypted} (${size_human}, ${duration}s)"
+    fi
     log "BACKUP OK database=${DB_NAME} file=${encrypted} size=${size_human} duration=${duration}s"
 
-    cleanup_old_backups
+    if [[ -n "${BACKUP_UPLOADS_ERROR}" ]]; then
+        # older archives may be the only ones that hold the files
+        warn "Retention skipped: this backup has no uploads/, so older backups are kept."
+    else
+        # from inside the folder, by plain name: a folder put in its place meanwhile is not touched
+        rivetmsp_in_dir "${APP_DIR}" "${DEST}" rivetmsp_by_name cleanup_old_backups || warn "Retention clean-up failed; the backup itself is complete."
+    fi
 }
 
 main() {

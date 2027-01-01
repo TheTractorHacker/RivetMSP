@@ -19,11 +19,11 @@ touch /tmp/ds34_marker_should_not_exist; rm -f /tmp/ds34_marker_should_not_exist
 ( parse_rmm_pg_env "export PATH='/tmp/evil'" 2>/dev/null ); r=$?; [[ $r != 0 ]]; ok $? "variable names outside the allow-list are refused"
 ! grep -nE '^\s*eval ' deploy/backup.sh deploy/restore.sh | grep -q rmm_pg; ok $? "no eval of rmm_postgres_backup_env output"
 ! grep -nE '(^|[^_a-z])php "\$\{(APP_DIR|SCRIPT_DIR)\}' deploy/backup.sh deploy/restore.sh deploy/lib/backup_extras.sh deploy/restore_drill.sh | grep -v run_app_php | grep -q .; ok $? "no direct php of app files left in the root scripts"
-grep -qF 'env "${RIVETMSP_GIT_SAFE_ENV[@]}" git -C "${APP_DIR}" checkout' deploy/update.sh; ok $? "update.sh git checkout runs with hooks and fsmonitor disabled"
+grep -qF 'restore_vendor_files "${APP_DIR}" "${OWNER}"' deploy/update.sh && grep -qF 'as_code_owner "${owner}" git -C "${app}" checkout' deploy/lib/common.sh; ok $? "update.sh git checkout runs with hooks and fsmonitor disabled"
 # MSP-DS-19: intermediates are staged in a root-only dir, not in the web-writable backups/ directory
 grep -q 'local stage' deploy/backup.sh && grep -q 'local sql_file="${stage}/' deploy/backup.sh && grep -q 'local manifest_file="${stage}/' deploy/backup.sh && grep -q 'local rmm_pg_dump="${stage}/' deploy/backup.sh; ok $? "backup.sh stages dump, manifest, snapshot and RMM dump outside DEST"
-grep -q 'mv -fT "${encrypted}" "${final_encrypted}"' deploy/backup.sh; ok $? "finished archive is renamed into DEST (a planted symlink is replaced, not followed)"
-grep -q 'mv -fT "${tmp_sum}"' deploy/lib/backup_extras.sh; ok $? "checksum file is renamed into place"
+grep -q 'rivetmsp_publish "${APP_DIR}" "${DEST}" "${encrypted}" "${encrypted_name}"' deploy/backup.sh && grep -q 'mv -fT -- "./${tmp}" "./${name}"' deploy/lib/common.sh; ok $? "finished archive is renamed into DEST (a planted symlink is replaced, not followed)"
+grep -q 'rivetmsp_publish "${APP_DIR}" "${DEST}" "${own}.sha256"' deploy/lib/backup_extras.sh; ok $? "checksum file is renamed into place"
 ! grep -q 'chmod o+r "${KEY_FILE}"' deploy/restore_drill.sh; ok $? "restore drill never loosens the key file's mode"
 # behaviour: the planted-symlink scenario with the exact publish step
 d=$(mktemp -d); mkdir "$d/dest" "$d/stage"; echo victim > "$d/victim"; ln -s "$d/victim" "$d/dest/backup-x.tar.gz.enc"; echo data > "$d/stage/backup-x.tar.gz.enc"

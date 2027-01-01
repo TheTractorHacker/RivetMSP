@@ -22,6 +22,9 @@ if ($ctx === null) {
     return;
 }
 $sel = rivetSecClient($ctx, $_GET);
+if (($_GET['client_id'] ?? '') === '0' && count($sel['clients']) > 1) {
+    $sel['id'] = 0;   // All clients
+}
 echo rivetSecWazuhPage(rivetSecWazuhView($ctx, $sel['id']), $ctx, $sel['clients']);
 
 require_once "../includes/footer.php";
