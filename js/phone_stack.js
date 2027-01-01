@@ -12,7 +12,7 @@
                     var text = cell.textContent.trim();
                     if (i === 0 && cell.querySelector('input[type="checkbox"]')) { cell.classList.add('ps-check'); return; }
                     if (i === row.cells.length - 1 && /^(actions?)?$/i.test(heads[i]) && cell.querySelector('a, button')) { cell.classList.add('ps-act'); return; }
-                    if ((text === '' || text === '-') && !cell.querySelector('a, button, img, input, i, .badge, .progress')) { cell.classList.add('ps-empty'); return; }
+                    if ((text === '' || text === '-') && !cell.querySelector('a, button, img, input, i, svg, canvas, .badge, .progress')) { cell.classList.add('ps-empty'); return; }
                     if (!titled) { cell.classList.add('ps-title'); titled = true; return; }
                     cell.setAttribute('data-label', heads[i]);
                 });
