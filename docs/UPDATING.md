@@ -84,7 +84,17 @@ The web server rules of earlier releases serve the `restore/` folder, where the 
 
 1. Update the app (Update App, or `deploy/update.sh`).
 2. Refresh the installed server tools from a fresh download of this release, as under [Running the server tools as root](#running-the-server-tools-as-root). Do not skip this: `harden.sh` copies the rules that lie next to it, so the old copy writes the old rules.
-3. `sudo /usr/local/lib/rivetmsp-deploy/harden.sh --dry-run`, then the same without `--dry-run`. It copies the nginx rules, tests them and reloads nginx; a replaced file is kept as `<file>.bak-<time>`. It also re-applies the other hardening steps, so read the dry run first.
+3. `sudo /usr/local/lib/rivetmsp-deploy/harden.sh --dry-run`, read it, then run it without `--dry-run`. It copies the nginx rules, tests them and reloads nginx; a replaced file is kept as `<file>.bak-<time>`. It also re-applies the other hardening steps: a run restarts MariaDB and fail2ban, reloads PHP-FPM and turns `ufw` on (`--skip-ufw` if you manage the firewall another way). It is safe to run again.
+
+At the end `harden.sh` puts a test file in each site's `restore/` folder, asks this server's web server for it and removes it. Its exit status says what happened:
+
+| Exit status | Meaning |
+| --- | --- |
+| 0 | Done, and `restore/` is refused on every RivetMSP site nginx serves here. |
+| 1 | It stopped, or `restore/` is still served. The message says which. Checks that can stop it run before anything is changed or restarted. |
+| 2 | The steps ran, but `restore/` could not be checked (for example no nginx site was found, or the site did not answer locally). Do the check below by hand. |
+
+**Older copies of the server tools.** An update does not change a copy already on the server, or an old download, and nothing in this release can change how they behave: their `harden.sh` and `install.sh` write the older rules. Refresh the installed tools and delete old downloads. An older `harden.sh` stops before the web server rules when `/etc/nginx/conf.d/itflow-rate-limit.conf` is the one `install.sh` or this release wrote, after it has already restarted services; do not rely on that, and run the check below after using any older tool. From this release on, `harden.sh` refuses to run when it is older than the installed rules or the application.
 
 **Your own nginx configuration:** add `restore` to the rule that hides `deploy/` and `backups/`. Apache installs get the rule from the repository's `.htaccess` with the update.
 
