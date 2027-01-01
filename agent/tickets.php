@@ -226,6 +226,7 @@ $sql_ticket_tags_filter = mysqli_query($mysqli, "SELECT * FROM tags WHERE tag_ty
 
 ?>
     <link rel="stylesheet" href="../css/ticket_view_filters.css">
+    <link rel="stylesheet" href="../css/itflow_tickets.css">
     <style>
         .popover {
             max-width: 600px;
@@ -596,6 +597,17 @@ $sql_ticket_tags_filter = mysqli_query($mysqli, "SELECT * FROM tags WHERE tag_ty
                     $_st = $ticket_filters['status'];
                     $_st_badge = $_st['mode'] === 'specific' ? (string) count($_st['ids']) : ['open' => 'Open', 'closed' => 'Closed', 'all' => 'All'][$_st['mode']];
                     ?>
+                    <?php
+                    // On a phone every filter sits behind this one button (css/itflow_tickets.css); it counts what is narrowing the list.
+                    $_phone_count = count(array_filter([$ticket_filters['board'], $ticket_filters['category'], $ticket_filters['priority'], $ticket_filters['assigned'],
+                        $ticket_filters['tags'], $ticket_filters['onsite'], $ticket_filters['overdue'], $ticket_filters['due_today'],
+                        $ticket_filters['status']['mode'] !== 'open', !$date_range->isAllTime(), $ticket_project_filter_id !== '']));
+                    ?>
+                    <div class="col-auto mb-2 tf-phone">
+                        <button class="btn btn-outline-secondary" type="button" id="ticketPhoneFilters" aria-expanded="false" aria-controls="ticketMainCol">
+                            <i class="fas fa-fw fa-filter me-1" aria-hidden="true"></i>Filters<?= $_phone_count ? ' <span class="badge bg-primary text-white rounded-pill ms-1">' . $_phone_count . '</span>' : '' ?>
+                        </button>
+                    </div>
                     <div class="col-auto mb-2">
                         <?php ticketFilterDropdownOpen('tvfBoard', 'Board', $_badge($ticket_filters['board'])); ?>
                             <?php ticketFilterGroup('tvq', 'board[]', 'Board', $_fo['board'], $_sel($ticket_filters['board'])); ?>
@@ -634,7 +646,7 @@ $sql_ticket_tags_filter = mysqli_query($mysqli, "SELECT * FROM tags WHERE tag_ty
                             <?php } ?>
                         </select>
                     </div>
-                    <div class="col-auto mb-2" style="width:220px;">
+                    <div class="col-auto mb-2 tf-search" style="width:220px;">
                         <div class="input-group">
                             <input type="search" class="form-control" name="q" value="<?php if (isset($q)) { echo stripslashes(nullable_htmlentities($q)); } ?>" placeholder="Search tickets...">
                             <div class="input-group-append">
@@ -808,6 +820,14 @@ if (isset($_GET["view"])) {
 
 <script nonce="<?= htmlspecialchars($csp_nonce ?? '') ?>">
 // Saved views panel beside the list (from 992px): shown or hidden with the button, remembered per browser. Below that the panel's own Show button rules.
+// Phone: the one "Filters" button shows and hides the stat cards, the saved views and the filter buttons.
+(function () {
+    var btn = document.getElementById('ticketPhoneFilters'), main = document.getElementById('ticketMainCol');
+    if (!btn || !main) return;
+    btn.addEventListener('click', function () {
+        btn.setAttribute('aria-expanded', main.classList.toggle('tf-open') ? 'true' : 'false');
+    });
+})();
 (function () {
     var btn = document.getElementById('ticketRailToggle'), rail = document.getElementById('ticketViewsRail'), main = document.getElementById('ticketMainCol');
     if (!btn || !rail || !main) return;

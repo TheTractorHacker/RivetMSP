@@ -4,6 +4,8 @@ This file documents all notable changes made to ITFlow.
 
 ## [Unreleased]
 
+- **Phones:** the ticket list starts on the first screen (one card per ticket; saved views, counts and filters sit behind "Filters"), and the contacts list is one card per person instead of a table cut off at the side.
+
 ### Security
 
 - **The `restore/` folder is no longer served.** The Docker restore flow keeps a backup and its passphrase file there, inside the web root, and the nginx and Apache rules let them be downloaded. Docker: rebuild the image (`docker compose up -d --build`). Installer-made servers: run the server hardening tool again (see docs/UPDATING.md) so the new nginx rules are copied; Update App alone does not do this. If `restore/` held files on a server others could reach, change the backup passphrase and treat that backup as disclosed.
