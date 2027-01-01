@@ -11,6 +11,10 @@ $uid = $api_user_id;
 
 api_require_module_permission($mysqli, $uid, 'module_support', $method === 'GET' ? 1 : 2);
 
+// The sign token opens the guest signing page, so it is a write capability: read-only roles and read-only API keys get null.
+$can_sign = api_module_permission_ok($mysqli, $uid, 'module_support', 2)
+    && !(!empty($legacy_api_key_auth) && ($legacy_key_permission ?? 'write') === 'read');
+
 // Client-scope restriction, mirroring tickets.php/worksheets.php: agents with rows in
 // user_client_permissions may only access tickets/outtakes whose client is in their
 // permitted set.
@@ -53,7 +57,7 @@ if ($resource === 'tickets' && $id !== null && $sub === 'outtakes' && $method ==
     while ($row = mysqli_fetch_assoc($sql)) {
         $outtakes[] = [
             'id'          => intval($row['outtake_id']),
-            'sign_token'  => $row['outtake_sign_token'],
+            'sign_token'  => $can_sign ? $row['outtake_sign_token'] : null,
             'notes'       => $row['outtake_tech_notes'],
             'created_by'  => $row['created_by_name'],
             'created_at'  => $row['outtake_created_at'],
@@ -93,7 +97,7 @@ if ($resource === 'outtakes' && $id !== null && $sub === null && $method === 'GE
     if (!$row) api_error(404, 'Outtake not found');
     api_response(200, [
         'id'             => intval($row['outtake_id']),
-        'sign_token'     => $row['outtake_sign_token'],
+        'sign_token'     => $can_sign ? $row['outtake_sign_token'] : null,
         'notes'          => $row['outtake_tech_notes'],
         'created_by'     => $row['created_by_name'],
         'created_at'     => $row['outtake_created_at'],

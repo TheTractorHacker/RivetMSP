@@ -10,7 +10,7 @@ $dock = file_get_contents($root . '/docker/nginx.conf');
 foreach (['deploy/templates/itflow-locations.conf' => $tpl, 'docker/nginx.conf' => $dock] as $f => $c) {
     preg_match('#location \^~ /plugins/ \{(.*?)\n\s*(?:add_header Cache-Control)#s', $c, $m);
     $ok("$f: the /plugins/ block denies php/phtml/phar and has no fastcgi_pass", isset($m[1]) && str_contains($m[1], 'deny all') && !str_contains($m[1], 'fastcgi_pass'));
-    $ok("$f: docs/ is denied with the other tooling trees", str_contains($c, '(config|deploy|docker|docs|scripts|backups)'));
+    $ok("$f: docs/ is denied with the other tooling trees", str_contains($c, '(config|deploy|docker|docs|scripts|backups|restore)'));
     $ok("$f: md/sql/yml/lock are denied at any depth", str_contains($c, 'location ~* \.(md|lock|sql|yml|yaml|sh|bak|dist)$'));
 }
 $nginx = trim((string) shell_exec('command -v nginx 2>/dev/null'));

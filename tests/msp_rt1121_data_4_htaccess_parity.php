@@ -52,7 +52,7 @@ $ok('apache deny rules parsed', count($denyApache) >= 5);
 $corpus = [
     '/db.sql', '/composer.lock', '/CHANGELOG.md', '/README.md', '/SECURITY.md', '/docker-compose.yml', '/docs/x.md', '/sub/dir/notes.md', '/agent/x.sql',
     '/scripts/run.sh', '/deploy/x.sh', '/a/b.bak', '/a/b.dist', '/a/B.SQL', '/a/b.YAML', '/composer.json', '/.env', '/.env.example', '/agent/.env', '/.git/config', '/.gitignore',
-    '/config/firebase.json', '/config.php', '/backups/rmm-state/x', '/tests/x.php', '/vendor/autoload.php', '/vendor/a/b.js', '/src/Mail/SenderAuth.php', '/includes/functions.php',
+    '/config/firebase.json', '/config.php', '/backups/rmm-state/x', '/restore/passphrase', '/restore/backup.tar.gz.enc', '/tests/x.php', '/vendor/autoload.php', '/vendor/a/b.js', '/src/Mail/SenderAuth.php', '/includes/functions.php',
     '/odoo_addons/x/a.py', '/mcp_server/index.php', '/setup/setup_functions.php', '/plugins/x/a.php', '/plugins/x/readme.md', '/css/app.md',
     // served
     '/index.php', '/login.php', '/agent/index.php', '/agent/includes/x.php', '/css/app.css', '/js/a.js', '/fonts/a.woff2', '/plugins/DataTables/a.js', '/img/logo.png', '/robots.txt',
