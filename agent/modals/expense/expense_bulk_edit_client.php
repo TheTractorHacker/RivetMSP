@@ -33,6 +33,7 @@ ob_start();
                     <span class="input-group-text"><i class="fa fa-fw fa-user"></i></span>
                 </div>
                 <select class="form-control select2" name="bulk_client_id">
+                    <option value="">- Choose a client -</option>
                     <option value="0">- No Client -</option>
                     <?php
 

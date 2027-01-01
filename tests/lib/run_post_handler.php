@@ -18,6 +18,7 @@ $GLOBALS['mysqli'] = $mysqli;
 $config_app_name = 'Test'; $config_base_url = 'localhost'; $config_timezone = 'UTC';
 $currency_format = numfmt_create('en_US', NumberFormatter::CURRENCY); $session_company_currency = 'USD';   // what load_company_settings.php provides (handlers that format money need them)
 require $root . '/functions.php';
+foreach ((array) ($in['globals'] ?? []) as $k => $v) { $GLOBALS[$k] = $v; }   // settings variables a handler reads (load_global_settings.php is not run here)
 $uid = (int) $in['user_id'];
 $u = $mysqli->query("SELECT u.user_name, u.user_role_id, r.role_is_admin FROM users u JOIN user_roles r ON r.role_id = u.user_role_id WHERE u.user_id = $uid")->fetch_assoc();
 $session_user_id = $uid; $session_name = $u['user_name']; $session_user_role = (int) $u['user_role_id']; $session_is_admin = (int) $u['role_is_admin'] === 1;

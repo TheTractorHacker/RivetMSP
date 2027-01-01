@@ -30,6 +30,7 @@ ob_start();
                     <span class="input-group-text"><i class="fa fa-fw fa-user-check"></i></span>
                 </div>
                 <select class="form-control select2" name="assign_to">
+                    <option value="">- Choose an agent -</option>
                     <option value="0">Not Assigned</option>
                     <?php
                     $sql_users_select = mysqli_query($mysqli, "SELECT user_id, user_name FROM users

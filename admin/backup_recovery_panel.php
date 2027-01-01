@@ -8,6 +8,7 @@ if (!isset($mysqli, $backup_dir)) { http_response_code(404); exit; }   // only e
 
 use RivetMSP\Recovery\BackupStatus;
 use RivetMSP\Recovery\DrillVerifier;
+use RivetMSP\Recovery\OffsiteStatus;
 use RivetMSP\Recovery\RecoverySettings;
 use RivetMSP\Recovery\RestoreDrill;
 use RivetMSP\Recovery\SyncWatch;
@@ -15,6 +16,7 @@ use RivetMSP\Recovery\WatchOverrides;
 
 $rec_ready = RecoverySettings::ready($mysqli);
 $rec_last_run = $rec_ready ? BackupStatus::last($mysqli) : null;
+$rec_offsite_failure = $rec_ready ? OffsiteStatus::lastFailure($mysqli) : null;
 $rec_age = BackupStatus::newestGoodAge($mysqli, $backup_dir);
 $rec_stale_h = max(1, RecoverySettings::int($mysqli, 'backup_stale_hours'));
 $rec_state = BackupStatus::staleState($rec_age, $rec_stale_h);
@@ -61,14 +63,7 @@ $rec_ago = function (?int $sec): string {
             <div class="col-md-4 mb-2">
                 <div class="text-muted" style="font-size:11px;text-transform:uppercase;letter-spacing:.5px;">Last backup run</div>
                 <div class="fw-bold mt-1">
-                    <?php if ($rec_last_run): ?>
-                        <span class="badge text-bg-<?= $rec_last_run['run_ok'] ? 'success' : 'danger' ?>"><?= $rec_last_run['run_ok'] ? 'OK' : 'Failed' ?></span>
-                        <?= nullable_htmlentities($rec_ago((int) $rec_last_run['age_seconds'])) ?>
-                        <small class="text-muted d-block"><?= nullable_htmlentities($rec_last_run['run_kind']) ?><?= $rec_last_run['run_size'] ? ', ' . round($rec_last_run['run_size'] / 1048576, 1) . ' MB' : '' ?><?= $rec_last_run['run_offsite_result'] ? ', off-site: ' . nullable_htmlentities($rec_last_run['run_offsite_result']) : '' ?></small>
-                        <?php if (!$rec_last_run['run_ok'] && $rec_last_run['run_error']): ?><small class="text-danger d-block"><?= nullable_htmlentities($rec_last_run['run_error']) ?></small><?php endif; ?>
-                    <?php else: ?>
-                        <span class="text-muted">none recorded yet</span>
-                    <?php endif; ?>
+                    <?php require __DIR__ . '/backup_last_run.php'; ?>
                 </div>
             </div>
             <div class="col-md-4 mb-2">

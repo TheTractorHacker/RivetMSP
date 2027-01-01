@@ -1417,13 +1417,17 @@ if (isset($_POST['bulk_edit_invoice_category'])) {
 
     enforceUserPermission('module_sales', 2);
 
-    $category_id = intval($_POST['bulk_category_id']);
+    $category_id = intval($_POST['bulk_category_id'] ?? 0);
+    bulkCategory($category_id, 'Income');
 
     // Get Category name for logging and Notification
     $category_name = sanitizeInput(getFieldById('categories', $category_id, 'category_name'));
 
     // Assign Income category to Selected Invoices
     if (isset($_POST['invoice_ids'])) {
+
+        bulkRecords('invoice_ids', 'invoices', 'invoice_id', 'invoice_client_id');
+        bulkBegin();
 
         // Get Selected Count
         $count = count($_POST['invoice_ids']);
@@ -1443,11 +1447,13 @@ if (isset($_POST['bulk_edit_invoice_category'])) {
 
             mysqli_query($mysqli,"UPDATE invoices SET invoice_category_id = $category_id WHERE invoice_id = $invoice_id");
 
-            logAction("Invoice", "Edit", "$session_name assigned Invoice $invoice_prefix$invoice_number to category $category_name", $client_id, $invoice_id);
+            bulkAfter(fn() => logAction("Invoice", "Edit", "$session_name assigned Invoice $invoice_prefix$invoice_number to category $category_name", $client_id, $invoice_id));
 
         } // End Assign Loop
 
-        logAction("Invoice", "Bulk Edit", "$session_name assigned $count invoices to category $category_name");
+        bulkAfter(fn() => logAction("Invoice", "Bulk Edit", "$session_name assigned $count invoices to category $category_name"));
+
+        bulkCommit();
 
         flash_alert("Assigned income category <strong>$category_name</strong> to <strong>$count</strong> invoice(s)");
     }

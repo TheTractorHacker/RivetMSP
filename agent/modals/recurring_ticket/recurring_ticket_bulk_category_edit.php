@@ -30,6 +30,7 @@ ob_start();
                     <span class="input-group-text"><i class="fa fa-fw fa-layer-group"></i></span>
                 </div>
                 <select class="form-control select2" name="bulk_category">
+                    <option value="">- Choose a category -</option>
                     <option value="0">- Uncategorized -</option>
                     <?php echo ticketCategoryOptions($mysqli); ?>
                 </select>

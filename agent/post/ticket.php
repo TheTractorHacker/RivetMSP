@@ -1544,19 +1544,28 @@ if (isset($_POST['bulk_assign_ticket'])) {
     enforceUserPermission('module_support', 2);
 
     // POST variables
-    $assign_to = intval($_POST['assign_to']);
+    // "0" is the explicit "Not Assigned" choice; blank is refused
+    $assign_to = bulkNumber('assign_to', 'Choose an agent. Nothing was changed.');
+    if ($assign_to && !staffUserIdOrZero($mysqli, $assign_to)) {
+        bulkRefuse('Choose an agent. Nothing was changed.');
+    }
 
-    // RT1121-R6: counts only the tickets that were actually assigned (restricted-client tickets are skipped, not reported as assigned)
+    // RT1121-R6: counts only the tickets that were actually assigned
     $ticket_count = 0;
-    $skipped_count = 0;
     $agent_name = '';
     $agent_email = '';
     $tickets_assigned_body = '';
     $assigned_ids = [];          // R7: only the tickets actually assigned (for the notification / mail)
-    $notify_client_id = null;    // R7: client of the assigned tickets; 0 when they span clients (a skipped ticket's client must not label the notification)
+    $notify_client_id = null;    // R7: client of the assigned tickets; 0 when they span clients (never a client whose ticket was not assigned)
 
     // Assign Tech to Selected Tickets
     if (!empty($_POST['ticket_ids'])) {
+
+        $records = bulkRecords('ticket_ids', 'tickets', 'ticket_id', 'ticket_client_id', true);
+        // a technician restricted to other clients is not assigned this client's tickets
+        bulkRequireAll($records, static fn (array $r): bool => !$assign_to || staffMayWorkClient($mysqli, $assign_to, (int) $r['ticket_client_id']),
+            static fn (array $r): string => $r['ticket_prefix'] . $r['ticket_number'], 'The chosen agent has no access to the client of these');
+        bulkBegin();
         foreach ($_POST['ticket_ids'] as $ticket_id) {
             $ticket_id = intval($ticket_id);
 
@@ -1578,11 +1587,6 @@ if (isset($_POST['bulk_assign_ticket'])) {
                 enforceClientAccess();
             }
 
-            if ($assign_to > 0 && !staffMayWorkClient($mysqli, $assign_to, $client_id)) {
-                $skipped_count++;   // round 5: a technician restricted to other clients is not assigned this client's ticket
-                continue;
-            }
-
             if ($ticket_status == 1 && $assign_to !== 0) {   // bulk handler: the variable is $assign_to (an unassign keeps a New ticket New)
                 $ticket_status = 2;
             }
@@ -1599,11 +1603,6 @@ if (isset($_POST['bulk_assign_ticket'])) {
                 $agent_name = sanitizeInput($agent_details['user_name']);
                 $agent_email = sanitizeInput($agent_details['user_email']);
                 $ticket_reply = "Ticket re-assigned to $agent_name.";
-
-                if (!$agent_name) {
-                    flash_alert("Invalid agent!", 'error');
-                    redirect();
-                }
             }
 
             // Update ticket & insert reply
@@ -1611,9 +1610,9 @@ if (isset($_POST['bulk_assign_ticket'])) {
 
             mysqli_query($mysqli, "INSERT INTO ticket_replies SET ticket_reply = '$ticket_reply', ticket_reply_type = 'Internal', ticket_reply_time_worked = '00:01:00', ticket_reply_by = $session_user_id, ticket_reply_ticket_id = $ticket_id");
 
-            logAction("Ticket", "Edit", "$session_name reassigned ticket $ticket_prefix$ticket_number to $agent_name", $client_id, $ticket_id);
+            bulkAfter(fn() => logAction("Ticket", "Edit", "$session_name reassigned ticket $ticket_prefix$ticket_number to $agent_name", $client_id, $ticket_id));
 
-            customAction('ticket_assign', $ticket_id);
+            bulkAfter(fn() => customAction('ticket_assign', $ticket_id));
 
             $tickets_assigned_body .= "$ticket_prefix$ticket_number - $ticket_subject<br>";
             $ticket_count++;
@@ -1625,7 +1624,7 @@ if (isset($_POST['bulk_assign_ticket'])) {
         if ($ticket_count > 0 && $session_user_id != $assign_to && $assign_to != 0) {
 
             // App Notification
-            notifyUser($assign_to, 'Ticket', "$ticket_count Tickets have been assigned to you by $session_name", "tickets.php?status=Open&assigned=$assign_to", intval($notify_client_id));
+            bulkAfter(fn() => notifyUser($assign_to, 'Ticket', "$ticket_count Tickets have been assigned to you by $session_name", "tickets.php?status=Open&assigned=$assign_to", intval($notify_client_id)));
 
             // Agent Email Notification
             if (!empty($config_smtp_host) || !empty($config_smtp_provider)) {
@@ -1654,12 +1653,10 @@ if (isset($_POST['bulk_assign_ticket'])) {
                 addToMailQueue($data);
             }
         }
-    }
 
-    if ($ticket_count === 0) {
-        flash_alert($skipped_count > 0 ? 'That technician is restricted to other clients; no tickets were assigned.' : 'No tickets were assigned.', 'error');
-    } else {
-        flash_alert("You assigned <b>$ticket_count</b> Tickets to <b>$agent_name</b>" . ($skipped_count > 0 ? " ($skipped_count skipped: technician restricted to other clients)" : ''), $skipped_count > 0 ? 'warning' : 'success');
+        bulkCommit();
+
+        flash_alert("You assigned <b>$ticket_count</b> Tickets to <b>$agent_name</b>");
     }
 
     redirect();
@@ -1673,10 +1670,16 @@ if (isset($_POST['bulk_edit_ticket_priority'])) {
     enforceUserPermission('module_support', 2);
 
     // POST variables
-    $priority = sanitizeInput($_POST['bulk_priority']);
+    $priority = sanitizeInput($_POST['bulk_priority'] ?? '');
+    if (!in_array($priority, ['Low', 'Medium', 'High'], true)) {
+        bulkRefuse('No priority entered. Nothing was changed.');
+    }
 
     // Assign Tech to Selected Tickets
     if (isset($_POST['ticket_ids'])) {
+
+        bulkRecords('ticket_ids', 'tickets', 'ticket_id', 'ticket_client_id', true);
+        bulkBegin();
 
         // Get a Ticket Count
         $ticket_count = count($_POST['ticket_ids']);
@@ -1703,14 +1706,16 @@ if (isset($_POST['bulk_edit_ticket_priority'])) {
 
             recalculateTicketSla($mysqli, $ticket_id);
 
-            mysqli_query($mysqli, "INSERT INTO ticket_replies SET ticket_reply = '$session_name updated the priority from $current_ticket_priority to $priority', ticket_reply_type = 'System', ticket_reply_time_worked = '00:01:00', ticket_reply_by = $session_user_id, ticket_reply_ticket_id = $ticket_id");
+            mysqli_query($mysqli, "INSERT INTO ticket_replies SET ticket_reply = '$session_name updated the priority from $original_ticket_priority to $priority', ticket_reply_type = 'System', ticket_reply_time_worked = '00:01:00', ticket_reply_by = $session_user_id, ticket_reply_ticket_id = $ticket_id");
 
-            logAction("Ticket", "Edit", "$session_name updated the priority on ticket $ticket_prefix$ticket_number - $ticket_subject from $original_ticket_priority to $priority", $client_id, $ticket_id);
+            bulkAfter(fn() => logAction("Ticket", "Edit", "$session_name updated the priority on ticket $ticket_prefix$ticket_number - $ticket_subject from $original_ticket_priority to $priority", $client_id, $ticket_id));
 
-            customAction('ticket_update', $ticket_id);
+            bulkAfter(fn() => customAction('ticket_update', $ticket_id));
         } // End For Each Ticket ID Loop
 
-        logAction("Ticket", " Bulk Edit", "$session_name updated the priority on $ticket_count");
+        bulkAfter(fn() => logAction("Ticket", " Bulk Edit", "$session_name updated the priority on $ticket_count"));
+
+        bulkCommit();
 
         flash_alert("You updated the priority for <strong>$ticket_count</strong> Tickets to <strong>$priority</strong>");
     }
@@ -1726,7 +1731,11 @@ if (isset($_POST['bulk_edit_ticket_category'])) {
     enforceUserPermission('module_support', 2);
 
     // POST variables
-    $category_id = intval($_POST['bulk_category']);
+    // "0" is the explicit "Uncategorized" choice; blank is refused
+    $category_id = bulkNumber('bulk_category', 'No category entered. Nothing was changed.');
+    if ($category_id) {
+        bulkCategory($category_id, 'Ticket');
+    }
 
     // Category is the source of truth for delivery method when it maps to one;
     // same category for every ticket in this batch, so derive it once.
@@ -1737,6 +1746,9 @@ if (isset($_POST['bulk_edit_ticket_category'])) {
 
     // Assign Tech to Selected Tickets
     if (isset($_POST['ticket_ids'])) {
+
+        bulkRecords('ticket_ids', 'tickets', 'ticket_id', 'ticket_client_id', true);
+        bulkBegin();
 
         // Get a Ticket Count
         $ticket_count = count($_POST['ticket_ids']);
@@ -1776,14 +1788,16 @@ if (isset($_POST['bulk_edit_ticket_category'])) {
                 $kept_override_count++;
             }
 
-            logAction("Ticket", "Edit", "$session_name updated the category on ticket $ticket_prefix$ticket_number - $ticket_subject from $previous_category_name to $category_name", $client_id, $ticket_id);
+            bulkAfter(fn() => logAction("Ticket", "Edit", "$session_name updated the category on ticket $ticket_prefix$ticket_number - $ticket_subject from $previous_ticket_category_name to $category_name", $client_id, $ticket_id));
 
-            customAction('ticket_update', $ticket_id);
+            bulkAfter(fn() => customAction('ticket_update', $ticket_id));
         } // End For Each Ticket ID Loop
 
-        logAction("Ticket", " Bulk Edit", "$session_name updated the category to $category_name on $ticket_count");
+        bulkAfter(fn() => logAction("Ticket", " Bulk Edit", "$session_name updated the category to $category_name on $ticket_count"));
 
         $kept_override_notice = $kept_override_count > 0 ? " ($kept_override_count kept their existing, explicitly overridden billable setting)" : '';
+        bulkCommit();
+
         flash_alert("Category set to $category_name for <strong>$ticket_count</strong> Tickets" . nullable_htmlentities($kept_override_notice));
     }
 
@@ -1797,29 +1811,26 @@ if (isset($_POST['bulk_merge_tickets'])) {
 
     enforceUserPermission('module_support', 2);
 
-    $merge_into_ticket_id = intval($_POST['merge_into_ticket_id']); // Parent ticket id
+    $merge_into_ticket_id = intval($_POST['merge_into_ticket_id'] ?? 0); // Parent ticket id
     $merge_comment = sanitizeInput($_POST['merge_comment']); // Merge comment
     $ticket_reply_type = 'System'; // Default all auto-generated merge notes to System
 
     // NEW PARENT ticket details
     // Get merge into ticket id (as it may differ from the number)
-    $sql = mysqli_query($mysqli, "SELECT ticket_id, ticket_number, ticket_client_id FROM tickets WHERE ticket_id = $merge_into_ticket_id");
-    if (mysqli_num_rows($sql) == 0) {
-        flash_alert("Cannot merge into that ticket.", 'error');
-        redirect();
+    // The same tickets the dialog offers: open, not archived, and of a client the user may see
+    $merge_row = bulkRow("SELECT ticket_id, ticket_number, ticket_client_id FROM tickets WHERE ticket_id = $merge_into_ticket_id AND ticket_closed_at IS NULL AND ticket_archived_at IS NULL");
+    if (!$merge_row || ((int) $merge_row['ticket_client_id'] && !userMayAccessClient((int) $merge_row['ticket_client_id']))) {
+        bulkRefuse('Choose a ticket. Nothing was changed.');
     }
-    $merge_row = mysqli_fetch_assoc($sql);
     $merge_into_ticket_number = intval($merge_row['ticket_number']); // Parent ticket Number
 
-    // Confirm access to the destination ticket's client - the loop below
-    // only checks each source ticket's client.
     $merge_into_client_id = intval($merge_row['ticket_client_id']);
-    if ($merge_into_client_id) {
-        enforceClientAccess($merge_into_client_id);
-    }
 
     // Update & Close the selected tickets
     if (isset($_POST['ticket_ids'])) {
+
+        bulkRecords('ticket_ids', 'tickets', 'ticket_id', 'ticket_client_id', true);
+        bulkBegin();
 
         $ticket_count = count($_POST['ticket_ids']); // Get a ticket count
         $skipped_merge_count = 0;
@@ -1870,15 +1881,17 @@ if (isset($_POST['bulk_merge_tickets'])) {
                     mysqli_query($mysqli, "INSERT INTO ticket_replies SET ticket_reply = 'Ticket $ticket_prefix$ticket_number was bulk merged into this ticket with comment: $merge_comment.<br><br><b>$ticket_subject</b><br>$ticket_details', ticket_reply_time_worked = '00:01:00', ticket_reply_type = 'System', ticket_reply_by = $session_user_id, ticket_reply_ticket_id = $merge_into_ticket_id");
                 }
 
-                logAction("Ticket", "Merged", "$session_name Merged ticket $ticket_prefix$ticket_number into $ticket_prefix$merge_into_ticket_number", $client_id, $ticket_id);
+                bulkAfter(fn() => logAction("Ticket", "Merged", "$session_name Merged ticket $ticket_prefix$ticket_number into $ticket_prefix$merge_into_ticket_number", $client_id, $ticket_id));
 
                 // Custom action/notif handler
-                customAction('ticket_merge', $ticket_id);
+                bulkAfter(fn() => customAction('ticket_merge', $ticket_id));
 
             }
         } // End For Each Ticket ID Loop
 
         mysqli_query($mysqli, "UPDATE tickets SET ticket_updated_at = NOW() WHERE ticket_id = $merge_into_ticket_id");
+
+        bulkCommit();
 
         $merged_count = $ticket_count - $skipped_merge_count;
         flash_alert("<strong>$merged_count</strong> tickets merged into <strong>$ticket_prefix$merge_into_ticket_number</strong>");
@@ -1915,6 +1928,9 @@ if (isset($_POST['bulk_resolve_tickets'])) {
 
     // Resolve Selected Tickets
     if (isset($_POST['ticket_ids'])) {
+
+        bulkRecords('ticket_ids', 'tickets', 'ticket_id', 'ticket_client_id', true);
+        bulkBegin();
 
         // Intitialze the counts before the loop
         $ticket_count = 0;
@@ -1957,11 +1973,11 @@ if (isset($_POST['bulk_resolve_tickets'])) {
                 mysqli_query($mysqli, "INSERT INTO ticket_replies SET ticket_reply = '$details', ticket_reply_type = '$ticket_reply_type', ticket_reply_time_worked = '$ticket_reply_time_worked', ticket_reply_by = $session_user_id, ticket_reply_ticket_id = $ticket_id, ticket_reply_emailed = " . ($private_note == 0 ? 1 : 0));
                 mysqli_query($mysqli, "INSERT INTO ticket_replies SET ticket_reply = 'Ticket closed.', ticket_reply_type = 'System', ticket_reply_time_worked = '00:01:00', ticket_reply_by = $session_user_id, ticket_reply_ticket_id = $ticket_id");
 
-                logAction("Ticket", "Resolve", "$session_name resolved $ticket_prefix$ticket_number - $ticket_subject", $client_id, $ticket_id);
-                logAction("Ticket", "Closed", "$session_name closed $ticket_prefix$ticket_number via bulk resolve", $client_id, $ticket_id);
+                bulkAfter(fn() => logAction("Ticket", "Resolve", "$session_name resolved $ticket_prefix$ticket_number - $ticket_subject", $client_id, $ticket_id));
+                bulkAfter(fn() => logAction("Ticket", "Closed", "$session_name closed $ticket_prefix$ticket_number via bulk resolve", $client_id, $ticket_id));
 
-                customAction('ticket_resolve', $ticket_id);
-                customAction('ticket_close', $ticket_id);
+                bulkAfter(fn() => customAction('ticket_resolve', $ticket_id));
+                bulkAfter(fn() => customAction('ticket_close', $ticket_id));
 
                 // Client notification email
                 if ((!empty($config_smtp_host) || !empty($config_smtp_provider)) && $config_ticket_client_general_notifications == 1 && $private_note == 0) {
@@ -2046,6 +2062,8 @@ if (isset($_POST['bulk_resolve_tickets'])) {
                  $skipped_count++;
             } // End Task Check
         } // End Loop
+
+        bulkCommit();
     } // End Array Empty Check
 
     flash_alert("Resolved <strong>$ticket_count</strong> Tickets");
@@ -2066,7 +2084,14 @@ if (isset($_POST['bulk_ticket_reply'])) {
 
     // POST variables
     $ticket_reply = mysqli_escape_string($mysqli, $_POST['bulk_reply_details']);
-    $ticket_status = intval($_POST['bulk_status']);
+    if (bulkTextIsBlank($_POST['bulk_reply_details'] ?? '')) {
+        bulkRefuse('Enter a message. Nothing was sent.');
+    }
+    // The statuses the dialog offers: active ones, apart from the system-managed New and Closed
+    $ticket_status = intval($_POST['bulk_status'] ?? 0);
+    if (!bulkRow("SELECT ticket_status_id FROM ticket_statuses WHERE ticket_status_id = $ticket_status AND ticket_status_id NOT IN (1, 5) AND ticket_status_active = 1")) {
+        bulkRefuse('Choose a status. Nothing was sent.');
+    }
     // MSP-DS-65: strict H:MM:SS, 0-838 hours, never negative
     $ticket_reply_time_worked = parseTimeWorked($_POST['time'] ?? '');
     if ($ticket_reply_time_worked === null) {
@@ -2082,6 +2107,9 @@ if (isset($_POST['bulk_ticket_reply'])) {
 
     // Loop Through Tickets and Add Reply along with Email notifications
     if (isset($_POST['ticket_ids'])) {
+
+        bulkRecords('ticket_ids', 'tickets', 'ticket_id', 'ticket_client_id', true);
+        bulkBegin();
 
         // Get a Ticket Count
         $ticket_count = count($_POST['ticket_ids']);
@@ -2129,13 +2157,13 @@ if (isset($_POST['bulk_ticket_reply'])) {
             // Update Ticket Status
             mysqli_query($mysqli, "UPDATE tickets SET ticket_status = '$ticket_status' WHERE ticket_id = $ticket_id");
 
-            logAction("Ticket", "Reply", "$session_name replied to ticket $ticket_prefix$ticket_number - $ticket_subject and was a $ticket_reply_type reply", $client_id, $ticket_id);
+            bulkAfter(fn() => logAction("Ticket", "Reply", "$session_name replied to ticket $ticket_prefix$ticket_number - $ticket_subject and was a $ticket_reply_type reply", $client_id, $ticket_id));
 
             // Custom action/notif handler
             if ($ticket_reply_type == 'Internal') {
-                customAction('ticket_reply_agent_internal', $ticket_id);
+                bulkAfter(fn() => customAction('ticket_reply_agent_internal', $ticket_id));
             } else {
-                customAction('reply_reply_agent_public', $ticket_id);
+                bulkAfter(fn() => customAction('reply_reply_agent_public', $ticket_id));
             }
 
             // Resolve the ticket, if set
@@ -2143,11 +2171,11 @@ if (isset($_POST['bulk_ticket_reply'])) {
                 mysqli_query($mysqli, "UPDATE tickets SET ticket_status = 5, ticket_resolved_at = NOW(), ticket_closed_at = NOW(), ticket_closed_by = $session_user_id WHERE ticket_id = $ticket_id");
                 mysqli_query($mysqli, "INSERT INTO ticket_replies SET ticket_reply = 'Ticket closed.', ticket_reply_type = 'System', ticket_reply_time_worked = '00:01:00', ticket_reply_by = $session_user_id, ticket_reply_ticket_id = $ticket_id");
 
-                logAction("Ticket", "Resolved", "$session_name resolved Ticket $ticket_prefix$ticket_number", $client_id, $ticket_id);
-                logAction("Ticket", "Closed", "$session_name closed Ticket $ticket_prefix$ticket_number via resolve", $client_id, $ticket_id);
+                bulkAfter(fn() => logAction("Ticket", "Resolved", "$session_name resolved Ticket $ticket_prefix$ticket_number", $client_id, $ticket_id));
+                bulkAfter(fn() => logAction("Ticket", "Closed", "$session_name closed Ticket $ticket_prefix$ticket_number via resolve", $client_id, $ticket_id));
 
-                customAction('ticket_resolve', $ticket_id);
-                customAction('ticket_close', $ticket_id);
+                bulkAfter(fn() => customAction('ticket_resolve', $ticket_id));
+                bulkAfter(fn() => customAction('ticket_close', $ticket_id));
             }
 
             // Get Contact Details
@@ -2236,19 +2264,20 @@ if (isset($_POST['bulk_ticket_reply'])) {
             // Notification for assigned ticket user
             if ($session_user_id != $ticket_assigned_to && $ticket_assigned_to != 0) {
 
-                notifyUser($ticket_assigned_to, 'Ticket', "$session_name updated Ticket $ticket_prefix$ticket_number - Subject: $ticket_subject that is assigned to you", "/agent/ticket.php?ticket_id=$ticket_id$client_uri", $client_id, $ticket_id, false);
+                bulkAfter(fn() => notifyUser($ticket_assigned_to, 'Ticket', "$session_name updated Ticket $ticket_prefix$ticket_number - Subject: $ticket_subject that is assigned to you", "/agent/ticket.php?ticket_id=$ticket_id$client_uri", $client_id, $ticket_id, false));
             }
 
             // Notification for user that opened the ticket
             if ($session_user_id != $ticket_created_by && $ticket_created_by != 0) {
 
-                notifyUser($ticket_created_by, 'Ticket', "$session_name updated Ticket $ticket_prefix$ticket_number - Subject: $ticket_subject that you opened", "/agent/ticket.php?ticket_id=$ticket_id$client_uri", $client_id, $ticket_id, false);
+                bulkAfter(fn() => notifyUser($ticket_created_by, 'Ticket', "$session_name updated Ticket $ticket_prefix$ticket_number - Subject: $ticket_subject that you opened", "/agent/ticket.php?ticket_id=$ticket_id$client_uri", $client_id, $ticket_id, false));
             }
         } // End Ticket Lopp
 
-    }
+        bulkCommit();
 
-    flash_alert("Updated <strong>$ticket_count</strong> tickets");
+        flash_alert("Updated <strong>$ticket_count</strong> tickets");
+    }
 
     redirect();
 
@@ -2263,7 +2292,11 @@ if (isset($_POST['bulk_add_ticket_project'])) {
     enforceUserPermission('module_support', 2);
 
     // POST variables
-    $project_id = intval($_POST['project_id']);
+    // "0" is the explicit "No Project" choice; blank is refused
+    $project_id = bulkNumber('project_id', 'Choose a project. Nothing was changed.');
+    if ($project_id && !bulkRow("SELECT project_id FROM projects WHERE project_id = $project_id AND project_completed_at IS NULL AND project_archived_at IS NULL")) {
+        bulkRefuse('Choose a project. Nothing was changed.');
+    }
 
     // Get Project Name
     $sql = mysqli_query($mysqli, "SELECT project_name FROM projects WHERE project_id = $project_id");
@@ -2272,6 +2305,12 @@ if (isset($_POST['bulk_add_ticket_project'])) {
 
     // Assign Project to Selected Tickets
     if (isset($_POST['ticket_ids'])) {
+
+        $records = bulkRecords('ticket_ids', 'tickets', 'ticket_id', 'ticket_client_id', true);
+        // The project must belong to every ticket's client (or be a shared project, MSP-DS-11)
+        bulkRequireAll($records, static fn (array $r): bool => childBelongsToClient($mysqli, 'project', $project_id, (int) $r['ticket_client_id']),
+            static fn (array $r): string => $r['ticket_prefix'] . $r['ticket_number'], 'These belong to another client than the chosen project');
+        bulkBegin();
 
         // Get a Ticket Count
         $ticket_count = count($_POST['ticket_ids']);
@@ -2293,16 +2332,15 @@ if (isset($_POST['bulk_add_ticket_project'])) {
                 enforceClientAccess();
             }
 
-            // The project must belong to this ticket's client (or be a shared project, MSP-DS-11)
-            assertSameClient('project', $project_id, $client_id);
-
             // Update ticket & insert reply
             mysqli_query($mysqli, "UPDATE tickets SET ticket_project_id = $project_id WHERE ticket_id = $ticket_id");
 
-            logAction("Ticket", "Reply", "$session_name added ticket $ticket_prefix$ticket_number - $ticket_subject to project $project_name", $client_id, $ticket_id);
+            bulkAfter(fn() => logAction("Ticket", "Reply", "$session_name added ticket $ticket_prefix$ticket_number - $ticket_subject to project $project_name", $client_id, $ticket_id));
 
 
         } // End For Each Ticket ID Loop
+
+        bulkCommit();
 
         flash_alert("<strong>$ticket_count</strong> Tickets added to Project <strong>$project_name</strong>");
 
@@ -2335,6 +2373,8 @@ if (isset($_POST['bulk_add_asset_ticket'])) {
     $delivery_method = getTicketDeliveryMethodForCategory($mysqli, $category_id);
     $delivery_method_sql = $delivery_method !== null ? "'" . mysqli_real_escape_string($mysqli, $delivery_method) . "'" : 'NULL';
 
+    bulkTicketInput();
+
     // Check to see if adding a ticket by template
     if($ticket_template_id) {
         $sql = mysqli_query($mysqli, "SELECT * FROM ticket_templates WHERE ticket_template_id = $ticket_template_id");
@@ -2351,8 +2391,20 @@ if (isset($_POST['bulk_add_asset_ticket'])) {
 
     }
 
+    if (trim($subject) === '') {
+        bulkRefuse('Enter a subject. Nothing was created.');
+    }
+
     // Create ticket for each selected asset
     if (isset($_POST['asset_ids'])) {
+
+        $records = bulkRecords('asset_ids', 'assets', 'asset_id', 'asset_client_id', true);
+        foreach ($records as $record) {
+            if (!childBelongsToClient($mysqli, 'project', $project_id, (int) $record['asset_client_id'])) {
+                bulkRefuse('Choose a project. Nothing was created.');
+            }
+        }
+        bulkBegin();
 
         // Get a Asset Count
         $asset_count = count($_POST['asset_ids']);
@@ -2370,8 +2422,6 @@ if (isset($_POST['bulk_add_asset_ticket'])) {
             if ($client_id) {
                 enforceClientAccess();
             }
-
-            assertSameClient('project', $project_id, $client_id);
 
             // RT1121-R6: a technician restricted to other clients is not assigned to this asset's client's ticket
             $assigned_to = ($assigned_to_requested > 0 && staffMayWorkClient($mysqli, $assigned_to_requested, $client_id)) ? $assigned_to_requested : 0;
@@ -2432,10 +2482,12 @@ if (isset($_POST['bulk_add_asset_ticket'])) {
             }
 
             // Custom action/notif handler
-            customAction('ticket_create', $ticket_id);
+            bulkAfter(fn() => customAction('ticket_create', $ticket_id));
         }
 
-        logAction("Ticket", "Bulk Create", "$session_name created $asset_count tickets for $asset_count");
+        bulkAfter(fn() => logAction("Ticket", "Bulk Create", "$session_name created $asset_count tickets for $asset_count"));
+
+        bulkCommit();
 
         flash_alert("You created <b>$asset_count</b> tickets for the selected assets" . (!empty($bulk_left_unassigned) ? " ($bulk_left_unassigned left unassigned: the chosen technician is restricted to other clients)" : ''), !empty($bulk_left_unassigned) ? 'warning' : 'success');
 

@@ -653,11 +653,11 @@ function expenseCascadeToRefunds($mysqli, int $original_id, array $cols): int
 /**
  * R5: set account/vendor/category/client of ONE normal expense and move its refunds with it, in one short transaction: the original is locked first (the same order a
  * refund edit uses: original, then refund), the cascade runs only when refunds are booked, and a lock timeout or deadlock rolls back whole (original and refunds never
- * end up out of step). Returns 'ok', 'skipped' (a refund, or the row is gone) or 'busy' (lock conflict: nothing changed for this row).
+ * end up out of step). With $own_transaction false the caller's transaction is used and a lock conflict is thrown to it. Returns 'ok', 'skipped' (a refund, or the row is gone) or 'busy' (lock conflict: nothing changed for this row).
  *
  * @param array<string,int> $cols
  */
-function expenseUpdateAttributes($mysqli, int $expense_id, array $cols): string
+function expenseUpdateAttributes($mysqli, int $expense_id, array $cols, bool $own_transaction = true): string
 {
     $allowed = ['expense_account_id', 'expense_vendor_id', 'expense_category_id', 'expense_client_id'];
     $set = [];
@@ -670,11 +670,15 @@ function expenseUpdateAttributes($mysqli, int $expense_id, array $cols): string
         return 'skipped';
     }
     try {
-        beginMoneyTransaction($mysqli);
+        if ($own_transaction) {
+            beginMoneyTransaction($mysqli);
+        }
         $r = mysqli_query($mysqli, 'SELECT expense_amount FROM expenses WHERE expense_id = ' . intval($expense_id) . ' FOR UPDATE');
         $row = $r ? mysqli_fetch_assoc($r) : null;
         if (!$row || moneyToCents($row['expense_amount']) < 0) {
-            mysqli_rollback($mysqli);
+            if ($own_transaction) {
+                mysqli_rollback($mysqli);
+            }
 
             return 'skipped';
         }
@@ -682,11 +686,13 @@ function expenseUpdateAttributes($mysqli, int $expense_id, array $cols): string
         if (expenseRefundedSoFar($mysqli, intval($expense_id)) > 0) {
             expenseCascadeToRefunds($mysqli, intval($expense_id), $cols);
         }
-        mysqli_commit($mysqli);
+        if ($own_transaction) {
+            mysqli_commit($mysqli);
+        }
 
         return 'ok';
     } catch (mysqli_sql_exception $e) {
-        if (!in_array((int) $e->getCode(), [1205, 1213], true)) {
+        if (!$own_transaction || !in_array((int) $e->getCode(), [1205, 1213], true)) {
             throw $e;
         }
         try { mysqli_rollback($mysqli); } catch (Throwable $ignored) { }
