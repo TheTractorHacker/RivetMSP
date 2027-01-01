@@ -60,7 +60,7 @@ $expense_categories[] = ['category_id' => 0, 'category_name' => 'Uncategorized']
                 <select class="form-control auto-submit-select" name="year" aria-label="Year">
                     <?php
 
-                    while ($row = mysqli_fetch_assoc($sql_all_years)) {
+                    foreach (reportYearRows($sql_all_years, 'all_years', $year) as $row) {
                         $all_years = intval($row['all_years']);
                         ?>
                         <option <?php if ($year == $all_years) { ?> selected <?php } ?> > <?php echo $all_years; ?></option>

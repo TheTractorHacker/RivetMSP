@@ -32,3 +32,16 @@ if ($report_export_csv) {
 $largest_income_month = 0;
 $largest_invoice_month = 0;
 $recurring_total = 0;
+
+/**
+ * The rows for a report's year box: the years that have data, plus the year being shown. Without it a new year with no data yet
+ * was missing from the box, so the browser showed last year over this year's figures.
+ */
+function reportYearRows($result, string $column, $year): array {
+    $years = [];
+    while ($result && ($row = mysqli_fetch_assoc($result))) { $years[(int) $row[$column]] = true; }
+    unset($years[0]);
+    if (ctype_digit((string) $year) && (int) $year > 0) { $years[(int) $year] = true; }
+    krsort($years);
+    return array_map(static fn (int $y): array => [$column => $y], array_keys($years));
+}

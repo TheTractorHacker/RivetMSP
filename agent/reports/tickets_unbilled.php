@@ -33,7 +33,7 @@ $rows = 0;
             <form class="mb-3">
                 <select class="form-control auto-submit-select" name="year" aria-label="Year">
                     <?php
-                    while ($row = mysqli_fetch_assoc($sql_ticket_years)) {
+                    foreach (reportYearRows($sql_ticket_years, 'ticket_year', $year) as $row) {
                         $ticket_year = intval($row['ticket_year']); ?>
                         <option <?php if ($year == $ticket_year) { ?> selected <?php } ?> > <?php echo $ticket_year; ?></option>
                     <?php } ?>
