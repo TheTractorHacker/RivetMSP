@@ -4,6 +4,7 @@ This file documents all notable changes made to ITFlow.
 
 ## [Unreleased]
 
+- **Phones:** the ticket list starts on the first screen (one card per ticket; saved views, counts and filters sit behind "Filters"), and the contacts list is one card per person instead of a table cut off at the side.
 - **Status pills:** asset status uses the same soft pill as RivetIT, and the record counts on Contacts say what they count.
 - **Account menu:** compact, with the avatar beside the name.
 
