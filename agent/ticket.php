@@ -2004,7 +2004,7 @@ if (isset($_GET['ticket_id'])) {
                             </div>
 
                             <!-- Task name -->
-                            <span class="flex-grow-1" style="font-size:13px;<?= $is_done ? 'text-decoration:line-through;color:#aaa;' : 'color:#333;' ?>"><?= $task_name ?></span>
+                            <span class="flex-grow-1" style="font-size:13px;<?= $is_done ? 'text-decoration:line-through;color:var(--tblr-secondary-color, #667085);' : 'color:var(--tblr-body-color, #333);' ?>"><?= $task_name ?></span>
 
                             <!-- Actions -->
                             <div class="d-flex align-items-center" style="flex-shrink:0;gap:2px;">

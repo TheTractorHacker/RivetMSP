@@ -26,6 +26,7 @@ This file documents all notable changes made to ITFlow.
 - **Ticket timer:** the button says "Start" or "Pause" instead of showing an icon only.
 - **File upload:** file fields are a drop zone that lists the accepted types and the server size limit.
 - **Asset page:** the name and the Edit, New, Link and Manage buttons are in one title card, and the facts are a labelled "Details" list.
+- **Ticket tasks in dark mode:** task names were dark text on a dark card; they follow the theme now.
 
 ## [26.10.56] - 2027-01-01
 
