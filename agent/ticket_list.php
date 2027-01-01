@@ -295,14 +295,14 @@ foreach ($_cat_subs as $_pid => $_subs) {
                                 </td>
 
                                 <!-- Ticket Number -->
-                                <td>
+                                <td class="tk-c-num">
                                     <a href="ticket.php?ticket_id=<?= "$ticket_id$has_client" ?>">
                                         <span class="tk-num"><?php echo "$ticket_prefix$ticket_number"; ?></span>
                                     </a>
                                 </td>
 
                                 <!-- Ticket Subject -->
-                                <td class="ticket-subject-cell">
+                                <td class="ticket-subject-cell tk-col-subject">
                                     <a href="ticket.php?ticket_id=<?= "$ticket_id$has_client" ?>"><?= $ticket_subject ?></a>
                                     <?php if (!empty($row['ticket_merged_into_id'])) { ?>
                                     <small class="text-muted ms-1"><i class="fas fa-code-branch fa-sm"></i> Merged</small>
@@ -340,7 +340,7 @@ foreach ($_cat_subs as $_pid => $_subs) {
                                 </td>
 
                                 <!-- Category pill -->
-                                <td>
+                                <td class="tk-c-cat">
                                     <?php
                                     $cat_color = ($row['category_color'] ?? '') ?: (($_cat_color_by_id[intval($row['ticket_category'] ?? 0)] ?? '') ?: '#6c757d');
                                     $cat_label = $ticket_category_name ?: 'Uncategorized';
@@ -386,7 +386,7 @@ foreach ($_cat_subs as $_pid => $_subs) {
                                 </td>
 
                                 <!-- Ticket Contact -->
-                                <td>
+                                <td class="tk-c-who">
                                     <?php if (!$client_url) { ?>
                                     <a href="tickets.php?client_id=<?php echo $client_id; ?>"><strong><?php echo $client_name; ?></strong></a>
                                     <?php } ?>
@@ -419,7 +419,7 @@ foreach ($_cat_subs as $_pid => $_subs) {
 
 
                                 <!-- Priority -->
-                                <td>
+                                <td class="tk-c-prio">
                                     <?php $_prio_hex = ['danger' => '#d63939', 'warning' => '#f59f00', 'info' => '#2f8fe6'][$ticket_priority_color] ?? '#6c757d'; ?>
                                     <?php if (lookupUserPermission("module_support") >= 2 && empty($ticket_closed_at)) { ?>
                                     <div class="dropdown">
@@ -464,14 +464,14 @@ foreach ($_cat_subs as $_pid => $_subs) {
                                 </td>
 
                                 <!-- CSAT -->
-                                <td class="tk-col-extra">
+                                <td class="tk-col-extra tk-col-csat">
                                     <?php if ($ticket_csat_rating > 0) { ?>
                                         <span class="csat-face-display" title="<?= csatFaceLabel($ticket_csat_rating) ?>"><?= csatFaceEmoji($ticket_csat_rating) ?></span>
                                     <?php } ?>
                                 </td>
 
                                 <!-- Ticket Status -->
-                                <td>
+                                <td class="tk-c-status">
                                     <?php if (lookupUserPermission("module_support") >= 2 && empty($ticket_closed_at)) { ?>
                                     <div class="dropdown">
                                         <span class="badge rounded-pill tkt-pill-badge tk-pill dropdown-toggle"
@@ -498,7 +498,7 @@ foreach ($_cat_subs as $_pid => $_subs) {
                                 </td>
 
                                 <!-- Assigned agent pill -->
-                                <td>
+                                <td class="tk-c-agent">
                                     <?php
                                     $agent_name_raw = $ticket_assigned_to ? $ticket_assigned_user_name : '';
                                     $agent_label = $agent_name_raw ?: 'Unassigned';
@@ -536,12 +536,12 @@ foreach ($_cat_subs as $_pid => $_subs) {
                                 </td>
 
                                 <!-- Tags -->
-                                <td class="tk-col-extra">
+                                <td class="tk-c-tags tk-col-extra">
                                     <?php echo $ticket_tags_display ?: "<span class='text-muted'>-</span>"; ?>
                                 </td>
 
                                 <!-- Ticket Last Response -->
-                                <td class="text-nowrap">
+                                <td class="tk-c-resp text-nowrap">
                                     <div title="<?php echo $ticket_reply_created_at; ?>">
                                         <?php echo $ticket_reply_created_at_time_ago; ?>
                                     </div>
@@ -549,7 +549,7 @@ foreach ($_cat_subs as $_pid => $_subs) {
                                 </td>
 
                                 <!-- Ticket Created At -->
-                                <td class="text-nowrap">
+                                <td class="tk-c-created text-nowrap">
                                     <?php echo $ticket_created_at_time_ago; ?>
                                     <br>
                                     <small class="text-secondary"><?php echo date("$config_date_format $config_time_format", strtotime($ticket_created_at)); ?></small>

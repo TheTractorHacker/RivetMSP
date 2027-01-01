@@ -92,6 +92,8 @@ $num_rows = mysqli_fetch_row(mysqli_query($mysqli, "SELECT FOUND_ROWS()"));
 
 ?>
 
+<link rel="stylesheet" href="/css/itflow_contacts.css">
+
 <div class="card card-dark">
     <div class="card-header py-2">
         <h3 class="card-title mt-2"><i class="fa fa-fw fa-address-book me-2"></i>Contacts</h3>
@@ -296,7 +298,7 @@ $num_rows = mysqli_fetch_row(mysqli_query($mysqli, "SELECT FOUND_ROWS()"));
             <input type="hidden" name="csrf_token" value="<?php echo $_SESSION['csrf_token'] ?>">
 
             <div class="table-responsive">
-                <table class="table border">
+                <table class="table border contacts-table">
                     <thead class="thead-light <?php if (!$num_rows[0]) { echo "d-none"; } ?>">
                     <tr>
                         <td class="bg-light checkbox-column">
@@ -477,7 +479,7 @@ $num_rows = mysqli_fetch_row(mysqli_query($mysqli, "SELECT FOUND_ROWS()"));
                                     <input class="form-check-input bulk-select" type="checkbox" name="contact_ids[]" value="<?php echo $contact_id ?>">
                                 </div>
                             </td>
-                            <td>
+                            <td class="c-name">
                                 <a class="text-dark" href="contact_details.php?client_id=<?php echo $client_id; ?>&contact_id=<?php echo $contact_id; ?>">
                                     <div class="media">
                                         <?php if ($contact_photo) { ?>
@@ -506,16 +508,16 @@ $num_rows = mysqli_fetch_row(mysqli_query($mysqli, "SELECT FOUND_ROWS()"));
                                 </a>
 
                             </td>
-                            <td><?php echo $contact_department; ?></td>
-                            <td><?php echo $contact_info_display; ?></td>
-                            <td><?php echo $location_name_display; ?></td>
-                            <td>
+                            <td class="c-group<?= trim(strip_tags((string) $contact_department)) === '-' ? ' c-empty' : '' ?>"><?php echo $contact_department; ?></td>
+                            <td class="contact-info-cell c-info"><?php echo $contact_info_display; ?></td>
+                            <td class="c-loc<?= trim(strip_tags((string) $location_name_display)) === '-' || trim(strip_tags((string) $location_name_display)) === 'N/A' ? ' c-empty' : '' ?>"><?php echo $location_name_display; ?></td>
+                            <td class="c-rec">
                                 <?php echo "$asset_count_display$credential_count_display$software_count_display$ticket_count_display"; ?>
                             </td>
                             <?php if (!$client_url) { ?>
-                            <td><a href="contacts.php?client_id=<?php echo $client_id; ?>"><?php echo $client_name; ?></a></td>
+                            <td class="c-dept"><a href="contacts.php?client_id=<?php echo $client_id; ?>"><?php echo $client_name; ?></a></td>
                             <?php } ?>
-                            <td>
+                            <td class="c-act">
                                 <div class="dropdown dropleft text-center">
                                     <button class="btn btn-secondary btn-sm" type="button" data-bs-toggle="dropdown" data-boundary="window">
                                         <i class="fas fa-ellipsis-h"></i>

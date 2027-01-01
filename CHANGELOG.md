@@ -15,6 +15,7 @@ This file documents all notable changes made to ITFlow.
 
 - Bulk actions check their target before writing: a blank choice or field, a missing or inaccessible target, or an empty e-mail or reply now changes and sends nothing. Clearing a field takes the new "Clear this field on the selected items" tick.
 - A bulk action is applied to every selected record or to none; if some cannot take the chosen value, nothing changes and the message names them.
+- **Phones:** the ticket list starts on the first screen (one card per ticket; saved views, counts and filters sit behind "Filters"), and the contacts list is one card per person instead of a table cut off at the side.
 
 ## [26.10.56] - 2027-01-01
 
