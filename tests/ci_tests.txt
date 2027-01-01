@@ -19,6 +19,8 @@ tests/msp_backup_offsite_status.php
 tests/msp_cron_no_notice.php
 tests/msp_cron_unifi_auto.php
 tests/msp_drill_definer.php
+tests/msp_outtake_sign_token.php
+tests/msp_restore_dir_not_served.php
 tests/msp_restore_release_guards.php
 tests/msp_install_guard_files.sh
 tests/msp_ds2_114.php
@@ -462,4 +464,8 @@ tests/msp_backup_dump_write_check.php
 tests/msp_config_temp_copies.sh
 tests/msp_rmm_scripts_other_rmm.php
 tests/msp_install_server_checks.sh
+tests/msp_sec_1229_outbound.php
+tests/msp_sec_1229_scope_http.php
+tests/msp_sec_1229_login_key_http.php
+tests/msp_sec_1229_upload_rename_http.php
 tests/msp_guard_files_pinned.sh

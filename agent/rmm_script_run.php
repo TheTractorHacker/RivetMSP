@@ -22,7 +22,8 @@ $run = mysqli_fetch_assoc(mysqli_query($mysqli,
 ));
 if (!$run) { flash_alert('Script run not found', 'danger'); redirect('/agent/rmm_scripts.php?tab=synced'); }
 
-if ($run['asset_client_id']) { enforceClientAccess(intval($run['asset_client_id'])); }
+// client 0 (company asset): closed to client-limited users only (enforceClientAccess() would refuse every non-admin)
+if (intval($run['asset_client_id']) || clientScopeSql('client_id') !== '') { enforceClientAccess(intval($run['asset_client_id'])); }
 
 $badge = ['completed'=>'success','failed'=>'danger','running'=>'warning','pending'=>'secondary'][$run['status']] ?? 'secondary';
 ?>

@@ -114,7 +114,10 @@ $num_rows = mysqli_fetch_row(mysqli_query($mysqli, "SELECT FOUND_ROWS()"));
                                 <option value="">- All Payment Methods -</option>
 
                                 <?php
-                                $sql_payment_methods_filter = mysqli_query($mysqli, "SELECT DISTINCT payment_method FROM payments WHERE payment_method != '' ORDER BY payment_method ASC");
+                                $sql_payment_methods_filter = mysqli_query($mysqli, "SELECT DISTINCT payment_method FROM payments
+                                    LEFT JOIN invoices ON invoice_id = payment_invoice_id
+                                    LEFT JOIN clients ON client_id = invoice_client_id
+                                    WHERE payment_method != '' $access_permission_query ORDER BY payment_method ASC");
                                 while ($row = mysqli_fetch_assoc($sql_payment_methods_filter)) {
                                     $payment_method = nullable_htmlentities($row['payment_method']);
                                 ?>
