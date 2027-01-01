@@ -40,7 +40,7 @@ if ($reports_show_technical) {
             <?php if ($reports_show_financial) { ?>
             <h6 class="text-muted text-uppercase mb-2" style="font-size:.72rem; letter-spacing:.06em;">Financial</h6>
             <div class="row mb-3">
-                <div class="col-6 col-md-4 mb-3">
+                <div class="col-12 col-sm-6 col-xl-4 mb-3">
                     <a href="/agent/reports/income_summary.php" class="text-decoration-none">
                         <div class="small-box text-bg-success bg-gradient mb-0">
                             <div class="inner">
@@ -51,7 +51,7 @@ if ($reports_show_technical) {
                         </div>
                     </a>
                 </div>
-                <div class="col-6 col-md-4 mb-3">
+                <div class="col-12 col-sm-6 col-xl-4 mb-3">
                     <a href="/agent/reports/clients_with_balance.php" class="text-decoration-none">
                         <div class="small-box text-bg-warning bg-gradient mb-0">
                             <div class="inner">
@@ -62,7 +62,7 @@ if ($reports_show_technical) {
                         </div>
                     </a>
                 </div>
-                <div class="col-6 col-md-4 mb-3">
+                <div class="col-12 col-sm-6 col-xl-4 mb-3">
                     <a href="/agent/reports/clients_with_balance.php" class="text-decoration-none">
                         <div class="small-box text-bg-danger bg-gradient mb-0">
                             <div class="inner">
