@@ -4,6 +4,8 @@ This file documents all notable changes made to ITFlow.
 
 ## [Unreleased]
 
+- **Ticket on a phone:** the reply box opens from a "Reply or add a note" button, the contact (with Call and Email) and a link to time, tasks and details are at the top, and the two SLA meters sit side by side.
+
 ### Security
 
 - **The `restore/` folder is no longer served.** The Docker restore flow keeps a backup and its passphrase file there, inside the web root, and the nginx and Apache rules let them be downloaded. Docker: rebuild the image (`docker compose up -d --build`). Installer-made servers: run the server hardening tool again (see docs/UPDATING.md) so the new nginx rules are copied; Update App alone does not do this. If `restore/` held files on a server others could reach, change the backup passphrase and treat that backup as disclosed.
