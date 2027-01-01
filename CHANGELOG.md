@@ -19,6 +19,8 @@ This file documents all notable changes made to ITFlow.
 - **Dark mode:** the text editor now follows the theme instead of staying a white box (same script as RivetIT).
 - **Sign-in page:** buttons and focus rings use the company's accent colour instead of the default teal.
 - **Ticket on a phone:** the reply box opens from a "Reply or add a note" button, the contact (with Call and Email) and a link to time, tasks and details are at the top, and the two SLA meters sit side by side.
+- **Status pills:** asset status uses the same soft pill as RivetIT, and the record counts on Contacts say what they count.
+- **Account menu:** compact, with the avatar beside the name.
 
 ## [26.10.56] - 2027-01-01
 
