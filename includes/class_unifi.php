@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/net_guards.php';
 /*
  * UnifiClient — server-side service for UniFi OS (UOS) Network Controller API calls.
  *
@@ -50,6 +51,7 @@ class UnifiClient {
                 'Accept: application/json',
             ],
         ]);
+        rivetGuardOutboundCurl($ch);
         $raw    = curl_exec($ch);
         $status = curl_getinfo($ch, CURLINFO_HTTP_CODE);
         $err    = curl_error($ch);
@@ -166,6 +168,7 @@ class UnifiCloudClient {
                 'Accept: application/json',
             ],
         ]);
+        rivetGuardOutboundCurl($ch);
         $raw    = curl_exec($ch);
         $status = curl_getinfo($ch, CURLINFO_HTTP_CODE);
         $err    = curl_error($ch);
@@ -271,6 +274,7 @@ class UnifiCloudClient {
                 'Accept: application/json',
             ],
         ]);
+        rivetGuardOutboundCurl($ch);
         $raw    = curl_exec($ch);
         $status = curl_getinfo($ch, CURLINFO_HTTP_CODE);
         $err    = curl_error($ch);

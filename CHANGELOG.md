@@ -5,6 +5,21 @@ This file documents all notable changes made to ITFlow.
 ## [Unreleased]
 - **PHP package source:** `ppa:ondrej/php` is frozen and gets no more PHP security updates. On Ubuntu 24.04 `deploy/install.sh` now adds https://packages.sury.org/php/ instead, through its keyring package (the key it ships is checked; the package itself is trusted over HTTPS); on 26.04 no third-party source is added. Other systems, which are not tested, go on only when PHP 8.5 is already there, with a notice that its updates are yours to look after. A server that still has the PPA is told so by the installer, the Update page and `update_cli.php`, with the commands; nothing is switched automatically. See docs/UPDATING.md, "PHP package source".
 
+### Security
+- **The `restore/` folder is no longer served.** The Docker restore flow keeps a backup and its passphrase file there, inside the web root, and the nginx and Apache rules let them be downloaded. Docker: rebuild the image (`docker compose up -d --build`). Installer-made servers: run the server hardening tool again (see docs/UPDATING.md) so the new nginx rules are copied; Update App alone does not do this. If `restore/` held files on a server others could reach, change the backup passphrase and treat that backup as disclosed.
+- **nesbot/carbon 3.16.1 to 3.17.0** in `plugins/` (GHSA-5cvh-686p-h46c, GHSA-3hfg-7jjg-93f8).
+- **predis/predis 3.8.1 to 3.9.0** (GHSA-76pm-m236-89rf, GHSA-wq5p-q267-q2qv, GHSA-694h-p8j6-pw4j).
+- **API:** read-only roles and read-only API keys no longer receive the outtake form `sign_token`, which opens the signing page; the field is `null` for them.
+- Filter lists and suggestions (industry, referral, payment method, operating system) show a client-limited user only values from their own clients.
+- A shared calendar that holds other clients' events cannot be deleted by a client-limited user.
+- An account with a balance cannot be archived.
+- A required login key that cannot be read no longer accepts an empty key. Staff sign-in is then closed until the key is set
+  again or turned off on the server: `sudo -u www-data php scripts/login_key_off.php`.
+- New `scripts/rename_legacy_uploads.php` gives files uploaded by older releases random names. It only previews unless told to
+  apply, and can undo. Links already sent out to an old name stop working.
+- RMM alerts and script runs of computers with no client are closed to client-limited users.
+- RMM, UniFi, Comet and AI connections check the destination address again at the time of each request.
+
 ## [26.10.55] - 2026-12-23
 
 Database 2.6.137 to 2.6.155: run Update Database. Coming from 26.10.53 or 26.10.54, set a backup passphrase first (Admin > Backup). Read [docs/UPDATING.md](docs/UPDATING.md) before updating.

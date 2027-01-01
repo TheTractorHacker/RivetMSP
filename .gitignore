@@ -1,5 +1,5 @@
 node_modules
-config.php
+/config.php
 config/
 !plugins/vendor/webklex/php-imap/src/config/
 .beta_db_pw
