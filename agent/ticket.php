@@ -1467,9 +1467,9 @@ if (isset($_GET['ticket_id'])) {
                             <span class="mx-1 fw-bold">:</span>
                             <input type="text" inputmode="numeric" maxlength="2" id="seconds" name="seconds" placeholder="00" form="ticketReplyForm" class="form-control form-control-sm text-center" style="max-width:3.5rem;">
                         </div>
-                        <div class="btn-group btn-block mb-3">
-                            <button type="button" class="btn btn-outline-purple" id="startStopTimer" aria-label="Start or stop the ticket timer"><i class="fas fa-play me-1"></i>Start</button>
-                            <button type="button" class="btn btn-outline-purple" id="resetTimer"><i class="fas fa-redo-alt me-1"></i>Reset</button>
+                        <div class="time-entry-actions mb-3">
+                            <button type="button" class="btn btn-primary" id="startStopTimer"><i class="fas fa-play me-1"></i>Start</button>
+                            <button type="button" class="btn btn-outline-secondary" id="resetTimer"><i class="fas fa-redo-alt me-1"></i>Reset</button>
                         </div>
                         <?php if ($lt_reply_rows) { ?>
                         <select class="form-control" name="reply_labor_type_id" id="reply_labor_type_id" form="ticketReplyForm">
