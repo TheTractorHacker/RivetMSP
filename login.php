@@ -459,8 +459,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (isset($_POST['login']) || isset($_
 
             // MSP-DS-120: the login key is checked BEFORE any agent password is verified, so a wrong key looks exactly like an unknown
             // account (same 401) and cannot be used to test passwords.
+            // A required key that cannot be read ('' after a lost key file) matches nothing: fail closed. Way back in: scripts/login_key_off.php
             if ($ut === 1 && $config_login_key_required
-                && (!isset($_GET['key']) || !is_string($_GET['key']) || !hash_equals((string) $config_login_key_secret, $_GET['key']))) {
+                && ((string) $config_login_key_secret === '' || !isset($_GET['key']) || !is_string($_GET['key']) || !hash_equals((string) $config_login_key_secret, $_GET['key']))) {
                 continue;
             }
 
@@ -597,7 +598,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (isset($_POST['login']) || isset($_
                 if ($selectedType === 1) {
 
                     if ($config_login_key_required) {
-                        if (!isset($_GET['key']) || !hash_equals((string) $config_login_key_secret, (string) $_GET['key'])) {
+                        if ((string) $config_login_key_secret === '' || !isset($_GET['key']) || !hash_equals((string) $config_login_key_secret, (string) $_GET['key'])) {
                             redirect();
                         }
                     }

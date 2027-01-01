@@ -120,6 +120,7 @@ function comet_api(string $endpoint, array $extra = []): ?array {
         CURLOPT_TIMEOUT        => 15,
         CURLOPT_CONNECTTIMEOUT => 5,
     ] + comet_tls_options());
+    rivetGuardOutboundCurl($ch);
     $resp     = curl_exec($ch);
     $code     = curl_getinfo($ch, CURLINFO_HTTP_CODE);
     $curl_err = curl_error($ch);
@@ -171,6 +172,7 @@ function comet_start_session(): bool {
         CURLOPT_RETURNTRANSFER => true,
         CURLOPT_TIMEOUT => 10, CURLOPT_CONNECTTIMEOUT => 5,
     ] + comet_tls_options());
+    rivetGuardOutboundCurl($ch);
     $raw      = curl_exec($ch);
     $code     = curl_getinfo($ch, CURLINFO_HTTP_CODE);
     $curl_err = curl_error($ch);

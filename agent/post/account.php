@@ -63,6 +63,17 @@ if (isset($_GET['archive_account'])) {
         redirect();
     }
 
+    // the list offers Archive only at a zero balance; a posted link must be refused too (same sum as agent/accounts.php)
+    $balance_row = mysqli_fetch_row(mysqli_query($mysqli, "SELECT opening_balance
+        + (SELECT IFNULL(SUM(payment_amount), 0) FROM payments WHERE payment_account_id = $account_id)
+        + (SELECT IFNULL(SUM(revenue_amount), 0) FROM revenues WHERE revenue_account_id = $account_id)
+        - (SELECT IFNULL(SUM(expense_amount), 0) FROM expenses WHERE expense_account_id = $account_id)
+        FROM accounts WHERE account_id = $account_id"));
+    if (round(floatval($balance_row[0] ?? 0), 2) != 0) {
+        flash_alert("This account still has a balance and cannot be archived", 'error');
+        redirect();
+    }
+
     mysqli_query($mysqli,"UPDATE accounts SET account_archived_at = NOW() WHERE account_id = $account_id");
 
     logAction("Account", "Archive", "$session_name archived account $account_name");
