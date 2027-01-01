@@ -94,9 +94,18 @@ if ($total_found_rows > 5) {
                     echo "<li class='page-item $prev_class'><a class='page-link' href='?$url_query_strings_page&page=$prev_page'>Prev</a></li>";
                 }
 
+                $last_shown = 0;
                 while ($i < $total_pages) {
                     $i++;
                     if (($i == 1) || (($page <= 3) && ($i <= 6)) || (($i >  $total_pages - 6) && ($page > $total_pages - 3)) || (is_int($i / $pages_split)) || (($page > 3) && ($i >= $page - 2) && ($i <= $page + 3)) || ($i == $total_pages)) {
+                        // A gap of one page shows that page; a longer gap shows "…"
+                        if ($i - $last_shown == 2) {
+                            $hidden_page = $i - 1;
+                            echo "<li class='page-item'><a class='page-link' href='?$url_query_strings_page&page=$hidden_page'>$hidden_page</a></li>";
+                        } elseif ($i - $last_shown > 2) {
+                            echo "<li class='page-item disabled'><span class='page-link'>…</span></li>";
+                        }
+                        $last_shown = $i;
                         if ($page == $i) {
                             $page_class = "active";
                         } else {
