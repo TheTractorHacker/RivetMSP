@@ -1028,15 +1028,15 @@ if (isset($_POST['bulk_edit_client_industry'])) {
 
             mysqli_query($mysqli,"UPDATE clients SET client_type = '$industry' WHERE client_id = $client_id");
 
-            bulkAfter(fn() => logAction("Client", "Edit", "$session_name set Industry to $industry for $client_name", $client_id));
+            bulkAfter(fn() => logAction("Client", "Edit", $industry === '' ? "$session_name cleared the Industry for $client_name" : "$session_name set Industry to $industry for $client_name", $client_id));
 
         }
 
-        bulkAfter(fn() => logAction("Client", "Bulk Edit", "$session_name set the department $industry for $count client(s)", $client_id));
+        bulkAfter(fn() => logAction("Client", "Bulk Edit", $industry === '' ? "$session_name cleared the industry for $count client(s)" : "$session_name set the department $industry for $count client(s)", $client_id));
 
         bulkCommit();
 
-        flash_alert("Set the Industry to <strong>$industry</strong> for <strong>$count</strong> clients");
+        flash_alert($industry === '' ? "Cleared the industry for <strong>$count</strong> clients" : "Set the Industry to <strong>$industry</strong> for <strong>$count</strong> clients");
     }
 
     redirect();
@@ -1075,15 +1075,15 @@ if (isset($_POST['bulk_edit_client_referral'])) {
 
             mysqli_query($mysqli,"UPDATE clients SET client_referral = '$referral' WHERE client_id = $client_id");
 
-            bulkAfter(fn() => logAction("Client", "Edit", "$session_name set Referral to $referral for $client_name", $client_id));
+            bulkAfter(fn() => logAction("Client", "Edit", $referral === '' ? "$session_name cleared the Referral for $client_name" : "$session_name set Referral to $referral for $client_name", $client_id));
 
         }
 
-        bulkAfter(fn() => logAction("Client", "Bulk Edit", "$session_name set the referral $referral for $count client(s)", $client_id));
+        bulkAfter(fn() => logAction("Client", "Bulk Edit", $referral === '' ? "$session_name cleared the referral for $count client(s)" : "$session_name set the referral $referral for $count client(s)", $client_id));
 
         bulkCommit();
 
-        flash_alert("Set the Referral to <strong>$referral</strong> for <strong>$count</strong> clients");
+        flash_alert($referral === '' ? "Cleared the referral for <strong>$count</strong> clients" : "Set the Referral to <strong>$referral</strong> for <strong>$count</strong> clients");
     }
 
     redirect();
@@ -1217,11 +1217,11 @@ if (isset($_POST['bulk_assign_client_tags'])) {
 
         }
 
-        bulkAfter(fn() => logAction("Client", "Bulk Edit", "$session_name added tags for $count clients", $client_id));
+        bulkAfter(fn() => logAction("Client", "Bulk Edit", !$tags ? "$session_name cleared the tags for $count clients" : "$session_name added tags for $count clients", $client_id));
 
         bulkCommit();
 
-        flash_alert("Assigned tags for <strong>$count</strong> clients");
+        flash_alert(!$tags ? "Cleared the tags for <strong>$count</strong> clients" : "Assigned tags for <strong>$count</strong> clients");
     }
 
     redirect();

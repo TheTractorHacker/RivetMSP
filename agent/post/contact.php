@@ -443,15 +443,15 @@ if (isset($_POST['bulk_assign_contact_location'])) {
             mysqli_query($mysqli,"UPDATE contacts SET contact_location_id = $location_id WHERE contact_id = $contact_id AND contact_client_id = $contact_client_id");
             $contact_count++;
 
-            bulkAfter(fn() => logAction("Contact", "Edit", "$session_name assigned $contact_name to location $location_name", $contact_client_id, $contact_id));
+            bulkAfter(fn() => logAction("Contact", "Edit", $bulk_clear ? "$session_name cleared the location of $contact_name" : "$session_name assigned $contact_name to location $location_name", $contact_client_id, $contact_id));
 
         } // End Assign Location Loop
 
-        bulkAfter(fn() => logAction("Contact", "Bulk Edit", "$session_name assigned $contact_count contacts to location $location_name", $bulk_clear ? 0 : $client_id));
+        bulkAfter(fn() => logAction("Contact", "Bulk Edit", $bulk_clear ? "$session_name cleared the location of $contact_count contacts" : "$session_name assigned $contact_count contacts to location $location_name", $bulk_clear ? 0 : $client_id));
 
         bulkCommit();
 
-        flash_alert("<b>$contact_count</b> contacts assigned to location <b>$location_name</b>");
+        flash_alert($bulk_clear ? "Cleared the location of <b>$contact_count</b> contacts" : "<b>$contact_count</b> contacts assigned to location <b>$location_name</b>");
     }
 
     redirect();
@@ -491,15 +491,15 @@ if (isset($_POST['bulk_edit_contact_phone'])) {
 
             mysqli_query($mysqli,"UPDATE contacts SET contact_phone = '$phone' WHERE contact_id = $contact_id");
 
-            bulkAfter(fn() => logAction("Contact", "Edit", "$session_name set Phone Number to $phone for $contact_name", $client_id, $contact_id));
+            bulkAfter(fn() => logAction("Contact", "Edit", $phone === '' ? "$session_name cleared the Phone Number for $contact_name" : "$session_name set Phone Number to $phone for $contact_name", $client_id, $contact_id));
 
         } // End Assign Location Loop
 
-        bulkAfter(fn() => logAction("Contact", "Bulk Edit", "$session_name set the Phone Number $phone for $contact_count contacts", $client_id));
+        bulkAfter(fn() => logAction("Contact", "Bulk Edit", $phone === '' ? "$session_name cleared the Phone Number for $contact_count contacts" : "$session_name set the Phone Number $phone for $contact_count contacts", $client_id));
 
         bulkCommit();
 
-        flash_alert("Phone Number set to <b>" . formatPhoneNumber($phone) . "</b> on $contact_count</b> contacts");
+        flash_alert($phone === '' ? "Cleared the phone number for <b>$contact_count</b> contacts" : "Phone Number set to <b>" . formatPhoneNumber($phone) . "</b> on $contact_count</b> contacts");
     }
 
     redirect();
@@ -539,15 +539,15 @@ if (isset($_POST['bulk_edit_contact_department'])) {
 
             mysqli_query($mysqli,"UPDATE contacts SET contact_department = '$department' WHERE contact_id = $contact_id");
 
-            bulkAfter(fn() => logAction("Contact", "Edit", "$session_name set Department to $department for $contact_name", $client_id, $contact_id));
+            bulkAfter(fn() => logAction("Contact", "Edit", $department === '' ? "$session_name cleared the Department for $contact_name" : "$session_name set Department to $department for $contact_name", $client_id, $contact_id));
 
         } // End Assign Location Loop
 
-        bulkAfter(fn() => logAction("Contact", "Bulk Edit", "$session_name set the department $department for $contact_count contacts", $client_id));
+        bulkAfter(fn() => logAction("Contact", "Bulk Edit", $department === '' ? "$session_name cleared the department for $contact_count contacts" : "$session_name set the department $department for $contact_count contacts", $client_id));
 
         bulkCommit();
 
-        flash_alert("You set the Department to <strong>$department</strong> for <strong>$contact_count</strong> contacts");
+        flash_alert($department === '' ? "Cleared the department for <strong>$contact_count</strong> contacts" : "You set the Department to <strong>$department</strong> for <strong>$contact_count</strong> contacts");
     }
 
     redirect();
@@ -590,17 +590,17 @@ if (isset($_POST['bulk_edit_contact_role'])) {
 
             mysqli_query($mysqli,"UPDATE contacts SET contact_important = $contact_important, contact_billing = $contact_billing, contact_technical = $contact_technical WHERE contact_id = $contact_id");
 
-            bulkAfter(fn() => logAction("Contact", "Edit", "$session_name updated the contact role for $contact_name", $client_id, $contact_id));
+            bulkAfter(fn() => logAction("Contact", "Edit", (!$contact_important && !$contact_billing && !$contact_technical) ? "$session_name cleared the contact roles for $contact_name" : "$session_name updated the contact role for $contact_name", $client_id, $contact_id));
 
             bulkAfter(fn() => customAction('contact_update', $contact_id));
 
         } // End Assign Location Loop
 
-        bulkAfter(fn() => logAction("Contact", "Bulk Edit", "$session_name edited the contact role for $contact_count contacts", $client_id));
+        bulkAfter(fn() => logAction("Contact", "Bulk Edit", (!$contact_important && !$contact_billing && !$contact_technical) ? "$session_name cleared the contact roles for $contact_count contacts" : "$session_name edited the contact role for $contact_count contacts", $client_id));
 
         bulkCommit();
 
-        flash_alert("You updated contact roles for <b>$contact_count</b> contacts");
+        flash_alert((!$contact_important && !$contact_billing && !$contact_technical) ? "Cleared the contact roles for <b>$contact_count</b> contacts" : "You updated contact roles for <b>$contact_count</b> contacts");
     }
 
     redirect();
@@ -654,11 +654,11 @@ if (isset($_POST['bulk_assign_contact_tags'])) {
 
         } // End Assign Location Loop
 
-        bulkAfter(fn() => logAction("Contact", "Bulk Edit", "$session_name added tags for $count contacts", $client_id));
+        bulkAfter(fn() => logAction("Contact", "Bulk Edit", !$tags ? "$session_name cleared the tags for $count contacts" : "$session_name added tags for $count contacts", $client_id));
 
         bulkCommit();
 
-        flash_alert("You assigned tags for <strong>$count</strong> contacts");
+        flash_alert(!$tags ? "Cleared the tags for <strong>$count</strong> contacts" : "You assigned tags for <strong>$count</strong> contacts");
     }
 
     redirect();

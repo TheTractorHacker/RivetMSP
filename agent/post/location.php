@@ -299,11 +299,11 @@ if (isset($_POST['bulk_assign_location_tags'])) {
 
         } // End Assign Location Loop
 
-        bulkAfter(fn() => logAction("Location", "Bulk Edit", "$session_name assigned tags to $count location(s)", $client_id));
+        bulkAfter(fn() => logAction("Location", "Bulk Edit", !$tags ? "$session_name cleared the tags for $count locations" : "$session_name assigned tags to $count location(s)", $client_id));
 
         bulkCommit();
 
-        flash_alert("Assigned tags for <strong>$count</strong> locations");
+        flash_alert(!$tags ? "Cleared the tags for <strong>$count</strong> locations" : "Assigned tags for <strong>$count</strong> locations");
 
     }
 

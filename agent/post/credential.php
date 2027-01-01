@@ -375,11 +375,11 @@ if (isset($_POST['bulk_assign_credential_tags'])) {
 
         } // End Assign Loop
 
-        bulkAfter(fn() => logAction("Credential", "Bulk Edit", "$session_name added tags to $count credentials", $client_id));
+        bulkAfter(fn() => logAction("Credential", "Bulk Edit", !$tags ? "$session_name cleared the tags for $count credentials" : "$session_name added tags to $count credentials", $client_id));
 
         bulkCommit();
 
-        flash_alert("Assigned tags for <strong>$count</strong> credentials");
+        flash_alert(!$tags ? "Cleared the tags for <strong>$count</strong> credentials" : "Assigned tags for <strong>$count</strong> credentials");
 
     }
 
