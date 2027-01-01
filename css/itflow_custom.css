@@ -2539,3 +2539,19 @@ main, main :where(div, span, a, p, li, strong, small, h1, h2, h3, h4, h5, h6, td
   table.table.phone-stack > tbody > tr > td[data-label]:not([data-label=""]) { padding-left: 7rem; }
   table.phone-stack td[data-label]:not([data-label=""])::before { content: attr(data-label); float: left; width: 7rem; margin-left: -7rem; color: var(--tblr-secondary-color, #667085); font-weight: 400; }
 }
+
+/* Dark mode: Tom Select sets its own dark grey text, unreadable on the dark list; a border keeps an open menu apart from the card under it. */
+:root[data-bs-theme="dark"] .ts-control, :root[data-bs-theme="dark"] .ts-control input, :root[data-bs-theme="dark"] .ts-dropdown { color: var(--tblr-body-color); }
+:root[data-bs-theme="dark"] .dropdown-menu { border: 1px solid var(--tblr-border-color); }
+
+/* Phone lists: "select all" is labelled and has no grey block behind it. */
+@media (max-width: 767.98px) {
+  table.table.phone-stack tr > td.checkbox-column { background-color: transparent !important; }
+  .card .table.clients-table > thead.bg-light { background-color: transparent !important; }
+  .card .table.clients-table > thead tr > td.checkbox-column { background-color: transparent !important; }
+  table.phone-stack > thead tr { align-items: center; }
+  table.phone-stack > thead tr > .checkbox-column { display: flex; align-items: center; gap: .5rem; width: auto; height: auto; padding: 0; }
+  table.phone-stack > thead tr > .checkbox-column .form-check, .clients-table > thead tr > .checkbox-column .form-check { margin: 0; min-height: 0; }
+  table.phone-stack > thead tr > .checkbox-column::after, .clients-table > thead tr > .checkbox-column::after { content: "Select all"; white-space: nowrap; overflow-wrap: normal; font-size: .875rem; color: var(--tblr-secondary-color, #667085); }
+  .card .table.clients-table > thead tr > .checkbox-column { display: flex; align-items: center; gap: .5rem; width: auto; min-width: 8rem; padding: 0; }
+}
