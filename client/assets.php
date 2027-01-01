@@ -29,8 +29,9 @@ $assets_sql = mysqli_query($mysqli, "SELECT * FROM assets LEFT JOIN contacts ON 
 
             <div class="card card-outline card-primary">
                 <div class="card-body p-0">
+<link rel="stylesheet" href="/css/itflow_phone_rows.css">
                     <div class="table-responsive">
-            <table class="table table-hover mb-0">
+            <table class="table table-hover mb-0 phone-rows">
                 <thead class="thead-light">
                 <tr>
                     <th>Name</th>
@@ -74,14 +75,14 @@ $assets_sql = mysqli_query($mysqli, "SELECT * FROM assets LEFT JOIN contacts ON 
                             <br>
                             <small class="text-secondary"><?php echo $asset_description; ?></small>
                         </td>
-                        <td><?php echo $asset_type; ?></td>
-                        <td><?php echo "$asset_make<br><span class='text-secondary'>$asset_model</span>"; ?></td>
-                        <td><?php echo $asset_serial; ?></td>
-                        <td><?php echo $assigned_to; ?></td>
-                        <td><?php echo $asset_purchase_date; ?></td>
-                        <td><?php echo $asset_warranty_expire; ?></td>
-                        <td><span class="badge badge-<?php echo $asset_status == 'Active' ? 'success' : 'secondary'; ?>"><?php echo $asset_status; ?></span></td>
-                        <td>
+                        <td data-label="Type"><?php echo $asset_type; ?></td>
+                        <td data-label="Model"><?php echo "$asset_make<br><span class='text-secondary'>$asset_model</span>"; ?></td>
+                        <td data-label="Serial"><?php echo $asset_serial; ?></td>
+                        <td data-label="Assigned"><?php echo $assigned_to; ?></td>
+                        <td data-label="Purchase"><?php echo $asset_purchase_date; ?></td>
+                        <td data-label="Warranty"><?php echo $asset_warranty_expire; ?></td>
+                        <td data-label="Status"><span class="badge badge-<?php echo $asset_status == 'Active' ? 'success' : 'secondary'; ?>"><?php echo $asset_status; ?></span></td>
+                        <td data-label="URI">
                             <?php if ($asset_uri_client) { ?>
                             <i class="fa fa-fw fa-link text-secondary me-1"></i><a href="<?php echo $asset_uri_client; ?>" target="_blank" title="<?php echo $asset_uri_client; ?>"><?php echo truncate($asset_uri_client, 40); ?></a>
                             <?php } else { ?>
