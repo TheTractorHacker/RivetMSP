@@ -28,6 +28,7 @@ This file documents all notable changes made to ITFlow.
 - **Asset page:** the name and the Edit, New, Link and Manage buttons are in one title card, and the facts are a labelled "Details" list.
 - **Ticket tasks in dark mode:** task names were dark text on a dark card; they follow the theme now.
 - **Reports in a new year:** the year box now always holds the year being shown. With no data yet for the new year it showed last year over this year's figures.
+- **Reports on a phone:** the money figures get the full width, so a large amount no longer runs under its icon.
 
 ## [26.10.56] - 2027-01-01
 
