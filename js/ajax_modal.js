@@ -129,6 +129,7 @@ window.openAjaxModal = function (modalUrl, modalSize, options) {
       dialogEl.appendChild(contentEl);
       modalEl.appendChild(dialogEl);
       host.appendChild(modalEl);
+      if (window.enhanceFileUploads) { window.enhanceFileUploads(modalEl); }
       executeInjectedScripts(modalEl, modalToken);
 
       // Bootstrap tooltips/popovers only auto-init on elements present at the page's
