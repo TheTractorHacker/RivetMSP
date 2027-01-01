@@ -136,7 +136,7 @@ if ($total_found_rows == 0) {
     $empty_filter_applied = false;
     foreach ($_GET as $empty_k => $empty_v) {
         if (in_array($empty_k, ['page', 'sort', 'order', 'client_id', 'tab', 'type', 'canned_date', 'dtf', 'dtt'], true)) { continue; }
-        if (is_array($empty_v) ? !empty(array_filter($empty_v, 'strlen')) : trim((string) $empty_v) !== '') { $empty_filter_applied = true; break; }
+        if (is_array($empty_v) ? !empty(array_filter($empty_v, static fn ($x) => is_string($x) && $x !== '')) : trim((string) $empty_v) !== '') { $empty_filter_applied = true; break; }
     }
     echo "<div class='text-center text-muted py-5'>"
        . "<i class='far fa-folder-open fa-2x d-block mb-3 opacity-50'></i>"
