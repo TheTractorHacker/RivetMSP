@@ -144,7 +144,7 @@ if (isset($_GET['quote_id'])) {
         <div class="card-header d-print-none">
 
             <?php if (lookupUserPermission("module_sales") >= 2) { ?>
-                <div class="row">
+                <div class="row w-100">
 
                 <div class="col-8">
                 <?php if ($quote_status == 'Draft') { ?>

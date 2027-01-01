@@ -34,6 +34,7 @@ This file documents all notable changes made to ITFlow.
 - Amounts, dates and invoice or quote numbers no longer break in the middle on invoice, quote and recurring invoice pages, in the client portal lists and on the pages customers open from e-mail. Client names in those lists wrap between words.
 - On a phone, the Clients list and the client portal's Invoices, Quotes and Assets lists stack each row instead of running off the side of the screen.
 - Client portal ticket page: the reply box is folded behind "Write a reply", so the conversation is no longer pushed down the page.
+- Client portal ticket replies show the date as "Jan 01, 2027 5:47 AM". The "no access" page names the area instead of an internal module name. Accept and Decline on a quote sit side by side.
 
 ## [26.10.56] - 2027-01-01
 
