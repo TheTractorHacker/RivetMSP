@@ -380,7 +380,7 @@ $portal_accent_hex = itflow_theme_accent_hex($config_theme ?? '', !empty($config
         <div class="container">
 
     <?php if (basename((string) $_SERVER['SCRIPT_NAME']) === 'index.php') { // only the home page greets; other pages start with their own title ?>
-    <style>
+    <style nonce="<?= htmlspecialchars((string) $csp_nonce, ENT_QUOTES) ?>">
         @media (max-width: 575.98px) {
             .welcome-body { padding: .75rem 1rem; }
             .welcome-body .welcome-avatar { font-size: 1.25rem; }
