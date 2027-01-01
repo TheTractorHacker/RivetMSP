@@ -65,7 +65,7 @@ $problem_status_badge = [
                         <?php } ?>
                     </select>
                 </div>
-                <div class="col mb-2">
+                <div class="col-12 col-sm mb-2">
                     <div class="input-group">
                         <input type="search" class="form-control" name="q" value="<?php if (isset($q)) { echo stripslashes(nullable_htmlentities($q)); } ?>" placeholder="Search Problems">
                         <div class="input-group-append">
