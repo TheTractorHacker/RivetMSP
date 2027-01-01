@@ -301,8 +301,9 @@ if (isset($_POST['bulk_assign_asset_location'])) {
     if (isset($_POST['asset_ids']) && is_array($_POST['asset_ids'])) {
 
         $records = bulkRecords('asset_ids', 'assets', 'asset_id', 'asset_client_id');
-        if (!$bulk_clear && array_diff(array_map('intval', array_column($records, 'asset_client_id')), [$location_client_id])) {
-            bulkRefuse('Choose a location. Nothing was changed.');   // a record links only to a location of its own client
+        if (!$bulk_clear) {
+            bulkRequireAll($records, static fn (array $r): bool => (int) $r['asset_client_id'] === $location_client_id,
+                static fn (array $r): string => (string) $r['asset_name'], 'These belong to another client than the chosen location');
         }
         bulkBegin();
 
@@ -401,9 +402,8 @@ if (isset($_POST['bulk_transfer_client_asset'])) {
     if (isset($_POST['asset_ids'])) {
 
         $records = bulkRecords('asset_ids', 'assets', 'asset_id', 'asset_client_id');
-        if (in_array($new_client_id, array_map('intval', array_column($records, 'asset_client_id')), true)) {
-            bulkRefuse('Choose a client. Nothing was changed.');   // already that client's asset: nothing to transfer
-        }
+        bulkRequireAll($records, static fn (array $r): bool => (int) $r['asset_client_id'] !== $new_client_id,
+            static fn (array $r): string => (string) $r['asset_name'], 'These are already with that client');
         bulkBegin();
 
         // Get Count
@@ -516,8 +516,9 @@ if (isset($_POST['bulk_assign_asset_contact'])) {
     if (isset($_POST['asset_ids']) && is_array($_POST['asset_ids'])) {
 
         $records = bulkRecords('asset_ids', 'assets', 'asset_id', 'asset_client_id');
-        if (!$bulk_clear && array_diff(array_map('intval', array_column($records, 'asset_client_id')), [$client_id])) {
-            bulkRefuse('Choose a contact. Nothing was changed.');   // a record links only to a contact of its own client
+        if (!$bulk_clear) {
+            bulkRequireAll($records, static fn (array $r): bool => (int) $r['asset_client_id'] === $client_id,
+                static fn (array $r): string => (string) $r['asset_name'], 'These belong to another client than the chosen contact');
         }
         bulkBegin();
 
@@ -1700,8 +1701,9 @@ if (isset($_POST['bulk_edit_asset_interface_network'])) {
 
         $records = bulkRecords('interface_ids', 'asset_interfaces LEFT JOIN assets ON asset_id = interface_asset_id', 'interface_id', 'asset_client_id');
         // RT1121-R6 (MSP-TENANT-2): the network's name is used only once it is known to belong to every interface's client
-        if ($network_id > 0 && array_diff(array_map('intval', array_column($records, 'asset_client_id')), [(int) $network['network_client_id']])) {
-            bulkRefuse('Choose a network. Nothing was changed.');
+        if ($network_id > 0) {
+            bulkRequireAll($records, static fn (array $r): bool => (int) $r['asset_client_id'] === (int) $network['network_client_id'],
+                static fn (array $r): string => (string) $r['asset_name'], 'These belong to another client than the chosen network');
         }
         $network_name = sanitizeInput($network['network_name']);
         bulkBegin();

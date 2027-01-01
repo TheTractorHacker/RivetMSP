@@ -498,12 +498,9 @@ if (isset($_POST['bulk_assign_recurring_ticket'])) {
     if (!empty($_POST['recurring_ticket_ids'])) {
 
         $records = bulkRecords('recurring_ticket_ids', 'recurring_tickets', 'recurring_ticket_id', 'recurring_ticket_client_id', true);
-        foreach ($records as $record) {
-            // RT1121-R6: a technician restricted to other clients is not assigned this client's ticket
-            if ($assign_to && !staffMayWorkClient($mysqli, $assign_to, (int) $record['recurring_ticket_client_id'])) {
-                bulkRefuse('Choose an agent. Nothing was changed.');
-            }
-        }
+        // a technician restricted to other clients is not assigned this client's tickets
+        bulkRequireAll($records, static fn (array $r): bool => !$assign_to || staffMayWorkClient($mysqli, $assign_to, (int) $r['recurring_ticket_client_id']),
+            static fn (array $r): string => (string) $r['recurring_ticket_subject'], 'The chosen agent has no access to the client of these');
         bulkBegin();
         foreach ($_POST['recurring_ticket_ids'] as $recurring_ticket_id) {
             $recurring_ticket_id = intval($recurring_ticket_id);

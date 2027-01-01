@@ -337,7 +337,7 @@ if (isset($_POST['bulk_move_document'])) {
     if (isset($_POST['document_ids'])) {
 
         $records = bulkRecords('document_ids', 'documents', 'document_id', 'document_client_id');
-        [$folder_id, $folder_name] = bulkFolder(false, array_column($records, 'document_client_id'));
+        [$folder_id, $folder_name] = bulkFolder(false, $records, 'document_client_id', 'document_name');
         $client_id = intval(reset($records)['document_client_id']);
         bulkBegin();
 

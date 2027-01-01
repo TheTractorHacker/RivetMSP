@@ -1562,12 +1562,9 @@ if (isset($_POST['bulk_assign_ticket'])) {
     if (!empty($_POST['ticket_ids'])) {
 
         $records = bulkRecords('ticket_ids', 'tickets', 'ticket_id', 'ticket_client_id', true);
-        foreach ($records as $record) {
-            // round 5: a technician restricted to other clients is not assigned this client's ticket
-            if ($assign_to && !staffMayWorkClient($mysqli, $assign_to, (int) $record['ticket_client_id'])) {
-                bulkRefuse('Choose an agent. Nothing was changed.');
-            }
-        }
+        // a technician restricted to other clients is not assigned this client's tickets
+        bulkRequireAll($records, static fn (array $r): bool => !$assign_to || staffMayWorkClient($mysqli, $assign_to, (int) $r['ticket_client_id']),
+            static fn (array $r): string => $r['ticket_prefix'] . $r['ticket_number'], 'The chosen agent has no access to the client of these');
         bulkBegin();
         foreach ($_POST['ticket_ids'] as $ticket_id) {
             $ticket_id = intval($ticket_id);
@@ -2311,11 +2308,8 @@ if (isset($_POST['bulk_add_ticket_project'])) {
 
         $records = bulkRecords('ticket_ids', 'tickets', 'ticket_id', 'ticket_client_id', true);
         // The project must belong to every ticket's client (or be a shared project, MSP-DS-11)
-        foreach ($records as $record) {
-            if (!childBelongsToClient($mysqli, 'project', $project_id, (int) $record['ticket_client_id'])) {
-                bulkRefuse('Choose a project. Nothing was changed.');
-            }
-        }
+        bulkRequireAll($records, static fn (array $r): bool => childBelongsToClient($mysqli, 'project', $project_id, (int) $r['ticket_client_id']),
+            static fn (array $r): string => $r['ticket_prefix'] . $r['ticket_number'], 'These belong to another client than the chosen project');
         bulkBegin();
 
         // Get a Ticket Count

@@ -50,8 +50,24 @@ function bulkRecords(string $key, string $table, string $idCol, string $clientCo
     if (!$rows) {
         bulkRefuse('Choose at least one record. Nothing was changed.');
     }
+    $_POST[$key] = array_keys($rows);   // a repeated id is handled once
 
     return $rows;
+}
+
+/**
+ * Refuses the whole action when any of $records fails $fits, naming the ones to untick. The records come from bulkRecords(), so the user may see
+ * every one of them. Names are escaped: the message is shown as HTML.
+ */
+function bulkRequireAll(array $records, callable $fits, callable $name, string $reason): void
+{
+    $bad = array_values(array_filter($records, static fn (array $r): bool => !$fits($r)));
+    if (!$bad) {
+        return;
+    }
+    $names = array_map(static fn (array $r): string => htmlspecialchars((string) $name($r), ENT_QUOTES, 'UTF-8'), array_slice($bad, 0, 3));
+    $more = count($bad) - count($names);
+    bulkRefuse("Nothing was changed. $reason: " . implode(', ', $names) . ($more > 0 ? " and $more more" : '') . '. Untick them and try again.');
 }
 
 /** True when a text or rich-editor value has no content (an empty editor posts <p>&nbsp;</p> and the like). */
@@ -145,16 +161,18 @@ function bulkCategoryName(string $name, string $type, string $thing): void
 }
 
 /** Target folder of a bulk move, as [id, name]: "0" is the root; a folder must be of the right kind and belong to every record's client. */
-function bulkFolder(bool $credentialFolder, array $clientIds): array
+function bulkFolder(bool $credentialFolder, array $records, string $clientCol, string $nameCol): array
 {
     $id = bulkNumber('bulk_folder_id', 'Choose a folder. Nothing was changed.');
     if ($id === 0) {
         return [0, '/'];
     }
     $row = bulkRow("SELECT folder_name, folder_client_id FROM folders WHERE folder_id = $id AND folder_location " . ($credentialFolder ? '= 2' : '!= 2'));
-    if (!$row || array_diff(array_map('intval', $clientIds), [(int) $row['folder_client_id']])) {
+    if (!$row) {
         bulkRefuse('Choose a folder. Nothing was changed.');
     }
+    bulkRequireAll($records, static fn (array $r): bool => (int) ($r[$clientCol] ?? $r['document_client_id'] ?? 0) === (int) $row['folder_client_id'],
+        static fn (array $r): string => (string) ($r[$nameCol] ?? $r['document_name'] ?? ''), 'These belong to another client than the chosen folder');
 
     return [$id, sanitizeInput($row['folder_name'])];
 }

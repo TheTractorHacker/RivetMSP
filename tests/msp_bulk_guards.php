@@ -83,13 +83,13 @@ $refused('asset location blank', 'asset.php', $t + ['bulk_location_id' => ''], "
 $refused('asset location unknown', 'asset.php', $t + ['bulk_location_id' => 99], "Choose a location. $NC");
 $refused('asset location archived', 'asset.php', $t + ['bulk_location_id' => 3], "Choose a location. $NC");
 $refused('asset location inaccessible', 'asset.php', $t + ['bulk_location_id' => 2], "Choose a location. $NC", 2);
-$refused('asset location other client in selection', 'asset.php', ['asset_ids' => [1, 2], 'bulk_location_id' => 1] + $t, "Choose a location. $NC");
+$refused('asset location other client in selection', 'asset.php', ['asset_ids' => [1, 2], 'bulk_location_id' => 1] + $t, 'another client than the chosen location: A2');
 $works('asset location set', 'asset.php', $t + ['bulk_location_id' => 1], 'SELECT asset_location_id FROM assets WHERE asset_id=1', 1);
 $works('asset location clear', 'asset.php', $t + ['bulk_location_id' => '', 'clear_value' => 1], 'SELECT asset_location_id FROM assets WHERE asset_id=1', 0);
 $t = ['bulk_assign_asset_contact' => 1, 'asset_ids' => [1]];
 $refused('asset contact blank', 'asset.php', $t + ['bulk_contact_id' => ''], "No contact entered. $NC");
 $refused('asset contact unknown', 'asset.php', $t + ['bulk_contact_id' => 99], "Choose a contact. $NC");
-$refused('asset contact other client in selection', 'asset.php', ['asset_ids' => [1, 2], 'bulk_contact_id' => 1] + $t, "Choose a contact. $NC");
+$refused('asset contact other client in selection', 'asset.php', ['asset_ids' => [1, 2], 'bulk_contact_id' => 1] + $t, 'another client than the chosen contact: A2');
 $works('asset contact set', 'asset.php', $t + ['bulk_contact_id' => 1], 'SELECT asset_contact_id FROM assets WHERE asset_id=1', 1);
 $works('asset contact clear', 'asset.php', $t + ['bulk_contact_id' => '', 'clear_value' => 1], 'SELECT asset_contact_id FROM assets WHERE asset_id=1', 0);
 $t = ['bulk_assign_asset_physical_location' => 1, 'asset_ids' => [1]];
@@ -110,7 +110,7 @@ $works('interface type set', 'asset.php', $t + ['bulk_type' => 'SFP'], 'SELECT i
 $t = ['bulk_edit_asset_interface_network' => 1, 'interface_ids' => [1]];
 $refused('network blank', 'asset.php', $t + ['bulk_network' => ''], "No network entered. $NC");
 $refused('network unknown', 'asset.php', $t + ['bulk_network' => 99], "Choose a network. $NC");
-$refused('network other client', 'asset.php', $t + ['bulk_network' => 2], "Choose a network. $NC");
+$refused('network other client', 'asset.php', $t + ['bulk_network' => 2], 'another client than the chosen network: A1');
 $works('network set', 'asset.php', $t + ['bulk_network' => 1], 'SELECT interface_network_id FROM asset_interfaces WHERE interface_id=1', 1);
 $works('network clear', 'asset.php', $t + ['bulk_network' => '', 'clear_value' => 1], 'SELECT interface_network_id FROM asset_interfaces WHERE interface_id=1', 0);
 
@@ -120,7 +120,7 @@ $refused('transfer blank client', 'asset.php', $t + ['bulk_client_id' => ''], "C
 $refused('transfer unknown client', 'asset.php', $t + ['bulk_client_id' => 99], "Choose a client. $NC");
 $refused('transfer archived client', 'asset.php', $t + ['bulk_client_id' => 3], "Choose a client. $NC");
 $refused('transfer inaccessible client', 'asset.php', $t + ['bulk_client_id' => 2], "Choose a client. $NC", 2);
-$refused('transfer to own client', 'asset.php', $t + ['bulk_client_id' => 1], "Choose a client. $NC");
+$refused('transfer to own client', 'asset.php', $t + ['bulk_client_id' => 1], 'already with that client: A1');
 $refused('transfer one missing asset', 'asset.php', ['asset_ids' => [1, 999], 'bulk_client_id' => 2] + $t, $NC);
 $works('transfer', 'asset.php', $t + ['bulk_client_id' => 2], "SELECT COUNT(*) FROM assets WHERE asset_name='A1' AND asset_client_id=2 AND asset_archived_at IS NULL", 1);
 
@@ -179,7 +179,7 @@ $works('asset ticket created', 'ticket.php', $t, "SELECT COUNT(*) FROM tickets W
 $t = ['bulk_assign_contact_location' => 1, 'contact_ids' => [1]];
 $refused('contact location blank', 'contact.php', $t + ['bulk_location_id' => ''], "No location entered. $NC");
 $refused('contact location unknown', 'contact.php', $t + ['bulk_location_id' => 99], "Choose a location. $NC");
-$refused('contact location other client in selection', 'contact.php', ['contact_ids' => [1, 2], 'bulk_location_id' => 1] + $t, "Choose a location. $NC");
+$refused('contact location other client in selection', 'contact.php', ['contact_ids' => [1, 2], 'bulk_location_id' => 1] + $t, 'another client than the chosen location: C2');
 $works('contact location set', 'contact.php', $t + ['bulk_location_id' => 1], 'SELECT contact_location_id FROM contacts WHERE contact_id=1', 1);
 $works('contact location clear', 'contact.php', $t + ['bulk_location_id' => '', 'clear_value' => 1], 'SELECT contact_location_id FROM contacts WHERE contact_id=1', 0);
 $t = ['bulk_edit_contact_phone' => 1, 'contact_ids' => [1]];
@@ -221,7 +221,7 @@ foreach ([['document.php', 'bulk_move_document'], ['file.php', 'bulk_move_files'
     $t = [$btn => 1, 'document_ids' => [1]] + ($btn === 'bulk_move_files' ? ['file_ids' => [1]] : []);
     $refused("$btn folder blank", $h, $t + ['bulk_folder_id' => ''], "Choose a folder. $NC");
     $refused("$btn folder unknown", $h, $t + ['bulk_folder_id' => 99], "Choose a folder. $NC");
-    $refused("$btn folder of another client", $h, $t + ['bulk_folder_id' => 2], "Choose a folder. $NC");
+    $refused("$btn folder of another client", $h, $t + ['bulk_folder_id' => 2], 'another client than the chosen folder');
     $refused("$btn missing record", $h, ['document_ids' => [1, 999], 'bulk_folder_id' => 4] + $t, $NC);
     $works("$btn to folder", $h, $t + ['bulk_folder_id' => 4], 'SELECT document_folder_id FROM documents WHERE document_id=1', 4);
     $works("$btn to root (restricted tech)", $h, $t + ['bulk_folder_id' => '0'], 'SELECT document_folder_id FROM documents WHERE document_id=1', 0, 2);
@@ -284,7 +284,7 @@ $works('send-email off', 'ticket_flags.php', $t + ['bulk_send_email' => '0'], "S
 $t = ['bulk_assign_ticket' => 1, 'ticket_ids' => [10]];
 $refused('assign blank', 'ticket.php', $t + ['assign_to' => ''], "Choose an agent. $NC");
 $refused('assign unknown', 'ticket.php', $t + ['assign_to' => 99], "Choose an agent. $NC");
-$refused('assign restricted tech to other client', 'ticket.php', ['ticket_ids' => [10, 20], 'assign_to' => 2] + $t, "Choose an agent. $NC");
+$refused('assign restricted tech to other client', 'ticket.php', ['ticket_ids' => [10, 20], 'assign_to' => 2] + $t, 'no access to the client of these: 20');
 $refused('assign missing ticket', 'ticket.php', ['ticket_ids' => [10, 999], 'assign_to' => 1] + $t, $NC);
 $works('unassign (explicit)', 'ticket.php', $t + ['assign_to' => '0'], "SELECT ticket_assigned_to $T", 0);
 $works('assign', 'ticket.php', $t + ['assign_to' => 1], "SELECT ticket_assigned_to $T", 1);
@@ -299,7 +299,7 @@ $works('ticket uncategorised (explicit)', 'ticket.php', $t + ['bulk_category' =>
 $t = ['bulk_add_ticket_project' => 1, 'ticket_ids' => [10]];
 $refused('project blank', 'ticket.php', $t + ['project_id' => ''], "Choose a project. $NC");
 $refused('project completed', 'ticket.php', $t + ['project_id' => 3], "Choose a project. $NC");
-$refused('project of another client', 'ticket.php', $t + ['project_id' => 2], "Choose a project. $NC");
+$refused('project of another client', 'ticket.php', $t + ['project_id' => 2], 'another client than the chosen project: 10');
 $works('project set', 'ticket.php', $t + ['project_id' => 1], "SELECT ticket_project_id $T", 1);
 $works('no project (explicit)', 'ticket.php', $t + ['project_id' => '0'], "SELECT ticket_project_id $T", 0);
 $t = ['bulk_ticket_reply' => 1, 'ticket_ids' => [10], 'bulk_status' => 3, 'bulk_reply_details' => '<p>update</p>', 'time' => '00:01:00', 'bulk_private_reply' => 1];
@@ -323,6 +323,16 @@ $q("CREATE TRIGGER bulk_boom BEFORE UPDATE ON contacts FOR EACH ROW BEGIN IF NEW
 $logs = (int) $one('SELECT COUNT(*) FROM logs'); $before = $snap();
 $run('contact.php', ['bulk_edit_contact_department' => 1, 'contact_ids' => [1, 2], 'bulk_department' => 'Boom']);
 $ok('a failing second record rolls back the first, and logs nothing', $snap() === $before && (int) $one('SELECT COUNT(*) FROM logs') === $logs);
+
+// The refusal names the records in the way (escaped), and only those
+$q("UPDATE assets SET asset_name = 'A2 <b>' WHERE asset_id = 2");
+[, $alert] = $run('asset.php', ['bulk_assign_asset_location' => 1, 'asset_ids' => [1, 2], 'bulk_location_id' => 1]);
+$ok("refusal names the record and why [$alert]", str_contains((string) $alert, 'These belong to another client than the chosen location: A2 &lt;b&gt;. Untick them and try again.'));
+$ok('refusal does not name records that fit', !str_contains((string) $alert, 'A1'));
+// A repeated id is handled once
+$before = (int) $one('SELECT COUNT(*) FROM assets');
+$run('asset.php', ['bulk_transfer_client_asset' => 1, 'asset_ids' => [1, 1], 'bulk_client_id' => 2]);
+$ok('a repeated asset id transfers once', (int) $one('SELECT COUNT(*) FROM assets') === $before + 1);
 
 echo $fail === 0 ? "ALL OK\n" : "$fail FAILED\n";
 exit($fail ? 1 : 0);

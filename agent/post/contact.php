@@ -420,8 +420,9 @@ if (isset($_POST['bulk_assign_contact_location'])) {
     if (isset($_POST['contact_ids']) && is_array($_POST['contact_ids'])) {
 
         $records = bulkRecords('contact_ids', 'contacts', 'contact_id', 'contact_client_id');
-        if (!$bulk_clear && array_diff(array_map('intval', array_column($records, 'contact_client_id')), [$location_client_id])) {
-            bulkRefuse('Choose a location. Nothing was changed.');   // a record links only to a location of its own client
+        if (!$bulk_clear) {
+            bulkRequireAll($records, static fn (array $r): bool => (int) $r['contact_client_id'] === $location_client_id,
+                static fn (array $r): string => (string) $r['contact_name'], 'These belong to another client than the chosen location');
         }
         bulkBegin();
 

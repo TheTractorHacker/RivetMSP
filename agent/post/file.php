@@ -486,7 +486,7 @@ if (isset($_POST['bulk_move_files'])) {
         bulkRefuse('Choose at least one record. Nothing was changed.');
     }
     $client_ids = array_merge(array_column($files, 'file_client_id'), array_column($documents, 'document_client_id'));
-    [$folder_id, $folder_name] = bulkFolder(false, $client_ids);
+    [$folder_id, $folder_name] = bulkFolder(false, array_merge(array_values($files), array_values($documents)), 'file_client_id', 'file_name');
     $log_client_id = $folder_id ? intval($client_ids[0]) : 0;
     bulkBegin();
 

@@ -215,7 +215,7 @@ if (isset($_POST['bulk_move_credentials'])) {
 
         $records = bulkRecords('credential_ids', 'credentials', 'credential_id', 'credential_client_id');
         // folder_location 2 = credential folders; the folder must belong to every selected credential's client
-        [$folder_id, $folder_name] = bulkFolder(true, array_column($records, 'credential_client_id'));
+        [$folder_id, $folder_name] = bulkFolder(true, $records, 'credential_client_id', 'credential_name');
         bulkBegin();
 
         $count = count($_POST['credential_ids']);

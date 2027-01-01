@@ -8,7 +8,7 @@ This file documents all notable changes made to ITFlow.
 
 ### Fixed
 - Bulk actions check their target before writing: a blank choice or field, a missing or inaccessible target, or an empty e-mail or reply now changes and sends nothing. Clearing a field takes the new "Clear this field on the selected items" tick.
-- A bulk action is applied to every selected record or to none; records that cannot take the chosen value are no longer skipped.
+- A bulk action is applied to every selected record or to none; if some cannot take the chosen value, nothing changes and the message names them.
 - List page links no longer skip a page number: a single hidden page is shown, and a longer gap is marked "…".
 
 ### Security
