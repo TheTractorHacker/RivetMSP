@@ -156,3 +156,8 @@
 a.er-recipe, a.er-recipe:hover, a.er-recipe:focus, a.er-recipe:focus-visible, a.er-recipe:active,
 a.er-recipe .er-recipe-title, a.er-recipe .er-recipe-blurb, a.er-recipe .er-recipe-flow,
 a.er-recipe:hover .er-recipe-title, a.er-recipe:hover .er-recipe-blurb, a.er-recipe:hover .er-recipe-flow { text-decoration: none; }
+
+/* Ticket filters sit on the card, without the grey box around them (as in RivetIT). */
+.ticket-filter-bar .filter-toolbar { background: transparent !important; border: 0 !important; padding: 0 !important; box-shadow: none !important; margin: 0 0 .5rem !important; }
+.ticket-filter-bar .collapse:not(.show) { margin: 0 !important; }
+.card-body > .ticket-filter-bar { margin-bottom: 0; }

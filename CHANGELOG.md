@@ -21,6 +21,7 @@ This file documents all notable changes made to ITFlow.
 - **Ticket on a phone:** the reply box opens from a "Reply or add a note" button, the contact (with Call and Email) and a link to time, tasks and details are at the top, and the two SLA meters sit side by side.
 - **Status pills:** asset status uses the same soft pill as RivetIT, and the record counts on Contacts say what they count.
 - **Account menu:** compact, with the avatar beside the name.
+- **Ticket filters:** search comes first and "Assigned to" is in the filter row; the date field and tags moved under "More filters"; the grey box around the filters is gone.
 
 ## [26.10.56] - 2027-01-01
 
