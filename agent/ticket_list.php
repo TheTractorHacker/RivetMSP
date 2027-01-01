@@ -567,7 +567,15 @@ foreach ($_cat_subs as $_pid => $_subs) {
                     </table>
                 </div>
             </form>
-            <?php require_once "../includes/filter_footer.php"; ?>
+            <?php
+            if (!$num_rows[0]) {
+                // Nothing matched: give the two ways out.
+                $empty_state_extra = "<p class='mt-2 mb-0 small'>Remove a filter above, or look at everything.</p>"
+                    . "<p class='mt-3 mb-0 d-flex flex-wrap justify-content-center gap-2'>"
+                    . "<a class='btn btn-sm btn-primary text-decoration-none' href='?" . htmlspecialchars(($client_url ?? '') . 'status=Open', ENT_QUOTES) . "'><i class='fas fa-list me-1' aria-hidden='true'></i>Show all open tickets</a>"
+                    . "<a class='btn btn-sm btn-outline-secondary text-decoration-none' href='?" . htmlspecialchars(($client_url ?? '') . 'status=All', ENT_QUOTES) . "'>Include closed</a></p>";
+            }
+            require_once "../includes/filter_footer.php"; ?>
         </div>
     </div>
 
