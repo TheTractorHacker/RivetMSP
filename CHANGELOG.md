@@ -18,6 +18,7 @@ This file documents all notable changes made to ITFlow.
 - **Phones:** the ticket list starts on the first screen (one card per ticket; saved views, counts and filters sit behind "Filters"), and the contacts list is one card per person instead of a table cut off at the side.
 - **Dark mode:** the text editor now follows the theme instead of staying a white box (same script as RivetIT).
 - **Sign-in page:** buttons and focus rings use the company's accent colour instead of the default teal.
+- **Ticket on a phone:** the reply box opens from a "Reply or add a note" button, the contact (with Call and Email) and a link to time, tasks and details are at the top, and the two SLA meters sit side by side.
 
 ## [26.10.56] - 2027-01-01
 
