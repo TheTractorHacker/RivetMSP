@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/net_guards.php';
 /*
  * ITFlow - AI helper functions
  *
@@ -173,6 +174,7 @@ if (!function_exists('aiChat')) {
         ]);
         curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode($data));
 
+        rivetGuardOutboundCurl($ch);
         $response = curl_exec($ch);
         if ($response === false) {
             error_log('AI request failed: ' . curl_error($ch));

@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/net_guards.php';
 /*
  * Action1RmmClient — server-side service for the Action1 patch management API.
  * OAuth2 client credentials are decrypted once in the constructor and never
@@ -54,6 +55,7 @@ class Action1RmmClient {
                 'client_secret' => $this->client_secret,
             ]),
         ]);
+        rivetGuardOutboundCurl($ch);
         $raw    = curl_exec($ch);
         $status = curl_getinfo($ch, CURLINFO_HTTP_CODE);
         $err    = curl_error($ch);
@@ -86,6 +88,7 @@ class Action1RmmClient {
             CURLOPT_SSL_VERIFYPEER => true,
             CURLOPT_HTTPHEADER     => ['Authorization: Bearer ' . $this->getToken()],
         ]);
+        rivetGuardOutboundCurl($ch);
         $raw    = curl_exec($ch);
         $status = curl_getinfo($ch, CURLINFO_HTTP_CODE);
         $err    = curl_error($ch);

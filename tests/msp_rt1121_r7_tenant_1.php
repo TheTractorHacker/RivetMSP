@@ -57,22 +57,24 @@ $ok('edit_ticket_asset keeping a stored legacy additional asset still saves', in
 $ok('edit_ticket_asset on another tenant\'s ticket is denied', intval($one('SELECT COUNT(*) FROM ticket_assets WHERE ticket_id=502')) === 0);
 
 // ---- 5. bulk clear of location/contact: a restricted tech cannot clear another client's assets
-[$out, $alert] = runPostHandler('asset.php', 2, ['bulk_assign_asset_location' => 1, 'bulk_location_id' => 0, 'asset_ids' => [2]]);
+[$out, $alert] = runPostHandler('asset.php', 2, ['bulk_assign_asset_location' => 1, 'bulk_location_id' => 0, 'clear_value' => 1, 'asset_ids' => [2]]);
 $ok('bulk clear location: restricted tech cannot touch a client-2 asset', intval($one('SELECT asset_location_id FROM assets WHERE asset_id=2')) === 5);
-[$out, $alert] = runPostHandler('asset.php', 2, ['bulk_assign_asset_contact' => 1, 'bulk_contact_id' => 0, 'asset_ids' => [2]]);
+[$out, $alert] = runPostHandler('asset.php', 2, ['bulk_assign_asset_contact' => 1, 'bulk_contact_id' => 0, 'clear_value' => 1, 'asset_ids' => [2]]);
 $ok('bulk clear contact: restricted tech cannot touch a client-2 asset', intval($one('SELECT asset_contact_id FROM assets WHERE asset_id=2')) === 6);
-[$out, $alert] = runPostHandler('asset.php', 2, ['bulk_assign_asset_location' => 1, 'bulk_location_id' => 0, 'asset_ids' => [1]]);
+[$out, $alert] = runPostHandler('asset.php', 2, ['bulk_assign_asset_location' => 1, 'bulk_location_id' => 0, 'clear_value' => 1, 'asset_ids' => [1]]);
 $ok('bulk clear location: own asset is cleared', intval($one('SELECT asset_location_id FROM assets WHERE asset_id=1')) === 0);
-[$out, $alert] = runPostHandler('asset.php', 2, ['bulk_assign_asset_contact' => 1, 'bulk_contact_id' => 0, 'asset_ids' => [1]]);
+[$out, $alert] = runPostHandler('asset.php', 2, ['bulk_assign_asset_contact' => 1, 'bulk_contact_id' => 0, 'clear_value' => 1, 'asset_ids' => [1]]);
 $ok('bulk clear contact: own asset is cleared', intval($one('SELECT asset_contact_id FROM assets WHERE asset_id=1')) === 0);
-[$out, $alert] = runPostHandler('asset.php', 1, ['bulk_assign_asset_location' => 1, 'bulk_location_id' => 0, 'asset_ids' => [2]]);
+[$out, $alert] = runPostHandler('asset.php', 1, ['bulk_assign_asset_location' => 1, 'bulk_location_id' => 0, 'clear_value' => 1, 'asset_ids' => [2]]);
 $ok('bulk clear location: admin may clear any client\'s asset', intval($one('SELECT asset_location_id FROM assets WHERE asset_id=2')) === 0);
 
 // ---- 6. bulk_assign_ticket: notification is not labelled with a skipped ticket's client
 $m->query("INSERT INTO tickets (ticket_id,ticket_prefix,ticket_number,ticket_subject,ticket_status,ticket_client_id) VALUES (62,'T',62,'S62',1,1),(63,'T',63,'S63',1,2)");
 [$out, $alert] = runPostHandler('ticket.php', 1, ['bulk_assign_ticket' => 1, 'assign_to' => 2, 'ticket_ids' => [62, 63]]);
-$ok('bulk_assign_ticket: client-1 ticket assigned, client-2 skipped', intval($one('SELECT ticket_assigned_to FROM tickets WHERE ticket_id=62')) === 2 && intval($one('SELECT ticket_assigned_to FROM tickets WHERE ticket_id=63')) === 0);
-$ok('bulk_assign_ticket: notification carries the ASSIGNED tickets\' client (1), not the skipped one', intval($one('SELECT notification_client_id FROM notifications WHERE notification_user_id=2 ORDER BY notification_id DESC LIMIT 1')) === 1);
+$ok('bulk_assign_ticket: a selection holding a client the technician may not work is refused whole', str_starts_with($alert, 'error:') && intval($one('SELECT ticket_assigned_to FROM tickets WHERE ticket_id=62')) === 0 && intval($one('SELECT ticket_assigned_to FROM tickets WHERE ticket_id=63')) === 0);
+[$out, $alert] = runPostHandler('ticket.php', 1, ['bulk_assign_ticket' => 1, 'assign_to' => 2, 'ticket_ids' => [62]]);
+$ok('bulk_assign_ticket: the allowed ticket alone is assigned', intval($one('SELECT ticket_assigned_to FROM tickets WHERE ticket_id=62')) === 2);
+$ok('bulk_assign_ticket: the notification carries that ticket\'s client (1)', intval($one('SELECT notification_client_id FROM notifications WHERE notification_user_id=2 ORDER BY notification_id DESC LIMIT 1')) === 1);
 
 // ---- 7. source checks
 $f = static fn (string $p): string => (string) file_get_contents("$root/$p");

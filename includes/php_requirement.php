@@ -99,7 +99,8 @@ function phpRequirementSteps(string $appDir, string $min, string $old): string
     $oldmm = implode('.', array_slice(explode('.', $old), 0, 2));
 
     return "Install PHP $mm first, then run the update again (as root; details in docs/UPDATING.md):\n"
-        . "  1. Ubuntu 24.04 only: add-apt-repository -y ppa:ondrej/php   (26.04 ships PHP 8.5 itself); then: apt-get update\n"
+        . "  1. Ubuntu 24.04 only (26.04 ships PHP 8.5 itself): add the https://packages.sury.org/php/ source, or move to it from the frozen\n"
+        . "     ppa:ondrej/php (commands: docs/UPDATING.md, \"PHP package source\"); then: apt-get update\n"
         . "  2. apt-get install $packages\n"
         . "  3. cp $appDir/deploy/templates/php-hardening.ini /etc/php/$mm/fpm/conf.d/99-itflow-hardening.ini\n"
         . "  4. systemctl enable --now php$mm-fpm   and   update-alternatives --set php /usr/bin/php$mm\n"

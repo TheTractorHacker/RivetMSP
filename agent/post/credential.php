@@ -211,15 +211,12 @@ if (isset($_POST['bulk_move_credentials'])) {
 
     enforceUserPermission('module_credential', 2);
 
-    $folder_id = intval($_POST['bulk_folder_id']);
-
-    // Get folder name for logging
-    $folder_name = "/";
-    if ($folder_id > 0) {
-        $folder_name = sanitizeInput(getFieldById('folders', $folder_id, 'folder_name'));
-    }
-
     if (isset($_POST['credential_ids'])) {
+
+        $records = bulkRecords('credential_ids', 'credentials', 'credential_id', 'credential_client_id');
+        // folder_location 2 = credential folders; the folder must belong to every selected credential's client
+        [$folder_id, $folder_name] = bulkFolder(true, $records, 'credential_client_id', 'credential_name');
+        bulkBegin();
 
         $count = count($_POST['credential_ids']);
 
@@ -235,22 +232,15 @@ if (isset($_POST['bulk_move_credentials'])) {
 
             enforceClientAccess();
 
-            // Same ownership/type check as the single-move handler, per credential
-            // since a bulk selection could (in theory) span clients.
-            if ($folder_id > 0) {
-                $sql_target_folder = mysqli_query($mysqli, "SELECT folder_id FROM folders WHERE folder_id = $folder_id AND folder_client_id = $client_id AND folder_location = 2");
-                if (mysqli_num_rows($sql_target_folder) !== 1) {
-                    continue;
-                }
-            }
-
             mysqli_query($mysqli,"UPDATE credentials SET credential_folder_id = $folder_id, credential_updated_at = credential_updated_at WHERE credential_id = $credential_id");
 
-            logAction("Credential", "Move", "$session_name moved credential $credential_name to folder $folder_name", $client_id, $credential_id);
+            bulkAfter(fn() => logAction("Credential", "Move", "$session_name moved credential $credential_name to folder $folder_name", $client_id, $credential_id));
 
         }
 
-        logAction("Credential", "Bulk Move", "$session_name moved $count credential(s) to folder $folder_name", $client_id);
+        bulkAfter(fn() => logAction("Credential", "Bulk Move", "$session_name moved $count credential(s) to folder $folder_name", $client_id));
+
+        bulkCommit();
 
         flash_alert("Moved <strong>$count</strong> credential(s) to <strong>$folder_name</strong>");
 
@@ -347,6 +337,10 @@ if (isset($_POST['bulk_assign_credential_tags'])) {
     // Assign tags to Selected Credentials
     if (isset($_POST['credential_ids'])) {
 
+        bulkRecords('credential_ids', 'credentials', 'credential_id', 'credential_client_id');
+        [$remove_tags, $tags] = bulkTags('bulk_tags', 'bulk_remove_tags', 4);
+        bulkBegin();
+
         // Get Selected Credential Count
         $count = count($_POST['credential_ids']);
 
@@ -361,15 +355,14 @@ if (isset($_POST['bulk_assign_credential_tags'])) {
 
             enforceClientAccess();
 
-            if($_POST['bulk_remove_tags']) {
+            if ($remove_tags) {
                 // Delete tags if chosed to do so
                 mysqli_query($mysqli, "DELETE FROM credential_tags WHERE credential_id = $credential_id");
             }
 
             // Add new tags
-            if (isset($_POST['bulk_tags'])) {
-                foreach($_POST['bulk_tags'] as $tag) {
-                    $tag = intval($tag);
+            if ($tags) {
+                foreach ($tags as $tag) {
 
                     $sql = mysqli_query($mysqli,"SELECT * FROM credential_tags WHERE credential_id = $credential_id AND tag_id = $tag");
                     if (mysqli_num_rows($sql) == 0) {
@@ -378,13 +371,15 @@ if (isset($_POST['bulk_assign_credential_tags'])) {
                 }
             }
 
-            logAction("Credential", "Edit", "$session_name added tags to $credential_name", $client_id, $credential_id);
-
-            flash_alert("Assigned tags for <strong>$count</strong> credentials");
+            bulkAfter(fn() => logAction("Credential", "Edit", "$session_name added tags to $credential_name", $client_id, $credential_id));
 
         } // End Assign Loop
 
-        logAction("Credential", "Bulk Edit", "$session_name added tags to $count credentials", $client_id);
+        bulkAfter(fn() => logAction("Credential", "Bulk Edit", "$session_name added tags to $count credentials", $client_id));
+
+        bulkCommit();
+
+        flash_alert("Assigned tags for <strong>$count</strong> credentials");
 
     }
 

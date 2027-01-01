@@ -5,7 +5,7 @@
 //  - bulk edit of an original moves its refunds; a refund edit posts no account/vendor/category/client (no PHP warnings)
 //  - a legacy refund booked against a transfer's expense row can be lowered
 //  - source: lock order original -> refund, per-row transaction helper, lock conflicts mapped in agent/post.php
-// Run: SCRATCH_TABLES="users user_roles user_settings user_client_permissions logs clients expenses transfers revenues" bash tests/lib/with_scratch_db.sh php tests/msp_rt1121_r5_money_expense.php
+// Run: SCRATCH_TABLES="users user_roles user_settings user_client_permissions logs clients expenses transfers revenues accounts categories" bash tests/lib/with_scratch_db.sh php tests/msp_rt1121_r5_money_expense.php
 if (getenv('RIVETMSP_TEST_DB') !== '1' || !preg_match('/scratch/i', (string) getenv('RIVETMSP_TEST_DB_NAME'))) { fwrite(STDERR, "scratch DB only\n"); exit(2); }
 require __DIR__ . '/lib/handler_run.php';
 mysqli_report(MYSQLI_REPORT_OFF);
@@ -16,6 +16,11 @@ $hash = password_hash('x', PASSWORD_DEFAULT);
 $m->query("INSERT INTO user_roles (role_id, role_name, role_is_admin) VALUES (1,'Admin',1)");
 $m->query("INSERT INTO users (user_id,user_name,user_email,user_password,user_role_id,user_type,user_status) VALUES (1,'Adm','a@x.test','$hash',1,1,1)");
 $m->query("INSERT INTO clients (client_id, client_name) VALUES (1,'C'),(2,'D')");
+// the bulk edits refuse a target that does not exist (rows need their NOT NULL columns under strict SQL mode)
+$m->query("SET SESSION sql_mode=''"); $m->query("INSERT IGNORE INTO clients (client_id, client_name) VALUES (1,'C'),(2,'D')");
+$m->query("INSERT INTO accounts (account_id, account_name) VALUES (4,'A4'),(5,'A5'),(6,'A6'),(9,'A9')");
+$m->query("INSERT INTO categories (category_id, category_name, category_type, category_color) VALUES (9,'Cat9','Expense','x')");
+$m->query("SET SESSION sql_mode=DEFAULT");
 $m->query("INSERT INTO expenses (expense_id, expense_date, expense_amount, expense_currency_code, expense_account_id, expense_vendor_id, expense_category_id, expense_client_id, expense_description)
     VALUES (1,'2026-01-01',100,'USD',1,7,3,1,'Original'), (2,'2026-01-01',500,'USD',2,8,4,2,'Other expense')");
 $base = ['date' => '2026-02-01', 'reference' => 'r', 'vendor' => 0, 'category' => 0, 'account' => 9, 'client_id' => 0];

@@ -37,8 +37,8 @@ sudo deploy/install.sh --help
 
 ### What it does, in order
 
-1. **Packages** — installs nginx, MariaDB, PHP 8.5 (Ubuntu 26.04 from its own repos; Ubuntu 24.04 via the
-   `ondrej/php` PPA; updating an older server: [docs/UPDATING.md](../docs/UPDATING.md#php-version)), certbot, ufw, fail2ban, git, composer, and friends. Anything already installed
+1. **Packages** — installs nginx, MariaDB, PHP 8.5 (Ubuntu 26.04 from its own repos; Ubuntu 24.04 from
+   [packages.sury.org](../docs/UPDATING.md#php-package-source); updating an older server: [docs/UPDATING.md](../docs/UPDATING.md#php-version)), certbot, ufw, fail2ban, git, composer, and friends. Anything already installed
    (e.g. because another instance is already running on this box) is left alone.
    Before anything is added, the server is checked: the installer stops if MySQL is on it, or if a package step
    would remove a package. An installed MariaDB keeps its version.
@@ -198,6 +198,12 @@ sudo /usr/local/lib/rivetmsp-deploy/harden.sh --domain itflow.example.com --app-
 Every step is check-before-act and skips (not re-does) anything already in place, so this is safe to run
 repeatedly — including against a box that already has one or more *other* ITFlow instances hardened by
 an earlier run.
+
+Before it changes or restarts anything, `harden.sh` checks what could stop it: the services, the rate-limit file (comments and spacing
+do not count; a different zone is refused), that it is not older than the installed nginx rules or the application, and that no package
+would be removed. A run restarts MariaDB and fail2ban and turns `ufw` on. At the end it checks over HTTP that each site refuses
+`restore/`; exit status 0 means verified, 1 stopped or still served, 2 not checked
+([docs/UPDATING.md](../docs/UPDATING.md#updating-from-261055-or-earlier)).
 
 ### Standalone vs. letting install.sh call it
 

@@ -30,6 +30,7 @@ ob_start();
                     <span class="input-group-text"><i class="fa fa-fw fa-envelope"></i></span>
                 </div>
                 <select class="form-control select2" name="bulk_send_email">
+                    <option value="">- Choose on or off -</option>
                     <option value="0">Off - send no email for these tickets</option>
                     <option value="1">On - send email as usual</option>
                 </select>

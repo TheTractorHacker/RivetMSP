@@ -332,18 +332,14 @@ if (isset($_POST['bulk_move_document'])) {
 
     enforceUserPermission('module_support', 2);
 
-    $folder_id = intval($_POST['bulk_folder_id']);
-
-    // Get folder name for logging and Notification
-    $sql = mysqli_query($mysqli,"SELECT folder_name, folder_client_id FROM folders WHERE folder_id = $folder_id");
-    $row = mysqli_fetch_assoc($sql);
-    $folder_name = sanitizeInput($row['folder_name']);
-    $client_id = intval($row['folder_client_id']);
-
-    enforceClientAccess();
 
     // Move Documents to Folder Loop
     if (isset($_POST['document_ids'])) {
+
+        $records = bulkRecords('document_ids', 'documents', 'document_id', 'document_client_id');
+        [$folder_id, $folder_name] = bulkFolder(false, $records, 'document_client_id', 'document_name');
+        $client_id = intval(reset($records)['document_client_id']);
+        bulkBegin();
 
         // Get Selected Count
         $count = count($_POST['document_ids']);
@@ -356,13 +352,14 @@ if (isset($_POST['bulk_move_document'])) {
             // Document move query
             mysqli_query($mysqli,"UPDATE documents SET document_folder_id = $folder_id, document_updated_at = document_updated_at WHERE document_id = $document_id");
 
-            logAction("Document", "Move", "$session_name moved document $document_name to folder $folder_name", $client_id, $document_id);
+            bulkAfter(fn() => logAction("Document", "Move", "$session_name moved document $document_name to folder $folder_name", $client_id, $document_id));
         }
 
-        logAction("Document", "Bulk Move", "$session_name moved $count document(s) to folder $folder_name", $client_id);
-    }
+        bulkAfter(fn() => logAction("Document", "Bulk Move", "$session_name moved $count document(s) to folder $folder_name", $client_id));
+        bulkCommit();
 
-    flash_alert("You moved <strong>$count</strong> document(s) to the folder <strong>$folder_name</strong>");
+        flash_alert("You moved <strong>$count</strong> document(s) to the folder <strong>$folder_name</strong>");
+    }
 
     redirect();
 
