@@ -472,3 +472,4 @@ tests/msp_sec_1229_login_key_http.php
 tests/msp_sec_1229_upload_rename_http.php
 tests/msp_guard_files_pinned.sh
 tests/msp_php_repo.sh
+tests/msp_harden_checks.sh
