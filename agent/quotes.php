@@ -192,7 +192,7 @@ $num_rows = mysqli_fetch_row(mysqli_query($mysqli, "SELECT FOUND_ROWS()"));
                                 <?php echo "$quote_prefix$quote_number"; ?>
                             </a>
                         </td>
-                        <td><?php echo $quote_scope_display; ?></td>
+                        <td><span class="col-words-box"><?php echo $quote_scope_display; ?></span></td>
                         <?php if (!$client_url) { ?>
                         <td class="col-words text-bold">
                             <a href="quotes.php?client_id=<?php echo $client_id; ?>"><?php echo $client_name; ?></a>

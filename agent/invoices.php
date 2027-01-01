@@ -419,7 +419,7 @@ $num_rows = mysqli_fetch_row(mysqli_query($mysqli, "SELECT FOUND_ROWS()"));
                                 <?php echo "$invoice_prefix$invoice_number"; ?>
                                 </a>
                             </td>
-                            <td><?php echo $invoice_scope_display; ?></td>
+                            <td><span class="col-words-box"><?php echo $invoice_scope_display; ?></span></td>
                             <?php if (!$client_url) { ?>
                             <td class="col-words text-bold"><a href="invoices.php?client_id=<?php echo $client_id; ?>"><?php echo $client_name; ?></a></td>
                             <?php } ?>

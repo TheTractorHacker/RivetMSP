@@ -197,7 +197,7 @@ $num_rows = mysqli_fetch_row(mysqli_query($mysqli, "SELECT FOUND_ROWS()"));
                             </a>
                         </td>
                         <td class="text-nowrap text-bold"><?php echo $recurring_invoice_next_date; ?></td>
-                        <td><?php echo $recurring_invoice_scope; ?></td>
+                        <td><span class="col-words-box"><?php echo $recurring_invoice_scope; ?></span></td>
                         <?php if (!$client_url) { ?>
                         <td class="col-words text-bold"><a href="recurring_invoices.php?client_id=<?php echo $client_id; ?>"><?php echo $client_name; ?></a></td>
                         <?php } ?>
