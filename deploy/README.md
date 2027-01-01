@@ -199,6 +199,12 @@ Every step is check-before-act and skips (not re-does) anything already in place
 repeatedly — including against a box that already has one or more *other* ITFlow instances hardened by
 an earlier run.
 
+Before it changes or restarts anything, `harden.sh` checks what could stop it: the services, the rate-limit file (comments and spacing
+do not count; a different zone is refused), that it is not older than the installed nginx rules or the application, and that no package
+would be removed. A run restarts MariaDB and fail2ban and turns `ufw` on. At the end it checks over HTTP that each site refuses
+`restore/`; exit status 0 means verified, 1 stopped or still served, 2 not checked
+([docs/UPDATING.md](../docs/UPDATING.md#updating-from-261055-or-earlier)).
+
 ### Standalone vs. letting install.sh call it
 
 **In this version, `install.sh` does not invoke `harden.sh`.** It applies its own inline copy of the

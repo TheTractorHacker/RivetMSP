@@ -3,6 +3,11 @@
 This file documents all notable changes made to ITFlow.
 
 ## [Unreleased]
+
+## [26.10.56] - 2027-01-01
+
+Security release. No database change (2.6.155). Docker installs and servers set up by the installer need a step after updating: see [docs/UPDATING.md](docs/UPDATING.md#updating-from-261055-or-earlier).
+
 - **Updating puts the guard files under `uploads/` and `backups/` back.** An install could leave some of the release's `index.php` and `.htaccess` files there empty or missing, and a later update that changed one was stopped. Update App, `scripts/update_cli.php` and `deploy/update.sh` now restore those that are empty or missing and name them. A file with any other content, and any link, is left as it is.
 - **PHP package source:** `ppa:ondrej/php` is frozen and gets no more PHP security updates. On Ubuntu 24.04 `deploy/install.sh` now adds https://packages.sury.org/php/ instead, through its keyring package (the key it ships is checked; the package itself is trusted over HTTPS); on 26.04 no third-party source is added. Other systems, which are not tested, go on only when PHP 8.5 is already there, with a notice that its updates are yours to look after. A server that still has the PPA is told so by the installer, the Update page and `update_cli.php`, with the commands; nothing is switched automatically. See docs/UPDATING.md, "PHP package source".
 
@@ -10,7 +15,8 @@ This file documents all notable changes made to ITFlow.
 - List page links no longer skip a page number: a single hidden page is shown, and a longer gap is marked "…".
 
 ### Security
-- **The `restore/` folder is no longer served.** The Docker restore flow keeps a backup and its passphrase file there, inside the web root, and the nginx and Apache rules let them be downloaded. Docker: rebuild the image (`docker compose up -d --build`). Installer-made servers: run the server hardening tool again (see docs/UPDATING.md) so the new nginx rules are copied; Update App alone does not do this. If `restore/` held files on a server others could reach, change the backup passphrase and treat that backup as disclosed.
+- **The `restore/` folder is no longer served.** The Docker restore flow keeps a backup and its passphrase file there, inside the web root, and the nginx and Apache rules let them be downloaded. Docker: `git pull`, then `docker compose up -d --build`. Installer-made servers: refresh the installed server tools first, then run `harden.sh` so the new nginx rules are copied; Update App alone does not do this, and an old copy of the tool writes the old rules. Steps: [docs/UPDATING.md](docs/UPDATING.md#updating-from-261055-or-earlier). If `restore/` held files on a server others could reach, change the backup passphrase and treat that backup as disclosed.
+- **`harden.sh`** no longer stops at the rate-limit file `install.sh` wrote, no longer reports at random that a service is missing, and exits 0 when it succeeds. It checks everything before it changes or restarts anything, refuses to put older web server rules back, and at the end tests over HTTP that `restore/` is refused (exit status 2 when it could not test).
 - **nesbot/carbon 3.16.1 to 3.17.0** in `plugins/` (GHSA-5cvh-686p-h46c, GHSA-3hfg-7jjg-93f8).
 - **predis/predis 3.8.1 to 3.9.0** (GHSA-76pm-m236-89rf, GHSA-wq5p-q267-q2qv, GHSA-694h-p8j6-pw4j).
 - **API:** read-only roles and read-only API keys no longer receive the outtake form `sign_token`, which opens the signing page; the field is `null` for them.
